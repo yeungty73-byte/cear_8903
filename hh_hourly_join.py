@@ -16,6 +16,10 @@ import numpy as np, pandas as pd
 #   base in {ctrl25, pre26}, y in {pm25_s, pm25_s - pm25_tybee, TEMPO NO2 at the site cell}.
 #   Uncertainty by day-block bootstrap (calendar days resampled with replacement). Descriptive, not inferential:
 #   one intervention, three correlated sites, sensor gaps, and a wind-regime shift between windows.
+# 6 Sensitivity: the DiD is re-estimated at sector half-widths 20/30/45 deg (Assumption 1 of the preliminary analysis
+#   should be insensitive to the width). The reference comparison is extended into 2026 from epa_pm25_2026.csv (AQS) and
+#   airq\airnow_hourly_2026.csv (AirNow, via airq_pull.py --airnow-range) to separate a sensor change from an atmospheric
+#   one (Assumption 4 / coefficient phi); AirNow supplies only the days the AQS Data Mart has not yet posted.
 D = r"C:\Users\TimothyLeung" + "\\"
 TZ = "America/New_York"
 OPEN, END = "2026-07-15", "2026-10-02"  # Brampton Road Connector opening; END is exclusive and tracks data accrual
@@ -26,6 +30,7 @@ SITE = {"ogeecheeton": (32.058014, -81.12940), "hudson": (32.090885, -81.12134),
 PORT = {"GCT": (32.1300, -81.1450)}  # APPROXIMATE - verify on a map and edit
 KSAV = (32.1276, -81.2021)
 SECTOR_DEG, CALM_KT, N_BOOT = 30, 2, 600
+SECTOR_SENS = (20, 30, 45)
 LA_SITE, CALIB_SITE = "1002", "hudson"
 rng = np.random.default_rng(8903)
 HH = [s for s in SENSORS.values() if s != BACKGROUND]
@@ -118,22 +123,29 @@ def smoke_days():
     print(f"  HMS smoke days excluded from PM2.5 contrasts: {len(days)}")
     return days
 
-def did(d, s, var, base, B):
-    """Day-block bootstrap DiD; d has columns date, win, fromport_<s>, var. Returns (est, lo, hi, n_days) or None."""
-    d = d[d.win.isin([base, "post26"])][["date", "win", f"fromport_{s}", var]].dropna()
+def did(d, s, var, base, B, fp=None):
+    """Day-block bootstrap DiD. d has columns date, win, fromport_<s>, var; fp overrides the sector flag.
+    Returns (est, lo, hi, n_days) or None when either window has fewer than 48 valid hours."""
+    flag = d[f"fromport_{s}"] if fp is None else fp.loc[d.index]
+    d = d.assign(fp=flag.values)[d.win.isin([base, "post26"])][["date", "win", "fp", var]].dropna()
     if d.groupby("win").size().reindex([base, "post26"]).fillna(0).min() < 48:
         return None
-    def est(dd):
-        g = dd.groupby(["win", f"fromport_{s}"])[var].mean()
-        try:
-            return (g[("post26", True)] - g[("post26", False)]) - (g[(base, True)] - g[(base, False)])
-        except KeyError:
+    g = d.groupby(["date", "win", "fp"])[var].agg(["sum", "count"]).reset_index()
+    days = g.date.unique()
+    D, idx, wi = len(days), {k: i for i, k in enumerate(days)}, {base: 0, "post26": 1}
+    S, C = np.zeros((D, 2, 2)), np.zeros((D, 2, 2))
+    for r in g.itertuples(index=False):
+        S[idx[r.date], wi[r.win], int(r.fp)] += r.sum
+        C[idx[r.date], wi[r.win], int(r.fp)] += r.count
+    def est(sel):
+        ss, cc = S[sel].sum(0), C[sel].sum(0)
+        if (cc == 0).any():
             return np.nan
-    days = d.date.unique()
-    byday = {k: v for k, v in d.groupby("date")}
-    bs = np.array([est(pd.concat([byday[k] for k in rng.choice(days, len(days), replace=True)])) for _ in range(B)])
+        m = ss / cc
+        return (m[1, 1] - m[1, 0]) - (m[0, 1] - m[0, 0])
+    bs = np.array([est(rng.integers(0, D, D)) for _ in range(B)])
     bs = bs[~np.isnan(bs)]
-    return est(d), *np.percentile(bs, [2.5, 97.5]), len(days)
+    return est(np.arange(D)), *np.percentile(bs, [2.5, 97.5]), D
 
 def main():
     # --- meteorology
@@ -222,6 +234,65 @@ def main():
         drift = dd.assign(diff=dd.pm25 - dd.la).pivot_table(index="ym", columns="site", values="diff", aggfunc="mean")
         print("\nmonthly mean (EPA-corrected PA - L&A), drift check:")
         print(drift.round(2).to_string())
+
+        # --- 2026 reference, two sources. (a) epa_pm25_2026.csv from the AQS Data Mart (official, lags by months);
+        #     (b) airq\\airnow_hourly_2026.csv from AirNow (preliminary, near-real-time), used only for days AQS lacks.
+        #     Column names differ between exports, so the first matching date / value / site column is used and printed.
+        ref26 = None
+        for cand in (D + "epa_pm25_2026.csv", D + "airq\\epa_pm25_2026.csv", D + "cear_8903_repo\\epa_pm25_2026.csv"):
+            if not os.path.exists(cand):
+                continue
+            q6 = pd.read_csv(cand, dtype=str)
+            cols = {c.lower(): c for c in q6.columns}
+            dcol = next((cols[k] for k in ("date_local", "date_gmt", "dateobserved", "date", "utc", "datetime") if k in cols), None)
+            vcol = next((cols[k] for k in ("arithmetic_mean", "sample_measurement", "value", "concentration", "first_max_value") if k in cols), None)
+            scol = next((cols[k] for k in ("site_number", "sitename", "local_site_name", "site_name", "intl_aqs_code") if k in cols), None)
+            print(f"\n2026 reference file {os.path.basename(cand)}: date={dcol} value={vcol} site={scol}")
+            if dcol and vcol:
+                sel = q6
+                if scol:
+                    m = q6[scol].astype(str).str.contains(LA_SITE, na=False) | q6[scol].astype(str).str.contains("L&A|Mercer", na=False, regex=True)
+                    print(f"  rows matching L&A ({LA_SITE} / 'L&A' / 'Mercer'): {int(m.sum())} of {len(q6)}")
+                    sel = q6[m] if m.any() else q6
+                day6 = pd.to_datetime(sel[dcol], errors="coerce", utc=True).dt.tz_convert(TZ).dt.strftime("%Y-%m-%d")
+                ref26 = pd.to_numeric(sel[vcol], errors="coerce").groupby(day6).mean().rename("la")
+            break
+        an = D + "airq\\airnow_hourly_2026.csv"
+        if os.path.exists(an):
+            a6 = pd.read_csv(an, dtype=str)
+            cols = {c.lower(): c for c in a6.columns}
+            tcol = next((cols[k] for k in ("utc", "datetime", "date_utc", "time_utc") if k in cols), None)
+            vcol = next((cols[k] for k in ("value", "rawconcentration", "concentration") if k in cols), None)
+            scol = next((cols[k] for k in ("sitename", "site_name", "intl_aqs_code", "site") if k in cols), None)
+            pcol = next((cols[k] for k in ("parameter", "param") if k in cols), None)
+            print(f"\nAirNow hourly file: time={tcol} value={vcol} site={scol} parameter={pcol}")
+            if tcol and vcol:
+                if pcol:
+                    a6 = a6[a6[pcol].astype(str).str.upper().str.contains("PM2.5|PM25", regex=True)]
+                if scol:
+                    m = a6[scol].astype(str).str.contains("L&A|L & A|Mercer|" + LA_SITE, na=False, regex=True)
+                    print(f"  rows matching L&A: {int(m.sum())} of {len(a6)}; sites present: {sorted(a6[scol].astype(str).unique())[:8]}")
+                    a6 = a6[m] if m.any() else a6
+                tt = pd.to_datetime(a6[tcol], errors="coerce", utc=True).dt.tz_convert(TZ)
+                v = pd.to_numeric(a6[vcol], errors="coerce")
+                v = v.where(v >= 0)
+                g6 = pd.DataFrame({"d": tt.dt.strftime("%Y-%m-%d"), "v": v}).dropna().groupby("d").v.agg(["mean", "count"])
+                an_daily = g6[g6["count"] >= 18]["mean"].rename("la")
+                print(f"  AirNow daily means with >= 18 h: {len(an_daily)}"
+                      + (f" ({an_daily.index.min()} .. {an_daily.index.max()})" if len(an_daily) else ""))
+                ref26 = an_daily if ref26 is None else pd.concat([ref26, an_daily[~an_daily.index.isin(ref26.index)]]).sort_index()
+        if ref26 is not None:
+            la_all = pd.concat([la, ref26[~ref26.index.isin(la.index)]]).sort_index()
+            dd6 = pa[pa.valid].groupby(["site", "date"]).agg(pm25=("pm25", "mean"), n=("cf1", "size")).reset_index()
+            dd6 = dd6[dd6.n >= 18].join(la_all, on="date").dropna(subset=["la"])
+            dd6["win"] = windows(pd.DatetimeIndex(pd.to_datetime(dd6.date)).tz_localize(TZ))
+            bias = dd6.assign(diff=dd6.pm25 - dd6.la).pivot_table(index="win", columns="site", values="diff", aggfunc=["mean", "count"])
+            bias.to_csv(D + "hh_refbias_v2.csv")
+            print("\nEPA-corrected PA - reference, by window (a Tybee bias that moves while the HH biases hold is a sensor change;")
+            print("  the reverse is atmosphere; a shift common to all four is a level shift that cancels in the DiD):")
+            print(bias.round(2).to_string())
+        else:
+            print("\n(no 2026 reference found; run airq_pull.py --airnow-range 2026-07-01 2026-10-01 to create airq\\airnow_hourly_2026.csv)")
 
     print("\nQC (hours): received | A/B fail | RH missing->filled | valid")
     for s, g in pa.groupby("site"):
@@ -337,9 +408,34 @@ def main():
     print("\nDiD (port - other)_post26 - (port - other)_baseline; day-block bootstrap 95% CI; PM2.5 excludes HMS smoke days:")
     print(S.to_string(index=False))
     print("  NOTE: one intervention, three correlated sites, sensor gaps, wind-regime shift -> descriptive only.")
+
+    # --- sector-width sensitivity (Assumption 1): same estimand at half-widths SECTOR_SENS
+    rows = []
+    calm_ = H.calm.astype("boolean").fillna(True)
+    for s in HH:
+        b = bearing(SITE[s], PORT["GCT"])
+        for hw in SECTOR_SENS:
+            fp = (~calm_) & (angdiff(H.drct, b) <= hw)
+            for base in ("ctrl25", "pre26"):
+                specs = [("pm25", H[~H.smoke], f"pm25_{s}")]
+                if f"no2_{s}" in H:
+                    specs.append(("tempo_no2_1e15", H.assign(**{f"no2_{s}": H[f"no2_{s}"] / 1e15}), f"no2_{s}"))
+                for lab, d, var in specs:
+                    r = did(d, s, var, base, N_BOOT, fp=fp)
+                    rows.append({"site": s, "halfwidth_deg": hw, "baseline": base, "measure": lab,
+                                 "did": round(r[0], 2) if r else np.nan, "ci_lo": round(r[1], 2) if r else np.nan,
+                                 "ci_hi": round(r[2], 2) if r else np.nan,
+                                 "port_h_post": int((fp & (H.win == "post26")).sum()), "port_h_base": int((fp & (H.win == base)).sum())})
+    SS = pd.DataFrame(rows)
+    SS.to_csv(D + "hh_sector_sensitivity_v2.csv", index=False)
+    print("\nsector-width sensitivity of the DiD (half-width in degrees; estimate [lo, hi]):")
+    for lab in SS.measure.unique():
+        t = SS[SS.measure == lab].assign(cell=lambda x: x.did.map("{:.2f}".format) + " [" + x.ci_lo.map("{:.2f}".format) + ", " + x.ci_hi.map("{:.2f}".format) + "]")
+        print(f"  {lab}:")
+        print(t.pivot_table(index=["site", "baseline"], columns="halfwidth_deg", values="cell", aggfunc="first").to_string())
     pa.to_csv(D + "purpleair\\derived_pa_qc_hourly_v2.csv", index=False)
     print("\nwrote hh_hourly_v2.csv, hh_prepost_v2.csv, hh_windows_v2.csv, hh_coverage_v2.csv, hh_tempo_sector_v2.csv, "
-          "purpleair\\derived_pa_qc_hourly_v2.csv")
+          "hh_sector_sensitivity_v2.csv, hh_refbias_v2.csv (if a 2026 reference was found), purpleair\\derived_pa_qc_hourly_v2.csv")
 
 if __name__ == "__main__":
     main()
