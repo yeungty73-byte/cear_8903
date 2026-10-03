@@ -1,50 +1,54 @@
 # cear_8903 — Trucking and air quality in Harambee House / CFEJ neighbourhoods (Savannah, GA)
 
-CS 8903 special problem (Georgia Tech OMSCS, Fall 2026), working with the CEAR Hub and Harambee House / Citizens
-for Environmental Justice (HH/CFEJ). Question: how do port-truck traffic patterns and air quality in HH/CFEJ areas
-change (or persist) around the **Brampton Road Connector**, which GDOT opened to port truck traffic on
-**15 July 2026** (not 2019 — an earlier placeholder date is wrong; anything built on it is archived).
+CS 8903 (Georgia Tech OMSCS, Fall 2026) with the CEAR Hub and Harambee House / Citizens for Environmental Justice
+(HH/CFEJ). Question: how port-truck traffic and air quality change (or persist) in **Hudson Hill, West Savannah,
+Woodville and Ogeecheeton** around the **Brampton Road Connector**, opened to port trucks **15 July 2026**
+(an earlier 2019 placeholder date is wrong; anything built on it is archived).
 
-## Layout (this repo = code + small derived tables; raw data lives off-repo)
+## Layout (repo = code + small derived tables; raw data off-repo)
 
 | Path | What |
 |---|---|
-| `hpms_panel_v11.py` | HPMS Chatham traffic panel 2011–2024 (class 1–5 + Federal-aid universe, crosswalked series, default/flat-AADT imputation with year factors) |
-| `hpms_xwalk_geo.py`, `hpms_fetch_bts.py` | Spatial crosswalk 2018↔2020/2022 using BTS HPMS geodatabases; fetcher for the BTS GDBs |
-| `aqs_clean.py`, `airq_pull.py`, `airq/` | EPA AQS daily (PM2.5, PM10, O3, SO2) + AirNow; one row per site-pollutant-day, App. N/U/T completeness |
-| `sat_batch.py`, `sat_tempo/`, `sat_tropomi/` | TEMPO NO2 L3 V04 and TROPOMI NO2 L2 via NASA Harmony bbox subsetting, QA-screened pixels, daily summaries, TEMPO–TROPOMI collocation |
-| `ga511_poll.py`, `ga511/` | 511GA events + message-sign poller (travel times parsed) |
-| `hpms_chatham_*.csv/.gpkg`, `hpms_geo_*.gpkg` | Chatham County HPMS extracts used by the panel |
-| `inventory.py`, `migrate.py` | Workspace inventory / migration tooling |
+| `hpms_panel_v11.py` | HPMS Chatham traffic panel 2011–2024 (class 1–5 + Federal-aid universe, crosswalked series, default/flat-AADT imputation, year factors) |
+| `hpms_truck_probe.py` | Truck-AADT (single-unit / combination) coverage by year, NHS split, corridors |
+| `hpms_xwalk_geo.py`, `hpms_fetch_bts.py` | Spatial crosswalk 2018↔2020/2022 with BTS HPMS geodatabases |
+| `aqs_clean.py`, `airq_pull.py`, `airq/` | EPA AQS daily (PM2.5, PM10, O3, SO2) + AirNow; App. N/U/T completeness; T640 method handling |
+| `sat_batch.py`, `sat_tempo/`, `sat_tropomi/` | TEMPO NO2 L3 V04 + TROPOMI NO2 L2 via NASA Harmony subsetting; QA-screened pixels; collocation |
+| `ksav_pull.py`, `met/` | KSAV hourly ASOS 2008–present (Iowa Environmental Mesonet) |
+| `purpleair_pull.py`, `purpleair/` | PurpleAir hourly PM2.5 (cf_1/atm A+B, RH, T) for Chatham-box sensors |
+| `ga511_poll.py`, `ga511/` | 511GA events + message signs every 5 min (Windows Task Scheduler "GA511 poll") |
+| `inventory.py`, `migrate.py`, `repo_prep.py` | Workspace inventory, C:→E: migration, repo refresh + secret scan |
 
-Off-repo (local archive `E:\cear_8903`): `raw\` (BTS HPMS GDBs, state shapefiles/zips), `archive\` (superseded
-panel versions v4–v10 and earlier-chat pipeline), `docs\mpc_pdfs\` (MPC planning PDFs), `active\` (backup copy).
-Satellite raw subsets (`sat_*/raw/`) are excluded; re-create with `sat_batch.py`.
+Off-repo archive `E:\cear_8903`: `raw\` (BTS GDBs, state shapefiles/zips), `archive\` (panel v4–v10, earlier-chat
+pipeline), `docs\mpc_pdfs\`, `active\` (backup). Satellite raw subsets (`sat_*/raw/`) excluded; re-create with `sat_batch.py`.
 
 ## Credentials (never committed)
 
-Scripts read keys from environment variables (or the Windows user registry where `setx` stores them):
-`GA511_KEY`, `AIRNOW_KEY`, `AQS_EMAIL`, `AQS_KEY`, optional `EARTHDATA_TOKEN` (Earthdata login otherwise via
-`~/_netrc`). Accept the Copernicus Sentinel EULA and authorize the NASA GES DISC DATA ARCHIVE app in Earthdata Login.
+Env vars (setx / HKCU registry): `GA511_KEY`, `AIRNOW_KEY`, `AQS_EMAIL`, `AQS_KEY`, `PURPLEAIR_READ_KEY`, optional
+`EARTHDATA_TOKEN` (else `~/_netrc`). Earthdata: Copernicus Sentinel EULA accepted, NASA GES DISC DATA ARCHIVE authorized.
 
-## Key decisions so far (see script headers for sources)
+## Sensors and stations
 
-- **HPMS**: FHWA Field Manual governs. Federal-aid universe = F_SYSTEM 1–5 + urban minor collectors
-  (23 USC 101(a)(6)); SR 307 (Dean Forest Rd / Bourne Ave — the LOS-F truck corridor) is F_SYSTEM 6 from 2018.
-  Placeholder AADT (single value on a whole route, e.g. SR 307 1,585 in 2018) is flagged and imputed; imputed AADT
-  is scaled by a year factor (counted/interpolated) — 2020 factor 0.910. Class-1 VMT 2017→2020: −10.7%.
-  2022→2024 mileage gain is functional-class reclassification (fixed-2022 network +0.01 mi).
-  **Truck AADT (`aadt_combination`, `aadt_single_unit`) not yet in the panel — next HPMS step.**
-- **AQS**: no NO2/CO monitors in the Chatham box. T640 PM2.5: exclude method 236/238, use 736 (EPA-aligned,
-  2017–Jul 2023) then 636 (EPA 2024 notice). L&A has a ~0.48 µg/m³ method step at Nov 2017 (88502 → T640).
-  SO2 drop 2014→2015 is not the Oct-2013 method change (009→060); ship-fuel-rule link is a hypothesis.
-- **Satellites**: TEMPO QA = flag 0, cloud < 0.2, SZA < 70°; TROPOMI qa_value > 0.75. Collocated TEMPO/TROPOMI
-  ratio ≈ 1.44 (r ≈ 0.52), consistent with documented opposite biases — use each product within itself; do not
-  splice. TEMPO is the main before/after instrument (Jul–Sep 2025 vs Jul–Sep 2026).
+PurpleAir (public, outdoor): Ogeecheeton--02 (55353), Hudson Hill Monitor #4 (177899), Woodville Monitor #1 (176259),
+background Tybee (203179); also Bahati (46383), Victory (113462), South Effingham HS (181781), Frossard/Priests Landing
+(184105). **No public West Savannah sensor** — ask HH/CEAR. AQS: L&A (1002: PM2.5 T640 POC 23/736 → POC 3/636, SO2),
+E. President (0021: O3, SO2), Mercer (0091, to Jun 2019). No NO2/CO monitors in the box. KSAV = SAV (GA_ASOS).
+
+## Key decisions so far
+
+- **HPMS** (FHWA Field Manual governs): Federal-aid universe = F_SYSTEM 1–5 + urban minor collectors; SR 307
+  (Dean Forest Rd / Bourne Ave) is F_SYSTEM 6 from 2018; placeholder AADT flagged/imputed with year factors (2020 = 0.910).
+  Class-1 VMT 2017→2020 −10.7%. 2022→2024 mileage gain is reclassification. SR 17 2020 jump = Jimmy DeLoach Pkwy relabel.
+  Truck AADT is a partial-extent item (NHS + sample): 100% on NHS 2018+, patchy off-NHS → keep with coverage flags.
+  SR 307 combination trucks +78% 2017→2024 (AADT +9.5%); 2018 truck values sit on the placeholder AADT.
+- **AQS**: exclude T640 method 236/238; L&A ~0.48 µg/m³ step at Nov 2017 (88502 → T640).
+- **Satellites**: TEMPO flag 0, cloud < 0.2, SZA < 70°; TROPOMI qa > 0.75. Collocated TEMPO/TROPOMI ≈ 1.44 — use each
+  within itself. TROPOMI mixes processor 02.08.00 / 02.09.01 — test for a step.
 
 ## Open items
 
-1. Pull TEMPO + TROPOMI for 2025-06-01 → present (before/after window), then TROPOMI baseline 2019-08 → 2025.
-2. Schedule `ga511_poll.py --once` every 5 min (Task Scheduler) — not running since 2026-10-01 21:06 UTC.
-3. Add HPMS truck AADT to the panel; corridor focus: SR 307, SR 25/US 17, I-516, SR 21, Jimmy DeLoach Pkwy.
-4. HH/CFEJ / CEAR PurpleAir sensor locations and data (pending from partners).
+1. Finish TEMPO + TROPOMI 2025-06 → 2026-09; then TROPOMI baseline 2019-08 → 2025.
+2. NPMRDS: Research DSA + RITIS account submitted 2 Oct 2026 (follow up npmrds@ritis.org if no reply by 6 Oct).
+3. GDOT TADA moved to GEOCOUNTS (station layer 404 on 2 Oct); contact Eric Conklin (GDOT Office of Transportation Data).
+4. Truck panel (NHS-consistent, coverage-flagged); hourly join PurpleAir × AQS × KSAV wind × TEMPO for the four areas.
+5. West Savannah sensor; HH/CEAR private sensors / read keys.
