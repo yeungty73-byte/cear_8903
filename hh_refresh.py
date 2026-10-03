@@ -16,7 +16,8 @@ Order (each step is an existing repo script; this file only sequences them):
   4 hh_hourly_join.py                                         hourly panel, calibration, DiD
   5 hh_model.py                                               site model, pooling, TEMPO field, placebo
   6 hh_sensitivity.py                                         DLM, covariance/HAC, NO2 analogue
-  7 repo_prep.py --mirror                                     stage + secret scan + E: mirror
+  7 hh_figures.py                                             report figures (PDF + PNG)
+  8 repo_prep.py --mirror                                     stage + secret scan + E: mirror
 """
 import os, sys, subprocess, datetime as dt
 import pandas as pd
@@ -50,6 +51,7 @@ def main():
     run([sys.executable, "hh_hourly_join.py"])
     run([sys.executable, "hh_model.py"])
     run([sys.executable, "hh_sensitivity.py"])
+    run([sys.executable, "hh_figures.py"])
     run([sys.executable, "repo_prep.py", "--mirror"])
     print("\nrefresh complete; review git status, then commit. Keys were read from the environment only.")
 
