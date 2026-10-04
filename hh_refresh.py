@@ -1,5 +1,5 @@
 """
-hh_refresh.py v3 -- one-command dataset refresh and re-analysis for cear_8903 (run on Tim's machine).
+hh_refresh.py v4 -- one-command dataset refresh and re-analysis for cear_8903 (run on Tim's machine).
 
 Credentials are read from the environment only; nothing here is written to the repo.
     set AIRNOW_KEY=...        (AirNow API)
@@ -8,15 +8,15 @@ Credentials are read from the environment only; nothing here is written to the r
     set EARTHDATA_TOKEN=...   (NASA Earthdata bearer token; sat_batch.py / Harmony)
 Then:  python hh_refresh.py            -> pulls new AirNow days, rebuilds the panel, re-fits, draws, mirrors to E:
        python hh_refresh.py --no-sat   -> skip the TEMPO/TROPOMI step (slow)
-       python hh_refresh.py --ga511    -> ALSO run one bounded 511GA poll (120 s cap); see note below
+       python hh_refresh.py --ga511    -> ALSO run one bounded 511GA poll (120 s cap)
 
-v3 change: ga511_poll.py is a continuous poller (one snapshot every ~5 min, forever). Calling it synchronously
-inside this chain blocked the chain at step 2 indefinitely (observed 2026-10-03 22:49Z .. 2026-10-04 05:27Z, 80
-snapshots, Chatham box 0 events throughout). The poller belongs in its own window or the scheduled task, so it is
-now skipped unless --ga511 is passed, and then it is run with a 120-second timeout.  Diurnal note for the sign log:
-the statewide "travel-time-like" sign count falls from ~119 to ~8 after about 01:20Z (21:20 EDT) because DMS stop
-showing travel times overnight; that is expected, not a parser fault.  A single HTTPSConnectionPool failure at
-00:09Z was transient and the next snapshot succeeded.
+v4 fix: the "last AirNow date" was read from the first CSV column, which is not the time column; pandas parsed it
+as nanoseconds since the epoch and the chain began pulling from 1969-12-31 in 7-day chunks. The date is now read
+from the first column whose name contains "utc" or "time"; if that yields a date before 2025-01-01 (or nothing), the
+pull starts at 2026-07-01 and says so. The pull is also capped at 120 chunks as a second guard.
+v3: ga511_poll.py is a continuous poller (one snapshot every ~5 min, forever); it is skipped unless --ga511, then
+bounded to 120 s. Diurnal note: the statewide "travel-time-like" DMS count falls from ~119 to ~8 after ~01:20Z
+(21:20 EDT) because signs stop showing travel times overnight; expected, not a parser fault.
 
 Order:
   1 airq_pull_airnow_block.py <last AirNow date> <today>     reference PM2.5, Savannah L&A
@@ -34,6 +34,7 @@ import pandas as pd
 REPO = os.path.dirname(os.path.abspath(__file__))
 HOME = r"C:\Users\TimothyLeung" + "\\"
 AIRNOW_CSV = HOME + r"airq\airnow_hourly_2026.csv"
+FLOOR = "2026-07-01"
 
 def need(var):
     v = os.environ.get(var)
@@ -49,17 +50,29 @@ def run(cmd, timeout=None):
     except subprocess.TimeoutExpired:
         print(f"  [stopped] {cmd[1]} after {timeout} s (bounded run)")
 
+def last_airnow_date():
+    if not os.path.exists(AIRNOW_CSV): return None
+    df = pd.read_csv(AIRNOW_CSV)
+    cols = [c for c in df.columns if "utc" in c.lower() or "time" in c.lower() or "date" in c.lower()]
+    if not cols:
+        print(f"  [warn] no time column in {os.path.basename(AIRNOW_CSV)}; columns = {list(df.columns)}"); return None
+    ts = pd.to_datetime(df[cols[0]], utc=True, errors="coerce").dropna()
+    if ts.empty or ts.max().year < 2025:
+        print(f"  [warn] AirNow time column '{cols[0]}' unusable (max={ts.max() if not ts.empty else None})"); return None
+    return ts.max().date()
+
 def main():
-    today = dt.date.today().isoformat()
+    today = dt.date.today()
     if need("AIRNOW_KEY"):
-        start = "2026-07-01"
-        if os.path.exists(AIRNOW_CSV):
-            last = pd.to_datetime(pd.read_csv(AIRNOW_CSV).iloc[:, 0], utc=True, errors="coerce").max()
-            if pd.notna(last): start = (last - pd.Timedelta(days=1)).date().isoformat()
+        last = last_airnow_date()
+        start = (last - dt.timedelta(days=1)) if last else dt.date.fromisoformat(FLOOR)
         if start >= today:
-            print(f"  AirNow already current to {start}; skipping pull")
+            print(f"  AirNow already current to {last}; skipping pull")
+        elif (today - start).days > 120 * 7:
+            print(f"  [abort] AirNow start {start} is implausible; not pulling")
         else:
-            run([sys.executable, "airq_pull_airnow_block.py", start, today])
+            print(f"  AirNow pull {start} .. {today} ({'from store' if last else 'from floor ' + FLOOR})")
+            run([sys.executable, "airq_pull_airnow_block.py", start.isoformat(), today.isoformat()])
     if "--ga511" in sys.argv and need("GA511_KEY"):
         run([sys.executable, "ga511_poll.py"], timeout=120)
     else:
