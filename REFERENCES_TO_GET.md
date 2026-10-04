@@ -1,6 +1,6 @@
-# REFERENCES_TO_GET.md — literature in prelim v7.7 and what still has to be fetched
+# REFERENCES_TO_GET.md — literature in prelim v7.8 and what still has to be fetched
 
-**2026-10-04 verification pass.** Title pages of the PDFs now in hand were checked (see companion_review.bib for the full tagged list). Status below is updated: **in hand / verified** replaces *grab* where the PDF was read.
+**2026-10-04 verification pass.** Title pages of the PDFs in hand were checked (companion_review.bib carries the full tagged list). **in hand / verified** replaces *grab* where the PDF was read.
 
 Status key: **verified** = record checked online this session; **standard** = canonical work, metadata from memory, PDF not in hand; **grab** = please obtain the PDF / page so the citation can be checked against the text before the final report.
 
@@ -16,7 +16,7 @@ Status key: **verified** = record checked online this session; **standard** = ca
 | nelson_mi | Mapping Inequality (Richmond DSL) | standard (site) | Savannah HOLC sheets for the companion review |
 | corburn2005 | Corburn, Street Science | standard (book) | community knowledge as evidence |
 | ottinger2010 | Ottinger, STHV 35(2) 244–270, 2010 | in hand / verified | standards and citizen-science effectiveness |
-| desouza2021 | deSouza & Kinney, JESEE 31, 514–524, 2021 | standard — grab (the deSouza 2021 MIT thesis is in hand; it is a different work) | low-cost sensor siting disparities |
+| desouza2021 | deSouza & Kinney, JESEE 31(3) 514–524, 2021, doi 10.1038/s41370-021-00328-2 | in hand / verified (author post-print, MIT Senseable City Lab) | low-cost sensor siting disparities |
 | clements2017 | Clements et al., Sensors 17(11), 2478, 2017 | in hand / verified | low-cost sensor validity framing |
 
 ## Trucking, drayage, port operations, policy measures
@@ -55,13 +55,18 @@ Status key: **verified** = record checked online this session; **standard** = ca
 | west1997 | West & Harrison, Bayesian Forecasting and Dynamic Models, 2nd ed. 1997 | in hand (scan) | DLM |
 | gelman2013 | Gelman et al., BDA3 | standard (book); free PDF from the authors' site | hierarchical pooling, prior sensitivity |
 
-## Added in v7.7
+## Added in v7.7/v7.8
 | key | work | status | why |
 |---|---|---|---|
 | gt_score2024 | GT SCoRE + BBISS, Principles for Engaging in Equitable Research Partnerships with Communities, 2024 | in hand / verified | governs the key-informant round in §0 |
 
+## Still to grab (cited, record not yet read)
+- bullard1990 *Dumping in Dixie* (any edition; the 2018 Routledge reissue is fine), corburn2005 *Street Science*, belzer2000 *Sweatshops on Wheels*, arya1999, seinfeld2016 (3rd ed.; 1998 ed. in hand), cressie2011, gelman2013 (free PDF at stat.columbia.edu/~gelman/book/), lane2022 (ES&T Letters 9(4) 345–350; record verified, PDF not in hand).
+- fhwa_parking2019: FHWA *Jason's Law Truck Parking Survey Results and Comparative Analysis* (Aug 2015) and the 2019 survey results (2020), both on ops.fhwa.dot.gov/freight.
+- pola_ctp: the full 2006 CAAP and the full 2010 Update PDFs (cleanairactionplan.org); the files in hand are a 2009 comment letter and a 2-page summary.
+- been2010 (companion review only): the article body, 77 U. Chi. L. Rev. 5–35; the HeinOnline file in hand is the front matter.
+
 ## Still wanted (not yet cited because no record was checked)
-- deSouza & Kinney 2021 JESEE article (the thesis in hand is a different work); FHWA Jason's Law 2015 report and 2019 results; full CAAP 2006 and 2010 Update PDFs; Been 2010 article body (HeinOnline file in hand is the front matter).
 - Any published evaluation of the Brampton Road Connector or Jimmy DeLoach Connector by GDOT/CORE MPO beyond the GPA page.
 - Drayage intercept / qualitative studies of owner-operator route choice (search terms: "drayage driver interviews route choice", "port trucking owner-operator qualitative").
 - Savannah-specific EJ history: Harambee House / Citizens for Environmental Justice publications, EPD Title VI records, Hudson Hill community plans.
