@@ -1,5 +1,5 @@
 """
-hh_figures.py v3.7 -- report figures for hh_preliminary_analysis.tex (cear_8903), with built-in layout QA.
+hh_figures.py v3.8 -- report figures for hh_preliminary_analysis.tex (cear_8903), with built-in layout QA.
 Files are named by content; LaTeX numbers them by order of appearance:
   fig_field   TEMPO source-receptor field (on the fetched Esri imagery when present), decay fits, near/far test
   fig_rose    PM2.5 anomaly roses by wind sector, port-sector increment by wind speed
@@ -19,7 +19,7 @@ from matplotlib import patches, patheffects as pe
 from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
 
 D = (sys.argv[1].rstrip("\\/") + os.sep) if len(sys.argv) > 1 and os.path.isdir(sys.argv[1]) else os.path.dirname(os.path.abspath(__file__)) + os.sep
-# Palette 20 (Denim), matches hh_preliminary_analysis.tex v7.18.
+# Palette 20 (Denim), matches hh_preliminary_analysis.tex v7.22.
 INK, TEAL, CRIM, EMER, AMBER, AMBER_L, PARCH, GREY = "#14141A", "#2B3F7A", "#9C3B1E", "#4A6B3A", "#93286B", "#C77BB8", "#DDE3F2", "#8C8C86"
 SITES = {"ogeecheeton": (32.058014, -81.12940), "hudson": (32.090885, -81.12134), "woodville": (32.088720, -81.14223), "tybee": (31.994675, -80.84849)}
 LABEL = {"ogeecheeton": "Ogeecheeton", "hudson": "Hudson Hill", "woodville": "Woodville", "tybee": "Tybee"}
@@ -35,8 +35,6 @@ CASE = [pe.withStroke(linewidth=3.5, foreground="white")]
 
 def _chars(ax): return max(28, int(ax.figure.get_size_inches()[0] * ax.get_position().width * 12.5))
 def subtitle(ax, s, width=None, loc="top"):
-    """v3.6+: a top subtitle reserves its own headroom on a Cartesian axes (y-range extended by the box share, capped at
-    45%). Legends are NOT touched (v3.7): each panel places its own legend explicitly below the subtitle band."""
     lines = textwrap.wrap(s, width or _chars(ax)); y, va = (0.985, "top") if loc == "top" else (0.015, "bottom")
     if loc == "top" and ax.name == "rectilinear":
         lo, hi = ax.get_ylim(); h_in = ax.get_position().height * ax.figure.get_size_inches()[1]
@@ -49,10 +47,8 @@ def suptitle(fig, s, width=None):
     fig.subplots_adjust(top=min(fig.subplotpars.top, 0.97 - 0.045 * len(lines)))
 
 def qa(fig, name, repair=True):
-    """Figure-wide layout QA (hh_map.py v9 / hh_figures.py v3.7). Every visible text artist is tested against every
-    other text artist in the figure; overlap > 4 px^2 or any extent outside the canvas is a violation. Extents are TEXT
-    boxes only. Texts tagged gid='movable' are pulled inside the canvas and nudged through a spiral of point offsets
-    until clear of other text; an Annotation keeps its arrow anchored. Titles, ticks and legends are never moved."""
+    """Figure-wide layout QA (hh_map.py v9 / hh_figures.py v3.8). Text boxes only; overlap > 4 px^2 or any extent outside the
+    canvas is a violation. gid='movable' texts are pulled inside the canvas and nudged along a spiral until clear."""
     W, H = fig.bbox.width, fig.bbox.height
     def extent(t, r): return matplotlib.text.Text.get_window_extent(t, r)
     def collect():
@@ -117,7 +113,7 @@ def basemap(ax):
 
 def fig_field():
     F = pd.read_csv(D + "hh_tempo_field_v2.csv"); Dk = pd.read_csv(D + "hh_tempo_decay_v2.csv")
-    fig, axes = plt.subplots(1, 3, figsize=(10.5, 4.8), gridspec_kw=dict(width_ratios=[1.45, 1, 1.05], wspace=0.30, left=0.055, right=0.905, top=0.80, bottom=0.17))  # v3.7: right margin for right-side labels
+    fig, axes = plt.subplots(1, 3, figsize=(10.5, 4.8), gridspec_kw=dict(width_ratios=[1.45, 1, 1.05], wspace=0.30, left=0.055, right=0.905, top=0.80, bottom=0.17))
     ax = axes[0]; g = F[(F.source == "P") & (F.win == "all")]
     ax.set_xlim(-81.33, -80.80); ax.set_ylim(31.95, 32.22); ax.set_aspect(1 / np.cos(np.radians(32.1)))
     has = basemap(ax); ax.grid(not has); norm = TwoSlopeNorm(vcenter=0, vmin=-0.4, vmax=1.6)
@@ -135,7 +131,7 @@ def fig_field():
         ax.annotate(LABEL[s], (lo, la), off[s], textcoords="offset points", fontsize=FS, color=INK, fontweight="bold", ha="left" if off[s][0] > 0 else "right", bbox=BOX, gid="movable", zorder=7)
     title(ax, "TEMPO NO$_2$ excess under flow from the terminal, all windows")
     subtitle(ax, "measured now.  " + (f"Esri World Imagery, veiled {int(VEIL*100)}% white for contrast." if has else "Offline render: parchment grid; imagery when basemap_imagery.png is present."))
-    ax.set_xlabel("longitude"); ax.set_ylabel("latitude"); ax.tick_params(axis="y", labelrotation=90, labelcolor=TEAL); ax.tick_params(axis="x", labelcolor=TEAL)  # v3.7: rotated, coloured, half the width
+    ax.set_xlabel("longitude"); ax.set_ylabel("latitude"); ax.tick_params(axis="y", labelrotation=90, labelcolor=TEAL); ax.tick_params(axis="x", labelcolor=TEAL)
     ax = axes[1]
     for w, col, lab in (("ctrl25", EMER, "2025 control"), ("post26", CRIM, "post-opening"), ("all", TEAL, "all hours")):
         gg = F[(F.source == "P") & (F.win == w) & F.d_km.between(1, 25)]
@@ -151,12 +147,12 @@ def fig_field():
         ax.plot([near, far], [y, y], color=col, lw=2.2, alpha=0.9, zorder=2)
         ax.plot(near, y, "o", ms=8, color=col, mec="white", mew=0.8, zorder=3); ax.plot(far, y, "s", ms=7, color="white", mec=col, mew=1.6, zorder=3)
     ax.set_yticks(range(len(order))); ax.set_yticklabels(["TERMINAL" if s == "P" else f"placebo {int(s[-3:])}\u00b0" for s in order][::-1]); ax.yaxis.tick_right(); ax.yaxis.set_label_position("right")
-    for tl in ax.get_yticklabels(): tl.set_color(AMBER if tl.get_text() == "TERMINAL" else GREY); tl.set_fontweight("bold" if tl.get_text() == "TERMINAL" else "normal")  # v3.7: labels on the right, coloured by role
+    for tl in ax.get_yticklabels(): tl.set_color(AMBER if tl.get_text() == "TERMINAL" else GREY); tl.set_fontweight("bold" if tl.get_text() == "TERMINAL" else "normal")
     ax.axvline(0, color=INK, lw=0.6); ax.set_xlabel("NO$_2$ excess downwind, $10^{15}$ molec cm$^{-2}$")
     ax.plot([], [], "o", color=INK, label="within 6 km (near)"); ax.plot([], [], "s", color="white", mec=INK, mew=1.6, label="15\u201325 km (far)"); ax.set_ylim(-0.6, len(order) + 0.9)
     title(ax, "Near versus far excess: terminal and eight placebo points")
     subtitle(ax, "measured now.  A true point source lifts near above far (synthetic 6-km plume: 0.96).")
-    ax.legend(loc="upper right", bbox_to_anchor=(1, 0.78), fontsize=FS)  # v3.7: top right, under the subtitle band
+    ax.legend(loc="upper right", bbox_to_anchor=(1, 0.78), fontsize=FS)
     suptitle(fig, "TEMPO NO$_2$ around Garden City Terminal: the excess is corridor-wide and does not decay with distance from the gate (S10)")
     return save(fig, "fig_field")
 
@@ -181,7 +177,7 @@ def fig_rose():
     ax.axhline(0, color=INK, lw=0.6); ax.set_xticks(x); ax.set_xticklabels(["1.5\u20133", "3\u20135", "above 5"]); ax.set_xlabel("wind speed, m s$^{-1}$")
     ax.set_ylabel("port-sector increment of the anomaly, \u00b5g m$^{-3}$"); title(ax, "Port-sector increment by wind speed"); ax.set_ylim(-1.3, 1.9)
     subtitle(ax, "measured now; scales as 1/u; above 5 m/s is frontal northerly air.")
-    ax.legend(loc="upper left", bbox_to_anchor=(0.0, 0.80), fontsize=FS)  # v3.7: left, under the subtitle, clear of the bars
+    ax.legend(loc="upper left", bbox_to_anchor=(0.0, 0.80), fontsize=FS)
     suptitle(fig, "PM$_{2.5}$ by wind direction: the shared burden arrives from WSW\u2013W at every site (S7); the port is a light-wind, near-field signal")
     return save(fig, "fig_rose")
 
@@ -217,18 +213,18 @@ def fig_ladder():
     rows = [("S1", "port-sector air carries more NO$_2$", TEAL, False), ("S7", "WSW\u2013W is the shared PM$_{2.5}$ burden", TEAL, False),
             ("S9", "Ogeecheeton port PM$_{2.5}$ fell 0.6\u20131.3", TEAL, False), ("S10", "NO$_2$ excess is corridor-scale", TEAL, False),
             ("S13", "the drop is a light-wind effect", TEAL, False),
-            ("S11", "Ogeecheeton change: 4-week ramp", AMBER, False), ("S12", "port NO$_2$ lower after opening", AMBER, False),
+            ("S12", "port NO$_2$ lower after opening", AMBER, False),
             ("S4", "trucks moved to the connector", GREY, True), ("S6", "a named measure is joint-gain", GREY, True)]
-    step = 0.082; y0 = 0.95
+    step = 0.082; y0 = 0.95  # v3.9: key words wrap at 18 chars so the third key line stays inside the axes; v3.8: S11 withdrawn (C2) and removed from the ladder; eight rows end at 0.376
     for i, (tag, lab, col, pend) in enumerate(rows):
         yy = y0 - i * step
         ax.add_patch(patches.Rectangle((0.02, yy - 0.033), 0.13, 0.066, fc=col if not pend else "white", ec=col, lw=1.3, hatch="////" if pend else None, zorder=2))
         ax.text(0.085, yy, tag, ha="center", va="center", fontsize=FS, color="white" if not pend else INK, fontweight="bold", zorder=3)
         ax.text(0.19, yy, "\n".join(textwrap.wrap(lab, 26)), va="center", fontsize=FS, color=INK, linespacing=1.0)
-    # v3.7: one-line coloured key in place of the prose note; the sentence lives in the LaTeX caption
-    for xk, col, hatch, word in ((0.02, TEAL, None, "supported"), (0.36, AMBER, None, "suggested"), (0.70, "white", "////", "open")):
-        ax.add_patch(patches.Rectangle((xk, 0.035), 0.055, 0.045, fc=col, ec=GREY if hatch else col, hatch=hatch, lw=1.0, zorder=2))
-        ax.text(xk + 0.07, 0.057, word, va="center", fontsize=FS, color=TEAL if word == "supported" else (AMBER if word == "suggested" else GREY), fontweight="bold")
+    # v3.8: the key is stacked vertically under the rows (one swatch + one word per line), each word movable
+    for yk, col, hatch, word, wc in ((0.24, TEAL, None, "supported", TEAL), (0.165, AMBER, None, "suggested", AMBER), (0.09, "white", "////", "open: awaits GDOT / GPA data", GREY)):
+        ax.add_patch(patches.Rectangle((0.02, yk - 0.022), 0.055, 0.044, fc=col, ec=GREY if hatch else col, hatch=hatch, lw=1.0, zorder=2))
+        ax.text(0.095, yk, "\n".join(textwrap.wrap(word, 18)), va="center", ha="left", fontsize=FS, color=wc, fontweight="bold", linespacing=1.0, gid="movable", clip_on=False)
     title(ax, "Admissible statements and what route data would add")
     suptitle(fig, "Model estimates and the statements they support; two statements wait on traffic data")
     return save(fig, "fig_ladder")
