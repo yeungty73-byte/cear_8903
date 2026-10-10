@@ -1,3 +1,4 @@
+# tools/hh_dispersion.py v0.2 (2026-10-09: unstable sigma_z exponent corrected from -1 to +1; everything else unchanged)
 # tools/hh_dispersion.py v0.1 -- line-source dispersion kernel for the CEAR traffic layer (CS 8903, 2026-10-08).
 # phi_{s,r}(m_t) = concentration at receptor s per unit emission rate on segment r under hourly met m_t [s m^-2];
 # multiply by q_r,t [g s^-1 m^-1] (from TADA truck counts x emission factor) to get g m^-3.
@@ -41,7 +42,7 @@ def spreads(x,us,L,z0,wstar,zs=1.0,iters=6):
     Ue=np.full_like(x,max(float(wind_at(2.0,us,z0,L)),sqrt(2)*sv)); sz=np.full_like(x,0.1)
     for _ in range(iters):
         r=us/Ue
-        sz=0.57*r*x*(1+3*r*x/L)**(-2/3) if L>0 else 0.57*r*x*(1+1.5*r*x/abs(L))**(-1)
+        sz=0.57*r*x*(1+3*r*x/L)**(-2/3) if L>0 else 0.57*r*x*(1+1.5*r*x/abs(L))   # v0.2: unstable exponent +1 (RLINE Eq.19; Snyder et al. 2013; AERMOD RLINE TSD Eq.3), v0.1 had -1
         sz=np.maximum(sz,0.01)
         zbar=sqrt(2/pi)*sz*np.exp(-0.5*(zs/sz)**2)+zs*np.array([erf(v) for v in zs/(sqrt(2)*sz)])
         Ue=np.sqrt(2*sv**2+wind_at(zbar,us,z0,L)**2)
