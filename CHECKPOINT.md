@@ -1,5 +1,15 @@
 # CHECKPOINT.md -- CEAR chat scaffold (write-before-wipe)
-Updated 2026-10-11 09:4x CDT (10:4x ET), chat v1.0.15, v16. Read this first in a new chat; it is the state, not the history.
+Updated 2026-10-11 10:2x CDT (11:2x ET), chat v1.0.15, v17. Read this first in a new chat; it is the state, not the history.
+
+## v17: figures script pushed; retraction on the TADA pages
+hh_figures_v2.py v0.1 draws fig_placebo_grid, fig_port_trend and fig_source_split from the met/ tables named in its header (document palette,
+PDF + PNG; selftest renders all three from synthetic tables). TL runs it on the real tables and commits the six files; v7.76 adds the three
+figure environments with judgement captions written from the real plots.
+RETRACTION. v14, v15 and v16 said the tada_raw/*/pages Drakewell reports prepared 2026-10-08 were new and unread. They are the 10-07/08
+collector captures already ingested on 10-08 (hh_tada_capture_ingest.py v0.2; 6,480 class rows; tab:tadasample in v7.48b; tada_raw_audit_v2.md),
+and the Drakewell bulk extract of 10-09 superseded them for the window tables. No TADA pass is owed on them. The Drakewell daily per-direction
+files (22 stations, 2024-01-01..2026-10-05, plus sites_GPS_Coord) are now also attached in chat and readable in the sandbox, which lifts the
+connector/sandbox limit for that one source.
 
 ## v16: TeX v7.75 written (build_v775.py + build_v775_edits.json on v7.74)
 v7.74 284,719 B -> v7.75 292,173 B (sha1 e72578a8dd20). Nine asserted anchors. Changes and nothing else: title v7.75 and stamp 63d6ae5; changelog
@@ -7,8 +17,6 @@ line; remark 'Two-year design' after the gamma-specification remark (hh_model_ym
 (Trend-not-step with the 2017-2026 cool-season envelope; Autumn 2025 and the Ocean Terminal lay-berth hypothesis tested by hh_source_split.py and
 not supported; conclusion line in wedge/arrow form); tab:localstatus3 three rows and 'fake' -> 'fictitious' in its caption; tab:adm S4 cell
 extended; bibitem gpalayberth2025. TL commits the TeX (attachment or build), compiles on Overleaf, commits the PDF, pastes the log lines.
-Owed in v7.76: fig_placebo_grid, fig_port_trend, fig_source_split once hh_figures_v2.py is in the repo; the whole-document prose pass over the
-older Section 0 and 7.5 text, as its own commit.
 
 ## Reading of 99dd2ff (v15): the lay-berth hypothesis is not supported
 Tables: met/hh_source_split_v1.csv, hh_source_split_grid_v1.csv, hh_source_split_grid_summary_v1.csv, hh_source_sector_monthly_v1.csv,
@@ -21,40 +29,30 @@ effects in.
 | la (T640) | -0.64 +- 0.35 | -0.52 +- 0.29 | 8 / 7 (20) | -1.22 +- 0.60 (69 h) |
 | hh | -0.68 +- 0.46 | +0.43 +- 0.56 | 5 / 3 (12) | date-blind |
 
-- The predicted compensating increase on the Ocean Terminal bearing is absent where it would be seen best. At L&A (2.4 km from the wharf at
-  85 deg) OT x post1 is -0.52 +- 0.29 and 65% of fictitious dates in its OT grid also exclude zero negatively: the east sector at the
-  regulatory site drifts cleaner on a trending basis, the same shape as its GCT grid. The OT-positive readings at wv and og sit on grids
-  that are positive for nearly every fictitious date (wv grid mean +0.39; og most positive at 2026-04): climatology of a NE wedge, not a step.
-- GCT x post1 is negative at all four receptors, but only og ranks near the top (2 of 20, p 0.05), and the most negative fictitious date is
-  2025-12-01 at og, la and wv alike. Whatever the sensors see begins in late autumn 2025, not on 11 September.
-- Under 'both', nothing remains at the connector date at og or wv. At the T640, -1.22 +- 0.60 on 69 hours remains, on a grid v13's rule
-  already classes as the end of a trend rather than a step.
-- 'conn' rows (og -0.36, la -1.53) match the hh_model_ym ym rows within 0.01: the sector-main-effect correction (v14 rule) was right in
-  principle and immaterial on the real data. The rule stays.
-- Hudson Hill has no observations 2025-09..2026-06, so post1 and post2 select the same hours; 'lay' = 'conn' and 'both' splits them. Hudson is
-  date-blind in this design. Retraction: the identical Hudson rows in hh_source_split_local_draft.py were this data gap, not a defect. The
-  draft's Ocean Terminal point (32.08, -81.08) is still 2.3 km east of the wharf and its tables remain non-record.
-- Selftest on TL's machine: hh_model_ym.load attached the real T640 to synthetic wind; og/wv/hh reproduced -0.81/-0.83/-0.75 for -0.8.
-  v0.1.1 writes pm25_la = NaN in the synthetic file. join_local_diff.txt is empty: hh_hourly_join.py differs from d69dd76 by CRLF only.
+- The predicted compensating increase on the Ocean Terminal bearing is absent where it would be seen best (L&A, -0.52 +- 0.29; 65% of fakes
+  also negative-excluding). The OT-positive readings at wv and og sit on grids positive at nearly every fictitious date: NE-wedge climatology.
+- GCT x post1 is negative at all four receptors; only og ranks near the top (2 of 20, p 0.05); the most negative fictitious date is 2025-12-01
+  at og, la and wv alike. Onset late autumn 2025, not 11 September.
+- Under 'both', nothing remains at the connector date at og or wv; the T640 keeps -1.22 +- 0.60 on 69 hours on a trending grid.
+- 'conn' rows match the hh_model_ym ym rows within 0.01 (v14 rule right in principle, immaterial on real data; the rule stays).
+- Hudson Hill has no observations 2025-09..2026-06: date-blind. The identical Hudson rows in hh_source_split_local_draft.py were this gap, not
+  a defect (retraction); the draft's OT point (32.08, -81.08) is still 2.3 km east of the wharf and its tables remain non-record.
 
 ## The T640 envelope withdraws v13's instrument (iii)
-met/port_sector_trend_monthly_v1.csv, L&A rows. A negative Dec-Feb port-sector excess is the normal cool-season state at L&A:
-2017-18 -2.54/-2.03; 2020-21 -0.97/-1.97; 2021-22 -2.91/-2.34/-2.64; 2023 -2.01/-4.11; 2024 Feb -2.71; 2025 -2.17/-1.08.
-Jan 2026 (-2.48) and Feb 2026 (-2.02) are inside that range. Apr 2026 (-4.33) has Apr 2021 (-4.34) and Mar 2020 (-5.01) beside it; Jul 2026
-(-3.53) has Jun-Jul 2020 (-4.40, -2.55). Nothing in the 2026 T640 monthly series is outside its 2017-2026 envelope. Instrument (iii) of
-v13's three-instrument change is withdrawn.
+met/port_sector_trend_monthly_v1.csv, L&A rows: Dec-Feb port excess is normally negative (2017-18 -2.54/-2.03; 2021-22 -2.91/-2.34/-2.64;
+2023 -2.01/-4.11). Jan-Feb 2026 (-2.48/-2.02), Apr 2026 (-4.33; Apr 2021 -4.34, Mar 2020 -5.01) and Jul 2026 (-3.53; Jun-Jul 2020 -4.40/-2.55)
+are inside the envelope. Instrument (iii) withdrawn.
 
 ## Finding of record (narrowed)
-Dated to autumn 2025: the SO2 plume-tail (p99) collapse at AQS 1002 from Oct 2025 (met/so2_monthly_v1.csv), and a one-cool-season sensor
-contrast at og whose pre-period is a single winter. Not dated to it: the T640 port-sector series (inside its envelope); any Ocean Terminal
-relocation signal (absent at la, climatological at wv/og). The connector date carries no sensor interaction once the two-year design and the
-main effects are in; the T640's -1.22 +- 0.60 on 69 hours is reported with its trending grid. S4 stays withdrawn; S3 open. The SO2 collapse
-is an open question with two live explanations (vessel-side change; analyser behaviour at or below a 2 ppb MDL) and no PM counterpart.
+Dated to autumn 2025: the SO2 plume-tail (p99) collapse at AQS 1002 from Oct 2025, and a one-cool-season sensor contrast at og. Not dated to
+it: the T640 port-sector series; any Ocean Terminal relocation signal. The connector date carries no sensor interaction under the two-year
+design with main effects; the T640's -1.22 +- 0.60 on 69 hours is reported with its trending grid. S4 withdrawn; S3 open. The SO2 collapse is
+an open question (vessel-side change; analyser behaviour at or below a 2 ppb MDL) with no PM counterpart.
 
 ## Next
-1. TADA pass: tada_raw/000000519216/pages/ (Drakewell C2 Multi-Day Class and Volume reports, 051-9216 SR404 Spur WB to I-16, 1-5 Oct 2026,
-   prepared 2026-10-08) -- five days, one lane, F1-F15 class bins; daily totals 10,508-13,474; F9 41-255/day. Not in the repo yet.
-2. hh_figures_v2.py into the repo: fig_femrecon (aligned), fig_placebo_grid, fig_port_trend, fig_source_split -> v7.76.
+1. TL: python hh_figures_v2.py all; commit the six fig_* files; attach the PNGs. Then v7.76 = three figure environments + captions.
+2. With the Drakewell daily files in the sandbox: a terminal-side heavy-vehicle dose series by month 2024-2026 (F8-F13 weekday, per station,
+   per direction) read against the autumn-2025 air change -- did the counted dose move when the air did? Script + met table in one commit.
 3. Kait's perimeter streets for the four communities when they arrive; GPA By-the-Numbers monthly vessel calls and TEU as the dose series.
 
 ## Still owed
@@ -71,3 +69,4 @@ New text is written in complete sentences; notation may serve as predicate, frag
 A sector interaction is never fitted without its sector main effect in the same design; met-cell bins do not substitute for it.
 A monthly anomaly is placed in its own multi-year envelope before it is called a change; a receptor with no data between two candidate dates
 is date-blind and is labelled so, not read.
+New (v17): before a file is called new, its hash or its prepared-date is checked against the audit record already in the repo.
