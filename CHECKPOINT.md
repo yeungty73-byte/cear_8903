@@ -1,51 +1,48 @@
 # CHECKPOINT.md — CEAR chat scaffold (write-before-wipe)
-Updated 2026-10-10 20:5x CDT (21:5x ET), chat v1.0.13. Read this first in a new chat; it is the state, not the history.
+Updated 2026-10-10 22:3x CDT (23:3x ET), chat v1.0.13, v5. Read this first in a new chat; it is the state, not the history.
 
-## STOP-PRESS v3 -> RESOLVED in v4 (same evening). Read both paragraphs.
-v3 said: on one basis (non-smoke, 15 Jul-31 Aug, common FEM hours, daily X - Tybee) the WINDOW-MEAN excess shows no change at the FEM
-(-0.33 [-1.26, +0.60]), og(loc) (-0.06) or hh(loc) (0.00), while the RAW excess_* columns fall ~1.0 -- so the headline looked like a
-correction artefact. That comparison was of the wrong estimand. delta_s in eq:site is the PORT-SECTOR x post interaction inside a model
-with met-cell (13x3x3) and hod x month fixed effects, smoke, and the Tybee anomaly (hh_model.py, confirmed to use RAW pm25_*). Re-fitting
-that exact model (met/hh_model_basis_sensitivity_v1.csv) on both bases and with the L&A T640 added as a fourth receptor:
-   og  raw  none/tybee : -1.26 +-0.49 / -0.80 +-0.30   (reproduces tab:model -1.26 / -0.80)
-   og  loc  none/tybee : -1.13 +-0.47 / -0.65 +-0.28   -> survives the correction basis
-   wv  raw / loc       : -0.99 / -0.53 ; -0.74 / -0.29 -> weaker, CI crosses 0 with Tybee
-   hh  raw / loc       : -0.17 / +0.13 ; -0.34 / +0.01 -> null (146 days)
-   FEM 1002 none/tybee : -1.85 +-0.88 / -1.19 +-0.55 (raw) ; -1.34 +-0.56 (loc Tybee)  -> the regulatory instrument shows the SAME
-   port-sector post-opening decrement as og, CI excludes 0 -- on only 70 port x post hours (bearing 1002 -> P is narrow), so fragile.
-Reading: the decrement is sector-specific, not a window-mean shift -- exactly what hh_met_equivalence's |m_s| <= 0.12 bound and the
-v3 window-mean nulls together imply, and what a port-sector source story predicts. v3's "measurement basis" candidate is DEMOTED, not
-deleted: the loc/raw ratio divergence (Tybee 1.47 -> 1.32; hh 1.66 -> 2.21) is real and must be stated, and it costs og ~0.13-0.15 of delta.
-=> TeX: (1) eq:site gets the FEM as a fourth receptor row with its 70-h caveat; (2) tab:model gains a basis column (raw | loc);
-(3) S4 "cause of the drop": sector-specific decrement seen on FEM and sensors alike; window-mean null; correction divergence stated.
-v7.75 may proceed with these three edits added (v7.76). Rule stays: one basis per contrast; name the estimand.
-
-## TeX lineage (authoritative)
-- v7.67 clean base · v7.70 WITHDRAWN · "v7.71" superseded · v7.72 · v7.73 · v7.74 -- all held by TL locally; repo TeX still ~v7.47.
-- v7.75 STAGED: tex_staged/v775_met_equivalence_snippets.tex. v7.76 = v7.75 + FEM row, basis column, S4 rewrite (to stage next).
+## TeX lineage (authoritative; v2-v4 were wrong about v7.73/v7.74)
+- v7.67 clean base · v7.70 WITHDRAWN · "v7.71" superseded · v7.72 = v7.67 + build_v772 (TL's actual file, 256,804 B, stamp a255669).
+- The v7.73 and v7.74 edit sets delivered as attachments in chat v1.0.12 were never applied and are gone with that sandbox; their content is
+  re-derived from pushed met/ tables and folded into v7.73.
+- v7.73 = v7.72 + build_v773.py / build_v773_edits.json (9 line-block edits derived by diff, byte-reproducible), 276,873 chars, stamp 1ff074f.
+  Adds: \judgement caption convention; figure envs fig_gaq_resolution (fig:gaqres), fig_mdm_510649_bf (fig:mdmbf), fig_sigma_theta (fig:sigmatheta),
+  fig_met_equivalence (fig:metequiv); three derivation panels in S9 after the MDM panel (one-minute wind + AERMET-lite; met equivalence + sector-mix
+  bound; FEM vs receptors + west-side pre-history + regulatory standing); tab:femrecon (narrowed to lrrr); tab:model FEM rows + Basis remark; S4 evidence
+  cell; tab:localstatus3 (eight rows, split from tab:localstatus2 after "Float too large by 305pt"); bibitems yamartino1984, epa2000met, cfr58, aqs_api,
+  acs2023; \figfile fallback \detokenize'd (TL's compile error at the fig_met_equivalence line was the fallback box choking on an underscore).
+  QA: braces 0, environments balanced, all cite keys resolve both ways, no duplicate labels, all \tabref/\eqnref resolve, no odd-$ lines; prose sweep of
+  the new text for carry/owe/close/witness/pillar done.
+- TeX is committed by TL (API push cannot carry a 277 KB file I did not type). Figures expected: fig_map, fig_rose, fig_field, fig_dlm, fig_ladder,
+  fig_gaq_resolution, fig_mdm_510649_bf, fig_sigma_theta, fig_met_equivalence (attached 10-10; without it \figfile prints a box, no error).
+- Next TeX: v7.74 = on-site wind (1002) sector re-run + SO2 panel, after hh_model.py v3.
 
 ## Commits 10-10 (all on main)
-d8bd114 … 9924552 (17, see v2) · b34a97e met equivalence · f16ff25 hoarders + Google design · 0e75760 · f7d79b9 census v0.3 + FEM check ·
-e08e003 (TL) ACS + AQS hourly · 95c04a8 crosswalk + aqs_pull v0.2 + site_to_bg · b9e44d4 FEM-receptor reconcile + CHECKPOINT v3 · [this] basis sensitivity + v4.
+d8bd114 … 9924552 (17) · b34a97e · f16ff25 · 0e75760 · f7d79b9 · e08e003 (TL) · 95c04a8 · b9e44d4 · 208e124 · 1ff074f · 12e0379 (TL) AQS gz partitions +
+monitors + site_to_bg · [this] build_v773.py + CHECKPOINT v5 · [TL] hh_preliminary_analysis.tex v7.73 + build_v773_edits.json + fig/.
 
-## Results ledger since v2
-- Met equivalence: post26 inside 2008-2025 envelope; ctrl25 the outlier; |m_s| <= 0.12. (b34a97e)
-- AQS inventory: regulatory PM2.5 = ONE site (1002 L&A, T640 FEM + FRM); 0017 Market St (1999-2012) and 0091 Mercer (1999-2019) closed; no NO2 ever;
-  1002 has SO2 + on-site wind. (95c04a8)
-- ACS 2023: 246 BGs, pop 298,143, 38.8% NH Black. L&A and Hudson Hill share BG 130510116002 (1,181; 79% NH Black); Woodville BG 130510116001 (827; 82%);
-  West Savannah (448; 97%; poverty 0.48; $25k); Kayton/Frazier (1,723; 97%; poverty 0.85; $13k); Yamacraw (2,042; poverty 0.74). (e08e003, site_to_bg)
-- Window-mean FEM/receptor excess: null (b9e44d4). Sector-conditional delta_s on FEM: -1.19 to -1.85 (this commit). Both are true; they answer different questions.
+## Results ledger (one line each; every number has a met/ row)
+- delta_s: raw og -1.26/-0.80 (none/ty), corrected -1.13/-0.65; FEM 1002 -1.85/-1.19 on 70 port x post h; window-mean excess over Tybee null at
+  FEM/og/hh. Different estimands, both true; the change is sector-specific. (hh_model_basis_sensitivity_v1, aqs_fem_vs_receptors_v1)
+- Met: post26 inside the 2008-2025 envelope; ctrl25 the outlier; |m_s| <= 0.12. (hh_met_equivalence_*_v1)
+- Turbulence: sigma_theta R^2 0.63 on hourly inputs; >= 37% below the hour; AERMET-lite z/L adds 0.004. (ksav_sigma_theta_v1, ksav_aermet_lite_check_v1)
+- AQS: one regulatory PM2.5 site now (1002); 0017 (1999-2012) and 0091 (1999-2019) closed; Mercer ~1.2 below L&A like-for-like; no NO2 ever;
+  SO2 + on-site wind at 1002, 2024-26, on disk. (aqs_westside_*_v1, aqs_monitors_chatham_v1, met/aqs_hourly/h_42401_*, h_6110{3,4}_*)
+- ACS 2023: 246 BGs, 38.8% NH Black; L&A/Hudson Hill BG 130510116002 (79%); West Savannah poverty 0.48; Kayton/Frazier 0.85. (acs_bg_chatham_v1, site_to_bg_v1)
+- airq/ (AQS daily 2011-25 + an older monitors inventory), purpleair/, ga511/, sat_*/, books/ are live hoarder outputs; this chat's AQS work extends
+  airq/ (1999-2010, 2026, hourly, dedup, storage) and duplicated its monitors file.
 
-## Owed by TL
-1. git pull; commit met/aqs_monitors_chatham_v1.csv, met/site_to_bg_v1.csv; run aqs `sample` (SO2 + wind) and `daily` (88101 1999-2026), `reduce`, commit.
+## TL to do
+1. git pull; copy the attached hh_preliminary_analysis.tex (v7.73), build_v773_edits.json and fig_met_equivalence.pdf into the tree; compile twice;
+   commit TeX + JSON + fig/; paste any remaining overfull or float warnings.
 2. hh_grab_met_inputs.py reduce / igra2 -> commit met/ksav_1min_hourly_v1.csv, met/kchs_soundings_v1.csv.
-3. hh_preliminary_analysis.tex v7.74 + build sets + fig/ + hh_figures_v2.py; hh_tada_extract_summary.py tables.
+3. hh_tada_extract_summary.py -> commit the two met/tada_extract_*.csv.
 
 ## Open analyses, ranked
-1. v7.76 edit set (FEM row, basis column, S4) on v7.74 -- needs the TeX attached.
-2. hh_model.py v3: basis argument, FEM as receptor, port-sector half-width sensitivity (HALF 30 -> 45 to widen the 70 h), day-cluster bootstrap.
-3. Fuentes-Raftery melding with the FEM leg; daily 88101 1999-2019 pre-history at 0017/0091; on-site wind at 1002.
+1. hh_model.py v3: basis argument, FEM receptor, HALF 30->45 sensitivity, on-site 1002 wind as the sector source (KSAV-vs-1002 agreement first).
+2. SO2 (42401) at 1002 vs 0021 by sector and window. 3. Fuentes-Raftery melding with the FEM leg. 4. West-side pre-history figure. 5. Routes v2 waves; GAQ re-pull 11-03.
 
-## Rules that bit us
-Nothing survives a wipe unless pushed or attached. Scripts and tables in the same commit. No TeX number without a met/ row. One basis per
-contrast, and NAME THE ESTIMAND: a window-mean excess and a sector x post interaction are different quantities. Keys are per cmd window.
+## Rules
+Nothing survives a wipe unless pushed or attached. Scripts and tables in the same commit. No TeX number without a met/ row. One basis per contrast;
+name the estimand. Pull before commit (`git config pull.rebase true`); never hand-copy a pushed file into the tree. gzip long form for data > 1 MB.
+Read the repo folders before declaring a source new. Prose: no filler verbs (carry, owe, close), no slogans in captions, tables fit the column.
