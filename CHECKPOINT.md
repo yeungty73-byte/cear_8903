@@ -1,5 +1,28 @@
 # CHECKPOINT.md -- CEAR chat scaffold (write-before-wipe)
-Updated 2026-10-11 17:1x CDT (18:1x ET), chat v1.0.15, v23. Read this first in a new chat; it is the state, not the history.
+Updated 2026-10-11 18:3x CDT (19:3x ET), chat v1.0.16, v24. Read this first in a new chat; it is the state, not the history.
+
+## v24: the east_* tables read (TL run 5fb505f); Bahati fails the health check; Victory is gap-bound
+Health (hh_east_health.py v0.1; met/east_sensor_health_monthly_v1, east_sensor_health_summary_v1). Ratio of each sensor's raw monthly mean to
+the L&A T640 all-day monthly mean (port_sector_trend_monthly_v1, L&A rows): Bahati runs 1.32 / 1.19 / 1.06 / 1.22 (medians 2020-2023), which is
+the documented raw-PurpleAir band over an FEM, then 0.55 (2024), 0.29 (2025), 0.21 (2026). The fall is a ramp, 0.96 in 2024-03 to 0.36 in
+2024-08, and the ratio stays below 0.5 for the last 18 months of the record from 2025-03. Victory over the same reference reads 0.84 / 0.68
+(2021-22) and 1.49 / 1.31 (2025-26); the 2022 value is low for a raw unit but is not the failure band. Bahati/Victory on their 29 shared months
+is 1.46 before Victory's gap and 0.17 after it; the two units sit 600 m apart. The A-B screen passed every hour (screen_share 1.0), so both
+channels fell together, which that screen cannot detect by construction. Reading: Bahati is a hardware failure from mid-2024 (flow or laser
+decay), not a cleaner neighbourhood; east Savannah did not fall to 1.4 ug/m3 while the T640 stayed at 8-9.
+Consequences for east_model_v1 / east_grid_summary_v1 / east_envelope_v1. Bahati: delta_loc(lay) = -0.05 +- 0.16, rank 39/64, and the
+2025/2026 envelope rows (10 of 12 'inside') are the output of a muted instrument; they are unidentified, not null. Its 2020-09..2024-03 record
+remains the only multi-winter east-side port-sector series and keeps its value as a pre-period. Victory: dark 2022-08..2025-08 (36 months);
+11 of 12 envelope months have one prior year; the placebo grid is degenerate (grid_sd 25-48, most_neg_fake 2021-08-01) because placebo dates
+inside the gap fit on nothing. delta_loc(lay) = -0.78 +- 0.42, rank 7/64, p_fake 0.09, is reported as unidentified against the gap. Its winter
+2025-26 port excess (raw Dec -5.1, Jan -6.1) has Dec 2021 -3.9 / Jan 2022 +0.9 as its only comparators; at L&A the cool-season port excess is
+negative in every January on record (2021 -0.97, 2022 -2.34, 2023 -2.01, 2025 -2.17, 2026 -2.48), so a negative winter 'port' contrast is the
+climatology of northerly flow, not an autumn-2025 event. Post-connector at Victory: 2026-07 +0.82, -08 -1.96, -09 -0.55 (raw), nothing to read.
+Net: the east cluster supplies one healthy receptor with no pre-period for the lay date and one deep receptor that died before it. The
+multi-winter envelope test of v21/v23 is not available from this cluster; it is withdrawn like the two-source test before it, for a reason
+the data gave rather than the geometry.
+Owed from TL: pa_46383 2020-01..2024-06 and 2024-06..2026-10 CSVs (per-channel cf_1 A/B, humidity, temperature) so the failure mode is
+named from the channels rather than inferred from the mean; if humidity/temperature are intact and both PM channels fell, it is flow.
 
 ## v23: Google reconciled with the September tables; east-side geometry corrected; hh_east_envelope.py written
 Correction. The 2026-10-11 Google pull was the SECOND pull, not the first: the September run (2026-09-10..10-10, 5 points) left six tables in
@@ -23,17 +46,19 @@ PurpleAir points spent today: 178,416 (2024-06..2026-10) + 211,512 (2020-01..202
 feature at the L&A cell is a road-link term. Owed: Cloud Console count for 2026-10-11 should read 35.
 
 ## v21: plan, priorities, division of labour, Google scope
-Chapter skeleton 1-8 as in v21. Priorities: 1 Google forward collection (done); 2 east-side PurpleAir -> now the multi-winter envelope test;
-3 GPA By-the-Numbers vessel calls / TEU beside the SO2 p99 collapse; 4 prose pass Section 0 and 7.5 + layout pass; 5 Kait's streets -> ACS
-denominators; AQS 1002 wind re-pull in November. Connector pushes text; TL pushes binaries; rebase when rejected. Google is a check, never the
-arbiter.
+Chapter skeleton 1-8 as in v21. Priorities: 1 Google forward collection (done); 2 east-side PurpleAir -> closed in v24 (cluster cannot carry
+the test); 3 GPA By-the-Numbers vessel calls / TEU beside the SO2 p99 collapse; 4 prose pass Section 0 and 7.5 + layout pass; 5 Kait's
+streets -> ACS denominators; AQS 1002 wind re-pull in November. Connector pushes text; TL pushes binaries; rebase when rejected. Google is a
+check, never the arbiter.
 
 ## Next
-1. TL: python hh_east_envelope.py "C:\Users\TimothyLeung\purpleair" met\ksav_hourly.csv; commit the six east_* tables; paste east_stdout.txt.
-2. Read: COVERAGE (hours, screen share), ENVELOPE (inside_prior_range, z for months 10-12, 1-2), GRID SUMMARY ranks -> CHECKPOINT v24 -> v7.78
-   (east-cluster remark + envelope figure).
-3. Full repo review of met/ CSVs and PDFs (requested 2026-10-11 17:13) -> REPO_AUDIT_2026-10-11.md: every met/ table with producer script,
-   TeX citation, and status (cited / superseded / orphan).
+1. v7.78: an 'East-side cluster' remark after the source-split remark (health table, the withdrawn test, the Victory winter climatology
+   sentence) and one row in tab:localstatus4; fig:easthealth (r_B, r_V by month on one axis, the 0.5 line, the 2025-03 marker) in
+   hh_figures_v2 v0.2 -- title in notation.
+2. TL: attach the two pa_46383 CSVs; hh_east_health v0.2 adds the per-channel panel.
+3. Priority 3 (GPA By-the-Numbers vessel calls / TEU beside the SO2 p99 collapse) is the next analysis item.
+4. Full repo review of met/ CSVs and PDFs (requested 2026-10-11 17:13) -> REPO_AUDIT_2026-10-11.md: every met/ table with producer script,
+   TeX citation, and status (cited / superseded / orphan). east_* now carries 'unidentified (hardware)' for Bahati 2024-08 onward.
 
 ## v20 and earlier in one paragraph
 v7.77 built and compiled (TL d2ffa57); figures v0.1.2; heavy-vehicle dose read (ctrl25 high-dose on Louisville, low on Brampton; winter 2025-26
@@ -59,3 +84,6 @@ A source with a rolling window is scheduled before it is analysed; a fused model
 never the arbiter.
 A modelled surface is admitted at a point only after its cell is shown to differ from the neighbouring cells it is compared with.
 New (v23): a receptor geometry is computed before a test is promised on it.
+New (v24): a low-cost sensor's monthly mean is ratioed to the nearest regulatory monitor over its whole record before any of its anomalies
+is read; a sustained ratio outside the instrument's documented band is a hardware question, and the months it covers are labelled
+unidentified, not null.
