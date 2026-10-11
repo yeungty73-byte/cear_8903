@@ -1,5 +1,35 @@
 # CHECKPOINT.md -- CEAR chat scaffold (write-before-wipe)
-Updated 2026-10-11 18:3x CDT (19:3x ET), chat v1.0.16, v24. Read this first in a new chat; it is the state, not the history.
+Updated 2026-10-11 18:5x CDT (19:5x ET), chat v1.0.16, v25. Read this first in a new chat; it is the state, not the history.
+
+## v25: the west receptors through the v24 health rule (hh_west_health.py v0.1); GDOT GeoPI footprint; purpleair_pull v0.2
+West health (met/west_sensor_health_monthly_v1.csv, from the four raw pulls 2025-06..2026-10 and AQS 1002 hourly 88101). Raw cf_1 over the
+T640 all-day monthly mean sits in the documented band at every receptor: og 0.78-1.53, wv 1.03-1.58, ty 0.66-1.28, hh 1.11-1.40; the 2025-10
+dip (ty 0.66, og 0.78) is common to all four and belongs to the reference month, not the sensors. The channels are another matter. Hudson
+Hill's B channel reads 0.62-0.64 of A before its gap and 0.47-0.52 after it (A 17.9 vs B 9.2 ug/m3 in 2026-07 against a T640 month of 9.7): a
+two-to-one channel disagreement that the EPA screen passes in 79-100% of hours because |A-B| <= 5 ug/m3 is accepted regardless of the ratio
+at these concentrations. The averaged cf_1 lands in the healthy band by the accident of averaging a high channel with a low one. Hudson Hill is
+the CALIB_SITE on which hh_hourly_join.py fits the local correction; that fit is suspect and the Barkjohn US-wide basis is the basis of record
+until a healthy calibration site is chosen (og is the candidate: B/A 0.89-1.12, coverage >= 0.76 every month). Woodville's B/A drifts from
+0.93-1.01 (2025) to 0.81-0.86 (2026-04 onward), a channel divergence that straddles tau; its post26 rows are to be re-run on A alone and B
+alone as a sensitivity before any wv number is read as a change. Tybee 0.84-0.95, stable. Coverage: hh 0.28 (2025-08), absent
+2025-09..2026-06, 0.44 (2026-07); og 0.76 (2025-10); wv 0.89 (2026-08); all else >= 0.97. r_la is NaN where the T640 month has fewer than
+500 hours: the 2026-09 AQS partition holds one hour (AQS lag), which is also why the 2026-09 ratio must not be read.
+AQS CSVs: the fifteen hourly partitions TL attached have the same spans as met/aqs_hourly/*.csv.gz (wind ends 2026-08-01, SO2/PM 2026-09-01);
+the same pull, already in the repo. Byte check owed locally: gzip -dc each partition | sha1sum against a18e2ef9c6 (42401_2024), 7c373fa99f
+(61103_2024), 3a2e2a3791 (88101_2024).
+Gap handling audited (hh_hourly_join v3, purpleair_pull, hh_airquality_pull): the join reindexes to a continuous hourly grid, requires 48 valid
+hours per window and 18 per day, writes coverage by month, and bootstraps by day -- sound, but missingness is treated as ignorable and no test
+asks whether a sensor drops out preferentially in one wind regime; the join still carries PORT GCT (32.1300, -81.1450) marked APPROXIMATE in
+the code, which every fromport_* flag depends on; purpleair_pull v0.1 wrote partial pulls under full-span names (fixed in v0.2, 0d00734);
+the Google pull is gap-tolerant by its weekly schedule against a 30-day window, not by code.
+Openings footprint. GDOT GeoPI PI 0006328 ('SR 26 SPUR FROM SR 21/SR 25 TO SR 21 SPUR', Chatham, New Construction, Scott Bridge Company)
+reads 99.62% complete, Project Status 'Under Construction', Work Completion Date blank, retrieved 2026-10-11: GDOT's dashboard dates the
+administrative completion, not the traffic opening, so tau = 2026-07-15 stands pending a filed release. The page lists the four project
+documents (CR 2015, L&D 2017 + affidavit, revised CR 2020) and the PIOH package -- ledger item 5 with URLs, TL to download. Web search from
+this Space is routed to an academic index and returned nothing on either opening; the news footprints and the second road's name stay owed.
+Design honesty for v7.78: per season x per event x per community, the panel has three populated connector-side cells (og, wv, ty-referenced)
+and one lay-berth-side cell (og), one post-connector season, Hudson Hill date-blind for the lay date and channel-faulted for both, Woodville
+channel-drifting across tau; the rest fills through 2027.
 
 ## v24: the east_* tables read (TL run 5fb505f); Bahati fails the health check; Victory is gap-bound
 Health (hh_east_health.py v0.1; met/east_sensor_health_monthly_v1, east_sensor_health_summary_v1). Ratio of each sensor's raw monthly mean to
@@ -52,13 +82,14 @@ streets -> ACS denominators; AQS 1002 wind re-pull in November. Connector pushes
 check, never the arbiter.
 
 ## Next
-1. v7.78: an 'East-side cluster' remark after the source-split remark (health table, the withdrawn test, the Victory winter climatology
-   sentence) and one row in tab:localstatus4; fig:easthealth (r_B, r_V by month on one axis, the 0.5 line, the 2025-03 marker) in
-   hh_figures_v2 v0.2 -- title in notation.
-2. TL: attach the two pa_46383 CSVs; hh_east_health v0.2 adds the per-channel panel.
-3. Priority 3 (GPA By-the-Numbers vessel calls / TEU beside the SO2 p99 collapse) is the next analysis item.
-4. Full repo review of met/ CSVs and PDFs (requested 2026-10-11 17:13) -> REPO_AUDIT_2026-10-11.md: every met/ table with producer script,
-   TeX citation, and status (cited / superseded / orphan). east_* now carries 'unidentified (hardware)' for Bahati 2024-08 onward.
+1. v7.78: 'Receptor health' remark (west table: Hudson Hill channel fault, Woodville drift, CALIB_SITE change; east table: Bahati failure,
+   Victory gap), the openings table, the design-honesty paragraph, one row each in tab:localstatus4; fig:sensorhealth (r_la and B/A by month,
+   six sensors, the 0.5 and 0.8 lines) in hh_figures_v2 v0.2 -- title in notation.
+2. hh_hourly_join v4: CALIB_SITE = ogeecheeton; PORT GCT coordinate verified and the APPROXIMATE comment removed; channel-A-only and B-only
+   sensitivity columns for wv and hh; a missingness-by-wind-sector table per receptor.
+3. TL: download the four GeoPI PDFs (ledger item 5) to open_data/gdot/; attach pa_46383 CSVs; name the second road; run the gzip sha1 check.
+4. Priority 3 (GPA By-the-Numbers vessel calls / TEU beside the SO2 p99 collapse) is the next analysis item.
+5. Full repo review of met/ CSVs and PDFs -> REPO_AUDIT_2026-10-11.md.
 
 ## v20 and earlier in one paragraph
 v7.77 built and compiled (TL d2ffa57); figures v0.1.2; heavy-vehicle dose read (ctrl25 high-dose on Louisville, low on Brampton; winter 2025-26
@@ -87,3 +118,5 @@ New (v23): a receptor geometry is computed before a test is promised on it.
 New (v24): a low-cost sensor's monthly mean is ratioed to the nearest regulatory monitor over its whole record before any of its anomalies
 is read; a sustained ratio outside the instrument's documented band is a hardware question, and the months it covers are labelled
 unidentified, not null.
+New (v25): the two channels of a dual-laser sensor are compared as a ratio, not only by the EPA difference screen, before the sensor is used
+as a calibration site or its average is read; a pull script records expected against returned hours, and a partial pull is named as one.
