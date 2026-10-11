@@ -1,27 +1,28 @@
-"""hh_grab_met_inputs.py v0.3 -- CEAR v1.0.12, 2026-10-10. Keyless hoarder AND reducer for the AERMET-grade inputs.
+"""hh_grab_met_inputs.py v0.4 -- CEAR v1.0.13, 2026-10-10. Keyless hoarder AND reducer for the AERMET-grade inputs.
 Outputs (compact, push-sized; raw pulls stay in open_data/met_inputs with a sha256 manifest):
   met/ksav_1min_hourly_v1.csv  per UTC hour: n_valid, ws_vector, wd_vector, ws_scalar, sigma_theta (Yamartino 1984), calm_min (<=2 kt),
                                gust_max, mean tmpf/dwpf/pres1, qc_ok (n_valid >= 30).  = AERMINUTE hourly product.
-  met/ksav_1min_qa_v1.csv      per month: hours present / expected, hours qc_ok, ISD cross-check (corr of speed, median |dir diff|) if met/ksav_hourly.csv exists.
-  met/kchs_soundings_v1.csv    USM00072208 (Charleston) 00Z/12Z levels with p >= 500 hPa from IGRA 2.2 y2d file: press, gph, T, RH, wdir, wspd.
-v0.3: minute QC (sknt <= 60 kt, 0 <= drct <= 360) and hour QC flag -- v0.2 let two low-count hours through at 86 and 115 kt; IGRA paths corrected to
-      https://www.ncei.noaa.gov/pub/data/igra/data/data-y2d/<ID>-data-beg2025.txt.zip (the /data/integrated-global-radiosonde-archive/access/ tree 404s);
-      the 97 MB period-of-record file is optional (--por); the derived-parameters file is tried at two candidate paths and skipped with a message if absent.
-Validation on the 10-10 pull (9,975 h): speed corr with ISD hourly 0.88, means 6.3 vs 6.1 kt, median |dir diff| 9 deg at > 3 kt; 15% of hours absent from the
-NCEI 1-min archive (gaps are archive-side, not request-side).
+  met/ksav_1min_qa_v1.csv      per month: hours present / expected, hours qc_ok, ISD cross-check if met/ksav_hourly.csv exists.
+  met/kchs_soundings_v1.csv    USM00072208 (Charleston) 00Z/12Z levels with p >= 500 hPa: press, gph, T, RH, wdir, wspd, from every IGRA zip on disk.
+v0.4: IGRA file names are RESOLVED from the NCEI directory index instead of guessed -- the y2d file for Charleston is currently
+      USM00072208-data-beg2026.txt.zip (re-cut 2026-10-03), not beg2025, which is why v0.3 got a 404. igra2 downloads the y2d file (2026 only)
+      and, with --por, the period-of-record file (~100 MB, needed for Jun 2025 - Dec 2025 soundings); the derived file is optional.
+      reduce searches the whole repo tree for asos1min_SAV_*.csv and says where it looked if none are found.
 Usage (cmd.exe: nothing after the command on the line)
-  python hh_grab_met_inputs.py asos1min --dry-run | asos1min | igra2 [--por] | reduce
+  python hh_grab_met_inputs.py asos1min --dry-run | asos1min | igra2 [--por] [--dry-run] | reduce
 """
-import sys, os, json, hashlib, time, argparse, calendar, glob, zipfile, urllib.request, urllib.parse, urllib.error
+import sys, os, re, json, hashlib, time, argparse, calendar, glob, zipfile, urllib.request, urllib.parse, urllib.error
 import numpy as np, pandas as pd
 OUT = 'open_data/met_inputs'; MAN = os.path.join(OUT, 'manifest.jsonl'); MET = 'met'; STN = 'USM00072208'
+IGRA = 'https://www.ncei.noaa.gov/pub/data/igra/'
 ASOS_VARS = ['tmpf', 'dwpf', 'sknt', 'drct', 'gust_sknt', 'gust_drct', 'pres1']
+def _get(url, timeout=900):
+    req = urllib.request.Request(url, headers={'User-Agent': 'cear_8903 hh_grab_met_inputs/0.4'})
+    with urllib.request.urlopen(req, timeout=timeout) as r: return r.read()
 def _save(url, path, dry, optional=False):
     if dry: print('DRY', url, '->', path); return True
     os.makedirs(OUT, exist_ok=True)
-    req = urllib.request.Request(url, headers={'User-Agent': 'cear_8903 hh_grab_met_inputs/0.3'})
-    try:
-        with urllib.request.urlopen(req, timeout=900) as r: data = r.read()
+    try: data = _get(url)
     except urllib.error.HTTPError as e:
         if optional: print('skip', url, e.code); return False
         raise
@@ -29,6 +30,13 @@ def _save(url, path, dry, optional=False):
     rec = dict(time=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), source=os.path.basename(path).split('_')[0], url=url,
                bytes=len(data), sha256=hashlib.sha256(data).hexdigest(), path=path)
     open(MAN, 'a').write(json.dumps(rec) + '\n'); print(rec); return True
+def _resolve(dir_url, pattern, dry):
+    """Return the file name in an NCEI directory index matching `pattern` (regex), or None."""
+    if dry: print('DRY index', dir_url); return None
+    try: idx = _get(dir_url, timeout=120).decode('utf-8', 'replace')
+    except urllib.error.HTTPError as e: print('index unavailable', dir_url, e.code); return None
+    m = sorted(set(re.findall(pattern, idx)))
+    print('index', dir_url, '->', m or 'no match'); return m[-1] if m else None
 def asos1min(start, end, dry):
     y0, m0 = map(int, start.split('-')[:2]); y1, m1 = map(int, end.split('-')[:2]); y, m = y0, m0
     while (y, m) <= (y1, m1):
@@ -41,19 +49,29 @@ def asos1min(start, end, dry):
         if m == 13: y, m = y + 1, 1
     if not dry: reduce_asos()
 def igra2(dry, por=False):
-    base = 'https://www.ncei.noaa.gov/pub/data/igra/'
-    _save(base + f'data/data-y2d/{STN}-data-beg2025.txt.zip', os.path.join(OUT, f'igra2_{STN}-data-beg2025.txt.zip'), dry)
-    if por: _save(base + f'data/data-por/{STN}-data.txt.zip', os.path.join(OUT, f'igra2_{STN}-data.txt.zip'), dry)
-    for cand in (f'derived/derived-por/{STN}-drvd.txt.zip', f'derived-por/{STN}-drvd.txt.zip'):
-        if _save(base + cand, os.path.join(OUT, f'igra2_{STN}-drvd.txt.zip'), dry, optional=True): break
+    y2d = _resolve(IGRA + 'data/data-y2d/', rf'{STN}-data-beg\d{{4}}\.txt\.zip', dry) or f'{STN}-data-beg2026.txt.zip'
+    _save(IGRA + 'data/data-y2d/' + y2d, os.path.join(OUT, 'igra2_' + y2d), dry)
+    if por:
+        p = _resolve(IGRA + 'data/data-por/', rf'{STN}-data\.txt\.zip', dry) or f'{STN}-data.txt.zip'
+        _save(IGRA + 'data/data-por/' + p, os.path.join(OUT, 'igra2_' + p), dry)
+    d = _resolve(IGRA + 'derived/derived-por/', rf'{STN}-drvd\.txt\.zip', dry)
+    if d: _save(IGRA + 'derived/derived-por/' + d, os.path.join(OUT, 'igra2_' + d), dry, optional=True)
     if not dry: reduce_igra2()
 def _col(df, name):
     for c in df.columns:
         if c.strip().lower() == name: return c
     raise KeyError(f'column {name} not in {list(df.columns)}')
-def reduce_asos():
+def _find_asos():
     files = sorted(glob.glob(os.path.join(OUT, 'asos1min_SAV_*.csv')))
-    if not files: print('no asos1min files to reduce'); return
+    if files: return files
+    for root, _, fs in os.walk('.'):
+        hit = [os.path.join(root, f) for f in fs if f.startswith('asos1min_SAV_') and f.endswith('.csv')]
+        if hit: print('asos1min files found under', root); return sorted(hit)
+    return []
+def reduce_asos():
+    files = _find_asos()
+    if not files:
+        print(f'no asos1min files to reduce: looked in {OUT} and the whole repo tree; re-run  python hh_grab_met_inputs.py asos1min  (keyless, ~17 monthly requests)'); return
     parts = []
     for f in files:
         d = pd.read_csv(f, comment='#', low_memory=False)
@@ -65,7 +83,7 @@ def reduce_asos():
             except KeyError: d[v] = np.nan
         parts.append(d[['t'] + ASOS_VARS])
     d = pd.concat(parts).sort_values('t').drop_duplicates('t'); d['hour'] = d['t'].dt.floor('h')
-    d['ok'] = d['sknt'].between(0, 60) & d['drct'].between(0, 360)                      # minute QC
+    d['ok'] = d['sknt'].between(0, 60) & d['drct'].between(0, 360)
     th = np.deg2rad(d['drct']); d['u'] = -d['sknt'] * np.sin(th); d['v'] = -d['sknt'] * np.cos(th)
     d['sa'] = np.sin(th); d['ca'] = np.cos(th); d['calm'] = (d['sknt'] <= 2).astype(float)
     g = d[d['ok']].groupby('hour')
@@ -76,7 +94,6 @@ def reduce_asos():
     out['qc_ok'] = (out['n_valid'] >= 30).astype(int)
     out = out.drop(columns=['u', 'v', 'sa', 'ca']).round(3); os.makedirs(MET, exist_ok=True)
     out.to_csv(os.path.join(MET, 'ksav_1min_hourly_v1.csv')); print('wrote met/ksav_1min_hourly_v1.csv', out.shape, out.index.min(), out.index.max())
-    # QA table: coverage by month and ISD cross-check
     full = pd.date_range(out.index.min().floor('D'), out.index.max().ceil('D'), freq='h', tz='UTC')
     qa = pd.DataFrame(index=pd.period_range(full.min(), full.max(), freq='M'))
     qa['hours_expected'] = pd.Series(1, index=full).groupby(full.to_period('M')).sum()
@@ -105,15 +122,26 @@ def parse_igra2(text, ymin=2025, mmin=6):
                          wdir_deg=None if wdir in (-9999, -8888) else wdir, wspd_ms=None if wspd in (-9999, -8888) else wspd / 10))
     return pd.DataFrame(rows)
 def reduce_igra2():
-    cands = [os.path.join(OUT, f'igra2_{STN}-data-beg2025.txt.zip'), os.path.join(OUT, f'igra2_{STN}-data.txt.zip')]
-    f = next((c for c in cands if os.path.exists(c)), None)
-    if f is None: print('no igra2 zip to reduce'); return
-    with zipfile.ZipFile(f) as z: text = z.read(z.namelist()[0]).decode('ascii', 'replace')
-    df = parse_igra2(text); os.makedirs(MET, exist_ok=True); df.to_csv(os.path.join(MET, 'kchs_soundings_v1.csv'), index=False)
+    zips = sorted(glob.glob(os.path.join(OUT, f'igra2_{STN}-data*.txt.zip')))
+    if not zips: print('no igra2 zip to reduce; run  python hh_grab_met_inputs.py igra2  (add --por for Jun-Dec 2025)'); return
+    parts = []
+    for f in zips:
+        with zipfile.ZipFile(f) as z: text = z.read(z.namelist()[0]).decode('ascii', 'replace')
+        parts.append(parse_igra2(text)); print('parsed', f, len(parts[-1]), 'levels')
+    df = pd.concat(parts).drop_duplicates(['year', 'month', 'day', 'hour', 'press_hpa']).sort_values(['year', 'month', 'day', 'hour', 'press_hpa'], ascending=[True, True, True, True, False])
+    os.makedirs(MET, exist_ok=True); df.to_csv(os.path.join(MET, 'kchs_soundings_v1.csv'), index=False)
     print('wrote met/kchs_soundings_v1.csv', df.shape, 'soundings', df.groupby(['year', 'month', 'day', 'hour']).ngroups if len(df) else 0)
+def selftest():
+    def rec(l1, l2, et, p, pf, g, zf, t, tf, rh, dp, wd, ws):  # igra2-data-format.txt columns: PRESS 10-15, GPH 17-21, TEMP 23-27, RH 29-33, WDIR 41-45, WSPD 47-51
+        return f"{l1}{l2} {et:5d} {p:6d}{pf}{g:5d}{zf}{t:5d}{tf}{rh:5d} {dp:5d} {wd:5d} {ws:5d}"
+    txt = "\n".join(["#USM00072208 2026 07 15 12 1130  132 ncdc-gts ncdc-gts  328983  -800419", rec(2, 1, 0, 100000, 'B', 13, 'B', 280, 'B', 720, 30, 200, 50),
+                      rec(1, 0, 120, 85000, 'B', 1500, 'B', 200, 'B', 600, 45, 210, 80), rec(1, 0, 900, 40000, 'B', 7500, 'B', -150, 'B', 200, 100, 250, 200)]) + "\n"
+    d = parse_igra2(txt, 2026, 1); assert len(d) == 2 and d.press_hpa.tolist() == [1000.0, 850.0] and d.wspd_ms.tolist() == [5.0, 8.0] and d.temp_c.tolist() == [28.0, 20.0], d
+    assert re.findall(rf'{STN}-data-beg\d{{4}}\.txt\.zip', f'|{STN}-data-beg2026.txt.zip|') == [f'{STN}-data-beg2026.txt.zip']; print('selftest ok')
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(); ap.add_argument('what', choices=['asos1min', 'igra2', 'reduce']); ap.add_argument('--start', default='2025-06-01')
+    ap = argparse.ArgumentParser(); ap.add_argument('what', choices=['asos1min', 'igra2', 'reduce', 'selftest']); ap.add_argument('--start', default='2025-06-01')
     ap.add_argument('--end', default='2026-10-02'); ap.add_argument('--dry-run', action='store_true'); ap.add_argument('--por', action='store_true'); a = ap.parse_args()
     if a.what == 'asos1min': asos1min(a.start, a.end, a.dry_run)
     elif a.what == 'igra2': igra2(a.dry_run, a.por)
+    elif a.what == 'selftest': selftest()
     else: reduce_asos(); reduce_igra2()
