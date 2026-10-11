@@ -1,4 +1,5 @@
-"""hh_source_split.py v0.1 -- CEAR CS 8903, 2026-10-11 (chat v1.0.15). Two sources, two dates, one fit core.
+"""hh_source_split.py v0.1.1 -- CEAR CS 8903, 2026-10-11 (chat v1.0.15). Two sources, two dates, one fit core.
+(v0.1.1: the selftest writes pm25_la = NaN into its synthetic file so that a real T640 in met/aqs_hourly is not attached to synthetic wind.)
 Question. CHECKPOINT v13 dates a change in port-sector air at the west-side receptors to autumn 2025 on three instruments (og placebo grid,
 SO2 p99 at 1002, T640 monthly port excess) and names a logistics hypothesis: Georgia Ports' lay berth at Ocean Terminal, first used
 2025-09-11 19:00 ET, moved vessel pre-staging from an offshore anchorage to a wharf two miles downriver of Garden City Terminal. If hotelling
@@ -13,6 +14,8 @@ Model (gamma = 'ym', the two-year design of hh_model_ym.py):
   Sectors: wind direction within HALF (30 deg) of the receptor's bearing to each source; where the two wedges overlap (og: GCT 349.6,
   OT ~31) an hour goes to the nearer bearing, so the two labels are disjoint by construction; the overlap width is written to the geometry table.
   Specifications: 'lay' (d1, d2 only), 'conn' (d3, d4 only; the hh_model_ym estimand plus its OT twin), 'both' (all four). CR1 day-clustered SE.
+  A receptor with no observations between tau1 and tau2 (Hudson Hill, 2025-09..2026-06) has post1 and post2 selecting the same hours; its
+  'lay' and 'conn' rows coincide and 'both' splits them -- it is date-blind and is reported as such.
 Placebo grid. For every first-of-month tau' in [--grid-start, --grid-end], the 'lay' specification is refitted with post' = 1{t >= tau'} on
   pre-connector data only; both the GCT and the OT interaction are kept. Summary per site: rank of the true 2025-09-11 estimate among the
   fictitious dates, signed (OT: share of fakes >= true; GCT: share of fakes <= true), and the share of fakes excluding zero by sign.
@@ -148,7 +151,7 @@ def selftest():
     r = np.random.default_rng(11); t = pd.date_range("2024-06-01", "2026-09-30 23:00", freq="h", tz="UTC"); n = len(t); loc = t.tz_convert(TZ)
     drct = r.uniform(0, 360, n); ws = r.gamma(2, 1.6, n); nc = ws >= 0.5; p1 = np.asarray(t >= T_LAY); p2 = np.asarray(t >= T_CONN)
     base = 6 + 1.5 * np.sin(2 * np.pi * loc.dayofyear / 365) + r.normal(0, 1.5, n)
-    H = pd.DataFrame(dict(hour_utc=t, drct=drct, ws_ms=ws, calm=ws < 0.5, smoke=False, pg_class=r.integers(1, 7, n))); H["pm25_tybee"] = base + r.normal(0, 0.5, n)
+    H = pd.DataFrame(dict(hour_utc=t, drct=drct, ws_ms=ws, calm=ws < 0.5, smoke=False, pg_class=r.integers(1, 7, n))); H["pm25_tybee"] = base + r.normal(0, 0.5, n); H["pm25_la"] = np.nan
     for s in ("ogeecheeton", "woodville", "hudson"):
         bg, bo = bearing(SITES[s], SRC["gct"]), bearing(SITES[s], SRC["ot"]); dg, do = angdiff(drct, bg), angdiff(drct, bo)
         g = nc & (dg <= HALF) & (dg <= do); o = nc & (do <= HALF) & (do < dg)

@@ -1,50 +1,58 @@
 # CHECKPOINT.md -- CEAR chat scaffold (write-before-wipe)
-Updated 2026-10-11 09:0x CDT (10:0x ET), chat v1.0.15, v14. Read this first in a new chat; it is the state, not the history.
+Updated 2026-10-11 09:2x CDT (10:2x ET), chat v1.0.15, v15. Read this first in a new chat; it is the state, not the history.
 
-## What v1.0.15 opened on
-main = 6067a74 (CHECKPOINT v13). v13 withdrew v12's secular-decline reading, dated a change in port-sector air to autumn 2025 on three
-instruments, and named the Ocean Terminal lay berth (first vessel 2025-09-11 19:00 ET) as the hypothesis of record. This chat wrote the test
-it asked for. The sandbox wiped twice between writing and pushing; the pushed file is a byte-identical rewrite, re-compiled and re-selftested.
+## Reading of 99dd2ff (v15): the lay-berth hypothesis is not supported
+Tables: met/hh_source_split_v1.csv, hh_source_split_grid_v1.csv, hh_source_split_grid_summary_v1.csv, hh_source_sector_monthly_v1.csv,
+hh_source_geometry_v1.csv (+ _otalt twins, materially the same). gamma = ym, xi = Tybee, CR1 day clusters, KSAV aligned wind, sector main
+effects in.
 
-## hh_source_split.py v0.1 (this commit; tables are TL's run)
-Two sources, two dates, one fit core (gamma = ym, xi = Tybee, CR1 day clusters, KSAV aligned wind).
-- Sources: GCT (32.1300, -81.1450) and Ocean Terminal at the UN/LOCODE OCT terminal point (32.0925, -81.1053); --ot-alt refits with
-  (32.0893, -81.1042). Geometry (met/hh_source_geometry_v1.csv): hudson is 1.5 km from OT at bearing 83, la 2.4 km at 85, woodville 3.5 km at 83,
-  ogeecheeton 4.5 km at 31. The GCT and OT wedges are disjoint at hh/la/wv (separation 86-110 deg) and overlap by 19 deg at og; an overlapping
-  hour goes to the nearer bearing, so the labels are disjoint by construction.
-- Specifications: 'lay' (GCT x post1, OT x post1; post1 = 2025-09-11 19:00 ET), 'conn' (GCT x post2, OT x post2; post2 = 2026-07-15; the
-  hh_model_ym estimand plus its OT twin) and 'both' (all four). Placebo grid of first-of-month dates 2024-09..2026-04 under 'lay' on
-  pre-connector data, both sectors kept; signed ranks (OT: fakes >= true; GCT: fakes <= true). Monthly GCT- and OT-sector excess per receptor.
-- Design correction found by the selftest: the 30-degree met-cell bins straddle the 60-degree source wedges, so they absorb the wedge main
-  effect only in part, and the omitted part biases the interaction toward zero (injected -0.8 came back as -0.3 to -0.5). The script enters
-  GCT_s and OT_s main effects explicitly; with them the selftest recovers -0.81/-0.75 for -0.8 and +1.04 for +1.0, and the connector-date
-  interactions stay inside +-0.5 of zero when nothing is injected there. hh_model.py and hh_model_ym.py do NOT carry an explicit Port_s main
-  effect. The 'conn' rows of met/hh_source_split_v1.csv are therefore the first tab:model-type estimates with the main effect in; read them
-  against met/hh_model_ym_v1.csv (ym rows) before anything else. If they differ materially, tab:model moves toward the 'conn' row and the
-  rule below is added to hh_model.py.
-- Grid caveat: a fictitious date one or two months either side of a true step inherits most of it; rank 2-3 is what a real step looks like.
-Reading rule (header of the script): supported only if under 'lay' OT x post1 > 0 and GCT x post1 < 0 at hh/la/wv, the true date ranks at
-the top of its grid in the predicted direction for both sectors, and nothing remains at post2 under 'both'. Any one failing is reported as such.
+| receptor | GCT x post(2025-09-11) | OT x post(2025-09-11) | signed rank GCT / OT (of n fakes) | GCT x post(2026-07-15) with Sept 2025 in |
+| og | -0.38 +- 0.24 | +0.14 +- 0.26 | 2 / 18 (20) | -0.15 +- 0.33 |
+| wv | -0.26 +- 0.26 | +0.35 +- 0.27 | 4 / 8 (20) | +0.06 +- 0.33 |
+| la (T640) | -0.64 +- 0.35 | -0.52 +- 0.29 | 8 / 7 (20) | -1.22 +- 0.60 (69 h) |
+| hh | -0.68 +- 0.46 | +0.43 +- 0.56 | 5 / 3 (12) | date-blind |
 
-## Outputs expected from TL's run
-met/hh_source_geometry_v1.csv, met/hh_source_split_v1.csv, met/hh_source_split_grid_v1.csv, met/hh_source_split_grid_summary_v1.csv,
-met/hh_source_sector_monthly_v1.csv (+ _otalt twins if --ot-alt is run). Runtime on the sandbox synthetic (3 receptors, 20k h) was ~50 s;
-the real join with four receptors and 20 grid dates should be a few minutes.
+- The predicted compensating increase on the Ocean Terminal bearing is absent where it would be seen best. At L&A (2.4 km from the wharf at
+  85 deg) OT x post1 is -0.52 +- 0.29 and 65% of fictitious dates in its OT grid also exclude zero negatively: the east sector at the
+  regulatory site drifts cleaner on a trending basis, the same shape as its GCT grid. The OT-positive readings at wv and og sit on grids
+  that are positive for nearly every fictitious date (wv grid mean +0.39; og most positive at 2026-04): climatology of a NE wedge, not a step.
+- GCT x post1 is negative at all four receptors, but only og ranks near the top (2 of 20, p 0.05), and the most negative fictitious date is
+  2025-12-01 at og, la and wv alike. Whatever the sensors see begins in late autumn 2025, not on 11 September.
+- Under 'both', nothing remains at the connector date at og or wv. At the T640, -1.22 +- 0.60 on 69 hours remains, on a grid v13's rule
+  already classes as the end of a trend rather than a step.
+- 'conn' rows (og -0.36, la -1.53) match the hh_model_ym ym rows within 0.01: the sector-main-effect correction (v14 rule) was right in
+  principle and immaterial on the real data. The rule stays.
+- Hudson Hill has no observations 2025-09..2026-06, so post1 and post2 select the same hours; 'lay' = 'conn' and 'both' splits them. Hudson is
+  date-blind in this design. Retraction: the identical Hudson rows in hh_source_split_local_draft.py were this data gap, not a defect. The
+  draft's Ocean Terminal point (32.08, -81.08) is still 2.3 km east of the wharf and its tables remain non-record.
+- Selftest on TL's machine: hh_model_ym.load attached the real T640 to synthetic wind; og/wv/hh reproduced -0.81/-0.83/-0.75 for -0.8.
+  v0.1.1 writes pm25_la = NaN in the synthetic file. join_local_diff.txt is empty: hh_hourly_join.py differs from d69dd76 by CRLF only.
 
-## Noticed, not read
-Project files now hold tada_raw/000000519216/pages/: Drakewell C2 Multi-Day Class and Volume reports for 051-9216 (SR404 Spur WB to I-16,
-camera), 1-5 October 2026, prepared 2026-10-08 (first fruit of Rodney's receptiveness). Not in the repo, not in tada_raw_audit_v2.md. It is a
-five-day, one-lane, 15-bin class table (F1-F15 + invalid); daily totals 10,508-13,474; F2+F3 dominate, F9 (5-axle) 41-255/day. Owner: the
-TADA pass, after the source split is read. Kait's perimeter streets for the four communities still to come.
+## The T640 envelope withdraws v13's instrument (iii)
+met/port_sector_trend_monthly_v1.csv, L&A rows. A negative Dec-Feb port-sector excess is the normal cool-season state at L&A:
+2017-18 -2.54/-2.03; 2020-21 -0.97/-1.97; 2021-22 -2.91/-2.34/-2.64; 2023 -2.01/-4.11; 2024 Feb -2.71; 2025 -2.17/-1.08.
+Jan 2026 (-2.48) and Feb 2026 (-2.02) are inside that range. Apr 2026 (-4.33) has Apr 2021 (-4.34) and Mar 2020 (-5.01) beside it; Jul 2026
+(-3.53) has Jun-Jul 2020 (-4.40, -2.55). Nothing in the 2026 T640 monthly series is outside its 2017-2026 envelope. Instrument (iii) of
+v13's three-instrument change is withdrawn.
 
-## State of the TeX
-hh_preliminary_analysis.tex is v7.74 (284,719 B); PDF compiles on Overleaf (local MiKTeX lacks tocloft.sty). v7.75 waits on the source-split
-read: tab:model two-year column; placebo-grid table; the trend panel; the autumn-2025 change and the lay-berth hypothesis in S10 with its
-date and its test; SO2 p99 series; the sensor delta described as a thirteen-month artefact. Every number has a met/ row. Complete sentences.
+## Finding of record (narrowed)
+Dated to autumn 2025: the SO2 plume-tail (p99) collapse at AQS 1002 from Oct 2025 (met/so2_monthly_v1.csv), and a one-cool-season sensor
+contrast at og whose pre-period is a single winter. Not dated to it: the T640 port-sector series (inside its envelope); any Ocean Terminal
+relocation signal (absent at la, climatological at wv/og). The connector date carries no sensor interaction once the two-year design and the
+main effects are in; the T640's -1.22 +- 0.60 on 69 hours is reported with its trending grid. S4 stays withdrawn; S3 open. The SO2 collapse
+is an open question with two live explanations (vessel-side change; analyser behaviour at or below a 2 ppb MDL) and no PM counterpart.
+
+## Next
+1. TeX v7.75 on the repo v7.74 (284,719 B): tab:model two-year column with the ym and conn rows; placebo-grid table; trend panel; the autumn-2025
+   change narrowed as above; the lay-berth hypothesis stated, tested and not supported, with its date and table; SO2 p99 series; the sensor
+   delta described as a thirteen-month artefact; Hudson's gap stated. Every number from a met/ row. Complete sentences.
+2. TADA pass: tada_raw/000000519216/pages/ (Drakewell C2 Multi-Day Class and Volume reports, 051-9216 SR404 Spur WB to I-16, 1-5 Oct 2026,
+   prepared 2026-10-08) -- five days, one lane, F1-F15 class bins; daily totals 10,508-13,474; F9 41-255/day. Not in the repo yet.
+3. Kait's perimeter streets for the four communities when they arrive; GPA By-the-Numbers monthly vessel calls and TEU as the dose series.
 
 ## Still owed
-hh_figures_v2.py into the repo (fig_femrecon, fig_placebo_grid, fig_port_trend, and now fig_source_split: the two wedges on the map and the
-two monthly excess series). AQS 1002 wind re-pull in November. GPA By-the-Numbers monthly vessel calls and TEU as the dose series.
+hh_figures_v2.py into the repo (fig_femrecon, fig_placebo_grid, fig_port_trend, fig_source_split). AQS 1002 wind re-pull in November.
+PDF compiles on Overleaf (local MiKTeX lacks tocloft.sty).
 
 ## Rules
 Nothing survives a wipe unless pushed or attached. Scripts and tables in the same commit. No TeX number without a met/ row. One basis per
@@ -54,4 +62,6 @@ that changes character across a year boundary is a data-quality question first. 
 A placebo grid is read in both directions; a rank-1 true date on a trending grid is the end of a trend, not a step; and a change that
 precedes the treatment date on several instruments is dated to its own onset, then explained, before any treatment effect is claimed.
 New text is written in complete sentences; notation may serve as predicate, fragments may not.
-New (v14): a sector interaction is never fitted without its sector main effect in the same design; met-cell bins do not substitute for it.
+A sector interaction is never fitted without its sector main effect in the same design; met-cell bins do not substitute for it.
+New (v15): a monthly anomaly is placed in its own multi-year envelope before it is called a change; a receptor with no data between two
+candidate dates is date-blind and is labelled so, not read.
