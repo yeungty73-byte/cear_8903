@@ -1,43 +1,45 @@
 # CHECKPOINT.md -- CEAR chat scaffold (write-before-wipe)
-Updated 2026-10-11 17:0x CDT (18:0x ET), chat v1.0.15, v22. Read this first in a new chat; it is the state, not the history.
+Updated 2026-10-11 17:1x CDT (18:1x ET), chat v1.0.15, v23. Read this first in a new chat; it is the state, not the history.
 
-## v22: first Google forward pull read (met/gaq_resolution_7pt_v1.csv)
-hh_airquality_pull.py v0.2.1 ran clean: 7 points x 720 h, 2026-09-11T18Z..2026-10-11T17Z, 35 requests (dda3e2c; the weekly Task Scheduler job
-'GAQ pull' is set for Sundays 07:00 with the key in HKCU). Resolution across the 7 points per hour:
-- PM: the Ocean Terminal cell IS the Hudson Hill / L&A cell for the fusion model. PM10 identical OT-LA and OT-hh in 97.5% of hours, PM2.5 in
-  74%, O3 in 64-70%; SO2 is 0.19-0.20 ppb at every west-side point and 0.28 at Tybee, with no wharf or terminal term. Google adds nothing to
-  the lay-berth test and cannot adjudicate a sensor-vs-T640 question; v21's verdict stands.
-- NO2 and CO are the only fields with cell-level structure (7 distinct values in 56% and 94% of hours). The NO2 field carries a +3.7 ppb
-  feature at the L&A cell against hh, P and OT 1 km away, with no NO2 monitor in the county: a road-link term of the model (I-516 / W Bay).
-  Woodville's cell runs +1.8 ug/m3 PM2.5 and +4.0 PM10 above L&A with 77% non-identical hours -- the one PM cell with a term of its own.
-- Owed: compare the Cloud Console 'Air Quality Usage' count for 2026-10-11 with 35 (the cost model's one empirical check).
+## v23: Google reconciled with the September tables; east-side geometry corrected; hh_east_envelope.py written
+Correction. The 2026-10-11 Google pull was the SECOND pull, not the first: the September run (2026-09-10..10-10, 5 points) left six tables in
+met/ (gaq_grid_identity_v1, gaq_cluster_resolution_v1, gaq_diurnal_v1, gaq_excess_check_v1, gaq_multipollutant_excess_v1, gaq_vs_sensor_v1) and
+the road-names query left route_roadnames_v1_findings_v1. Where they overlap the two pulls agree (PM2.5 identical at P and og in 374/712 h in
+September, 50% in October; CO resolved every hour in both). gaq_vs_sensor_v1 adds the stronger statement: Google PM2.5 correlates 0.28-0.59
+with the raw sensors and 0.85-0.97 with Tybee, with a bias of +2.3 to +4.8 ug/m3 over raw PurpleAir -- a regional surface, which is v21's
+verdict from your own table. Rule (v17) applied late: the audit record is read before a result is called new.
+Geometry correction. From Bahati (46383) the terminal lies at 329 deg and the wharf at 342 deg; from Victory (113462) 332 and 349; Frossard
+326/329; South Effingham 110/116. No sensor in the box separates Ocean Terminal from Garden City from the east or south; the 'downwind
+two-source test' of v21 is withdrawn. What the east cluster has is depth: Bahati since 2020-01, Victory since 2021-07.
+hh_east_envelope.py v0.1: one combined port wedge (GCT +-30 union OT +-30) per sensor; EPA A-B hour screen; raw = mean(cf_1 A,B), loc = Barkjohn
+US-wide correction; KSAV wind shifted -1 h; met cell = sector x speed x day/night; gamma = ym, xi = none; true dates 2025-09-11 and 2026-07-15;
+first-of-month placebo grid 2021-01..2026-04 on pre-connector data; monthly port-sector excess 2020-2026; calendar-month envelope (latest year
+vs all earlier years per sensor). Selftest recovers -1.00 for -1.0 at Bahati and -0.05 for 0 at Victory, rank 1 of 23. Outputs met/east_*_v1.
+PurpleAir points spent today: 178,416 (2024-06..2026-10) + 211,512 (2020-01..2024-06); files in C:\Users\TimothyLeung\purpleair.
 
-## v21: from prelim to (faux) thesis -- the plan, the priorities, the division of labour, the Google scope
-Chapter skeleton: 1 Purpose and joint gain [0]; 2 Universe, predicates, state, provenance [1, 4]; 3 Identification and the placebo discipline as
-a methods chapter (the Rules become numbered propositions with the table that forced each) [3, 7.4]; 4 Space-time structure and the regional
-factor [5]; 5 Site model, two-year design, trend panel, two-source test [7, 7.5, FEM panel]; 6 Carrier side and the Drakewell dose [0 carrier
-panel, 9]; 7 What the evidence lets us say, absorbing the screenings as precursors [8]; 8 Requests, clocks, what each decides [9].
-Priorities: 1 Google forward collection (done, scheduled); 2 east-side PurpleAir receptors Bahati 46383 and Victory 113462 pulled to 2024-06
-and added to hh_source_split.py v0.2 as receptors downwind of Ocean Terminal under the prevailing westerlies; 3 GPA By-the-Numbers vessel
-calls / TEU as the vessel-side dose beside the SO2 p99 collapse; 4 prose pass Section 0 and 7.5 with the layout pass (localstatus2 8 pt;
-empty links 327/740/741/1116; underfull 975); 5 Kait's streets -> polygon edges -> ACS denominators; AQS 1002 wind re-pull in November.
-Division of labour: the connector pushes text (scripts, TeX, edit sets, CSV tables, CHECKPOINT); PDFs, PNGs and binaries go through TL's git;
-'git pull --rebase --autostash && git push' when TL's push is rejected; the sandbox does not persist between turns. Google: a fusion model that
-may contain the instrument under test is a check, never the arbiter; final say stays with the T640 and the placebo discipline.
+## v22: first scheduled Google pull read (met/gaq_resolution_7pt_v1.csv)
+7 points x 720 h, 2026-09-11T18Z..10-11T17Z, 35 requests; weekly job 'GAQ pull' Sundays 07:00. The Ocean Terminal cell is the hh/L&A cell for PM
+(PM10 identical 97.5% of hours, PM2.5 74%); SO2 0.19-0.20 ppb everywhere; NO2/CO are the only fields with cell structure; a +3.7 ppb NO2
+feature at the L&A cell is a road-link term. Owed: Cloud Console count for 2026-10-11 should read 35.
 
-## Next: east-side PurpleAir (priority 2)
-purpleair_pull.py writes C:\Users\TimothyLeung\purpleair\pa_<id>_<start>_<end>.csv (time_stamp, pm2.5_cf_1_a/b, pm2.5_atm_a/b, humidity_a,
-temperature_a, time_utc, sensor_index) and purpleair\sensors_chatham.csv (sensor_index, name, latitude, longitude, date_created, last_seen).
-TL: dry run, then --go --ids 46383,113462 --start 2024-06-01 --end 2026-10-11; attach the two pa_*.csv, sensors_chatham.csv and
-hh_hourly_join.py (so v0.2 applies the same A/B screen and raw basis as the join). hh_source_split.py v0.2 then adds the two sensors as
-receptors with their own GCT and OT wedges from sensors_chatham coordinates, same fit core, same grid.
+## v21: plan, priorities, division of labour, Google scope
+Chapter skeleton 1-8 as in v21. Priorities: 1 Google forward collection (done); 2 east-side PurpleAir -> now the multi-winter envelope test;
+3 GPA By-the-Numbers vessel calls / TEU beside the SO2 p99 collapse; 4 prose pass Section 0 and 7.5 + layout pass; 5 Kait's streets -> ACS
+denominators; AQS 1002 wind re-pull in November. Connector pushes text; TL pushes binaries; rebase when rejected. Google is a check, never the
+arbiter.
+
+## Next
+1. TL: python hh_east_envelope.py "C:\Users\TimothyLeung\purpleair" met\ksav_hourly.csv; commit the six east_* tables; paste east_stdout.txt.
+2. Read: COVERAGE (hours, screen share), ENVELOPE (inside_prior_range, z for months 10-12, 1-2), GRID SUMMARY ranks -> CHECKPOINT v24 -> v7.78
+   (east-cluster remark + envelope figure).
+3. Full repo review of met/ CSVs and PDFs (requested 2026-10-11 17:13) -> REPO_AUDIT_2026-10-11.md: every met/ table with producer script,
+   TeX citation, and status (cited / superseded / orphan).
 
 ## v20 and earlier in one paragraph
-v7.77 built and compiled (TL d2ffa57): three figures with judgement captions (titles in notation, v0.1.2), heavy-vehicle dose remark,
-tab:localstatus4; the Drakewell dose read (ctrl25 high-dose summer on Louisville, low on Brampton; winter 2025-26 at 0.78 on Brampton and US 17;
-0138/9216 classifier events; Brampton back to 2024 by Jul-Oct 2026; co-timing not attribution); lay-berth hypothesis tested and not supported;
-T640 2026 months inside their 2017-2026 envelope; dated to autumn 2025: the SO2 p99 collapse at 1002 and a one-winter og contrast; S4
-withdrawn, S3 open; environment rebuilt (Anaconda 2026.07-1 base at C:\ProgramData\anaconda3, geo env; SETUP_WINDOWS.md).
+v7.77 built and compiled (TL d2ffa57); figures v0.1.2; heavy-vehicle dose read (ctrl25 high-dose on Louisville, low on Brampton; winter 2025-26
+at 0.78 on Brampton and US 17; 0138/9216 classifier events; Brampton back to 2024 by Jul-Oct 2026); lay-berth hypothesis not supported; T640
+2026 months inside their 2017-2026 envelope; dated to autumn 2025: SO2 p99 collapse at 1002 and a one-winter og contrast; S4 withdrawn, S3 open;
+environment rebuilt (Anaconda 2026.07-1 at C:\ProgramData\anaconda3, geo env; SETUP_WINDOWS.md).
 
 ## Rules
 Nothing survives a wipe unless pushed or attached. Scripts and tables in the same commit. No TeX number without a met/ row. One basis per
@@ -55,4 +57,5 @@ A dose series is read beside an air series only at stations whose within-truck c
 A figure title is notation, not a sentence; the sentence belongs in the caption.
 A source with a rolling window is scheduled before it is analysed; a fused model that may contain the instrument under test is a check,
 never the arbiter.
-New (v22): a modelled surface is admitted at a point only after its cell is shown to differ from the neighbouring cells it is compared with.
+A modelled surface is admitted at a point only after its cell is shown to differ from the neighbouring cells it is compared with.
+New (v23): a receptor geometry is computed before a test is promised on it.
