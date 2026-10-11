@@ -1,52 +1,53 @@
-﻿# CHECKPOINT.md -- CEAR chat scaffold (write-before-wipe)
-Updated 2026-10-11 02:5x CDT (03:5x ET), chat v1.0.14, v10. Read this first in a new chat; it is the state, not the history.
+# CHECKPOINT.md -- CEAR chat scaffold (write-before-wipe)
+Updated 2026-10-11 03:2x CDT (04:2x ET), chat v1.0.14, v11. Read this first in a new chat; it is the state, not the history.
 
-## State of main: d69dd76 = hh_hourly_join.py v3 (KSAV index -1 h, confirmed by the join's print line) + re-run of hh_model, hh_placebo_tau,
-hh_fem_receptor_reconcile. The aligned join changed 23,420 lines of hh_hourly_v2.csv. Everything below is the aligned basis; pre-alignment
-numbers are in *_prejoin3 copies in TL's home directory and in commits <= ef93294.
+## State of main: eec88df
+hh_preliminary_analysis.tex on main is v7.74 (284,719 bytes). TL saved the assistant's whole-file attachment over the repo copy before running
+build_v774.py, so the build's first anchor (the v7.73 tab:model row) was already gone and the assertion fired; that is the expected outcome,
+not a fault. build_v774.py + build_v774_edits.json remain the reproducible derivation v7.73 -> v7.74 and run cleanly against
+hh_preliminary_analysis_v773_backup.tex. Still owed: two pdflatex passes on v7.74 and the log check (Overfull / Float too large / Missing /
+undefined); commit the PDF. hh_grab_met_inputs.py v0.5 ran: met/ksav_1min_hourly_v1.csv now has *_ms columns and speed_unit = knots,
+met/kchs_soundings_v1.csv rebuilt from both IGRA zips (1,005 soundings). hh_figures_v2.py is still not in the repo (root has hh_figures.py
+only), so fig_femrecon cannot be regenerated on the aligned basis yet; its caption says so.
 
-## tab:model on the aligned join (hh_model_v2.csv, delta_s +- se; pre-alignment in brackets)
-og   none -1.30 +- 0.48 [-1.26]   tybee -0.72 +- 0.30 [-0.80]   loo -0.52 +- 0.19 [-0.58]   221 port x post h
-wv   none -0.93 +- 0.49 [-0.99]   tybee -0.43 +- 0.31 [-0.53]   loo -0.18 +- 0.20 [-0.24]   249
-hh   none -0.95 +- 0.65 [-0.17]   tybee -0.65 +- 0.49 [+0.13]   loo -0.40 +- 0.40 [+0.30]   122 (was 125); CI spans 0 at 146 days
-FEM 1002 (hh_placebo_tau true rows): none -2.37 +- 0.87 [-1.85]   tybee -1.58 +- 0.61 [-1.19]   69 h
-Pooled (hh_pool_v2): mu none -1.08 [-2.01, -0.14] P(mu<0) 0.98; tybee -0.60 [-1.33, +0.14] 0.96; loo -0.36 [-1.02, +0.29] 0.92.
-Reading: og and wv move by 0.05-0.10; the FEM decrement grows on the aligned wind; hh flips sign but is unidentified. The offset was systematic
-and explains nothing. TEMPO field unchanged in character (near-far at P 0.01, all eight placebos negative; no distance decay identified).
-FEM reconcile (window means of loc-corrected X minus Tybee; no wind in that estimand): identical to pre-alignment except mean_relh at the
-second decimal (RH join shifted with the index) -- as expected.
+## v7.74 content (on the aligned join; see v10 for the numbers)
+tab:model og -1.30 / -0.72 / -0.52 (none / ty / loo), wv -0.93 / -0.43 / -0.18, hh -0.95 / -0.65 / -0.40, FEM -2.37 / -1.58; wv and hh
+intervals include zero under every xi. Placebo panel: fictitious 2025-11-01 gives T640 -0.69 +- 0.47, og -0.55 +- 0.32 (cover zero);
+fictitious 2025-07-15 gives T640 +1.56 +- 0.54, wv +0.60 +- 0.23 (exclude zero, positive). New remark 'Two anemometers, one hour label'.
+SO2 detection-limit sentence in the AQS inventory panel. All new text written as complete sentences.
 
-## Placebo grid on the aligned join (met/hh_placebo_tau_v1.csv; pre-opening data only; xi = Tybee)
-fake 2025-07-15: FEM +1.56 +- 0.54 (CI > 0), og +0.05, wv +0.60 +- 0.23 (CI > 0)
-fake 2025-09-01: FEM -0.29, og -0.56 +- 0.39, wv +0.15
-fake 2025-11-01: FEM -0.69 +- 0.47 [was -1.15, CI < 0], og -0.55 +- 0.32 [was -0.70, CI < 0], wv +0.27 -> both CIs now include 0
-fake 2026-01-15 / 2026-04-01: all within +-0.7, CIs include 0
-true 2026-07-15: FEM -1.58 +- 0.61, og -0.72 +- 0.30, wv -0.43 +- 0.31
-Reading: the November-2025 artefact weakens (points ~75% of true-tau, intervals cover zero) but a July-2025 fake date gives a POSITIVE
-interaction on the FEM and wv with intervals excluding zero. Fake dates yield nominally 'significant' interactions of both signs. The v6
-finding stands, better stated: with a 13-month pre-period the sector x post interaction is identified from a few summer-vs-summer contrasts
-and is not dated to tau by this design. Only the two-year pre-period (PurpleAir 2024) or an external dose series (GPA gates / NPMRDS) dates it.
+## Prose rule (agreed 03:13 CDT, binding on every future edit)
+Fragments are out: no noun stacks, no 'two noun, one noun' lists, no arrow-chains standing in for a sentence. Complete sentences are the
+unit, and a sentence's verb, adjective or adverb may be mathematical or logical notation -- '$\delta_{og} < 0$ under every $\xi$', '$A \wedge B
+\Rightarrow C$', '$\therefore$' -- so long as the sentence still has a subject and a predicate and makes one claim. Table cells and % comments
+may be compressed; captions, remarks, panels and body text may not. Audit each new paragraph for: a subject that acts, one claim per
+sentence, movement from premise to reading, and no filler words (carry, close, owe, witness, pillar, robust-as-ornament).
+The pre-v7.74 text has the same faults in places (Section 0 purpose lines, S7.5 bridge line); a whole-document prose pass is a separate,
+deliberate commit, not something folded into a numbers commit.
 
-## Instruments (TeX methods paragraph; AQS method/qualifier fields, met/wind_audit_*_v1.csv)
-KSAV: ASOS, 10 m, ice-free sonic, 2-min average at HH:53, whole knots, nothing between 0 and 3 kt; met/ksav_hourly.csv label = END of hour
-(now shifted -1 h in the join). AQS 1002/0021: RM Young 81000 3-D sonic, hourly vector mean, knots, SX siting flag on 71/84/99.9% of 1002
-hours 2024/25/26; label = START. Direction agreement aligned: median 8 deg, 94.5% within 30, offset +0.8 deg. Speed 1002 = 0.34 + 0.34 x KSAV,
-sector-dependent ratio 0.24-0.37 from S-SW vs 0.52-0.61 from N-E -> sheltered mast, not calibration or transfer. SO2 42401 MDL 2 ppb; 2026
-below MDL at both sites; share >= MDL at 1002 24% -> 15% -> 2%.
+## On the external audit TL forwarded (Gemini, 03:01 CDT)
+Valid: the fragment diagnoses in Section 0; the tcolorbox frame colour is bbcrimson on the reader guide (a palette choice shared with the
+title box, TL's call). Refused: its rewrites inflate register ('ironclad', 'unassailable', 'extreme operational envelope') and one changes
+meaning (S7.5 Louisville 2-9%); its 'presentation matrix' quotes numbers that exist in no table (a delta_og interval [-1.3, -0.6], 'Prob >=
+0.98', 'e = 0.41 [0.34, 0.49]', a 'Fonseca-Ferreira-Migon prior'); its closing questions refer to work never built ('dline tracking prefix
+fix', an MCMC pass). Nothing from that matrix enters the TeX.
 
-## Housekeeping: root-level duplicates of the audit tables and *_stdout.txt removed 02:36; .gitignore now covers *_stdout.txt, *_prejoin3.csv,
-__pycache__/, *.pyc. met/ksav_1min_hourly_v1.csv stays uncommitted until the knots fix (speeds are knots). open_data/ stays local.
-Attachments from the assistant did not reach TL's Downloads twice tonight; CHECKPOINT v10 was written from a PowerShell here-string instead.
+## Next item (ranked 1 since v6): the two-year pre-period
+purpleair_pull.py reaches back: --start 2024-06-01 --end 2025-06-01, dry run first (prints estimated points per sensor), then --go --ids
+55353,176259,203179,177899 (og, wv, ty, hh; SENSORS in hh_hourly_join.py). hh_hourly_join.py v3 globs every purpleair/pa_[0-9]*.csv and
+de-duplicates by (site, hour), so the new files join without a code change. Then: join -> hh_model v3 (new script: year-month gamma option,
+placebo grid over every month 2024-07..2026-04, same fit_site core) -> read. The question it answers: does the port-sector x post
+interaction survive when the calendar-month effects are freed from the single summer-against-summer contrast.
 
-## TL to do, in order
-1. Attach hh_grab_met_inputs.py (knots fix in reduce_asos). 2. Attach hh_preliminary_analysis.tex v7.73 -> v7.74 edit set: tab:model + FEM
-row re-stated on the aligned basis with the shift named in the caption; placebo paragraph adds the July-2025 positive; methods paragraph on
-the two anemometers; SO2 below-MDL footnote. Nothing else moves. 3. purpleair_pull.py back to 2024-06 (two-year pre-period) -- ranked item 1.
+## After that, in order
+2. 1002-wind refit once 61103/61104 cover the post window (AQS re-pull in November). 3. hh_figures_v2.py into the repo; regenerate
+fig_femrecon on the aligned basis. 4. Whole-document prose pass (Section 0 and S7.5 first). 5. GPA gate counts / NPMRDS when they arrive.
+6. ACS areal join once Kait's street list fixes the four perimeters.
 
 ## Rules
 Nothing survives a wipe unless pushed or attached. Scripts and tables in the same commit. No TeX number without a met/ row. One basis per
 contrast; name the estimand; every interaction gets a placebo date before it is read as an effect. Pull before commit. Author-facing notes are
 % comments. Wind source is part of the estimand: say which anemometer labelled the hour. An unidentified estimate is reported as unidentified,
 never as a null. A regulatory series that changes character across a year boundary is a data-quality question first. Before joining two
-hourly sources, state each one's label convention in the script header. A placebo grid is read in both directions: a fake date that produces
-a 'significant' interaction of either sign is evidence against the design, not for the effect.
+hourly sources, state each one's label convention in the script header. A placebo grid is read in both directions. New text is written in
+complete sentences; notation may serve as predicate, fragments may not.
