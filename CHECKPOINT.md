@@ -1,59 +1,52 @@
 # CHECKPOINT.md -- CEAR chat scaffold (write-before-wipe)
-Updated 2026-10-11 01:1x CDT (02:1x ET), chat v1.0.14, v8. Read this first in a new chat; it is the state, not the history.
+Updated 2026-10-11 02:0x CDT (03:0x ET), chat v1.0.14, v9. Read this first in a new chat; it is the state, not the history.
 
-## Finding of record (v6, unchanged): the sector x post interaction does not date the change to tau
-hh_placebo_tau.py: fake tau 2025-11-01 reproduces the true-tau estimates on the T640 (-1.15 +- 0.43) and og (-0.70 +- 0.30) from
-pre-opening data alone. The measured quantity is a 2026-vs-2025 port-sector difference, not an effect at the opening. TeX v7.73
-says so: S4 interim support withdrawn, S3 open, FEM row corroborates the year difference only.
+## FIRST ITEM (v9): a one-hour timestamp offset runs through every KSAV join
+hh_wind_audit.py on TL's raw AQS JSON + met/ksav_hourly.csv + met/ksav_1min_hourly_v1.csv (met/wind_audit_lag_v1.csv): ISD hour t agrees best with
+AQS 1002 hour t-1 (r 0.739 vs 0.719 at lag 0; within-30 0.850 vs 0.836) and with the 1-min hour mean at t-1 (r 0.870 vs 0.867); the 1-min hour
+mean and AQS agree at lag 0 (within-30 0.945, median 8.0 deg). ksav_hourly's label is therefore the END of the hour (the HH:53 ob rounded up)
+while AQS and the 1-min file label the START, and hh_hourly_join.py floors PurpleAir to the start. Consequence: in hh_hourly_v2.csv the wind
+paired with PM hour t is the wind of hour t+1; the sector label, met_cell and calm flag in eq:site, the FEM reconcile, the SO2 port split and
+the met-equivalence windows all inherit it. Hourly autocorrelation keeps the damage modest, but it is systematic. Fix: hh_hourly_join.py shifts
+KSAV by -1 h (or takes direction/speed from the 1-min hour mean where it exists, 2025-06 onward); re-run hh_model, placebo, met-equivalence,
+FEM reconcile; diff every met/ table against its v1. Nothing in the TeX changes until that re-run is read.
 
-## v1.0.14 results (TL ran v0.1 of both scripts; tables committed ad28e55, 003c702; read 01:00 CDT)
-Wind labelling (met/wind_ksav_vs_1002_v1, port_label_agreement_v1): KSAV vs on-site 1002 direction, 7,587 common non-calm hours:
-  median |diff| 12 deg, 86% within 30, 96% within 60, signed mean +1.9 deg; agreement rises with speed (92% within 30 above 5 m/s).
-  1002 speed = 0.42 x KSAV (sheltered / low mast / vector mean), so 1002 calls 18% of hours calm vs KSAV 13%.
-  Port_s label: KSAV 12.2% of hours at og, 1002 11.3%; 60% of KSAV port hours confirmed; kappa og 0.57, hh 0.51, wv 0.65, la 0.57
-  (ctrl25 0.63-0.66, hh 0.50). Post26 kappas 0.11-0.18 are NOT evidence: 396 common hours, 3-5 agreed port hours (1002 wind ends 08-01).
-  Reading: KSAV is a defensible labeller at the sector edge, not comfortably; ~40% of KSAV port hours sit just outside the 1002 wedge or in 1002 calm.
-Local-wind refit (met/hh_model_localwind_v1): KSAV column reproduces tab:model (og none -1.26 +- 0.49, Tybee -0.80 +- 0.30; la -1.19 +- 0.55, 70 h).
-  1002 column has 12-16 port x post hours (wind ends 2026-08-01) -> SE 1.1-2.8, nothing excludes zero either way: UNIDENTIFIED, not a contradiction.
-  Also unfair as built: KSAV fits used Aug-Oct hours the 1002 fits never saw -> v0.2 common-hour basis. Placebo weakens under local wind
-  (og -0.42 +- 0.35, la -0.83 +- 0.48, CIs touch zero).
-SO2 (met/so2_windows_v1, so2_did_v1): ctrl25 at 1002 behaves source-oriented -- port hours 2.32 ppb vs 0.77 non-port, 9.4% > 2 ppb, p99 11.5.
-  2026 pre and post are flat: median 1.1, p99 2.3-2.6, port 1.4, no plumes; 0021 downtown shows the same loss of spikes (p99 8.4 -> 1.2) and a
-  slightly negative pre26 mean. Two analysers flattening in the same year with a ~1.1 ppb floor at 1002 = method / calibration / zero change until
-  shown otherwise. DATA-QUALITY FLAG: nothing from SO2 enters the TeX until so2_qualifier_audit_v1 (v0.2) is read. Usable: pre26 r(SO2, T640) = 0.62
-  in port hours (117 h) -- the co-emission signature.
-FRM control (met/frm_summer_port_increment_v1, frm_paired_gradient_v1): share >= 0.5 port days were too rare (0-2 per summer); slope column is the
-  reading. L&A summer slope on port share: 2018 -2.2 +- 2.8, 2019 +2.0, 2020 +3.0, 2021 +1.0, 2022 +5.3 +- 2.0, 2023 +17 +- 9, 2024 -4.6 +- 3.0,
-  2025 +5.2 +- 1.9, 2026 -9.9 +- 5.2 ug/m3 per unit share -- both signs across eight placebo summers; 2025 has the strongest well-determined positive
-  slope and the highest mean port share (0.18): third independent table naming ctrl25 the anomalous comparator. Mercer slopes mostly negative.
-  Mercer - L&A, 469 d overlap, r 0.90: -1.54 overall; -2.57 on Mercer-port days vs -1.42 otherwise, port-conditional -1.15 [-1.55, -0.79] P(<0)=1.00,
-  slope -1.39 +- 0.27. Caveat stated: Mercer's bearing to the terminal is 35 deg (NE flow = clean estuary air for both sites); v0.2 adds the
-  L&A-bearing (342) column to separate sector climatology from a terminal non-effect. On every FRM basis, the near-gate site was the cooler one.
+## Wind: what the raw files say (met/wind_audit_*_v1.csv)
+- Instruments: KSAV ASOS ice-free sonic (Vaisala 425NWS class), 10 m, 2-min average reported at HH:53 in whole knots, nothing between 0 and 3 kt;
+  AQS 1002/0021 RM Young 81000 3-D sonic, hourly resultant (vector) mean in knots, mast height not in AQS; SX 'Does Not Meet Siting Criteria' on
+  71/84/99.9% of 1002 wind hours 2024/25/26 (0021 0/54/99.9%). Method code 066 unchanged all years.
+- No direction offset: circular mean 1002 - KSAV(1-min) = +0.8 deg; every 30-deg sector within +-7 deg; circular sd 16 deg.
+- Speed is a sheltered-site relation, not a gain: 1002 = 0.34 + 0.34 x KSAV (r 0.72); 0021 = 0.55 + 0.34 x KSAV. Ratio by upwind sector at 1002:
+  0.55-0.61 from N-E, 0.46-0.56 from W-N (port sector 330-000: 0.52-0.56), 0.24-0.37 from S-SW -> an obstruction SW of the mast. Ratio lowest
+  18-05 LT (0.36-0.43) and in JJA (0.40), highest SON (0.49): leaf-season sheltering + nocturnal decoupling. 0021 shows neither pattern.
+- Co-movement on the hour mean: r of hourly changes 0.55, same sign 81% when |dKSAV| > 1 m/s, P(1002 top decile | KSAV top decile) 0.60.
+  On the 2-min ISD ob the change-correlation is 0.24: most apparent instability is ISD sampling, not the sensors.
+- Aligned Port_s label (1-min hour mean vs 1002): kappa la 0.76, og 0.80, hh 0.71, wv 0.82; 78-83% of KSAV port hours confirmed (hh 66%).
+  v0.1's 0.51-0.65 was depressed by the hour offset and the 2-min sample. KSAV remains the labeller of record (sited, 10 m, 2008-2026); the
+  1002 refit stays a sensitivity row with the SX caveat; the 'agree' rows (6 port x post hours) are not numbers of record.
 
-## v0.2 (this commit) -- TL runs both again; v1 tables stay in met/ as the record of the first pass
-hh_local_wind_sector.py v0.2: common-hour refit (ksav_full / ksav / 1002 / agree) -> met/hh_model_localwind_v2.csv; SO2 from the AQS table alone
-  with the 2024 window -> so2_windows_v2, so2_did_v2; SO2 qualifier/method audit by site x year -> so2_qualifier_audit_v1.
-hh_frm_control_2017_19.py v0.2: top-tercile port days; 2026 ranked by slope in 2018-2025; paired table with first- and second-site bearings
-  -> frm_summer_port_increment_v2, frm_paired_gradient_v2.
+## SO2 (met/so2_mdl_v1.csv): MDL 2 ppb at both sites, method 060 all years. Share of hours >= MDL at 1002: 24% (2024) -> 15% (2025) -> 2% (2026);
+0021: 6% -> 5% -> 0.2%. The 2026 series lies below MDL; its median (1.1 / 0.1) is zero-drift and carries no information. What is real is the
+collapse of above-MDL hours, which began 2024 -> 2025, before the connector; cause unassigned (emissions, met, siting -- SX also on 1002 SO2 in
+2024). The earlier 'instrument change' reading is withdrawn; so is any SO2 number for the TeX beyond this paragraph.
+
+## Still true from v6-v8
+Placebo tau 2025-11-01 reproduces the true-tau interaction; the measured quantity is a 2026-vs-2025 port-sector difference. 1002 wind ends
+2026-08-01 (re-pull in November). FRM control: L&A top-tercile contrast 2024 -1.42, 2025 +2.80 [1.37, 4.31], 2026 -1.25; Mercer - L&A -1.54,
+L&A-sector days -0.37 [-0.68, -0.05] all months, +0.03 summer. met/ksav_1min_hourly_v1.csv speeds are KNOTS (reducer bug; direction fine).
 
 ## TL to do, in order
-1. git pull; python hh_local_wind_sector.py; python hh_frm_control_2017_19.py; paste both stdouts; commit the v2 tables + so2_qualifier_audit_v1.
-2. When the AQS lag clears (early November): set AQS_EMAIL/AQS_KEY; python hh_aqs_pull.py sample --years 2026 --params 61103 61104 42401 88101;
-   python hh_aqs_pull.py reduce; re-run hh_local_wind_sector.py -> the 1002 refit becomes identified.
-3. Commit the Block 1 products still local (kchs_soundings_v1, kchs_mixing_height_v1, ksav_1min_hourly_v1, TeX v7.73, build_v773_edits.json,
-   hh_figures_v2.py, fig/) -- still absent from the repo as of this read.
-4. purpleair_pull.py back to 2024-06 (two-year pre-period) -- ranked item 1.
-
-## Open analyses, ranked
-1. Two-year pre-period with year-month gamma; placebo grid 2024-07..2026-04 (needs PurpleAir 2024).
-2. 1002-wind refit once 61103/61104 cover the post window (Nov re-pull). 3. SO2 panel after the qualifier audit.
-4. Fuentes-Raftery melding; west-side figure into S10. 5. GPA gate counts / NPMRDS. 6. ACS areal join once Kait's street list fixes the perimeters.
-TeX: v7.74 = v7.73 + wind-labelling panel (kappa, speed ratio) + FRM-control panel (slope envelope, Mercer - L&A paired) + the SO2 flag as a
-  footnote, every number from a met/ row above; built when the v0.2 stdout is in and TL attaches the v7.73 TeX.
+1. Copy the attached hh_wind_audit.py + met/ tables into the repo, commit; python hh_wind_audit.py selftest; python hh_wind_audit.py;
+   git diff --stat met/wind_audit_*  (expect no diff).
+2. hh_hourly_join.py v3: KSAV shifted by -1 h (or 1-min hour mean where it exists) + knots fix in hh_grab_met_inputs.py reduce_asos;
+   then re-run join -> model -> placebo -> met-equivalence -> FEM reconcile.
+3. Commit met/ksav_1min_hourly_v1.csv only after the knots fix (or now, with the unit named in met/README.md).
+4. purpleair_pull.py back to 2024-06 (two-year pre-period) -- ranked item 1 unchanged.
+Note: the GitHub connector was unavailable in the turn that produced these files; they were delivered as attachments and TL commits them.
 
 ## Rules
-Nothing survives a wipe unless pushed or attached. Scripts and tables in the same commit. No TeX number without a met/ row.
-One basis per contrast; name the estimand; every interaction gets a placebo date before it is read as an effect. Pull before
-commit. Author-facing notes are % comments. Wind source is part of the estimand: say which anemometer labelled the hour.
-An unidentified estimate is reported as unidentified, never as a null. A regulatory series that changes character across a year
-boundary is a data-quality question first.
+Nothing survives a wipe unless pushed or attached. Scripts and tables in the same commit. No TeX number without a met/ row. One basis per
+contrast; name the estimand; every interaction gets a placebo date before it is read as an effect. Pull before commit. Author-facing notes are
+% comments. Wind source is part of the estimand: say which anemometer labelled the hour. An unidentified estimate is reported as unidentified,
+never as a null. A regulatory series that changes character across a year boundary is a data-quality question first. Before joining two
+hourly sources, state each one's label convention (start, end, or observation time) in the script header.
