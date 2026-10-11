@@ -1,4 +1,4 @@
-"""hh_frm_control_2017_19.py v0.2 -- CEAR CS 8903, 2026-10-11 (chat v1.0.14)
+"""hh_frm_control_2017_19.py v0.2.1 -- CEAR CS 8903, 2026-10-11 (chat v1.0.14)
 The historical regulatory control for the summer port-sector contrast. Chatham's west side had three PM2.5 FRM/FEM sites:
 0017 Savannah-Market Street (1999-2012), 0091 Savannah-Mercer (1999-2019; the site nearest the terminal gates) and 1002 L&A
 (T640 since 2017-11, FRM since 2023). None of them saw the connector, so every summer before 2026 is a placebo summer, and the
@@ -12,6 +12,7 @@ v0.2: port day = top tercile of that summer's daily port share (and share > 0), 
 SLOPE within 2018-2025; the paired table adds the SECOND site's port share (for Mercer - L&A: does the gap change when the wind
 blows from the terminal toward L&A, bearing 342, rather than toward Mercer, bearing 35 -- a NE-flow day is a clean-sector day for
 both sites, so the first-site slope alone conflates sector climatology with a terminal non-effect).
+v0.2.1: geometry core (bearing / angdiff / P / HALF) embedded behind a try-import of hh_model, which on TL's machine lacked fit_site.
 Inputs:  met/aqs_daily/d_*_88101.csv.gz; met/ksav_hourly.csv (hour, drct, ws_ms)
 Outputs: met/frm_summer_port_increment_v2.csv, met/frm_paired_gradient_v2.csv, met/frm_summer_means_v1.csv
 Usage:   python hh_frm_control_2017_19.py    |    python hh_frm_control_2017_19.py selftest
@@ -19,7 +20,36 @@ Caveats: FRM is 1-in-3-day in most years (n ~ 14-16 per summer before 2014); T64
          T640 - FRM ~ +0.3 (met/aqs_westside_paired_overlap_v1.csv) is not removed; the method is in the row.
 """
 import sys, os, numpy as np, pandas as pd
-from hh_model import bearing, angdiff, P, HALF
+# --- model core: imported from hh_model.py when it exposes fit_site; otherwise the verbatim copy below is used (TL's local
+# --- hh_model.py was found without fit_site on 2026-10-11; the repo copy has it; both must give identical numbers).
+import numpy as _np, pandas as _pd
+try:
+    from hh_model import fit_site, bearing, angdiff, SITES, P, HALF
+    CORE = "hh_model"
+except ImportError:
+    CORE = "embedded"
+    SITES = {"ogeecheeton": (32.058014, -81.12940), "hudson": (32.090885, -81.12134), "woodville": (32.088720, -81.14223), "tybee": (31.994675, -80.84849)}
+    P = (32.1300, -81.1450); HALF = 30.0
+    def bearing(a, b):
+        la1, lo1, la2, lo2 = map(_np.radians, (a[0], a[1], b[0], b[1]))
+        x = _np.sin(lo2 - lo1) * _np.cos(la2); y = _np.cos(la1) * _np.sin(la2) - _np.sin(la1) * _np.cos(la2) * _np.cos(lo2 - lo1)
+        return (_np.degrees(_np.arctan2(x, y)) + 360) % 360
+    def angdiff(a, b): return _np.abs((a - b + 180) % 360 - 180)
+    def fit_site(H, s, xname):
+        if xname == "none": xi = _pd.Series(0.0, index=H.index)
+        elif xname == "tybee": xi = H["a_tybee"]
+        else: xi = H[[f"a_{o}" for o in SITES if o != s]].mean(axis=1, skipna=True)
+        port = (~H.calm_b) & (angdiff(H.drct, bearing(SITES[s], P)) <= HALF)
+        ok = H[f"pm25_{s}"].notna() & xi.notna() & H.drct.notna() & H.ws_ms.notna(); d = H[ok]
+        X = _pd.DataFrame({"post": d.post, "portXpost": (port[ok] & (d.post == 1)).astype(float), "smoke": d.smoke_b}, index=d.index)
+        if xname != "none": X.insert(0, "xi", xi[ok])
+        X = _pd.concat([X, _pd.get_dummies(d.hod.astype(str) + "_" + d.mon.astype(str), dtype=float), _pd.get_dummies(d.met_cell, prefix="m", drop_first=True, dtype=float)], axis=1)
+        Xv, yv = X.values, d[f"pm25_{s}"].values; beta, *_ = _np.linalg.lstsq(Xv, yv, rcond=None); e = yv - Xv @ beta
+        k = list(X.columns).index("portXpost"); XtXi = _np.linalg.pinv(Xv.T @ Xv)
+        groups = _pd.Series(_np.arange(len(d))).groupby(_np.asarray(d.date)).apply(_np.array)
+        a = _np.array([XtXi[k] @ (Xv[ix].T @ e[ix]) for ix in groups.values]); G = len(groups); se = float(_np.sqrt(G / (G - 1) * _np.sum(a ** 2)))
+        return {"site": s, "xi": xname, "n": int(len(yv)), "days": G, "delta": beta[k], "se": se, "lo": beta[k] - 1.96 * se, "hi": beta[k] + 1.96 * se,
+                "phi": beta[list(X.columns).index("xi")] if xname != "none" else _np.nan, "R2": 1 - _np.var(e) / _np.var(yv), "port_post_h": int(X.portXpost.sum())}
 TZ = "America/New_York"
 SITE = {"0017": ("Market_St", (32.092957, -81.143990), "FRM 24 HOUR"), "0091": ("Mercer", (32.110679, -81.161823), "FRM 24 HOUR"),
         "1002": ("L&A", (32.090779, -81.130222), "T640 24-HR BLK AVG")}
@@ -105,6 +135,7 @@ def paired(series, ps):
 
 def main():
     from hh_store import read_gz_glob
+    print("model core:", CORE)
     d = read_gz_glob("met/aqs_daily/d_*_88101.csv.gz", dtype={"site": str, "param": str})
     k = pd.read_csv("met/ksav_hourly.csv", usecols=["hour", "drct", "ws_ms"])
     series = daily_series(d); ps = port_share(k)
@@ -125,7 +156,7 @@ def selftest():
     series = daily_series(pd.concat(rows, ignore_index=True)); ps = port_share(k)
     R, Mn = increments(series, ps); Pp = paired(series, ps)
     assert len(R) >= 4 and R.n_port_days.min() >= 2 and R.port_minus_other.notna().all()
-    assert len(Pp) >= 2 and "second_slope" in Pp and Pp.second_slope.notna().any(); print("selftest ok", len(R), len(Pp), len(Mn))
+    assert len(Pp) >= 2 and "second_slope" in Pp and Pp.second_slope.notna().any(); print("selftest ok", CORE, len(R), len(Pp), len(Mn))
 
 if __name__ == "__main__":
     selftest() if (len(sys.argv) > 1 and sys.argv[1] == "selftest") else main()

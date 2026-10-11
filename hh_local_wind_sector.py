@@ -1,4 +1,4 @@
-"""hh_local_wind_sector.py v0.2 -- CEAR CS 8903, 2026-10-11 (chat v1.0.14)
+"""hh_local_wind_sector.py v0.2.1 -- CEAR CS 8903, 2026-10-11 (chat v1.0.14)
 Every port-sector quantity so far (delta_s, m_s, the sector rose) labels hours with the airport wind, KSAV, 12 km WNW of the
 receptors. AQS site 13-051-1002 (L&A pumping station, inside the cluster) has recorded on-site resultant wind since 2014
 (61103 speed, 61104 direction) and SO2 since 1998 (42401; EPA monitoring objective 'source oriented').
@@ -10,6 +10,8 @@ v0.2 changes: (a) the refit runs on COMMON hours (1002 wind present) for both an
 kept only where the two anemometers agree within 30 deg; disagreeing hours excluded); the full-record KSAV fit is kept as 'ksav_full'.
 (b) SO2 is computed from the AQS table alone (windows 2024/ctrl25/post26/pre26 by calendar, pre26 = 27 May-14 Jul), so 2024 exists.
 (c) SO2 qualifier/method audit by site x year -> met/so2_qualifier_audit_v1.csv (the check on the 2026 flattening).
+v0.2.1: model core (fit_site / bearing / angdiff / SITES / P / HALF) embedded verbatim behind a try-import of hh_model, which on TL's
+machine lacked fit_site; the script prints which core ran. No analytic change.
 Inputs:  hh_hourly_v2.csv; met/aqs_hourly/h_61103_*.csv.gz, h_61104_*.csv.gz, h_42401_*.csv.gz, h_88101_*.csv.gz (hh_store long form);
          met/aqs_lookup_v1.csv.
 Outputs: met/wind_ksav_vs_1002_v1.csv, met/port_label_agreement_v1.csv, met/hh_model_localwind_v2.csv, met/so2_windows_v2.csv,
@@ -19,8 +21,36 @@ Caveats: AQS resultant wind is a vector mean over the hour; KSAV ASOS is a 2-min
          converted when the lookup says so. The 1002 anemometer height is not in the AQS record; no height correction.
 """
 import os, sys, numpy as np, pandas as pd
-import hh_model as M
-from hh_model import fit_site, bearing, angdiff, SITES, P, HALF
+# --- model core: imported from hh_model.py when it exposes fit_site; otherwise the verbatim copy below is used (TL's local
+# --- hh_model.py was found without fit_site on 2026-10-11; the repo copy has it; both must give identical numbers).
+import numpy as _np, pandas as _pd
+try:
+    from hh_model import fit_site, bearing, angdiff, SITES, P, HALF
+    CORE = "hh_model"
+except ImportError:
+    CORE = "embedded"
+    SITES = {"ogeecheeton": (32.058014, -81.12940), "hudson": (32.090885, -81.12134), "woodville": (32.088720, -81.14223), "tybee": (31.994675, -80.84849)}
+    P = (32.1300, -81.1450); HALF = 30.0
+    def bearing(a, b):
+        la1, lo1, la2, lo2 = map(_np.radians, (a[0], a[1], b[0], b[1]))
+        x = _np.sin(lo2 - lo1) * _np.cos(la2); y = _np.cos(la1) * _np.sin(la2) - _np.sin(la1) * _np.cos(la2) * _np.cos(lo2 - lo1)
+        return (_np.degrees(_np.arctan2(x, y)) + 360) % 360
+    def angdiff(a, b): return _np.abs((a - b + 180) % 360 - 180)
+    def fit_site(H, s, xname):
+        if xname == "none": xi = _pd.Series(0.0, index=H.index)
+        elif xname == "tybee": xi = H["a_tybee"]
+        else: xi = H[[f"a_{o}" for o in SITES if o != s]].mean(axis=1, skipna=True)
+        port = (~H.calm_b) & (angdiff(H.drct, bearing(SITES[s], P)) <= HALF)
+        ok = H[f"pm25_{s}"].notna() & xi.notna() & H.drct.notna() & H.ws_ms.notna(); d = H[ok]
+        X = _pd.DataFrame({"post": d.post, "portXpost": (port[ok] & (d.post == 1)).astype(float), "smoke": d.smoke_b}, index=d.index)
+        if xname != "none": X.insert(0, "xi", xi[ok])
+        X = _pd.concat([X, _pd.get_dummies(d.hod.astype(str) + "_" + d.mon.astype(str), dtype=float), _pd.get_dummies(d.met_cell, prefix="m", drop_first=True, dtype=float)], axis=1)
+        Xv, yv = X.values, d[f"pm25_{s}"].values; beta, *_ = _np.linalg.lstsq(Xv, yv, rcond=None); e = yv - Xv @ beta
+        k = list(X.columns).index("portXpost"); XtXi = _np.linalg.pinv(Xv.T @ Xv)
+        groups = _pd.Series(_np.arange(len(d))).groupby(_np.asarray(d.date)).apply(_np.array)
+        a = _np.array([XtXi[k] @ (Xv[ix].T @ e[ix]) for ix in groups.values]); G = len(groups); se = float(_np.sqrt(G / (G - 1) * _np.sum(a ** 2)))
+        return {"site": s, "xi": xname, "n": int(len(yv)), "days": G, "delta": beta[k], "se": se, "lo": beta[k] - 1.96 * se, "hi": beta[k] + 1.96 * se,
+                "phi": beta[list(X.columns).index("xi")] if xname != "none" else _np.nan, "R2": 1 - _np.var(e) / _np.var(yv), "port_post_h": int(X.portXpost.sum())}
 TZ = "America/New_York"; OPEN = pd.Timestamp("2026-07-15", tz=TZ); FAKE = pd.Timestamp("2025-11-01", tz=TZ)
 LA = (32.090779, -81.130222); SITES["la"] = LA
 KT = 0.514444
@@ -209,6 +239,7 @@ def so2(w):
     return pd.DataFrame(rows), pd.DataFrame(did)
 
 def main(path):
+    print("model core:", CORE)
     h = pd.read_csv(path); h["hour_utc"] = pd.to_datetime(h.hour_utc, utc=True)
     look = pd.read_csv("met/aqs_lookup_v1.csv", dtype=str) if os.path.exists("met/aqs_lookup_v1.csv") else None
     a = pd.concat([read_gz(f"met/aqs_hourly/h_{p}_*.csv.gz") for p in ["61103", "61104", "42401", "88101"]], ignore_index=True)
@@ -244,7 +275,7 @@ def selftest():
     L = labels(h, W); assert len(L) and L.kappa.max() > 0.5
     R = refit(h); assert R.delta.notna().sum() >= 20 and set(R.wind) == {"ksav_full", "ksav", "1002", "agree"}
     S, Dd = so2(w); assert len(S) and len(Dd)
-    print("selftest ok", len(Q), len(A), len(L), len(R), len(S), len(Dd))
+    print("selftest ok", CORE, len(Q), len(A), len(L), len(R), len(S), len(Dd))
 
 if __name__ == "__main__":
     selftest() if (len(sys.argv) > 1 and sys.argv[1] == "selftest") else main(sys.argv[1] if len(sys.argv) > 1 else "hh_hourly_v2.csv")
