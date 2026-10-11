@@ -58,7 +58,13 @@ def solar_elev(t_utc, lat, lon):
     return np.degrees(np.arcsin(np.sin(la) * np.sin(decl) + np.cos(la) * np.cos(decl) * np.cos(ha)))
 
 def turner_pg(ws_ms, elev, sky, ceil_ft):
-    """Turner (1964) stability class 1(A)..7(G). Cloud cover from METAR sky code (oktas proxy)."""
+    """Turner (1964) stability class 1(A)..7(G). Cloud cover from METAR sky code (oktas proxy).
+
+v3 (2026-10-11, chat v1.0.14): KSAV hourly index shifted by -1 h before every join. met/ksav_hourly.csv labels the END of the hour,
+PurpleAir/AQS/1-min label the START; v2 therefore paired PM hour t with the wind of hour t+1 (sector label, calm flag, met_cell, RH fill).
+Established in hh_wind_audit.py (met/wind_audit_lag_v1.csv), not assumed. Column met_label_shift_h records the shift in the output.
+Expected effect: modest (hourly autocorrelation) but systematic; diff every met/ table against its v2 after re-running the chain.
+"""
     okt = sky.map({"CLR": 0, "SKC": 0, "FEW": 2, "SCT": 4, "BKN": 6, "OVC": 8, "VV ": 8}).astype(float).fillna(4)
     knots = ws_ms / 0.514444
     night = elev <= 0
@@ -161,6 +167,14 @@ def main():
     met["solar_elev"] = elev
     met["pg_class"] = turner_pg(met.ws_ms.fillna(0).values, elev, met.skyc1.astype(str).str[:3],
                                 met.skyl1.fillna(99999).values)
+    # v3 (2026-10-11, hh_wind_audit.py / met/wind_audit_lag_v1.csv): met/ksav_hourly.csv labels the END of the averaging hour
+    # (the HH:53 observation rounded up): ISD hour t matches AQS hour t-1 and the IEM one-minute hour mean at t-1. PurpleAir below
+    # is floored to the START of the hour. Solar elevation and the Turner class were computed above at the observation time; the
+    # index is shifted here so that every downstream join (PurpleAir, AQS, the 1-min file) pairs PM hour t with the wind of hour t.
+    MET_LABEL_SHIFT_H = -1
+    met.index = met.index + pd.Timedelta(hours=MET_LABEL_SHIFT_H)
+    met["met_label_shift_h"] = MET_LABEL_SHIFT_H
+    print(f"KSAV hourly index shifted by {MET_LABEL_SHIFT_H} h (end-of-hour label -> start-of-hour, matching PurpleAir/AQS)")
 
     # --- PurpleAir QC, RH fill, EPA correction
     rows = []
