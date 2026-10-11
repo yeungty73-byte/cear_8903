@@ -1,4 +1,4 @@
-"""hh_figures_v2.py v0.1.1 -- CEAR CS 8903, 2026-10-11 (chat v1.0.15). Three figures from met/ tables, palette of the TeX (v7.12-24 Denim).
+"""hh_figures_v2.py v0.1.2 -- CEAR CS 8903, 2026-10-11 (chat v1.0.15). Three figures from met/ tables, palette of the TeX (v7.12-24 Denim).
 fig_placebo_grid : delta_s by fictitious opening date, gamma = cm and ym, per receptor; the true date 2026-07-15 as a filled marker.
                    Inputs met/hh_placebo_grid_v1.csv, met/hh_model_ym_v1.csv (xi = tybee rows).
 fig_port_trend   : (a) L&A monthly port-sector excess 2017-11..2026-08 with the 12-month centred mean and the Dec-Feb months marked;
@@ -7,7 +7,8 @@ fig_port_trend   : (a) L&A monthly port-sector excess 2017-11..2026-08 with the 
                    Inputs met/port_sector_trend_monthly_v1.csv (site == L&A), met/so2_monthly_v1.csv.
 fig_source_split : (a) monthly GCT- and OT-sector excess per receptor from met/hh_source_sector_monthly_v1.csv; (b) the 'lay' placebo grid for
                    both sectors from met/hh_source_split_grid_v1.csv with the true 2025-09-11 estimate from met/hh_source_split_v1.csv.
-v0.1.1: fig_port_trend titles shortened to one line, legends boxed, SO2 axis labels shortened, wider panel gap (TL's v0.1 render overlapped).
+v0.1.1: fig_port_trend titles shortened, legends boxed, wider panel gap. v0.1.2: every panel title and the placebo-grid suptitle in notation
+(a_wedge - a_rest; d(tau'), tau' < 2026-07-15; q_0.99; Pr(SO2 >= MDL)); the word 'fictitious' no longer appears in a figure.
 Each figure is written as PDF and PNG (180 dpi) in the working directory, which is where hh_preliminary_analysis.tex's \figfile looks.
 Usage: python hh_figures_v2.py [placebo|trend|split|all]   |   python hh_figures_v2.py selftest   (renders all three from synthetic tables in a temp dir)
 Reading rule for the captions (written in the TeX, not here): a grid that excludes zero at many fictitious dates is evidence against the design;
@@ -33,14 +34,14 @@ def fig_placebo_grid(met="met", outdir="."):
             d = g[(g.site == s) & (g.gamma == gm)].sort_values("tau")
             if not len(d): continue
             ax.fill_between(d.tau, d.lo, d.hi, color=SITE_COL[s], alpha=0.10 if gm == "cm" else 0.18, linewidth=0)
-            ax.plot(d.tau, d.delta, ls, color=SITE_COL[s], marker=mk, ms=2.5, lw=1, label=f"$\\gamma^{{\\mathrm{{{gm}}}}}$ fictitious $\\tau'$")
+            ax.plot(d.tau, d.delta, ls, color=SITE_COL[s], marker=mk, ms=2.5, lw=1, label=f"$\\gamma^{{\\mathrm{{{gm}}}}}$, $\\tau^{{\\prime}}$ grid")
             t = tr[(tr.site == s) & (tr.gamma == gm)]
             if len(t): ax.errorbar(pd.Timestamp("2026-07-15"), t.delta.iloc[0], yerr=1.96 * t.se.iloc[0], fmt=mk, color=INK, mfc=SITE_COL[s] if gm == "cm" else "white", ms=4.5, capsize=2, lw=1, zorder=5)
         ax.axhline(0, color=INK, lw=0.5); ax.axvline(pd.Timestamp("2026-07-15"), color=RUST, lw=0.6, ls=":"); ax.set_title(SITE_LAB[s])
         ax.tick_params(axis="x", rotation=90, labelsize=6); ax.set_xticks(pd.date_range("2024-09-01", "2026-07-01", freq="6MS"))
         ax.set_xticklabels([t.strftime("%Y-%m") for t in pd.date_range("2024-09-01", "2026-07-01", freq="6MS")])
     np.atleast_1d(axes)[0].set_ylabel("$\\hat\\delta_s(\\tau')$, $\\mu$g m$^{-3}$"); np.atleast_1d(axes)[0].legend(loc="lower left")
-    fig.suptitle("Port$\\times$post interaction at every first-of-month fictitious opening (pre-opening data); filled markers = true $\\tau$ = 2026-07-15", fontsize=8, color=NAVY, y=1.04)
+    fig.suptitle("$\\hat\\delta_s(\\tau^{\\prime})$ for first-of-month $\\tau^{\\prime}$ on $t<\\tau$; markers at right: $\\tau$ = 2026-07-15", fontsize=8, color=NAVY, y=1.04)
     save(fig, "fig_placebo_grid", outdir)
 def fig_port_trend(met="met", outdir="."):
     p = pd.read_csv(f"{met}/port_sector_trend_monthly_v1.csv"); p = p[p.site.str.replace("\\\\", "", regex=False).str.contains("L&A|LA|L\\&A", regex=True)].copy()
@@ -50,14 +51,14 @@ def fig_port_trend(met="met", outdir="."):
     cool = p.m.dt.month.isin([12, 1, 2])
     a.bar(p.m[~cool], p.excess[~cool], width=20, color=NAVY, alpha=0.55, label="monthly excess"); a.bar(p.m[cool], p.excess[cool], width=20, color=TEAL, alpha=0.8, label="Dec--Feb")
     a.plot(p.m, p.excess_12m, color=RUST, lw=1.4, label="12-month centred mean"); a.axvline(pd.Timestamp("2025-09-11"), color=ORCHID, lw=0.7, ls="--"); a.axvline(pd.Timestamp("2026-07-15"), color=RUST, lw=0.7, ls=":")
-    a.set_title("(a) L&A port-sector excess"); a.set_ylabel("$\\mu$g m$^{-3}$"); a.legend(loc="upper left", fontsize=6, frameon=True, framealpha=0.85, edgecolor="none")
+    a.set_title("(a) L\\&A: $\\bar y_{\\mathrm{port}}-\\bar y_{\\mathrm{other}}$ by month"); a.set_ylabel("$\\mu$g m$^{-3}$"); a.legend(loc="upper left", fontsize=6, frameon=True, framealpha=0.85, edgecolor="none")
     b = axes[1]; p["yr"] = p.m.dt.year; p["mon"] = p.m.dt.month
     for yr, d in p.groupby("yr"):
         d = d.sort_values("mon"); b.plot(d.mon, d.excess, color="#B8BCC8" if yr < 2026 else RUST, lw=0.8 if yr < 2026 else 1.8, marker="o" if yr == 2026 else None, ms=3, zorder=3 if yr == 2026 else 1, label="2026" if yr == 2026 else ("2017--2025" if yr == 2017 else None))
-    b.axhline(0, color=INK, lw=0.5); b.set_xticks(range(1, 13)); b.set_xticklabels(list("JFMAMJJASOND"), fontsize=6); b.set_title("(b) folded on calendar month"); b.legend(loc="lower left", fontsize=6, frameon=True, framealpha=0.85, edgecolor="none")
-    c = axes[2]; c.plot(so2.m, so2.p99, color=RUST, lw=1.2, label="p99, ppb"); c.set_ylabel("p99, ppb", color=RUST, labelpad=1); c2 = c.twinx()
-    c2.plot(so2.m, so2.share_ge_mdl, color=NAVY, lw=1.0, ls="--", label="share of hours $\\geq$ MDL"); c2.set_ylabel("share $\\geq$ MDL", color=NAVY, labelpad=2); c2.set_ylim(0, 1)
-    c.axvline(pd.Timestamp("2025-09-11"), color=ORCHID, lw=0.7, ls="--"); c.axvline(pd.Timestamp("2026-07-15"), color=RUST, lw=0.7, ls=":"); c.set_title("(c) SO$_2$ at AQS 1002")
+    b.axhline(0, color=INK, lw=0.5); b.set_xticks(range(1, 13)); b.set_xticklabels(list("JFMAMJJASOND"), fontsize=6); b.set_title("(b) by calendar month"); b.legend(loc="lower left", fontsize=6, frameon=True, framealpha=0.85, edgecolor="none")
+    c = axes[2]; c.plot(so2.m, so2.p99, color=RUST, lw=1.2, label="p99, ppb"); c.set_ylabel("$q_{0.99}$, ppb", color=RUST, labelpad=1); c2 = c.twinx()
+    c2.plot(so2.m, so2.share_ge_mdl, color=NAVY, lw=1.0, ls="--", label="share of hours $\\geq$ MDL"); c2.set_ylabel("$\\Pr(\\mathrm{SO}_2\\geq\\mathrm{MDL})$", color=NAVY, labelpad=2); c2.set_ylim(0, 1)
+    c.axvline(pd.Timestamp("2025-09-11"), color=ORCHID, lw=0.7, ls="--"); c.axvline(pd.Timestamp("2026-07-15"), color=RUST, lw=0.7, ls=":"); c.set_title("(c) SO$_2$, AQS 1002")
     for ax in (a, c): ax.tick_params(axis="x", rotation=90, labelsize=6)
     save(fig, "fig_port_trend", outdir)
 def fig_source_split(met="met", outdir="."):
@@ -69,7 +70,7 @@ def fig_source_split(met="met", outdir="."):
     for j, s in enumerate(sites):
         d = pan[pan.site == s].sort_values("m"); a = axes[0, j]
         a.axhline(0, color=INK, lw=0.5); a.plot(d.m, d.gct_excess, color=NAVY, lw=1.1, marker="o", ms=2, label="Garden City wedge"); a.plot(d.m, d.ot_excess, color=ORCHID, lw=1.1, marker="s", ms=2, label="Ocean Terminal wedge")
-        a.axvline(pd.Timestamp("2025-09-11"), color=ORCHID, lw=0.7, ls="--"); a.axvline(pd.Timestamp("2026-07-15"), color=RUST, lw=0.7, ls=":"); a.set_title(f"{SITE_LAB[s]}: monthly sector excess")
+        a.axvline(pd.Timestamp("2025-09-11"), color=ORCHID, lw=0.7, ls="--"); a.axvline(pd.Timestamp("2026-07-15"), color=RUST, lw=0.7, ls=":"); a.set_title(f"{SITE_LAB[s]}: $\\bar a_{{\\mathrm{{wedge}}}}-\\bar a_{{\\mathrm{{rest}}}}$")
         g = grid[grid.site == s].sort_values("t"); b = axes[1, j]; b.axhline(0, color=INK, lw=0.5)
         for col, c, lab in (("gctXpost1", NAVY, "GCT$\\times$post($\\tau'$)"), ("otXpost1", ORCHID, "OT$\\times$post($\\tau'$)")):
             b.fill_between(g.t, g[col + "_lo"], g[col + "_hi"], color=c, alpha=0.12, lw=0); b.plot(g.t, g[col], color=c, lw=1, marker="o", ms=2, label=lab)
@@ -77,7 +78,7 @@ def fig_source_split(met="met", outdir="."):
         if len(t):
             for col, c in (("gctXpost1", NAVY), ("otXpost1", ORCHID)):
                 b.errorbar(pd.Timestamp("2025-09-11"), t[col].iloc[0], yerr=1.96 * t[col + "_se"].iloc[0], fmt="D", color=INK, mfc=c, ms=4.5, capsize=2, lw=1, zorder=5)
-        b.axvline(pd.Timestamp("2025-09-11"), color=ORCHID, lw=0.7, ls="--"); b.set_title("fictitious lay-berth dates (pre-connector data)")
+        b.axvline(pd.Timestamp("2025-09-11"), color=ORCHID, lw=0.7, ls="--"); b.set_title("$\\hat d(\\tau^{\\prime})$, $\\tau^{\\prime}<$ 2026-07-15")
         for ax in (a, b): ax.tick_params(axis="x", rotation=90, labelsize=6)
     axes[0, 0].set_ylabel("anomaly, $\\mu$g m$^{-3}$"); axes[1, 0].set_ylabel("$\\hat d(\\tau')$, $\\mu$g m$^{-3}$"); axes[0, 0].legend(loc="lower left"); axes[1, 0].legend(loc="lower left")
     fig.tight_layout(); save(fig, "fig_source_split", outdir)
