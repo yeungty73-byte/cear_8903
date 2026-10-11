@@ -20,6 +20,12 @@ def env(name):
 # Per PurpleAir docs: points-based (1M free); cost = endpoint base (<=5) + fields x rows; history limit per request
 # for 1-hour averages = 180 days; >= 1 s between calls avoids rate limiting; query A/B channels separately (1 pt each)
 # rather than averaged fields (2 pts). Fields chosen for the EPA US-wide correction (cf_1 A/B + RH).
+# v0.2 (2026-10-11, chat v1.0.16): gap accounting. v0.1 broke out of the chunk loop on the first HTTP error and wrote
+# whatever it had under the full-span filename, which a later run then reported as "on disk" -- a silent gap that looked
+# like a complete pull. v0.2 (a) retries a failed chunk once after 10 s, then records it and continues to the next chunk;
+# (b) writes the file as pa_<idx>_<start>_<end>_PARTIAL.csv when any chunk failed, so the join (which globs pa_[0-9]*) still
+# reads it but the name says what it is; (c) writes purpleair/pull_coverage.csv with expected hours, returned rows, and the
+# list of empty 180-day chunks per sensor, so a dark period (Victory 2022-08..2025-08) is distinguishable from a failed request.
 D = r"C:\Users\TimothyLeung" + "\\"
 OUT = D + "purpleair"
 API = "https://api.purpleair.com/v1"
@@ -72,7 +78,7 @@ def main():
         print("dry run - add --go to download (optionally --ids 123,456 to restrict)")
         return
     ids = [int(x) for x in arg("--ids", "").split(",") if x] or list(live.sensor_index)
-    spent = 0
+    spent, coverage = 0, []
     for idx in ids:
         row = live[live.sensor_index == idx]
         est = float(row.est_points.iloc[0]) if len(row) else 0
@@ -83,25 +89,46 @@ def main():
         if os.path.exists(f):
             print(f" {idx}: on disk")
             continue
-        parts, t0 = [], start
+        parts, failed, empty, t0 = [], [], [], start
         while t0 < end:
             t1 = min(t0 + pd.Timedelta(days=CHUNK_DAYS), end)
-            try:
-                j = get(f"sensors/{idx}/history", key, start_timestamp=int(t0.timestamp()),
-                        end_timestamp=int(t1.timestamp()), average=AVG, fields=",".join(FIELDS))
-            except RuntimeError as e:
-                print(f" {idx} {t0.date()}: {e}")
-                break
-            if j.get("data"):
+            j = None
+            for attempt in (1, 2):
+                try:
+                    j = get(f"sensors/{idx}/history", key, start_timestamp=int(t0.timestamp()),
+                            end_timestamp=int(t1.timestamp()), average=AVG, fields=",".join(FIELDS))
+                    break
+                except RuntimeError as e:
+                    print(f" {idx} {t0.date()}..{t1.date()} attempt {attempt}: {e}")
+                    time.sleep(10)
+            if j is None:
+                failed.append(f"{t0.date()}..{t1.date()}")
+            elif j.get("data"):
                 parts.append(pd.DataFrame(j["data"], columns=j["fields"]))
+            else:
+                empty.append(f"{t0.date()}..{t1.date()}")
             t0 = t1
+        if failed:
+            f = f.replace(".csv", "_PARTIAL.csv")
         if parts:
             d = pd.concat(parts, ignore_index=True).drop_duplicates("time_stamp").sort_values("time_stamp")
             d["time_utc"] = pd.to_datetime(d.time_stamp, unit="s", utc=True)
             d["sensor_index"] = idx
             d.to_csv(f, index=False)
             spent += len(d) * len(FIELDS)
-            print(f" {idx}: {len(d)} hourly rows | ~{len(d) * len(FIELDS):,} points")
+            print(f" {idx}: {len(d)} hourly rows | ~{len(d) * len(FIELDS):,} points"
+                  + (f" | FAILED chunks {failed}" if failed else "") + (f" | empty chunks {empty}" if empty else ""))
+        expected = float(row.hours.iloc[0]) if len(row) else float("nan")
+        coverage.append({"sensor_index": idx, "start": start.date(), "end": end.date(), "expected_hours": round(expected),
+                         "returned_rows": len(d) if parts else 0,
+                         "share": round(len(d) / expected, 3) if parts and expected else 0.0,
+                         "failed_chunks": ";".join(failed), "empty_chunks": ";".join(empty), "file": os.path.basename(f)})
+    cov = pd.DataFrame(coverage)
+    cf = os.path.join(OUT, "pull_coverage.csv")
+    if os.path.exists(cf):
+        cov = pd.concat([pd.read_csv(cf), cov], ignore_index=True)
+    cov.to_csv(cf, index=False)
+    print(cov.to_string(index=False))
     print(f"\napprox points spent: {spent:,}")
 
 
