@@ -1,53 +1,58 @@
 # CHECKPOINT.md -- CEAR chat scaffold (write-before-wipe)
-Updated 2026-10-11 03:2x CDT (04:2x ET), chat v1.0.14, v11. Read this first in a new chat; it is the state, not the history.
+Updated 2026-10-11 08:0x CDT (09:0x ET), chat v1.0.14, v12. Read this first in a new chat; it is the state, not the history.
 
-## State of main: eec88df
-hh_preliminary_analysis.tex on main is v7.74 (284,719 bytes). TL saved the assistant's whole-file attachment over the repo copy before running
-build_v774.py, so the build's first anchor (the v7.73 tab:model row) was already gone and the assertion fired; that is the expected outcome,
-not a fault. build_v774.py + build_v774_edits.json remain the reproducible derivation v7.73 -> v7.74 and run cleanly against
-hh_preliminary_analysis_v773_backup.tex. Still owed: two pdflatex passes on v7.74 and the log check (Overfull / Float too large / Missing /
-undefined); commit the PDF. hh_grab_met_inputs.py v0.5 ran: met/ksav_1min_hourly_v1.csv now has *_ms columns and speed_unit = knots,
-met/kchs_soundings_v1.csv rebuilt from both IGRA zips (1,005 soundings). hh_figures_v2.py is still not in the repo (root has hh_figures.py
-only), so fig_femrecon cannot be regenerated on the aligned basis yet; its caption says so.
+## Finding of record (v12): the two-year pre-period does not date the port-sector difference to the opening
+Data: PurpleAir 2024-06-01..2025-06-01 pulled (og 8,597 h, wv 7,949, ty 8,720, hh 5,024; 181,740 points); join v3 re-run -> hh_hourly_v2.csv
+20,472 rows, pre-opening span 2024-06-01..2026-07-15; hh_model_ym.py v0.1 on og, wv, hh and the T640 (f1fa82a; met/hh_model_ym_v1.csv,
+met/hh_placebo_grid_v1.csv, met/hh_placebo_grid_summary_v1.csv). Wind = KSAV aligned (-1 h). xi = Tybee unless stated.
 
-## v7.74 content (on the aligned join; see v10 for the numbers)
-tab:model og -1.30 / -0.72 / -0.52 (none / ty / loo), wv -0.93 / -0.43 / -0.18, hh -0.95 / -0.65 / -0.40, FEM -2.37 / -1.58; wv and hh
-intervals include zero under every xi. Placebo panel: fictitious 2025-11-01 gives T640 -0.69 +- 0.47, og -0.55 +- 0.32 (cover zero);
-fictitious 2025-07-15 gives T640 +1.56 +- 0.54, wv +0.60 +- 0.23 (exclude zero, positive). New remark 'Two anemometers, one hour label'.
-SO2 detection-limit sentence in the AQS inventory panel. All new text written as complete sentences.
+True tau, delta_s +- se (CR1):
+  og   calendar-month gamma -0.66 +- 0.27 [-1.19, -0.14]   year-month gamma -0.36 +- 0.27 [-0.88, +0.16]   (13-month design read -0.72)
+  wv   -0.27 +- 0.26                                      -0.07 +- 0.27
+  hh   -0.66 +- 0.43                                      -0.61 +- 0.43   (356 days; unidentified)
+  T640 -1.92 +- 0.58 [-3.05, -0.78]                       -1.52 +- 0.54 [-2.58, -0.45]   (69 port x post h)
+Placebo grid (21 fictitious first-of-month dates 2024-08..2026-04, pre-opening data only):
+  og   cm: rank 2/22, p 0.048, no fictitious date excludes zero.  ym: rank 6/22, p 0.24; fictitious dates 2025-09..2026-02 return -0.21 to -0.54,
+       i.e. a fake opening anywhere in autumn-winter 2025 reproduces the true-tau value. The sensor interaction is NOT dated to tau.
+  wv   grid mean +0.32 / +0.27, 24-29% of fictitious dates exclude zero on the POSITIVE side; true date ranks 16-19/22. Null, with the opposite trend.
+  hh   13 usable dates, rank 3-4, p 0.15-0.23. Unidentified.
+  T640 rank 1/22 under both gammas, p 0.000 -- but the grid is negative throughout (mean -0.58 cm / -0.41 ym, sd 0.34; 29% / 14% of fictitious
+       dates exclude zero negatively; most negative 2024-11-01 at -1.34 / -0.95). The regulatory instrument shows a port-sector decline that was
+       already under way in late 2024 and is largest at tau. Rank 1 on a trending grid is not a dated effect; it is the end of a trend.
+Reading. Under the specification that frees year-level shifts, the sensor-side delta_og halves and its interval covers zero; the T640's
+decrement survives but sits on a two-year downward trend in port-sector PM. Set beside met/so2_mdl_v1.csv (hours >= MDL at 1002: 24% in 2024,
+15% in 2025, 2% in 2026) the candidate explanation is a secular decline in port-side emissions -- vessels, handling equipment, fuel -- that
+the connector did not cause and that the design cannot separate from it. S4 stays withdrawn; S3 stays open; the sensor delta in tab:model is
+now understood as a thirteen-month artefact. This is the central result of the night and it is the one the main analysis section is built on.
 
-## Prose rule (agreed 03:13 CDT, binding on every future edit)
-Fragments are out: no noun stacks, no 'two noun, one noun' lists, no arrow-chains standing in for a sentence. Complete sentences are the
-unit, and a sentence's verb, adjective or adverb may be mathematical or logical notation -- '$\delta_{og} < 0$ under every $\xi$', '$A \wedge B
-\Rightarrow C$', '$\therefore$' -- so long as the sentence still has a subject and a predicate and makes one claim. Table cells and % comments
-may be compressed; captions, remarks, panels and body text may not. Audit each new paragraph for: a subject that acts, one claim per
-sentence, movement from premise to reading, and no filler words (carry, close, owe, witness, pillar, robust-as-ornament).
-The pre-v7.74 text has the same faults in places (Section 0 purpose lines, S7.5 bridge line); a whole-document prose pass is a separate,
-deliberate commit, not something folded into a numbers commit.
+## What this means for the paper (PAPER_PLAN_v2 S10, 'what the evidence lets us say' -> main analysis)
+The thread that now runs through the screenings: (1) the weather of post26 is ordinary and the sector mix cannot move a receptor by more than
+0.1 (met-equivalence); (2) the window mean did not change on sensors or FEM (FEM reconcile); (3) the sector-conditional difference is real on
+every instrument but is a 2026-vs-2025 difference (placebo tau) and, with two years of pre-period, a trend rather than a step (this entry);
+(4) the port-side marker SO2 collapsed over the same two years; (5) the FRM record never showed the gate-side site as the hotter one. The
+freight side (TADA class counts, carrier cycle, MDM null on the Louisville arc) and the EJ layer (ACS block groups; L&A and Hudson Hill share a
+79% NH-Black block group; the west-side FRM network went from three sites to one) are the other two legs of the thesis and are unchanged.
+TeX v7.75: tab:model gains a two-year column (cm, ym) and the placebo-grid summary becomes a table; S9 placebo panel re-stated on the grid;
+S10 gets the trend reading; fig_placebo_grid (new, from met/hh_placebo_grid_v1.csv) and fig_femrecon regenerated once hh_figures_v2.py is in
+the repo. Every number above has a met/ row. New text in complete sentences.
 
-## On the external audit TL forwarded (Gemini, 03:01 CDT)
-Valid: the fragment diagnoses in Section 0; the tcolorbox frame colour is bbcrimson on the reader guide (a palette choice shared with the
-title box, TL's call). Refused: its rewrites inflate register ('ironclad', 'unassailable', 'extreme operational envelope') and one changes
-meaning (S7.5 Louisville 2-9%); its 'presentation matrix' quotes numbers that exist in no table (a delta_og interval [-1.3, -0.6], 'Prob >=
-0.98', 'e = 0.41 [0.34, 0.49]', a 'Fonseca-Ferreira-Migon prior'); its closing questions refer to work never built ('dline tracking prefix
-fix', an MCMC pass). Nothing from that matrix enters the TeX.
+## Next item: the port-source trend panel (free data, in hand)
+hh_frm_control_2017_19.py v0.3: monthly (not summer-only) port-day-minus-other-day excess at L&A from the T640 24-h record 2017-11..2026 and
+at Mercer 2008..2019, KSAV daily port share, with a 12-month centred smoother and the SO2 share >= MDL by month from the raw 42401 files
+(2024-2026) on the same axis -> met/port_sector_trend_monthly_v1.csv. Question: is the 2024-2026 decline at the regulatory site a continuation
+of a longer decline, and does any residual step remain at 2026-07? Then GPA By-the-Numbers monthly TEU and vessel calls (public PDF) as the
+dose series for the port side. Google stays shut until this is read.
 
-## Next item (ranked 1 since v6): the two-year pre-period
-purpleair_pull.py reaches back: --start 2024-06-01 --end 2025-06-01, dry run first (prints estimated points per sensor), then --go --ids
-55353,176259,203179,177899 (og, wv, ty, hh; SENSORS in hh_hourly_join.py). hh_hourly_join.py v3 globs every purpleair/pa_[0-9]*.csv and
-de-duplicates by (site, hour), so the new files join without a code change. Then: join -> hh_model v3 (new script: year-month gamma option,
-placebo grid over every month 2024-07..2026-04, same fit_site core) -> read. The question it answers: does the port-sector x post
-interaction survive when the calendar-month effects are freed from the single summer-against-summer contrast.
-
-## After that, in order
-2. 1002-wind refit once 61103/61104 cover the post window (AQS re-pull in November). 3. hh_figures_v2.py into the repo; regenerate
-fig_femrecon on the aligned basis. 4. Whole-document prose pass (Section 0 and S7.5 first). 5. GPA gate counts / NPMRDS when they arrive.
-6. ACS areal join once Kait's street list fixes the four perimeters.
+## Still owed / housekeeping
+- The v7.74 PDF: 'Output written' line and dir of hh_preliminary_analysis.pdf not yet seen (the 03:14 commit found the PDF unchanged).
+- hh_figures_v2.py still not in the repo. AQS re-pull for 1002 wind after the lag clears (November). hh_hourly_v2_13month.csv kept in TL's
+  home as the pre-extension file. Pricing-for-My-Billing-Account.csv attached by TL: Geocoding and Air Quality 10,000 free events/SKU/month,
+  Routes Pro 5,000; usage so far 104 + 27 events.
 
 ## Rules
 Nothing survives a wipe unless pushed or attached. Scripts and tables in the same commit. No TeX number without a met/ row. One basis per
 contrast; name the estimand; every interaction gets a placebo date before it is read as an effect. Pull before commit. Author-facing notes are
-% comments. Wind source is part of the estimand: say which anemometer labelled the hour. An unidentified estimate is reported as unidentified,
-never as a null. A regulatory series that changes character across a year boundary is a data-quality question first. Before joining two
-hourly sources, state each one's label convention in the script header. A placebo grid is read in both directions. New text is written in
-complete sentences; notation may serve as predicate, fragments may not.
+% comments. Wind source is part of the estimand. An unidentified estimate is reported as unidentified, never as a null. A regulatory series
+that changes character across a year boundary is a data-quality question first. State each hourly source's label convention before joining.
+A placebo grid is read in both directions, and a rank-1 true date on a trending grid is read as the end of a trend, not as a step. New text
+is written in complete sentences; notation may serve as predicate, fragments may not.
