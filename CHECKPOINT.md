@@ -1,58 +1,54 @@
 # CHECKPOINT.md -- CEAR chat scaffold (write-before-wipe)
-Updated 2026-10-11 08:0x CDT (09:0x ET), chat v1.0.14, v12. Read this first in a new chat; it is the state, not the history.
+Updated 2026-10-11 08:1x CDT (09:1x ET), chat v1.0.14, v13. Read this first in a new chat; it is the state, not the history.
 
-## Finding of record (v12): the two-year pre-period does not date the port-sector difference to the opening
-Data: PurpleAir 2024-06-01..2025-06-01 pulled (og 8,597 h, wv 7,949, ty 8,720, hh 5,024; 181,740 points); join v3 re-run -> hh_hourly_v2.csv
-20,472 rows, pre-opening span 2024-06-01..2026-07-15; hh_model_ym.py v0.1 on og, wv, hh and the T640 (f1fa82a; met/hh_model_ym_v1.csv,
-met/hh_placebo_grid_v1.csv, met/hh_placebo_grid_summary_v1.csv). Wind = KSAV aligned (-1 h). xi = Tybee unless stated.
+## Correction to v12, and the finding of record (v13)
+v12 read the T640's negative placebo grid as a secular decline in port-side emissions. The trend panel (hh_port_trend.py, 59a4593;
+met/port_sector_trend_monthly_v1.csv, met/port_trend_step_v1.csv, met/so2_monthly_v1.csv) does not support that reading and it is withdrawn.
+- No long-run trend. On the L&A daily record 2017-11..2026-08 (2,989 days) the port-share slope has a time trend of +0.07 +- 0.15 per year.
+  The 12-month centred port-sector excess oscillates around zero: 2018 -0.29, 2019 +0.16, 2020 -1.05, 2021 -0.68, 2022 -0.49, 2023 +0.34,
+  2024 -0.32, 2025 -0.02, 2026 -1.07 (7 months). 2026 is at the low end of the range and 2020 was as low.
+- A change in autumn 2025, seen on three independent instruments. (i) PurpleAir og: the year-month placebo grid (met/hh_placebo_grid_v1.csv)
+  is near zero for fictitious dates up to 2025-08 and -0.21 to -0.54 for 2025-09 .. 2026-02. (ii) SO2 at 1002: monthly p99 is 14-21 ppb in
+  Aug-Sep 2025 and <= 3 ppb in every month from Oct 2025 to Aug 2026; the share of hours >= MDL falls from 0.16-0.19 (Aug-Sep 2025) to <= 0.04.
+  (iii) T640 monthly port-sector excess: -2.48 (Jan 2026), -2.02 (Feb), -4.32 (Apr), -3.53 (Jul), against +0.56 to +0.92 in Oct-Dec 2025
+  (the Oct-Dec 2025 months have 11-12 port days each; the 2026 months have 3-9). The port-sector air at the west-side sites changed
+  between September and December 2025, nine to ten months before the connector opened.
+- The step at tau is unidentified. share x post at L&A is -9.9 +- 5.0 (HC1) with the trend term and -9.6 without it; the post-opening daily
+  record holds 48 days and four port days, and the month-block bootstrap returns zero in draws that omit those months (its upper bound of
+  0.000 is that artefact, not evidence). The number is reported as unidentified.
+- SO2 caveat. Sep 2024 - Feb 2025 shows a high share of hours >= MDL (up to 0.89 in Jan 2025) with a mean just above 2 ppb: a baseline
+  excursion of the analyser, not plumes. The informative SO2 statistic is p99 (plume tail), and it is the p99 that collapses after Sep 2025.
 
-True tau, delta_s +- se (CR1):
-  og   calendar-month gamma -0.66 +- 0.27 [-1.19, -0.14]   year-month gamma -0.36 +- 0.27 [-0.88, +0.16]   (13-month design read -0.72)
-  wv   -0.27 +- 0.26                                      -0.07 +- 0.27
-  hh   -0.66 +- 0.43                                      -0.61 +- 0.43   (356 days; unidentified)
-  T640 -1.92 +- 0.58 [-3.05, -0.78]                       -1.52 +- 0.54 [-2.58, -0.45]   (69 port x post h)
-Placebo grid (21 fictitious first-of-month dates 2024-08..2026-04, pre-opening data only):
-  og   cm: rank 2/22, p 0.048, no fictitious date excludes zero.  ym: rank 6/22, p 0.24; fictitious dates 2025-09..2026-02 return -0.21 to -0.54,
-       i.e. a fake opening anywhere in autumn-winter 2025 reproduces the true-tau value. The sensor interaction is NOT dated to tau.
-  wv   grid mean +0.32 / +0.27, 24-29% of fictitious dates exclude zero on the POSITIVE side; true date ranks 16-19/22. Null, with the opposite trend.
-  hh   13 usable dates, rank 3-4, p 0.15-0.23. Unidentified.
-  T640 rank 1/22 under both gammas, p 0.000 -- but the grid is negative throughout (mean -0.58 cm / -0.41 ym, sd 0.34; 29% / 14% of fictitious
-       dates exclude zero negatively; most negative 2024-11-01 at -1.34 / -0.95). The regulatory instrument shows a port-sector decline that was
-       already under way in late 2024 and is largest at tau. Rank 1 on a trending grid is not a dated effect; it is the end of a trend.
-Reading. Under the specification that frees year-level shifts, the sensor-side delta_og halves and its interval covers zero; the T640's
-decrement survives but sits on a two-year downward trend in port-sector PM. Set beside met/so2_mdl_v1.csv (hours >= MDL at 1002: 24% in 2024,
-15% in 2025, 2% in 2026) the candidate explanation is a secular decline in port-side emissions -- vessels, handling equipment, fuel -- that
-the connector did not cause and that the design cannot separate from it. S4 stays withdrawn; S3 stays open; the sensor delta in tab:model is
-now understood as a thirteen-month artefact. This is the central result of the night and it is the one the main analysis section is built on.
+## Hypothesis of record (to be tested, not asserted)
+Georgia Ports began 'fast-track routing' with a lay berth at Ocean Terminal on 11 September 2025 (first vessel 19:00 that day): ships that
+formerly waited at an offshore anchorage 33 miles out now pre-stage at Ocean Terminal, two miles downriver of Garden City, and Ocean
+Terminal is taking over the smaller vessel calls as its 2,650-ft wharf completes (AJC 2026-09-29). Hotelling and manoeuvring emissions
+that used to arrive on the GCT bearing (330-000 from the receptors) would partly relocate to the Ocean Terminal bearing (east of the cluster).
+This is a logistics change that moved the exposure geography -- the freight / dispersion / EJ link the project exists to study -- and its date
+matches the three-instrument change above. It is a hypothesis; the test is the next script.
 
-## What this means for the paper (PAPER_PLAN_v2 S10, 'what the evidence lets us say' -> main analysis)
-The thread that now runs through the screenings: (1) the weather of post26 is ordinary and the sector mix cannot move a receptor by more than
-0.1 (met-equivalence); (2) the window mean did not change on sensors or FEM (FEM reconcile); (3) the sector-conditional difference is real on
-every instrument but is a 2026-vs-2025 difference (placebo tau) and, with two years of pre-period, a trend rather than a step (this entry);
-(4) the port-side marker SO2 collapsed over the same two years; (5) the FRM record never showed the gate-side site as the hotter one. The
-freight side (TADA class counts, carrier cycle, MDM null on the Louisville arc) and the EJ layer (ACS block groups; L&A and Hudson Hill share a
-79% NH-Black block group; the west-side FRM network went from three sites to one) are the other two legs of the thesis and are unchanged.
-TeX v7.75: tab:model gains a two-year column (cm, ym) and the placebo-grid summary becomes a table; S9 placebo panel re-stated on the grid;
-S10 gets the trend reading; fig_placebo_grid (new, from met/hh_placebo_grid_v1.csv) and fig_femrecon regenerated once hh_figures_v2.py is in
-the repo. Every number above has a met/ row. New text in complete sentences.
+## Next script: hh_source_split.py
+Same fit_site core, two source points (Garden City Terminal; Ocean Terminal, coordinates to be fixed from the GPA facility map and stated),
+two candidate dates (2025-09-11 lay berth; 2026-07-15 connector), receptors og/wv/hh/T640, year-month gamma. Estimands: the OT-sector x
+post(2025-09-11) interaction (predicted positive if hotelling moved), the GCT-sector x post(2025-09-11) interaction (predicted negative), and
+whether anything remains for GCT x post(2026-07-15) once 2025-09-11 is in the model. Placebo grid on both dates. GPA By-the-Numbers monthly
+vessel calls and TEU as the dose series. Google stays shut.
 
-## Next item: the port-source trend panel (free data, in hand)
-hh_frm_control_2017_19.py v0.3: monthly (not summer-only) port-day-minus-other-day excess at L&A from the T640 24-h record 2017-11..2026 and
-at Mercer 2008..2019, KSAV daily port share, with a 12-month centred smoother and the SO2 share >= MDL by month from the raw 42401 files
-(2024-2026) on the same axis -> met/port_sector_trend_monthly_v1.csv. Question: is the 2024-2026 decline at the regulatory site a continuation
-of a longer decline, and does any residual step remain at 2026-07? Then GPA By-the-Numbers monthly TEU and vessel calls (public PDF) as the
-dose series for the port side. Google stays shut until this is read.
+## State of the repo and the TeX
+main = 59a4593. hh_preliminary_analysis.tex is v7.74 (284,719 B). The local pdflatex stops at tocloft.sty (MiKTeX package absent);
+compiles are done on Overleaf, which is where the PDF comes from -- commit it alongside the TeX. v7.75 (when the source split is read):
+tab:model two-year column; placebo-grid table; the trend panel; the autumn-2025 change and the lay-berth hypothesis in S10 with its date;
+SO2 p99 series; the sensor delta described as a thirteen-month artefact. Every number has a met/ row. Complete sentences.
 
-## Still owed / housekeeping
-- The v7.74 PDF: 'Output written' line and dir of hh_preliminary_analysis.pdf not yet seen (the 03:14 commit found the PDF unchanged).
-- hh_figures_v2.py still not in the repo. AQS re-pull for 1002 wind after the lag clears (November). hh_hourly_v2_13month.csv kept in TL's
-  home as the pre-extension file. Pricing-for-My-Billing-Account.csv attached by TL: Geocoding and Air Quality 10,000 free events/SKU/month,
-  Routes Pro 5,000; usage so far 104 + 27 events.
+## Still owed
+hh_figures_v2.py into the repo (fig_femrecon, fig_placebo_grid, fig_port_trend). AQS 1002 wind re-pull in November. Pandas warnings in
+hh_port_trend (tz dropped on to_period) are cosmetic.
 
 ## Rules
 Nothing survives a wipe unless pushed or attached. Scripts and tables in the same commit. No TeX number without a met/ row. One basis per
 contrast; name the estimand; every interaction gets a placebo date before it is read as an effect. Pull before commit. Author-facing notes are
 % comments. Wind source is part of the estimand. An unidentified estimate is reported as unidentified, never as a null. A regulatory series
 that changes character across a year boundary is a data-quality question first. State each hourly source's label convention before joining.
-A placebo grid is read in both directions, and a rank-1 true date on a trending grid is read as the end of a trend, not as a step. New text
-is written in complete sentences; notation may serve as predicate, fragments may not.
+A placebo grid is read in both directions; a rank-1 true date on a trending grid is the end of a trend, not a step; and a change that
+precedes the treatment date on several instruments is dated to its own onset, then explained, before any treatment effect is claimed.
+New text is written in complete sentences; notation may serve as predicate, fragments may not.
