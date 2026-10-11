@@ -1,40 +1,53 @@
 # CHECKPOINT.md — CEAR chat scaffold (write-before-wipe)
-Updated 2026-10-10 19:0x CDT (20:0x ET), chat v1.0.13. Read this first in a new chat; it is the state, not the history.
+Updated 2026-10-10 20:2x CDT (21:2x ET), chat v1.0.13. Read this first in a new chat; it is the state, not the history.
+
+## STOP-PRESS (read before anything else)
+The receptor drop delta_s does not survive the FEM or the correction choice. On ONE consistent basis -- non-smoke hours, 15 Jul-31 Aug
+(AQS lag), common hours where receptor, Tybee and the L&A T640 are all present, daily means of (X - Tybee), 4000-day bootstrap, seed 8905:
+  FEM 1002 - Tybee : post26 - ctrl25 = -0.33 [-1.26, +0.60]  P(<0)=0.76 ; post26 - pre26 = -0.05 [-0.92, +0.85]      -> null
+  og(loc)  - Tybee : -0.06 [-0.56, +0.44] P=0.58 ; vs pre26 -0.23 [-0.65, +0.19]                                       -> null
+  hh(loc)  - Tybee :  0.00 [-0.79, +0.74] (26/45 days)                                                                 -> null
+  wv(loc)  - Tybee : -1.59 [-2.18, -1.03] ; vs pre26 -0.42 [-0.90, +0.07] -- ctrl25 wv excess 2.11 is the anomaly (pre26 0.94, post26 0.52)
+Whereas on the RAW basis the file's excess_* columns use: og-ty 0.26 -> -0.73 (the ~-1.0 that tab:model reports as delta_og = -1.24), hh -0.37 -> -2.35,
+wv 0.34 -> -1.05. The loc/raw ratio moved 1.47 -> 1.32 at Tybee and 1.54 -> 1.62 (og), 1.66 -> 2.21 (hh) between ctrl25 and post26: the drop
+is a property of the raw-minus-raw contrast under diverging site corrections, not of the corrected series, and the regulatory instrument
+1 km from hh shows nothing. met/aqs_fem_vs_receptors_v1.csv, met/aqs_fem_receptor_paired_v1.csv, met/receptor_correction_sensitivity_v1.csv.
+=> Before any further TeX edit: (1) establish which basis tab:model / eq:site used (hh_model.py), (2) re-run hh_model.py on pm25loc_*,
+(3) rewrite S4 "cause of the drop" with this as the leading candidate: measurement basis. The FEM null is the finding; D-rules say so.
 
 ## TeX lineage (authoritative)
-- v7.67 = clean base (every number traces to a pushed met/*.csv), 244,043 B.
-- v7.70 WITHDRAWN (unverified artefact). The parallel "v7.71" (v7.64 + real-data pass) is superseded.
-- v7.72 = v7.67 + build_v772 (FRA, Geocoding inversion, GAQ rem under A3, network-MDM panel, Queen-Albers line, tab:localstatus2 +6, 5 bibitems).
-- v7.73 = v7.72 + build_v773 (judgement caption convention; fig_mdm_510649_bf, fig_gaq_resolution; regulatory-standing closure in Reader box; bibitem cfr58).
-- v7.74 = v7.73 + build_v774 (one-minute sigma_theta derivation panel; fig_sigma_theta; tab:pending IGRA row; bibitems yamartino1984, epa2000met).
-- v7.75 STAGED, not built: tex_staged/v775_met_equivalence_snippets.tex (this chat) -- needs TL's v7.74 file in hand to assert.
-- Repo copy of hh_preliminary_analysis.tex is STILL ~v7.47 (152,673 B). TL holds v7.72-v7.74 locally (stash "pre-pull-local-2026-10-10" if made).
-- NOT in any TeX: model-sensor half of the GAQ check (b69f85f) -- re-run hh_gaq_check.py on hh_hourly_v2.csv first.
+- v7.67 clean base · v7.70 WITHDRAWN · "v7.71" superseded · v7.72 (FRA, inversion, GAQ rem, MDM panel) · v7.73 (judgement captions, figs) ·
+  v7.74 (sigma_theta panel) -- all held by TL locally; repo TeX still ~v7.47.
+- v7.75 STAGED: tex_staged/v775_met_equivalence_snippets.tex. HOLD v7.75 until the STOP-PRESS item is resolved; the met-equivalence panel
+  stands on its own, but the Reader box and S4 must change first.
 
 ## Commits 10-10, in order (all on main)
-d8bd114 regime test · 94d66ff carrier structure · 00c0e8c SODA hoarder · f94d87b FRA 734163M · fcc03d4 crossing exposure ·
-b69f85f gaq_check · ef0fdc5 road-name audit + GAQ resolution · eb3423f network MDM · 7019449 multiprocess MDM + PAPER_PLAN_v1 ·
-aefc9e2 tada_extract forensics · a255669 CHECKPOINT v1 · 6da446a DATA_GRAB_LEDGER + FIGURE_PROGRAMME_v2 · 38c813b met grabber v0.1 + gaq_cluster_resolution ·
-22a793c grabber v0.2 · 266bbae grabber v0.3 + ksav_1min_qa · 8b05b3b hh_sigma_theta · 9924552 hh_aermet_lite v0.1 · [this] hh_met_equivalence + CHECKPOINT v2.
+d8bd114 · 94d66ff · 00c0e8c · f94d87b · fcc03d4 · b69f85f · ef0fdc5 · eb3423f · 7019449 · aefc9e2 · a255669 · 6da446a · 38c813b · 22a793c · 266bbae ·
+8b05b3b · 9924552 · b34a97e met equivalence + CHECKPOINT v2 · f16ff25 AQS/Census hoarders + Google design · 0e75760 census v0.2 · f7d79b9 census v0.3 +
+FEM check · e08e003 (TL) ACS block groups + AQS hourly · 95c04a8 crosswalk + aqs_pull v0.2 + site_to_bg · [this] FEM-receptor reconcile + CHECKPOINT v3.
 
-## Results ledger since CHECKPOINT v1 (one line each; table in met/)
-- sigma_theta (8b05b3b): log sigma_theta ~ log U + hour + month R^2 0.63; >= 37% of lateral-turbulence variance invisible to hourly stability schemes. met/ksav_sigma_theta_v1.csv.
-- AERMET-lite (9924552): adding z/L from hourly inputs moves R^2 0.649 -> 0.653; L_hourly in span(hourly inputs), sigma_theta not. met/ksav_aermet_lite_check_v1.csv.
-- met equivalence (this): TV(post26, ctrl25) = 0.282 [0.254, 0.309] on 86 sector x U x stab cells; 88th pct of 153 historical same-window pairs, P(TV > max consecutive-year TV) = 0.17 -> post26 inside the climatological envelope. ctrl25 is the outlier (port-sector share 0.328 = top of the 2008-2025 range 0.192-0.333; post26 0.280 = the 18-yr median; pre26 vs ctrl25 TV 0.349 exceeds every historical pair). Sector-mix implied shift m_s vs ctrl25: og -0.001 [-0.05, 0.05], hh -0.12 [-0.16, -0.07], wv +0.03, ty +0.05; vs pre26 all |m_s| <= 0.09 -> |m_s| <= 0.12 << |delta_s| (og -1.24, ty -0.79). Calm share rose 0.127 -> 0.157, stable 0.515 -> 0.526, mean U 2.94 -> 2.85: the met shift that did occur is dilution-reducing. met/hh_met_equivalence_{tv,mix,marginals}_v1.csv; fig/fig_met_equivalence (qa_bbox-gated). Stability is a Turner-type proxy from solar elevation + sky cover + U, declared as such.
+## Results ledger since v2
+- Met equivalence: post26 inside 2008-2025 envelope; ctrl25 the outlier; |m_s| <= 0.12. (b34a97e)
+- AQS inventory: Chatham regulatory PM2.5 = ONE site now (1002 L&A, T640 FEM + FRM); 0017 Market St (1999-2012) and 0091 Mercer (1999-2019) closed;
+  no NO2 monitor ever; 1002 has SO2 + on-site wind. (95c04a8; met/aqs_monitors_chatham_v1.csv on TL's disk, commit it)
+- ACS 2023: 246 block groups, pop 298,143, 38.8% NH Black county-wide. Site-to-BG: L&A and Hudson Hill share BG 130510116002 (pop 1,181, 79% NH Black);
+  Woodville/Market St BG 130510116001 (827, 82%); West Savannah BG 130510006012 (448, 97%, poverty 0.48, income $25k); Kayton/Frazier (1,723, 97%, poverty 0.85,
+  income $13k); Yamacraw (2,042, poverty 0.74). (e08e003 + met/site_to_bg_v1.csv on TL's disk, commit it)
+- FEM raw DiD +1.86 (smoke in) -> with smoke out and Tybee netted: null. See STOP-PRESS.
 
-## Owed by TL (hand commits), in order
-1. git stash / pull --ff-only (see v1.0.12 tail); `python hh_grab_met_inputs.py reduce`; `python hh_grab_met_inputs.py igra2`; commit met/ksav_1min_hourly_v1.csv, met/kchs_soundings_v1.csv.
-2. hh_preliminary_analysis.tex v7.74 + build_v772/773/774 .py/.json; fig/ (fig_mdm_510649_bf, fig_gaq_resolution, fig_sigma_theta, fig_met_equivalence); hh_figures_v2.py.
-3. `python hh_tada_extract_summary.py` -> commit met/tada_extract_monthly_weekday_heavy_v1.csv, met/tada_extract_weekly_heavy_2026_v1.csv. met/palette_contrast_matrix.csv still unlocated.
-4. Attach v7.74 TeX so v7.75 can be asserted; attach bureaucratic-compliance-palettes.md so figures take Palette 19 hues.
+## Owed by TL
+1. commit met/aqs_monitors_chatham_v1.csv, met/site_to_bg_v1.csv; run `python hh_aqs_pull.py sample` (SO2 + wind) and `daily` (88101 1999-2026), `reduce`, commit.
+2. stash/pull sequence from v1.0.12; `python hh_grab_met_inputs.py reduce` / `igra2`; commit the two met CSVs.
+3. hh_preliminary_analysis.tex v7.74 + build sets + fig/ + hh_figures_v2.py; `python hh_tada_extract_summary.py` tables.
+4. Attach hh_model.py output basis (or confirm: raw) so the STOP-PRESS re-run can be asserted.
 
-## Open analyses, ranked (data in hand unless noted)
-1. v7.75 build on v7.74 (met-equivalence panel + figure + tab:localstatus2 row + changelog).
-2. hh_gaq_melding.py (Fuentes-Raftery): needs met/gaq_hourly.csv (local) + hh_hourly_v2.csv (repo, 3.7 MB) attached.
-3. Mixing height from met/kchs_soundings_v1.csv once committed -> convective z_i into hh_aermet_lite v0.2 -> kernel refit with sigma_v = U sigma_theta.
-4. PIT / reliability of every one-step predictive across tau (F7); discount-factor profile (F9).
-5. Grange arc of F3 (needs 511113 daily file attached). Routes v2 only after real via points. GAQ re-pull >= 2026-11-03.
-6. Awaiting Kait: street list for the four community perimeters ("Brampton CONN" identity). Awaiting Rodney/Drakewell: hourly TADA for 510107/510700/511113 (tada_raw/manifest.jsonl: 10-07 scrape blocked by reCAPTCHA Enterprise; deferred 519828, 510509).
+## Open analyses, ranked
+1. STOP-PRESS resolution: hh_model.py on pm25loc_*; FEM as the fourth receptor in eq:site; S4 rewrite.
+2. Fuentes-Raftery melding now has its FEM leg (met/aqs_hourly_chatham_v1.csv) -- build after (1).
+3. Daily 88101 1999-2019 at 0017/0091 vs 1002: the west-side pre-history and the network-contraction record for the s58.10 ask.
+4. On-site wind at 1002 -> re-run hh_met_equivalence and sector conditionals on local wind.
+5. v7.75/v7.76 build on v7.74 once (1) is in a met/ row.
 
 ## Rules that bit us
-Nothing survives a sandbox wipe unless pushed or attached (it wiped again mid-turn today; the seed-8905 pipeline re-ran byte-identical). Scripts and tables go in the same commit. No TeX number without a met/ row. Figures pass qa_bbox before they ship. cmd.exe: no inline `::` comments. Rotate every key pasted into chat.
+Nothing survives a wipe unless pushed or attached (three wipes today). Scripts and tables in the same commit. No TeX number without a met/ row.
+One basis per contrast: never net a raw series against a corrected one, and say which basis every delta is on. Keys are per cmd window.
