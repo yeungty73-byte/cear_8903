@@ -1,4 +1,4 @@
-"""hh_grab_met_inputs.py v0.4 -- CEAR v1.0.13, 2026-10-10. Keyless hoarder AND reducer for the AERMET-grade inputs.
+"""hh_grab_met_inputs.py v0.5 -- CEAR v1.0.14, 2026-10-11 (v0.4: v1.0.13, 2026-10-10). Keyless hoarder AND reducer for the AERMET-grade inputs.
 Outputs (compact, push-sized; raw pulls stay in open_data/met_inputs with a sha256 manifest):
   met/ksav_1min_hourly_v1.csv  per UTC hour: n_valid, ws_vector, wd_vector, ws_scalar, sigma_theta (Yamartino 1984), calm_min (<=2 kt),
                                gust_max, mean tmpf/dwpf/pres1, qc_ok (n_valid >= 30).  = AERMINUTE hourly product.
@@ -8,6 +8,11 @@ v0.4: IGRA file names are RESOLVED from the NCEI directory index instead of gues
       USM00072208-data-beg2026.txt.zip (re-cut 2026-10-03), not beg2025, which is why v0.3 got a 404. igra2 downloads the y2d file (2026 only)
       and, with --por, the period-of-record file (~100 MB, needed for Jun 2025 - Dec 2025 soundings); the derived file is optional.
       reduce searches the whole repo tree for asos1min_SAV_*.csv and says where it looked if none are found.
+v0.5: UNITS. ws_scalar, ws_vector and gust_max are in KNOTS (the IEM one-minute sknt field); v0.3 and v0.4 never said so, and hh_wind_audit
+      found the file reading 1.03 x ISD knots. The knot columns keep their names so that existing readers do not break; m/s copies are added
+      as ws_scalar_ms, ws_vector_ms and gust_max_ms, and a speed_unit column says 'knots'. The hour column is the START of the averaging
+      hour. The ISD cross-check in the QA table now shifts met/ksav_hourly.csv by -1 h, because that file labels the END of the hour
+      (met/wind_audit_lag_v1.csv).
 Usage (cmd.exe: nothing after the command on the line)
   python hh_grab_met_inputs.py asos1min --dry-run | asos1min | igra2 [--por] [--dry-run] | reduce
 """
@@ -90,6 +95,8 @@ def reduce_asos():
     out = g.agg(n_valid=('sknt', 'size'), u=('u', 'mean'), v=('v', 'mean'), ws_scalar=('sknt', 'mean'), calm_min=('calm', 'sum'),
                 gust_max=('gust_sknt', 'max'), sa=('sa', 'mean'), ca=('ca', 'mean'), tmpf=('tmpf', 'mean'), dwpf=('dwpf', 'mean'), pres1=('pres1', 'mean'))
     out['ws_vector'] = np.hypot(out['u'], out['v']); out['wd_vector'] = (np.degrees(np.arctan2(-out['u'], -out['v'])) % 360)
+    for c in ('ws_scalar', 'ws_vector', 'gust_max'): out[c + '_ms'] = out[c] * 0.514444   # v0.5: m/s copies; the knot columns are unchanged
+    out['speed_unit'] = 'knots'
     eps = np.sqrt(np.clip(1 - (out['sa'] ** 2 + out['ca'] ** 2), 0, 1)); out['sigma_theta'] = np.degrees(np.arcsin(eps) * (1 + 0.1547 * eps ** 3))
     out['qc_ok'] = (out['n_valid'] >= 30).astype(int)
     out = out.drop(columns=['u', 'v', 'sa', 'ca']).round(3); os.makedirs(MET, exist_ok=True)
@@ -100,7 +107,7 @@ def reduce_asos():
     qa['hours_present'] = out.groupby(out.index.to_period('M')).size(); qa['hours_qc_ok'] = out.groupby(out.index.to_period('M'))['qc_ok'].sum()
     isd = os.path.join(MET, 'ksav_hourly.csv')
     if os.path.exists(isd):
-        k = pd.read_csv(isd, usecols=['hour', 'drct', 'sknt']); k['hour'] = pd.to_datetime(k['hour'], utc=True)
+        k = pd.read_csv(isd, usecols=['hour', 'drct', 'sknt']); k['hour'] = pd.to_datetime(k['hour'], utc=True) - pd.Timedelta(hours=1)   # v0.5: ISD labels the END of the hour
         mm = out[out['qc_ok'] == 1].merge(k, left_index=True, right_on='hour'); mm['per'] = mm['hour'].dt.to_period('M')
         qa['isd_speed_corr'] = mm.groupby('per').apply(lambda x: x['ws_scalar'].corr(x['sknt']))
         dd = ((mm['wd_vector'] - mm['drct'] + 180) % 360 - 180).abs(); mm['dd'] = dd
