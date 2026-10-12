@@ -1,10 +1,5 @@
-"""hh_figures_v2_run.py v0.1 -- 2026-10-11 CEAR v1.0.17. Runs hh_figures_v2.py under hh_style (white ground, denim-wash grid, 300 dpi).
-hh_figures_v2.py itself is unchanged (v0.1.2); its rcParams.update touches only font and edge keys, so the style pinned here stands.
+"""hh_figures_v2_run.py v0.2 -- shim. hh_figures_v2.py v0.2 applies hh_style itself; this file only prints the rc audit and delegates.
 Usage: python hh_figures_v2_run.py [placebo|trend|split|all]
 """
-import sys, hh_style; hh_style.audit()
-import hh_figures_v2 as F
-what = sys.argv[1] if len(sys.argv) > 1 else "all"
-if what in ("placebo", "all"): F.fig_placebo_grid()
-if what in ("trend", "all"): F.fig_port_trend()
-if what in ("split", "all"): F.fig_source_split()
+import sys, runpy, hh_style; hh_style.audit()
+sys.argv = ['hh_figures_v2.py'] + sys.argv[1:]; runpy.run_path('hh_figures_v2.py', run_name='__main__')
