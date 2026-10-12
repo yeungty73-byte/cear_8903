@@ -29,6 +29,6 @@ for lab,kind,start,cap in envs:
                      caption_prefix=cap[:180], status="ok" if nref and BACK.search(block) else ("orphan" if not nref else "no_return")))
 dang=sorted(set(x for x,_ in refs)-labels)
 for lab in dang: rows.append(dict(label=lab,kind="reference",line="",n_body_refs=0,has_tabback=False,caption_prefix="",status="dangling_reference"))
-out=pd.DataFrame(rows).sort_values(["status","kind","label"); os.makedirs("met",exist_ok=True); out.to_csv("met/tex_orphan_audit_v1.csv",index=False)
+out=pd.DataFrame(rows).sort_values(["status","kind","label"]); os.makedirs("met",exist_ok=True); out.to_csv("met/tex_orphan_audit_v1.csv",index=False)
 for s,g in out.groupby("status",sort=False): print("==",s); print(g[["kind","label","line","n_body_refs","has_tabback"]].to_string(index=False))
 print("wrote met/tex_orphan_audit_v1.csv; labels",len(labels),"references",len(refs))
