@@ -1,26 +1,20 @@
-"""hh_figures_v2.py v0.2 -- CEAR CS 8903, 2026-10-11 (chat v1.0.17). Three figures from met/ tables under one semantic colour rule.
+"""hh_figures_v2.py v0.3 -- CEAR CS 8903, 2026-10-11 (chat v1.0.17). Three figures from met/ tables in the style of hh_figures.py v3.8.
 fig_placebo_grid : delta_s(tau') by fictitious first-of-month opening date, gamma = cm and ym, per receptor; the true date as a marker.
                    Inputs met/hh_placebo_grid_v1.csv, met/hh_model_ym_v1.csv (xi = tybee rows).
 fig_port_trend   : (a) L&A monthly port-sector excess 2017-11..2026-08 with the 12-month centred mean and Dec-Feb marked; (b) the same
-                   folded on calendar month, 2017-2025 grey and 2026 in the measured-series colour; (c) SO2 at 1002 by month, p99 and
-                   share >= MDL. Inputs met/port_sector_trend_monthly_v1.csv (site L&A), met/so2_monthly_v1.csv.
+                   folded on calendar month, 2017-2025 grey and 2026 in the site colour; (c) SO2 at 1002 by month, p99 and share >= MDL.
+                   Inputs met/port_sector_trend_monthly_v1.csv (site L&A), met/so2_monthly_v1.csv.
 fig_source_split : (a) monthly GCT- and OT-sector excess per receptor (met/hh_source_sector_monthly_v1.csv); (b) the 'lay' placebo grid for
                    both sectors (met/hh_source_split_grid_v1.csv) with the true 2025-09-11 estimate (met/hh_source_split_v1.csv).
-COLOUR RULE (v0.2; replaces the per-site hues of v0.1.x). Colour encodes semantic distance, not identity: objects of one kind share one
-family and differ by step; objects of different kinds differ by hue. Families are built from the document's Denim anchors
-(indigo 2B3F7A 10.0:1 on white, rust 9C3B1E 6.9:1, sage 4A6B3A 6.1:1, ink 14141A 18.3:1; bureaucratic-compliance-palettes, Palette 20 Denim).
-  MEASURED SERIES (sensors, FEM, sector anomalies, SO2 statistics) ........ indigo family: 2B3F7A (10.0:1), 556595 (5.7:1), 8A95B6 (3.0:1)
-       -- three steps, every step >= 3:1 on white (WCAG 1.4.11 for lines and markers); the lightest is never used for text.
-  THE ESTIMAND AND THE TREATMENT DATE (tau, the true-date marker, the connector line) ... rust 9C3B1E only.
-  METEOROLOGY (Dec-Feb months, wind-conditioned objects) ..................... sage 4A6B3A.
-  COMPARATORS AND HISTORY (other years, placebo bands, floors) ............... grey 8C8C86 lines, 0.86 fills; never a hue.
-  UNCERTAINTY (intervals, error bars) ........................................ the series' own colour at alpha 0.12-0.18 for bands, ink for bars.
-  A SECOND EVENT DATE (the lay berth) ........................................ ink, dashed -- a date, not an estimand.
-  Receptors in one figure are steps of the indigo family in the order they are listed (og, wv, hh, la); the FEM takes the darkest step.
-  Two sources in one panel (GCT, OT) are indigo dark and indigo light, since they are two instances of one kind (a terminal).
-Ground and type come from hh_style (white ground, denim-wash grid, DejaVu Serif, ink text); hh_style.apply() is called on import.
-Each figure is written as PDF and 300-dpi PNG in the working directory, where hh_preliminary_analysis.tex's \figfile looks.
-QA: after drawing, non-tick text artists in each axes are tested for mutual overlap; a violation is printed and the figure is withheld (exit 1).
+v0.3 restores the v0.1.2 encoding, which matched Figs 6-9 (hh_figures.py v3.8), and fixes the two defects TL found in the v0.1.2 output:
+  GROUND   the page was parchment because the environment's matplotlibrc set figure.facecolor; hh_style.apply() (= v3.8's rc block) now runs
+           on import, so page and axes are white, the grid is the denim wash, type is DejaVu Serif, titles navy bold -- identical to Figs 6-9.
+  LEGENDS  the per-axes legends in fig_source_split sat over the data; every legend is now a figure-level legend placed below the axes, so
+           by construction it cannot cover a line. The QA below asserts that no legend box intersects any axes box.
+Encoding (unchanged from v3.8 / v0.1.2): sites og indigo 2B3F7A, wv sage 4A6B3A, hh rust 9C3B1E, L&A T640 orchid 93286B; GCT wedge indigo,
+OT wedge orchid; tau 2026-07-15 rust dotted; the lay berth 2025-09-11 ink dashed; Dec-Feb sage; other years grey 8C8C86; intervals
+alpha 0.12-0.18 of the series colour; estimate markers ink-edged. Contrast on white: 10.0 / 6.1 / 6.9 / 7.6 : 1.
+QA: (i) no two non-tick text artists in one axes overlap; (ii) no legend box intersects any axes box; a violation prints and withholds the file.
 Usage: python hh_figures_v2.py [placebo|trend|split|all] | python hh_figures_v2.py selftest   (renders all three from synthetic tables)
 """
 import os, sys, tempfile, numpy as np, pandas as pd, matplotlib
@@ -29,18 +23,12 @@ try:
     import hh_style; hh_style.apply()
 except ImportError:
     pass
-IND = ["#2B3F7A", "#556595", "#8A95B6"]           # measured family, dark -> light; contrast on white 10.0 / 5.7 / 3.0
-RUST, SAGE, INK, GREY, GREYFILL = "#9C3B1E", "#4A6B3A", "#14141A", "#8C8C86", "0.86"
-TAU, LAY = pd.Timestamp("2026-07-15"), pd.Timestamp("2025-09-11")
+NAVY, RUST, SAGE, ORCHID, INK, GREY = "#2B3F7A", "#9C3B1E", "#4A6B3A", "#93286B", "#14141A", "#8C8C86"
 SITE_LAB = {"ogeecheeton": "Ogeecheeton", "woodville": "Woodville", "hudson": "Hudson Hill", "la": "L&A T640"}
-def site_col(sites):
-    """Receptors take indigo steps in listed order; the FEM ('la') takes the darkest step when present."""
-    order = [s for s in sites if s != "la"]; col = {s: IND[min(i, 2)] for i, s in enumerate(order)}
-    if "la" in sites: col["la"] = IND[0]
-    return col
+SITE_COL = {"ogeecheeton": NAVY, "woodville": SAGE, "hudson": RUST, "la": ORCHID}
+TAU, LAY = pd.Timestamp("2026-07-15"), pd.Timestamp("2025-09-11")
+
 def qa(fig, name):
-    """Text-overlap test (the file is saved with bbox_inches='tight', so canvas overflow is not a defect): any two non-tick text artists
-    in the same axes whose boxes overlap by more than 4 px^2 are a violation, printed with both strings."""
     fig.canvas.draw(); r = fig.canvas.get_renderer(); bad = []
     for ax in fig.axes:
         ticks = {id(t) for t in ax.get_xticklabels() + ax.get_yticklabels()}
@@ -51,56 +39,68 @@ def qa(fig, name):
             for j in range(i + 1, len(bb)):
                 bi, bj = bb[i][1], bb[j][1]
                 if max(0, min(bi.x1, bj.x1) - max(bi.x0, bj.x0)) * max(0, min(bi.y1, bj.y1) - max(bi.y0, bj.y0)) > 4:
-                    bad.append(f"overlap: '{bb[i][0].get_text()[:30]}' / '{bb[j][0].get_text()[:30]}'")
+                    bad.append(f"text overlap: '{bb[i][0].get_text()[:30]}' / '{bb[j][0].get_text()[:30]}'")
+    legs = [l for l in fig.legends] + [ax.get_legend() for ax in fig.axes if ax.get_legend()]
+    for lg in legs:
+        lb = lg.get_window_extent(r)
+        for ax in fig.axes:
+            ab = ax.get_window_extent(r)
+            if max(0, min(lb.x1, ab.x1) - max(lb.x0, ab.x0)) * max(0, min(lb.y1, ab.y1) - max(lb.y0, ab.y0)) > 4:
+                bad.append(f"legend over axes: '{lg.get_texts()[0].get_text()[:30]}'")
     for m in bad: print(f"  QA {name}: {m}")
     return len(bad)
 def save(fig, name, outdir="."):
     if qa(fig, name): print(f"  {name}: layout violations; not saved"); plt.close(fig); return False
     for ext, dpi in (("pdf", None), ("png", 300)): fig.savefig(os.path.join(outdir, f"{name}.{ext}"), dpi=dpi, bbox_inches="tight")
     plt.close(fig); print("wrote", name); return True
-def xmonths(ax, a, b, step="6MS"):
-    tk = pd.date_range(a, b, freq=step); ax.set_xticks(tk); ax.set_xticklabels([x.strftime("%Y-%m") for x in tk]); ax.tick_params(axis="x", rotation=90, labelsize=6)
+def figlegend(fig, handles, labels, ncol, y=-0.02):
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, y), ncol=ncol, frameon=False, handlelength=2.2, columnspacing=1.6)
+def xmonths(ax, a, b):
+    tk = pd.date_range(a, b, freq="6MS"); ax.set_xticks(tk); ax.set_xticklabels([x.strftime("%Y-%m") for x in tk]); ax.tick_params(axis="x", rotation=90, labelsize=6.5)
 
 def fig_placebo_grid(met="met", outdir="."):
     g = pd.read_csv(f"{met}/hh_placebo_grid_v1.csv"); tr = pd.read_csv(f"{met}/hh_model_ym_v1.csv"); tr = tr[tr.xi == "tybee"]
     g["tau"] = pd.to_datetime(g.tau); sites = [s for s in SITE_LAB if s in set(g.site)]
-    fig, axes = plt.subplots(1, len(sites), figsize=(7.0, 2.4), sharey=True); axes = np.atleast_1d(axes)
+    fig, axes = plt.subplots(1, len(sites), figsize=(7.2, 2.6), sharey=True); axes = np.atleast_1d(axes)
     for ax, s in zip(axes, sites):
-        for gm, ls, mk, step in (("cm", "-", "o", 0), ("ym", "--", "s", 1)):
+        c = SITE_COL[s]
+        for gm, ls, mk in (("cm", "-", "o"), ("ym", "--", "s")):
             d = g[(g.site == s) & (g.gamma == gm)].sort_values("tau")
             if not len(d): continue
-            ax.fill_between(d.tau, d.lo, d.hi, color=IND[step], alpha=0.14, linewidth=0)
-            ax.plot(d.tau, d.delta, ls, color=IND[step], marker=mk, ms=2.5, lw=1, label=f"$\\gamma^{{\\mathrm{{{gm}}}}}$, $\\tau'$ grid")
+            ax.fill_between(d.tau, d.lo, d.hi, color=c, alpha=0.10 if gm == "cm" else 0.18, linewidth=0)
+            ax.plot(d.tau, d.delta, ls, color=c, marker=mk, ms=2.5, lw=1)
             t = tr[(tr.site == s) & (tr.gamma == gm)]
-            if len(t): ax.errorbar(TAU, t.delta.iloc[0], yerr=1.96 * t.se.iloc[0], fmt=mk, color=INK, mfc=RUST if gm == "cm" else "white", mec=RUST, ms=4.5, capsize=2, lw=1, zorder=5)
-        ax.axhline(0, color=INK, lw=0.5); ax.axvline(TAU, color=RUST, lw=0.7, ls=":"); ax.set_title(SITE_LAB[s])
+            if len(t): ax.errorbar(TAU, t.delta.iloc[0], yerr=1.96 * t.se.iloc[0], fmt=mk, color=INK, mfc=c if gm == "cm" else "white", ms=4.5, capsize=2, lw=1, zorder=5)
+        ax.axhline(0, color=INK, lw=0.5); ax.axvline(TAU, color=RUST, lw=0.7, ls=":"); ax.set_title(SITE_LAB[s], color=c)
         xmonths(ax, "2024-09-01", "2026-07-01")
-    axes[0].set_ylabel("$\\hat\\delta_s(\\tau')$, $\\mu$g m$^{-3}$"); axes[0].legend(loc="lower left")
-    fig.suptitle("$\\hat\\delta_s(\\tau')$, first-of-month $\\tau'$ on $t<\\tau$;  rust marker: $\\tau$ = 2026-07-15", fontsize=8, color=INK, y=1.03)
+    axes[0].set_ylabel("$\\hat\\delta_s(\\tau')$, $\\mu$g m$^{-3}$")
+    from matplotlib.lines import Line2D
+    hs = [Line2D([], [], color=INK, ls="-", marker="o", ms=3), Line2D([], [], color=INK, ls="--", marker="s", ms=3),
+          Line2D([], [], color=INK, marker="o", mfc=INK, ls="none", ms=4.5), Line2D([], [], color=INK, marker="s", mfc="white", ls="none", ms=4.5), Line2D([], [], color=RUST, ls=":")]
+    figlegend(fig, hs, ["$\\gamma^{\\mathrm{cm}}$, $\\tau'$ grid", "$\\gamma^{\\mathrm{ym}}$, $\\tau'$ grid", "$\\hat\\delta_s(\\tau)$, cm", "$\\hat\\delta_s(\\tau)$, ym", "$\\tau$ = 2026-07-15"], 5, y=-0.16)
+    fig.suptitle("$\\hat\\delta_s(\\tau')$ for first-of-month $\\tau'$ on $t<\\tau$; markers at right: $\\tau$ = 2026-07-15", fontsize=8.5, color=NAVY, fontweight="bold", y=1.04)
     return save(fig, "fig_placebo_grid", outdir)
 
 def fig_port_trend(met="met", outdir="."):
     p = pd.read_csv(f"{met}/port_sector_trend_monthly_v1.csv")
     p = p[p.site.astype(str).str.replace("\\\\", "", regex=False).str.contains("L&A|LA", regex=True)].copy(); p["m"] = pd.to_datetime(p.month)
     so2 = pd.read_csv(f"{met}/so2_monthly_v1.csv"); so2["m"] = pd.to_datetime(so2.month); so2 = so2[so2.n_h >= 100]
-    fig, axes = plt.subplots(1, 3, figsize=(7.4, 2.5), gridspec_kw={"width_ratios": [2.2, 1.3, 1.6], "wspace": 0.45})
+    fig, axes = plt.subplots(1, 3, figsize=(7.4, 2.7), gridspec_kw={"width_ratios": [2.2, 1.3, 1.6], "wspace": 0.48})
     a = axes[0]; a.axhline(0, color=INK, lw=0.5); cool = p.m.dt.month.isin([12, 1, 2])
-    a.bar(p.m[~cool], p.excess[~cool], width=20, color=IND[2], label="monthly excess")
-    a.bar(p.m[cool], p.excess[cool], width=20, color=SAGE, label="Dec--Feb")
-    a.plot(p.m, p.excess_12m, color=IND[0], lw=1.4, label="12-month centred mean")
-    a.axvline(LAY, color=INK, lw=0.7, ls="--"); a.axvline(TAU, color=RUST, lw=0.8, ls=":")
-    a.set_title("(a) L\\&A: $\\bar y_{\\mathrm{port}}-\\bar y_{\\mathrm{other}}$ by month"); a.set_ylabel("$\\mu$g m$^{-3}$")
-    a.legend(loc="upper left", fontsize=6, frameon=True, framealpha=0.9, edgecolor="none"); a.tick_params(axis="x", rotation=90, labelsize=6)
-    b = axes[1]; p["yr"] = p.m.dt.year; p["mon"] = p.m.dt.month
+    h1 = a.bar(p.m[~cool], p.excess[~cool], width=20, color=ORCHID, alpha=0.55); h2 = a.bar(p.m[cool], p.excess[cool], width=20, color=SAGE, alpha=0.9)
+    h3, = a.plot(p.m, p.excess_12m, color=ORCHID, lw=1.5); h4 = a.axvline(LAY, color=INK, lw=0.7, ls="--"); h5 = a.axvline(TAU, color=RUST, lw=0.8, ls=":")
+    a.set_title("(a) L\\&A: $\\bar y_{\\mathrm{port}}-\\bar y_{\\mathrm{other}}$ by month"); a.set_ylabel("$\\mu$g m$^{-3}$"); a.tick_params(axis="x", rotation=90, labelsize=6.5)
+    b = axes[1]; p["yr"] = p.m.dt.year; p["mon"] = p.m.dt.month; hist = None
     for yr, d in p.groupby("yr"):
         d = d.sort_values("mon"); last = yr == p.yr.max()
-        b.plot(d.mon, d.excess, color=IND[0] if last else GREY, lw=1.8 if last else 0.7, alpha=1 if last else 0.6, marker="o" if last else None, ms=3,
-               zorder=3 if last else 1, label=str(yr) if last else (f"{p.yr.min()}--{p.yr.max()-1}" if yr == p.yr.min() else None))
-    b.axhline(0, color=INK, lw=0.5); b.set_xticks(range(1, 13)); b.set_xticklabels(list("JFMAMJJASOND"), fontsize=6); b.set_title("(b) by calendar month")
-    b.legend(loc="lower left", fontsize=6, frameon=True, framealpha=0.9, edgecolor="none")
-    c = axes[2]; c.plot(so2.m, so2.p99, color=IND[0], lw=1.2); c.set_ylabel("$q_{0.99}$, ppb", color=IND[0], labelpad=1)
-    c2 = c.twinx(); c2.plot(so2.m, so2.share_ge_mdl, color=IND[1], lw=1.0, ls="--"); c2.set_ylabel("$\\Pr(\\mathrm{SO}_2\\geq\\mathrm{MDL})$", color=IND[1], labelpad=2); c2.set_ylim(0, 1); c2.grid(False)
-    c.axvline(LAY, color=INK, lw=0.7, ls="--"); c.axvline(TAU, color=RUST, lw=0.8, ls=":"); c.set_title("(c) SO$_2$, AQS 1002"); c.tick_params(axis="x", rotation=90, labelsize=6)
+        ln, = b.plot(d.mon, d.excess, color=ORCHID if last else GREY, lw=1.8 if last else 0.7, alpha=1 if last else 0.6, marker="o" if last else None, ms=3, zorder=3 if last else 1)
+        if last: h6 = ln
+        elif hist is None: hist = ln
+    b.axhline(0, color=INK, lw=0.5); b.set_xticks(range(1, 13)); b.set_xticklabels(list("JFMAMJJASOND"), fontsize=6.5); b.set_title("(b) by calendar month")
+    c = axes[2]; h7, = c.plot(so2.m, so2.p99, color=RUST, lw=1.2); c.set_ylabel("$q_{0.99}$, ppb", color=RUST, labelpad=1)
+    c2 = c.twinx(); h8, = c2.plot(so2.m, so2.share_ge_mdl, color=NAVY, lw=1.0, ls="--"); c2.set_ylabel("$\\Pr(\\mathrm{SO}_2\\geq\\mathrm{MDL})$", color=NAVY, labelpad=2); c2.set_ylim(0, 1); c2.grid(False)
+    c.axvline(LAY, color=INK, lw=0.7, ls="--"); c.axvline(TAU, color=RUST, lw=0.8, ls=":"); c.set_title("(c) SO$_2$, AQS 1002"); c.tick_params(axis="x", rotation=90, labelsize=6.5)
+    figlegend(fig, [h1, h2, h3, hist, h6, h7, h8, h4, h5], ["monthly excess", "Dec--Feb", "12-month centred mean", f"{p.yr.min()}--{p.yr.max()-1}", str(p.yr.max()), "$q_{0.99}$ SO$_2$, ppb", "share of hours $\\geq$ MDL", "lay berth 2025-09-11", "$\\tau$ = 2026-07-15"], 5, y=-0.18)
     return save(fig, "fig_port_trend", outdir)
 
 def fig_source_split(met="met", outdir="."):
@@ -108,24 +108,26 @@ def fig_source_split(met="met", outdir="."):
     grid = pd.read_csv(f"{met}/hh_source_split_grid_v1.csv"); grid["t"] = pd.to_datetime(grid.tau_fake)
     tru = pd.read_csv(f"{met}/hh_source_split_v1.csv"); tru = tru[tru.spec == "lay"]
     sites = [s for s in ("ogeecheeton", "woodville", "la") if s in set(pan.site)]
-    fig, axes = plt.subplots(2, len(sites), figsize=(7.2, 4.1), sharex="row"); axes = np.atleast_2d(axes)
+    fig, axes = plt.subplots(2, len(sites), figsize=(7.2, 4.3), sharex="row", gridspec_kw={"hspace": 0.95, "wspace": 0.3}); axes = np.atleast_2d(axes)
     for j, s in enumerate(sites):
         d = pan[pan.site == s].sort_values("m"); a = axes[0, j]; a.axhline(0, color=INK, lw=0.5)
-        a.plot(d.m, d.gct_excess, color=IND[0], lw=1.1, marker="o", ms=2, label="Garden City wedge")
-        a.plot(d.m, d.ot_excess, color=IND[2], lw=1.1, marker="s", ms=2, label="Ocean Terminal wedge")
-        a.axvline(LAY, color=INK, lw=0.7, ls="--"); a.axvline(TAU, color=RUST, lw=0.8, ls=":")
-        a.set_title(f"{SITE_LAB[s]}: $\\bar a_{{\\mathrm{{wedge}}}}-\\bar a_{{\\mathrm{{rest}}}}$")
+        g1, = a.plot(d.m, d.gct_excess, color=NAVY, lw=1.1, marker="o", ms=2); g2, = a.plot(d.m, d.ot_excess, color=ORCHID, lw=1.1, marker="s", ms=2)
+        l1 = a.axvline(LAY, color=INK, lw=0.7, ls="--"); l2 = a.axvline(TAU, color=RUST, lw=0.8, ls=":")
+        a.set_title(f"{SITE_LAB[s]}: $\\bar a_{{\\mathrm{{wedge}}}}-\\bar a_{{\\mathrm{{rest}}}}$", color=SITE_COL[s])
         g = grid[grid.site == s].sort_values("t"); b = axes[1, j]; b.axhline(0, color=INK, lw=0.5)
-        for col, c, lab in (("gctXpost1", IND[0], "GCT$\\times$post($\\tau'$)"), ("otXpost1", IND[2], "OT$\\times$post($\\tau'$)")):
-            b.fill_between(g.t, g[col + "_lo"], g[col + "_hi"], color=c, alpha=0.14, lw=0); b.plot(g.t, g[col], color=c, lw=1, marker="o", ms=2, label=lab)
+        for col, c in (("gctXpost1", NAVY), ("otXpost1", ORCHID)):
+            b.fill_between(g.t, g[col + "_lo"], g[col + "_hi"], color=c, alpha=0.12, lw=0); b.plot(g.t, g[col], color=c, lw=1, marker="o", ms=2)
         t = tru[tru.site == s]
         if len(t):
-            for col, c in (("gctXpost1", IND[0]), ("otXpost1", IND[2])):
-                b.errorbar(LAY, t[col].iloc[0], yerr=1.96 * t[col + "_se"].iloc[0], fmt="D", color=INK, mfc=c, mec=RUST, ms=4.5, capsize=2, lw=1, zorder=5)
-        b.axvline(LAY, color=INK, lw=0.7, ls="--"); b.set_title("$\\hat d(\\tau')$, $\\tau'<$ 2026-07-15")
-        for ax in (a, b): ax.tick_params(axis="x", rotation=90, labelsize=6)
-    axes[0, 0].set_ylabel("anomaly, $\\mu$g m$^{-3}$"); axes[1, 0].set_ylabel("$\\hat d(\\tau')$, $\\mu$g m$^{-3}$"); axes[0, 0].legend(loc="lower left"); axes[1, 0].legend(loc="lower left")
-    fig.tight_layout(); return save(fig, "fig_source_split", outdir)
+            for col, c in (("gctXpost1", NAVY), ("otXpost1", ORCHID)):
+                b.errorbar(LAY, t[col].iloc[0], yerr=1.96 * t[col + "_se"].iloc[0], fmt="D", color=INK, mfc=c, ms=4.5, capsize=2, lw=1, zorder=5)
+        b.axvline(LAY, color=INK, lw=0.7, ls="--"); b.set_title("$\\hat d(\\tau')$, $\\tau'<$ 2026-07-15", color=SITE_COL[s])
+        for ax in (a, b): ax.tick_params(axis="x", rotation=90, labelsize=6.5)
+    axes[0, 0].set_ylabel("anomaly, $\\mu$g m$^{-3}$"); axes[1, 0].set_ylabel("$\\hat d(\\tau')$, $\\mu$g m$^{-3}$")
+    from matplotlib.lines import Line2D
+    hs = [g1, g2, Line2D([], [], color=INK, marker="D", mfc="white", ls="none", ms=4.5), l1, l2]
+    figlegend(fig, hs, ["Garden City wedge: $\\bar a$ (top), GCT$\\times$post($\\tau'$) (bottom)", "Ocean Terminal wedge: $\\bar a$ (top), OT$\\times$post($\\tau'$) (bottom)", "$\\hat d$ at 2025-09-11", "lay berth 2025-09-11", "$\\tau$ = 2026-07-15"], 3, y=-0.01)
+    return save(fig, "fig_source_split", outdir)
 
 def selftest():
     r = np.random.default_rng(3); td = tempfile.mkdtemp(); met = os.path.join(td, "met"); os.makedirs(met)
