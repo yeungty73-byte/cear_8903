@@ -1,6 +1,8 @@
 import os, glob, sys
 import numpy as np, pandas as pd
 
+# hh_hourly_join v4 (2026-10-11, chat v1.0.16): CALIB_SITE -> ogeecheeton; PORT comment corrected; pm25a_/pm25b_ single-channel
+#   series; hh_missing_by_sector_v1.csv. v3 (2026-10-11): KSAV -1 h shift. Details in patch_join_v4.py.
 # hh_hourly_join v3 - DATA ASSEMBLY + DIAGNOSTICS + PRELIMINARY CONTRASTS for the four HH/CFEJ areas.
 # Lives in cear_8903_repo; reads/writes data under C:\Users\TimothyLeung.
 # 1 PurpleAir: EPA hourly QC (|A-B|<=5 ug/m3 or <70% rel. diff; Barkjohn et al. 2022) + US-wide correction
@@ -27,11 +29,11 @@ SENSORS = {55353: "ogeecheeton", 177899: "hudson", 176259: "woodville", 203179: 
 BACKGROUND = "tybee"
 SITE = {"ogeecheeton": (32.058014, -81.12940), "hudson": (32.090885, -81.12134), "woodville": (32.088720, -81.14223),
         "tybee": (31.994675, -80.84849)}
-PORT = {"GCT": (32.1300, -81.1450)}  # APPROXIMATE - verify on a map and edit
+PORT = {"GCT": (32.1300, -81.1450)}  # P of Def. 1.3 (TeX); same point as met/tada_station_coords_v1 and hh_source_split.py; SECTOR_SENS carries the half-width sensitivity
 KSAV = (32.1276, -81.2021)
 SECTOR_DEG, CALM_KT, N_BOOT = 30, 2, 600
 SECTOR_SENS = (20, 30, 45)
-LA_SITE, CALIB_SITE = "1002", "hudson"
+LA_SITE, CALIB_SITE = "1002", "ogeecheeton"  # v4: hudson B/A 0.47-0.64 (met/west_sensor_health_monthly_v1)
 rng = np.random.default_rng(8903)
 HH = [s for s in SENSORS.values() if s != BACKGROUND]
 
@@ -195,7 +197,8 @@ def main():
         d["cf1"] = (a + b) / 2
         d["hour"] = pd.to_datetime(d.time_utc, utc=True).dt.floor("h")
         d["site"] = SENSORS[idx]
-        rows.append(d[["site", "hour", "cf1", "humidity_a", "temperature_a", "ab_ok"]])
+        d["cf1_a"], d["cf1_b"] = a, b
+        rows.append(d[["site", "hour", "cf1", "cf1_a", "cf1_b", "humidity_a", "temperature_a", "ab_ok"]])
     pa = pd.concat(rows, ignore_index=True).drop_duplicates(["site", "hour"])
     pa = pa.join(met[["relh", "tmpf"]], on="hour")
     pa["rh_imputed"] = False
@@ -215,6 +218,9 @@ def main():
                   f"coef [1, KSAV RH, KSAV T] = {np.round(beta, 3).tolist()}")
     pa["valid"] = pa.ab_ok & pa.humidity_a.between(0, 100) & (pa.cf1 <= 300)
     pa["pm25"] = np.where(pa.valid, correct(pa.cf1, pa.humidity_a), np.nan)
+    okab = pa.humidity_a.between(0, 100)
+    pa["pm25_a"] = np.where(okab & pa.cf1_a.notna() & (pa.cf1_a <= 300), correct(pa.cf1_a, pa.humidity_a), np.nan)
+    pa["pm25_b"] = np.where(okab & pa.cf1_b.notna() & (pa.cf1_b <= 300), correct(pa.cf1_b, pa.humidity_a), np.nan)
 
     # --- local check / sensitivity correction vs AQS L&A (daily)
     la = None
@@ -317,7 +323,9 @@ def main():
     W.columns = [f"pm25_{c}" for c in W.columns]
     WL = pa.pivot_table(index="hour", columns="site", values="pm25_local")
     WL.columns = [f"pm25loc_{c}" for c in WL.columns]
-    H = W.join(WL).join(met[["drct", "sknt", "ws_ms", "u_ms", "v_ms", "tmpf", "relh", "calm", "solar_elev", "pg_class"]])
+    WA = pa.pivot_table(index="hour", columns="site", values="pm25_a"); WA.columns = [f"pm25a_{c}" for c in WA.columns]
+    WB = pa.pivot_table(index="hour", columns="site", values="pm25_b"); WB.columns = [f"pm25b_{c}" for c in WB.columns]
+    H = W.join(WL).join(WA).join(WB).join(met[["drct", "sknt", "ws_ms", "u_ms", "v_ms", "tmpf", "relh", "calm", "solar_elev", "pg_class"]])
     full = pd.date_range(H.index.min(), H.index.max(), freq="h", tz="UTC")
     H = H.reindex(full)
     H.index.name = "hour_utc"
@@ -341,6 +349,19 @@ def main():
     smoke = smoke_days()
     H["smoke"] = pd.Series(H.date_local).isin(smoke).values
     H.to_csv(D + "hh_hourly_v2.csv")
+    # v4: missingness by wind sector -- the DiD treats missing hours as ignorable; this table says whether a receptor drops out
+    #     preferentially in port-sector hours. share_missing = hours with no valid PM / hours in the cell.
+    mrows = []
+    for s in HH:
+        for w in ("ctrl25", "pre26", "post26"):
+            for fp in (True, False):
+                m = (H.win == w) & (H[f"fromport_{s}"] == fp)
+                mrows.append({"site": s, "win": w, "fromport": fp, "hours": int(m.sum()),
+                              "share_missing": round(float(H.loc[m, f"pm25_{s}"].isna().mean()), 4) if m.any() else np.nan})
+    MS = pd.DataFrame(mrows)
+    MS.to_csv(D + "hh_missing_by_sector_v1.csv", index=False)
+    print("\nmissing share by window x sector (a port-sector excess of missing hours is non-ignorable):")
+    print(MS.pivot_table(index=["site", "win"], columns="fromport", values="share_missing").round(3).to_string())
 
     # --- diagnostics
     ym = loc.strftime("%Y-%m")
