@@ -1,4 +1,4 @@
-"""hh_so2_nwr.py v0.1 -- 2026-10-12 CEAR v1.0.17. Nonparametric wind regression (NWR) of SO2 at AQS 1002 on the 1002 resultant wind,
+"""hh_so2_nwr.py v0.1.1 -- 2026-10-12 CEAR v1.0.17. Nonparametric wind regression (NWR) of SO2 at AQS 1002 on the 1002 resultant wind,
 after Henry, Norris, Vedantham & Turner (2009), Environ. Sci. Technol. 43(11), 4090-4097, eqs 1, 4-6, 8-11 -- the same method the sector
 scripts approximated with bins, now with its own uncertainty formulas and the blocked (day) bootstrap the paper validates them against (60 day-block replicates on source_on, episode and floor).
 Objects (Henry 2009 notation): E[C | theta, u] = sum_i K1((theta-W_i)/sigma) K2((u-U_i)/h) C_i / sum_i K1 K2        (eq 1)
@@ -12,6 +12,7 @@ Periods: 'source_on' 2024-01..2025-09 and 'floor' 2025-10..2026-08, plus the fiv
 Outputs: met/so2_nwr_grid_v1.csv (period x theta(1 deg) x u(0.5 m/s): E, f, s2), met/so2_nwr_sector_v1.csv (period x 30-deg sector
 centred on each degree: S ppb, share of period mean, 1-sigma from eq 11, 1-sigma from the day-block bootstrap, 1-sigma(E) at the peak),
 and a printed table of the peaks with Henry's peak-vs-background test (eq 12).
+v0.1.1: empty-cell guard (weight sum <= 1e-9 treated as empty) so eq 8 does not divide by an underflowed sum; results unchanged.
 Usage: python hh_so2_nwr.py | python hh_so2_nwr.py selftest
 """
 import os, sys, numpy as np, pandas as pd
@@ -39,7 +40,7 @@ def nwr(W, U, C):
         k1 = K1(angd(th, W) / SIG)
         for b, u in enumerate(UU):
             w = k1 * K2((u - U) / H); sw = w.sum()
-            if sw <= 0: E[a, b] = np.nan; F[a, b] = 0; VE[a, b] = np.nan; VF[a, b] = 0; continue
+            if sw <= 1e-9: E[a, b] = np.nan; F[a, b] = 0; VE[a, b] = np.nan; VF[a, b] = 0; continue
             e = (w * C).sum() / sw; E[a, b] = e; F[a, b] = sw / (N * SIG * H)
             VE[a, b] = CK1 * CK2 * (w * (C - e) ** 2).sum() / sw ** 2
             VF[a, b] = CK1 * CK2 * F[a, b] / (N * SIG * H)
