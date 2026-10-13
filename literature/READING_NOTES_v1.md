@@ -306,3 +306,51 @@ Pages read: 6 (list of figures), 11, 12, 17, 65, 67, 68, 74, 76, 78, 80, 168, 17
   they can expect different responses from the government when it comes to remediation".
   -> Sentence earned (Sec. 0 and 8.6): the two UCC findings the paper inherits are composition (who lives in the host area) and response (what
      the authority does once asked); the pending-data register measures the second (pp. 170-171).
+
+## J. Corburn (2005), chapter 7 pages from the v0.4.2 extract (main 091c4eb).  [tag ej86]
+Pages read: 218 (end), 220, 223 (already noted in A). Page 276 is the index again: the running-head filter removed the word `Index' before the
+standalone test could see it -- fixed in v0.4.3 (block below).
+
+- p.218 -- Granovetter's weak ties: "when organizations are tightly coupled and interact frequently, ideas and information are recirculated";
+  "weak ties ... offers a greater possibility for new information to be passed between groups"; "street scientists should explore the weak
+  ties in their networks to form the broad-based coalitions needed to link local knowledge with global struggles". The Watchperson Project
+  "tied the dietary aspect of the community-exposure-assessment project to larger discussions about cumulative-risk assessment".
+  -> Sentence earned (8.6): the CEAR request to Kait and Russ, the GPA documentation request and the 511GA/AQS public pulls are weak ties in
+     Granovetter's sense -- channels outside the community's usual network through which new information arrives (Corburn 2005, p. 218).
+- p.220 -- "Street science is more likely to confront professional power when an intermediary or entrepreneur -- an institution or agent who
+  can champion and translate local information in professional terms -- is present"; intermediaries "do not speak for local people, but merely
+  work to increase the 'standing' of what they have described"; they need "a 'double consciousness,' of both the local and professional
+  understanding", and can be thought of as "boundary spanners". Local knowledge "is unlikely to be influential ... unless it has an explicit
+  link to other social-justice struggles".
+  -> Sentence earned (8.6 and Sec. 0): this paper's role is the intermediary's -- it does not speak for Hudson Hill, it raises the standing of
+     what residents have described by stating which of their claims the measurements support, in the professional register those claims
+     must enter (Corburn 2005, p. 220).
+
+## K. Viscelli (2016), working-conditions pages from the v0.4.2 extract (main 091c4eb).  [tag frt81]
+Pages read: 104, 107, 111 (noted in E), 112.
+
+- p.104 -- "A 1999 survey found that dry van drivers spent an average of 33.5 hours per week waiting for loads or loading and unloading. The
+  average driver spent two hours waiting to load or unload per stop, 1.1 hours per stop loading, and 1.2 hours per stop unloading. For the
+  typical pay-per-mile driver nearly all of this time is unpaid." Customers "may deliberately delay the delivery of loads to use a trucker's
+  trailer as free storage space"; large shippers "can systematically turn trucking companies' trailers and the unpaid time of truck drivers into
+  free additional warehouse capacity".
+  -> Sentence earned (8.1, the detention number): roughly two hours of unpaid waiting per stop is the baseline against which any gate-time or
+     appointment commitment at the terminal is judged by the people who bear it; a routing rule that adds minutes to a trip competes with that
+     figure (Viscelli 2016, p. 104).
+- p.107 -- "Daily regular violations of HOS are both justified and a routine part of doing the job"; drivers' rule of thumb divides miles by
+  sixty, whereas "in a typical week I averaged roughly 40 mph" of true work speed; "in a typical rotation I would log less than 65 percent of the
+  hours I worked"; "drivers don't log waiting time as they should, as 'on duty not driving' ... I never met an experienced trucker paid by the
+  mile who did so"; "a typical driver stops counting time as 'on duty driving' the minute he is off public roads".
+  -> Sentence earned (8.1 and Sec. 4): hours-of-service logs under-record off-road time by design of the pay system, so any dwell or idling
+     estimate built from logs is a lower bound; the GPS/Drakewell and gate records are the instruments that see what the log omits
+     (Viscelli 2016, p. 107).
+- p.112 -- Less experienced drivers "never questioned the pay-by-mile system"; experienced drivers "see pay by mile as the critical problem"
+  and "reject the miles game. They don't want more miles, they want better wages and consistent schedules".
+  -> Sentence earned (8.1 and 8.6): a consistent-schedule commitment (fixed gate windows, predictable appointment slots) is what experienced
+     drivers say they want; it is also what reduces night and cut-through traffic, so it is a joint-gain term rather than a cost imposed on
+     carriers (Viscelli 2016, p. 112).
+
+## L. Reading status after this pass
+Noted: Corburn (A, J), CBA 2005 (B), Viscelli (E, K), Bullard (G), UCC 2007 (I). Shelf facts (D). Not yet noted: the freight papers (2004 drayage
+survey, 2007 gate appointments, 2008 Houston diesel, Kuo 2018, Jason's Law), the dispersion set (AERMOD 2005, Schulte & Venkatram, Workbook 1970),
+Southerland 2023 and Mohai & Lee 2026. The 8.6 draft can proceed from A, B, G, I, J; 8.1 from E and K plus the freight papers.
