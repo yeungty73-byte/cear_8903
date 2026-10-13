@@ -1,32 +1,36 @@
-r"""hh_reading_terms.py v0.4 -- 2026-10-13 CEAR v1.0.19
+r"""hh_reading_terms.py v0.4.1 -- 2026-10-13 CEAR v1.0.19
 Corpus-driven search terms, so the extraction is not steered by what the reader already expects to find (TL, 2026-10-12).
+v0.4.1 (after TL's shelf run of v0.4, 2026-10-13 morning):
+ a. SPLIT-PAIR REPAIR ON EVERY BOOK. Viscelli's text has `signifi cant', `diff erent' (glyph dropped WITH a space) while its
+    overall ligature rate is normal, so v0.4's broken-book gate never reached it; and the glyph is present, the break follows it,
+    so the join is plain concatenation. Pair repair now scans all books and tries the plain join before the five ligature
+    insertions; the healthy-shelf dictionary still decides (joined word >= 10 on the healthy shelf; one half hardly occurs outside the pair).
+ b. COHORT RULES: whitespace collapsed before matching (the Gross CBA file has a double space); ej and freight tested before
+    airq so `2007 ... truck emissions ... gate appointment' is freight, not airq; `benefits agreement', `gross', `exactions',
+    `development projects' added to ej.
+ c. terms_run*.txt (TL's redirected console log, saved under text_lit/) excluded from the shelf.
 v0.4 (supersedes v0.3 of 2026-10-12):
  1. LIGATURE ROOT CAUSE FIXED. The text layer holds the Unicode presentation glyphs U+FB00..FB04 (fi fl ffi ffl ff); the v0.3
     tokeniser only accepted A-Za-z, so `signiﬁcant' split into `signi' + `cant'. All text is NFKC-normalised before tokenising,
     which turns the glyphs back into letters. The corpus repair of v0.3 remains for the texts that truly lost the glyph
-    (`coe icient', `land ll'), but now with the HEALTHY-SHELF DICTIONARY rule: a token or adjacent pair is repaired when the
+    (`coe icient', `land ll'), with the HEALTHY-SHELF DICTIONARY rule: a token or adjacent pair is repaired when the
     ligature-inserted word is common (>= 10) on books whose ligature-bearing-word rate is normal, and the broken form is rare
-    (< 3) there. No fixed ratio to the broken count. Map -> text_lit/terms/ligature_repairs_v2.csv.
+    (< 3) there. Map -> text_lit/terms/ligature_repairs_v2.csv.
  2. SELF-OUTPUT EXCLUDED: fig_*.txt, cear_8903_prelim.txt, hh_preliminary_analysis.txt, the Applied-Hydrology chapter
-    reconstructions. They are not literature and were counting as shelf.
- 3. NEAR-DUPLICATES: v0.3 skipped identical file names only; the shelf holds four title pairs differing by punctuation. Two books
-    whose top-300 stems have Jaccard >= 0.85 and token counts within 3 percent are one book; the second is skipped and named.
+    reconstructions.
+ 3. NEAR-DUPLICATES: two books whose top-300 stems have Jaccard >= 0.85 and token and page counts within 3 percent are one
+    book; the second is skipped and named in duplicates_v1.csv.
  4. COHORTS: each book is assigned a domain cohort from its path and title (ej, freight, airq, met, hydro, statmech, stats, policy,
     other); text_lit/terms/cohorts_v1.csv is written and text_lit/terms/cohorts_override.csv (slug,cohort), if present, wins.
     Keyness is computed twice: z_shelf against every other book, z_cohort against the other books of the same cohort (needs >= 2
-    peers). `community' and `health' are key for Corburn against the atmosphere shelf and ordinary against Bullard and the UCC
-    report; z_cohort is what says what THIS book says that its own field does not.
+    peers). z_cohort is what says what THIS book says that its own field does not.
  5. GENERIC DAMPING AND PROPER NOUNS: df_share = share of books using the stem >= 3 times; score = (z_cohort if available else
-    z_shelf) * sqrt(1 - df_share). proper = 1 when >= 80 percent of the raw occurrences are capitalised (places, authors, cases);
-    kept in the table, flagged, and excluded from the default extractor terms unless asked for.
- 6. COHORT VOCABULARIES: text_lit/terms/cohort_<name>_terms.csv -- stems key to the cohort against the rest of the shelf. These are
-    the subject-domain grep lists TL asked for, derived from the shelf rather than assumed.
+    z_shelf) * sqrt(1 - df_share). proper = 1 when >= 80 percent of the raw occurrences are capitalised.
+ 6. COHORT VOCABULARIES: text_lit/terms/cohort_<name>_terms.csv -- stems key to the cohort against the rest of the shelf.
  7. BIGRAMS get a specificity column (PMI) beside count; ranked by count * max(pmi, 0).
 Unchanged from v0.3: page-by-page tokenising, built-in stop list, suffix stemmer with surface forms kept, boilerplate filter
 (stem on > 60 percent of pages at about one per page), informative-Dirichlet log-odds (Monroe, Colaresi & Quinn 2008),
 EMPTY guard, UTF-8 stdout, incremental index.
-Writes text_lit/terms/<slug>_terms.csv, <slug>_bigrams.csv, cohort_<name>_terms.csv, cohorts_v1.csv, terms_index_v1.csv,
-ligature_repairs_v2.csv, duplicates_v1.csv.
 Usage: python hh_reading_terms.py            python hh_reading_terms.py --only Corburn      python hh_reading_terms.py --selftest
 """
 import os, re, sys, glob, math, argparse, collections, unicodedata
@@ -47,15 +51,15 @@ SUFFIX = [("ization", "ize"), ("isation", "ise"), ("ations", "ate"), ("ation", "
           ("nesses", ""), ("ness", ""), ("ments", ""), ("ment", ""), ("ities", "ity"), ("ing", ""), ("ies", "y"), ("ied", "y"), ("ers", "er"),
           ("ed", ""), ("es", ""), ("ly", ""), ("s", "")]
 PAGE_SHARE = 0.60; LIGS = ("fi", "fl", "ff", "ffi", "ffl"); REPAIR = {}; PAIR = {}
-EXCLUDE = re.compile(r"((^|/)fig_|(^|/)cear_8903_prelim|(^|/)hh_preliminary_analysis|Applied_hydrology\(reconstruction\)|Applied-Hydrology-Ch)", re.I)
-COHORT_RULES = [  # (cohort, regex on lower-cased relative path); first match wins
+EXCLUDE = re.compile(r"((^|/)fig_|(^|/)cear_8903_prelim|(^|/)hh_preliminary_analysis|(^|/)terms_run|Applied_hydrology\(reconstruction\)|Applied-Hydrology-Ch)", re.I)
+COHORT_RULES = [  # (cohort, regex on lower-cased, whitespace-collapsed relative path); first match wins
     ("hydro",    r"flood|hydro"),
     ("statmech", r"statistical mechanics|statistical_mechanics|vortex|thermodynamics and statistical|irreversible phenomena"),
+    ("ej",       r"dixie|toxic wastes|1987to|street science|corburn|community benefits|benefits agreement|cba|gross|exactions|development projects|citizen science|buckets|community impacts|global trade comes home|place-based|just sustainab|redlining|which came first|low-income|minority|justice|health effects of urban"),
+    ("freight",  r"drayage|truck|trucking|big rig|jason|freight|gate appointment|appointment system|terminal gate|container|vessel|port access|mobility plan|san pedro|clean air action|parking|follow the money|trucker"),
     ("airq",     r"atmospheric chemistry\\|air pollution|air quality|air_quality|dispersion|aermod|plume|near-road|near_road|purpleair|tempo|tropomi|ultrafine|emission|monitoring tools|sensors|seinfeld|schulte|venkatram|clark|mensink"),
-    ("ej",       r"dixie|toxic wastes|1987to|street science|corburn|community benefits|cba|citizen science|buckets|community impacts|global trade comes home|place-based|just sustainab|redlining|which came first|low-income|minority|justice|health effects of urban"),
-    ("freight",  r"drayage|truck|trucking|big rig|jason|freight|gate appointment|appointment system|container|vessel|port access|mobility plan|san pedro|clean air action|parking|follow the money|trucker"),
     ("stats",    r"bayesian|covariance|differences-in-differences|panel data|gneiting|clustering|spatial linear|explainable|schervish|robert|west|harrison|forecasting and dynamic|portfolio"),
-    ("policy",   r"total mobility|plan|regulat|policy|exactions|local government"),
+    ("policy",   r"total mobility|plan|regulat|policy|local government"),
     ("met",      r"dbx_met|meteorolog|atmospher|weather|dynamics|thermodynamic|climat|ocean"),
 ]
 
@@ -66,7 +70,8 @@ def lig_rate(tokens):
     return k / max(n, 1)
 
 def build_repairs(texts):
-    """texts: {file: normalised text}. Healthy shelf = books whose ligature-bearing-word rate is >= 40 percent of the median."""
+    """texts: {file: normalised text}. Healthy shelf = books whose ligature-bearing-word rate is >= 40 percent of the median.
+    Token repairs: broken books only. Split-pair repairs: every book (v0.4.1)."""
     toks = {f: [w.lower() for w in raw_tokens(t)] for f, t in texts.items()}
     rates = {f: lig_rate(t) for f, t in toks.items() if len(t) > 2000}
     med = sorted(rates.values())[len(rates) // 2] if rates else 0.0
@@ -75,7 +80,8 @@ def build_repairs(texts):
     for f in healthy: H.update(toks[f])
     broken_books = [f for f in toks if f not in healthy]
     vocab = collections.Counter(); bigr = collections.Counter()
-    for f in broken_books: vocab.update(toks[f]); bigr.update(zip(toks[f], toks[f][1:]))
+    for f in broken_books: vocab.update(toks[f])
+    for f in toks: bigr.update(zip(toks[f], toks[f][1:]))
     rep, pair = {}, {}
     for w, n in vocab.items():
         if len(w) < 3 or H.get(w, 0) >= 3 or n < 2: continue
@@ -87,9 +93,9 @@ def build_repairs(texts):
         if best: rep[w] = best[0]
     for (a, b), n in bigr.items():
         if n < 2 or len(a) < 2 or len(b) < 2: continue
-        for L in LIGS:
+        for L in ("",) + LIGS:   # "" = the glyph survived but a word-break followed it (`signifi cant', `diff erent')
             c = a + L + b; m = H.get(c, 0)
-            if m >= 10 and min(H.get(a, 0), H.get(b, 0)) < 0.02 * m: pair[(a, b)] = c; break
+            if m >= 10 and min(H.get(a, 0) - n, H.get(b, 0) - n) < max(3, 0.02 * m): pair[(a, b)] = c; break   # one half is not a word outside this pair
     return rep, pair, sorted(os.path.basename(f) for f in broken_books), med
 
 def stem(w):
@@ -139,7 +145,7 @@ def keyness(c, other, alpha0=500.0, ref=None):
     return z
 
 def assign_cohort(relpath):
-    p = relpath.replace("\\", "/").lower()
+    p = re.sub(r"\s+", " ", relpath.replace("\\", "/").lower())
     for name, rx in COHORT_RULES:
         if re.search(rx, p): return name
     return "other"
@@ -159,8 +165,8 @@ def main(a):
     rep, pair, broken, med = build_repairs(texts); REPAIR.update(rep); PAIR.update(pair)
     pd.DataFrame([dict(broken=k, repaired=v) for k, v in rep.items()] + [dict(broken=f"{x} {y}", repaired=v) for (x, y), v in pair.items()],
                  columns=["broken", "repaired"]).to_csv(os.path.join(out, "ligature_repairs_v2.csv"), index=False)
-    print(f"ligature glyphs: NFKC at read; median ligature-word rate {med:.4f}; {len(broken)} texts below 40% of it short (< 2000 tokens) or glyph-lost, eligible for repair: {broken[:8]}{'...' if len(broken) > 8 else ''}")
-    print(f"corpus repairs on those: {len(rep)} tokens, {len(pair)} split pairs -> terms/ligature_repairs_v2.csv")
+    print(f"ligature glyphs: NFKC at read; median ligature-word rate {med:.4f}; {len(broken)} texts below 40% of it (short < 2000 tokens, or glyph-lost): {broken[:8]}{'...' if len(broken) > 8 else ''}")
+    print(f"corpus repairs: {len(rep)} tokens on those, {len(pair)} split pairs shelf-wide -> terms/ligature_repairs_v2.csv")
     books = {}; dupes = []
     for f in files:
         c, cap, surf, big, n_pages, boiler = read_book(texts[f])
@@ -170,7 +176,6 @@ def main(a):
         if dup: dupes.append(dict(skipped=os.path.relpath(f, root), kept=os.path.relpath(dup, root))); print(f"  near-duplicate skipped: {os.path.basename(f)}  ==  {os.path.basename(dup)}"); continue
         books[f] = (c, cap, surf, big, n_pages, boiler, top, n)
     pd.DataFrame(dupes, columns=["skipped", "kept"]).to_csv(os.path.join(out, "duplicates_v1.csv"), index=False)
-    # cohorts
     ov = {}
     op = os.path.join(out, "cohorts_override.csv")
     if os.path.exists(op): ov = dict(pd.read_csv(op)[["slug", "cohort"]].values)
@@ -202,7 +207,7 @@ def main(a):
                              proper=int(cap[s] / y >= 0.8), score=round(base * math.sqrt(max(1 - share, 0.0)), 2)))
         T = pd.DataFrame(rows, columns=["stem", "forms", "grep", "book", "shelf", "z_shelf", "z_cohort", "df_share", "proper", "score"]).sort_values("score", ascending=False)
         T.to_csv(os.path.join(out, f"{slug}_terms.csv"), index=False)
-        cx = collections.Counter(); 
+        cx = collections.Counter()
         for (x, y), k in big.items(): cx[x] += k; cx[y] += k
         Nb = max(sum(big.values()), 1)
         B = pd.DataFrame([dict(bigram=f"{x} {y}", count=k, pmi=round(math.log(k * Nb / (cx[x] * cx[y])), 2)) for (x, y), k in big.items() if k >= 4], columns=["bigram", "count", "pmi"])
@@ -224,40 +229,47 @@ def selftest():
     import tempfile, random
     d = tempfile.mkdtemp(); root = os.path.join(d, "text_lit"); os.makedirs(os.path.join(root, "repo", "literature")); os.makedirs(os.path.join(root, "dbx_met"))
     random.seed(1)
-    def book(path, words, pages=30, head=None, lig=False, uniq=12):
+    def book(path, words, pages=30, head=None, lig=False, uniq=12, split=False):
         words = list(words) + [f"{os.path.basename(path)[:4].lower().strip()}word{i}" for i in range(uniq)]
         out = []
         for p in range(1, pages + 1):
             body = " ".join(random.choice(words) for _ in range(120))
             if lig: body = body.replace("fi", "\ufb01").replace("fl", "\ufb02")
+            if split: body = body.replace("significant", "signifi cant").replace("different", "diff erent")
             out.append(f"=== p.{p} ===\n" + (f"{head}\n" if head else "") + body + "\n")
         open(path, "w", encoding="utf-8").write("\n".join(out))
-    common = "the of and to in is that for with as this are from which were have significant efficient traffic influence define office effect".split()
+    common = "the of and to in is that for with as this are from which were have significant different efficient traffic influence define office effect".split()
     ej = "community health knowledge resident asthma neighborhood justice exposure burden remedy".split()
     fr = "truck driver appointment chassis queue gate detention turn owner operator drayage terminal".split()
     met = "pressure temperature gradient vorticity geostrophic adiabatic lapse boundary layer turbulence".split()
     book(os.path.join(root, "repo", "literature", "Street Science (2005) Corburn.txt"), common * 3 + ej + ["streetscience"] * 2, head="RUNNING HEAD", lig=True)
     book(os.path.join(root, "repo", "literature", "Dumping in Dixie (2018) Bullard.txt"), common * 3 + ej + ["dixie"] * 2)
     book(os.path.join(root, "repo", "literature", "Toxic Wastes and Race (2007) UCC.txt"), common * 3 + ej + ["wastes"] * 2)
-    book(os.path.join(root, "repo", "literature", "The Big Rig (2016) Viscelli.txt"), common * 3 + fr, lig=True)
+    book(os.path.join(root, "repo", "literature", "community  benefits agreements_ Making Development Projects (2002) Gross.txt"), common * 3 + ej)
+    book(os.path.join(root, "repo", "literature", "The Big Rig (2016) Viscelli.txt"), common * 3 + fr, split=True)
     book(os.path.join(root, "repo", "literature", "2004 study of drayage (Report).txt"), common * 3 + fr, pages=12)
+    book(os.path.join(root, "repo", "literature", "2007 Reducing port-related truck emissions The terminal gate appointment system.txt"), common * 3 + fr, pages=14)
     book(os.path.join(root, "dbx_met", "Mesoscale Dynamics (2008) Lin.txt"), common * 3 + met)
     book(os.path.join(root, "dbx_met", "Atmospheric Dynamics (2022) Achatz.txt"), common * 3 + met)
     book(os.path.join(root, "dbx_met", "Mid-Latitude Dynamics (2006) Martin.txt"), common * 3 + met)
-    # near duplicate of Achatz under a different punctuation
     import shutil; shutil.copy(os.path.join(root, "dbx_met", "Atmospheric Dynamics (2022) Achatz.txt"), os.path.join(root, "dbx_met", "Atmospheric Dynamics (2022)  Achatz; U.txt"))
     open(os.path.join(root, "repo", "fig_map.txt"), "w").write("=== p.1 ===\nmap figure\n")
-    a = argparse.Namespace(root=root, only=None)
-    main(a)
+    open(os.path.join(root, "terms_run_v04.txt"), "w").write("console log\n" * 50)
+    main(argparse.Namespace(root=root, only=None))
     T = pd.read_csv(os.path.join(root, "terms", "Street_Science_2005_Corburn_terms.csv"))
+    V = pd.read_csv(os.path.join(root, "terms", "The_Big_Rig_2016_Viscelli_terms.csv"))
     idx = pd.read_csv(os.path.join(root, "terms", "terms_index_v1.csv")); dup = pd.read_csv(os.path.join(root, "terms", "duplicates_v1.csv"))
+    rep = pd.read_csv(os.path.join(root, "terms", "ligature_repairs_v2.csv"))
     assert "signi" not in set(T.stem) and "cant" not in set(T.stem), "ligature glyph not normalised"
-    assert "significant" in set(T.stem) or "signi" not in " ".join(T.stem), "NFKC failed"
+    assert "signifi" not in set(V.stem) and "erent" not in set(V.stem), "split pair not repaired on a healthy-rate book"
+    assert {"signifi cant", "diff erent"} <= set(rep.broken), rep
     assert "head" not in set(T.stem) and "runn" not in set(T.stem), "boilerplate survived"
     assert len(dup) == 1, dup
-    assert not any(idx.slug.str.startswith("fig_")), "self-output not excluded"
-    assert set(idx.cohort) >= {"ej", "freight", "met"}, set(idx.cohort)
-    top = T[T.proper == 0].head(3).stem.tolist(); assert "streetscience" in top, top   # the book's own word beats cohort-shared `community'
+    assert not any(idx.slug.str.startswith("fig_")) and not any(idx.slug.str.startswith("terms_run")), "self-output not excluded"
+    co = dict(zip(idx.slug, idx.cohort))
+    assert co["community_benefits_agreements_Making_Development_Projects_20"] == "ej", co
+    assert co["2007_Reducing_port_related_truck_emissions_The_terminal_gate"] == "freight", co
+    top = T[T.proper == 0].head(3).stem.tolist(); assert "streetscience" in top, top
     assert T.set_index("stem").loc["community", "z_shelf"] > T.set_index("stem").loc["community", "z_cohort"], "cohort keyness did not demote shared vocabulary"
     print("\nselftest passed:", d)
 
