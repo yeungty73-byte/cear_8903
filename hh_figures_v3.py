@@ -211,7 +211,7 @@ def fig_so2cp(met="met", out="."):
     Reads met/so2_monthly_0021_1002_v1.csv and met/so2_cp_two_sites_v1.csv."""
     m = pd.read_csv(f"{met}/so2_monthly_0021_1002_v1.csv"); cp = pd.read_csv(f"{met}/so2_cp_two_sites_v1.csv")
     m["t"] = pd.to_datetime(m.ym + "-15"); cp["t"] = pd.to_datetime(cp.first_month_new_regime + "-01")
-    S = {"051-1002": (IND, "1002, receptor of record, 1.6 km", "o", 1.1), "051-0021": (GREY, "0021, comparator, 7.9 km", "s", 0.9)}
+    S = {"051-1002": (IND, "1002, record, 1.6 km", "o", 1.1), "051-0021": (GREY, "0021, comparator, 7.9 km", "s", 0.9)}
     fig, (a, b) = plt.subplots(1, 2, figsize=(7.0, 3.0), gridspec_kw=dict(width_ratios=[2.2, 1], wspace=0.26, left=0.075, right=0.985, top=0.87, bottom=0.36))
     w0, w1 = pd.Timestamp("2025-08-20"), pd.Timestamp("2025-09-30")
     a.axvspan(w0, w1, color=RUST, alpha=0.18, lw=0, zorder=1)
@@ -232,7 +232,7 @@ def fig_so2cp(met="met", out="."):
     b.xaxis.set_minor_locator(matplotlib.dates.MonthLocator()); b.tick_params(axis="x", which="minor", length=2)
     figlegend(fig, [Line2D([], [], color=IND, marker="o", ms=3, lw=1.1), Line2D([], [], color=GREY, marker="s", ms=3, lw=0.9), Patch(color=RUST, alpha=0.18),
                     Line2D([], [], color=INK, ls="--", lw=0.9), Line2D([], [], marker="o", mfc="white", mec=RUST, mew=1.4, ms=6, ls="none")],
-              [S["051-1002"][1], S["051-0021"][1], "8-K staged shutdown 2025-08-20 to 09-30", "modal break, p99 statistic", r"share$\geq$MDL mode at 1002: the re-zero"], 3)
+              [S["051-1002"][1], S["051-0021"][1], "8-K shutdown 2025-08-20..09-30", "modal break, p99", r"share$\geq$MDL mode: the re-zero"], 3)
     return save(fig, "fig_so2cp", out)
 
 def selftest(out="."):
