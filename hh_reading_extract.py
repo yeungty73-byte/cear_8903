@@ -1,4 +1,4 @@
-r"""hh_reading_extract.py v0.4.2 -- 2026-10-13 CEAR v1.0.19 (v0.4.1 + patch_v1019c: back matter -- index, contents, references, notes -- dropped from score and chapter test)
+r"""hh_reading_extract.py v0.4.3 -- 2026-10-13 CEAR v1.0.19 (v0.4.1 + patch_v1019c/d: back matter -- standalone Index/Contents/Notes/References line on raw lines, or > 40% page-number-ended lines -- dropped from score and chapter test)
 Page-anchored passages in files of <= 24,000 chars (what the connector returns whole), with terms taken from the book's own
 vocabulary (hh_reading_terms.py v0.4+) and a four-stage screen so a book yields three to six parts, not ninety-two.
 v0.4.1 (after TL's run of v0.4, 2026-10-13 morning):
@@ -109,10 +109,11 @@ def main(a):
             nw = len(b.split()); vec[p] = v; spans[p] = sp; score[p] = sum(v.values()) / math.log(20 + nw) if nw >= 40 else 0.0
             lead = "\n".join(ln for ln in b[:600].split("\n") if ln.strip().lower() not in heads)   # running heads removed before the test
             chap[p] = bool(CHAP.search(lead[:400]))
-            lines = [ln.strip() for ln in b.split("\n") if ln.strip() and ln.strip().lower() not in heads]
-            idxish = sum(1 for ln in lines if re.search(r"\d{1,3}\s*$", ln) or len(ln.split()) <= 3) / max(len(lines), 1)
-            head0 = re.sub(r"[^a-z]", "", (lines[0].split()[0] if lines else "").lower())
-            if (len(lines) >= 15 and idxish > 0.5) or head0 in ("index", "contents", "references", "notes", "bibliography", "glossary"):
+            raw = [ln.strip() for ln in b.split("\n") if ln.strip()]
+            lines = [ln for ln in raw if ln.lower() not in heads]
+            endnum = sum(1 for ln in lines if re.search(r"(\d{1,3}|\b[ivxl]{1,5})\s*$", ln)) / max(len(lines), 1)
+            standalone = any(ln.lower() in ("index", "contents", "notes", "references", "bibliography", "glossary") for ln in raw)   # v0.4.3: raw lines, before head removal
+            if (len(lines) >= 8 and endnum > 0.4) or standalone:
                 score[p] = 0.0; chap[p] = False; back.add(p)   # v0.4.2: back matter is not content
         top = max(score.values()) if score else 1.0
         chosen = []; reason = {}
