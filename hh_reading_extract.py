@@ -156,7 +156,7 @@ def selftest():
         elif p == 7: body = " ".join(random.choice(filler + dom) for _ in range(1500))   # dense 9k-char page
         elif p % 4 == 0: body = " ".join(random.choice(filler + dom) for _ in range(160)).replace("fi", "\ufb01")
         elif p in (21, 22): body = " ".join(["appointment system turn time"] * 30 + filler * 5)
-        elif p == 40: body = "Index\n" + "\n".join(f"{w}, {i*3+1}, {i*3+7}" for i, w in enumerate(dom * 3))   # index page: dense in every key term
+        elif p == 39: body = "Index\n" + "\n".join(f"{w}, {i*3+1}, {i*3+7}" for i, w in enumerate(dom * 3))   # index page: dense in every key term
         else: body = " ".join(random.choice(filler) for _ in range(150))
         pages.append(f"=== p.{p} ===\n{head}{body}\n")
     f = os.path.join(root, "repo", "The Big Rig (2016) Viscelli.txt"); open(f, "w", encoding="utf-8").write("\n".join(pages))
@@ -175,7 +175,7 @@ def selftest():
     assert I.chars.max() <= 4000 + 200, I.chars.max()
     assert 7 in set(I.page) and int(I[I.page == 7].chars.iloc[0]) <= 4000 + 200, "dense page not capped"
     assert len(I) <= 12 and I.chars.sum() <= 2 * LIMIT
-    assert 40 not in set(I.page), "index page selected -- back-matter filter failed"
+    assert 39 not in set(I.page), "index page selected -- back-matter filter failed"
     print("\nselftest passed:", d)
 
 if __name__ == "__main__":
