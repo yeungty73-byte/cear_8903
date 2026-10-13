@@ -1,4 +1,4 @@
-"""hh_figures_v3.py v0.3.2 -- 2026-10-12 CEAR v1.0.18. Figures 6-9 of hh_preliminary_analysis.tex under the one repository style.
+"""hh_figures_v3.py v0.4 -- 2026-10-12 CEAR v1.0.19 (patch_v1019a on v0.3.2). Figures 6-9 of hh_preliminary_analysis.tex under the one repository style.
   fig_gaq_resolution  (Fig 6)  met/gaq_cluster_resolution_v1.csv
   fig_mdm_510649_bf   (Fig 7)  Queen-Smith DLM of hh_network_mdm.py on the Drakewell daily files (any folder given by --tada, default
                                tada_raw/drakewell; station id matched anywhere in the file name, e.g. 000000510649-051-0649.csv)
@@ -17,21 +17,20 @@ import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
-try:
-    import hh_style; hh_style.apply()
-except Exception:
-    pass
+import hh_style; hh_style.apply()   # v0.4: no silent fallback -- without it the host rc coloured tick labels #13343B and the page #F3F3EE
 INK, IND, RUST, SAGE, ORCH, GREY, PARCH, AMBER = "#14141A", "#2B3F7A", "#9C3B1E", "#4A6B3A", "#93286B", "#8C8C86", "#DDE3F2", "#B4763C"
 FS = 7.5
 plt.rcParams.update({"figure.facecolor": "white", "axes.facecolor": "white", "savefig.facecolor": "white", "savefig.edgecolor": "white",
     "font.family": "DejaVu Serif", "mathtext.fontset": "dejavuserif", "font.size": FS, "text.color": INK, "axes.edgecolor": INK,
-    "axes.labelcolor": INK, "xtick.color": INK, "ytick.color": INK, "axes.labelsize": FS, "xtick.labelsize": FS, "ytick.labelsize": FS,
+    "axes.labelcolor": INK, "xtick.color": INK, "ytick.color": INK, "xtick.labelcolor": INK, "ytick.labelcolor": INK, "axes.labelsize": FS, "xtick.labelsize": FS, "ytick.labelsize": FS,
     "axes.titlesize": 9, "axes.titleweight": "bold", "axes.titlecolor": IND, "axes.titlepad": 6, "axes.grid": True, "grid.color": PARCH,
     "grid.linewidth": 0.9, "axes.axisbelow": True, "legend.frameon": False, "legend.fontsize": FS, "pdf.fonttype": 42, "savefig.dpi": 300,
     "figure.autolayout": False, "figure.constrained_layout.use": False})
 TAU = pd.Timestamp("2026-07-15")
 
-def qa(fig, name):
+def qa(fig, name, gap_px=6):
+    """v0.4: a figure is withheld for (i) text outside the canvas, (ii) text over text, (iii) a legend over an axes, and (iv) two tick
+    labels on one axis closer than gap_px (6 px at 100 dpi = 4.3 pt), which is the kerning defect the overlap test let through."""
     fig.canvas.draw(); r = fig.canvas.get_renderer(); W, H = fig.bbox.width, fig.bbox.height; bad = []
     legs = list(fig.legends) + [ax.get_legend() for ax in fig.axes if ax.get_legend()]
     legtxt = {id(t) for lg in legs for t in lg.get_texts()}
@@ -43,6 +42,13 @@ def qa(fig, name):
     for i in range(len(bb)):
         for j in range(i + 1, len(bb)):
             if area(bb[i][1], bb[j][1]) > 4: bad.append(f"overlap: '{bb[i][0].get_text()[:30]}' / '{bb[j][0].get_text()[:30]}'")
+    for ax in fig.axes:
+        for axis, horiz in ((ax.xaxis, True), (ax.yaxis, False)):
+            lab = [t.get_window_extent(r) for t in axis.get_ticklabels() if t.get_visible() and t.get_text().strip()]
+            lab.sort(key=lambda e: e.x0 if horiz else e.y0)
+            for p, q in zip(lab, lab[1:]):
+                gap = (q.x0 - p.x1) if horiz else (q.y0 - p.y1)
+                if gap < gap_px: bad.append(f"tick labels {gap:.1f} px apart on {'x' if horiz else 'y'} axis of '{ax.get_title()[:25]}'")
     for lg in legs:
         lb = lg.get_window_extent(r)
         for ax in fig.axes:
@@ -162,7 +168,7 @@ def fig_femrecon(met="met", out="."):
     (b) delta_s under xi = 0 and xi = a_ty from met/hh_model_basis_sensitivity_v1.csv (corrected basis for the PurpleAir units, raw
     for the T640, which needs none). Site colours as everywhere: og indigo, hh rust, wv sage, T640 orchid."""
     a_ = pd.read_csv(f"{met}/aqs_fem_vs_receptors_v1.csv").set_index("series"); b_ = pd.read_csv(f"{met}/hh_model_basis_sensitivity_v1.csv")
-    rows = [("FEM_1002", "fem1002", "pm25", "T640 at 1002", ORCH), ("og", "ogeecheeton", "pm25loc", "Ogeecheeton", IND), ("hh", "hudson", "pm25loc", "Hudson Hill", RUST), ("wv", "woodville", "pm25loc", "Woodville", SAGE)]
+    rows = [("FEM_1002", "fem1002", "pm25", "LA T640", ORCH), ("og", "ogeecheeton", "pm25loc", "og", IND), ("hh", "hudson", "pm25loc", "hh", RUST), ("wv", "woodville", "pm25loc", "wv", SAGE)]
     fig, (a, b) = plt.subplots(1, 2, figsize=(7.0, 2.7), gridspec_kw=dict(wspace=0.12, left=0.10, right=0.985, top=0.88, bottom=0.30), sharey=True)
     y = np.arange(len(rows))[::-1]
     for yi, (ka, kb, basis, lab, col) in zip(y, rows):
@@ -174,7 +180,7 @@ def fig_femrecon(met="met", out="."):
     a.set_yticks(y); a.set_yticklabels([r[3] for r in rows]); a.set_xlabel(r"$\Delta\bar e$, post26 $-$ ctrl25, $\mu$g m$^{-3}$"); a.set_title("(a) window mean over Tybee")
     b.set_xlabel(r"$\delta_s$, $\mu$g m$^{-3}$"); b.set_title("(b) port-sector hours")
     figlegend(fig, [Line2D([], [], marker="o", color=INK, ls="none", ms=6), Line2D([], [], marker="s", color=INK, mfc="white", ls="none", ms=6, mew=1.4), Line2D([], [], color=INK, lw=1.2)],
-              [r"$\xi=0$", r"$\xi=a_{\mathsf{ty}}$", "95%: day bootstrap (a), CR1 (b)"], 3)
+              [r"$\xi=0$", r"$\xi=a_{\mathrm{ty}}$", "95%: day bootstrap (a), CR1 (b)"], 3)
     return save(fig, "fig_femrecon", out)
 
 # ---------------- Fig 12
@@ -194,6 +200,40 @@ def fig_westside(met="met", out="."):
     ax.set_xlim(1998.5, 2027.3); ax.set_xlabel("year"); ax.set_ylabel(r"annual mean PM$_{2.5}$, $\mu$g m$^{-3}$"); ax.set_title("west-side regulatory record: three sites to one")
     figlegend(fig, hs, [h.get_label() for h in hs], 4, y=0.02)
     return save(fig, "fig_westside_frm", out)
+
+# ---------------- Fig 16: two-site SO2 change point (v0.4)
+def fig_so2cp(met="met", out="."):
+    """(a) monthly p99 of hourly SO2 at 1002 (indigo: the receptor of record, 1.6 km from the mill) and 0021 (grey: the comparator,
+    7.9 km), log scale, the 8-K shutdown window 2025-08-20..09-30 as a rust wash, each site's modal break as a dashed line in its colour;
+    (b) single-break posterior over the first month of the new regime, p99 statistic, both sites; the open rust marker is the share>=MDL
+    mode at 1002 (2025-03), which dates the February re-zero and not the source. Colour carries hierarchy (Bertin's value variable):
+    the measured series is dark, the foil it is read against is light; the pair is not two states of one variable, so no hue opposition.
+    Reads met/so2_monthly_0021_1002_v1.csv and met/so2_cp_two_sites_v1.csv."""
+    m = pd.read_csv(f"{met}/so2_monthly_0021_1002_v1.csv"); cp = pd.read_csv(f"{met}/so2_cp_two_sites_v1.csv")
+    m["t"] = pd.to_datetime(m.ym + "-15"); cp["t"] = pd.to_datetime(cp.first_month_new_regime + "-01")
+    S = {"051-1002": (IND, "1002, receptor of record, 1.6 km", "o", 1.1), "051-0021": (GREY, "0021, comparator, 7.9 km", "s", 0.9)}
+    fig, (a, b) = plt.subplots(1, 2, figsize=(7.0, 3.0), gridspec_kw=dict(width_ratios=[2.2, 1], wspace=0.26, left=0.075, right=0.985, top=0.87, bottom=0.36))
+    w0, w1 = pd.Timestamp("2025-08-20"), pd.Timestamp("2025-09-30")
+    a.axvspan(w0, w1, color=RUST, alpha=0.18, lw=0, zorder=1)
+    for site, (col, lab, mk, lw) in S.items():
+        g = m[m.site == site].sort_values("t"); a.plot(g.t, g.p99.clip(lower=0.3), color=col, lw=lw, marker=mk, ms=2.2, zorder=3 if col == IND else 2)
+        q = cp[(cp.site == site) & (cp.stat == "p99")]; mode = q.loc[q.posterior.idxmax(), "t"]
+        a.axvline(mode, color=col, lw=0.9, ls="--", zorder=2)
+        b.bar(q.t, q.posterior, width=24, color=col, zorder=3 if col == IND else 2)
+    a.set_yscale("log"); a.set_ylim(0.3, 80); a.set_yticks([0.3, 1, 2, 5, 10, 20, 50]); a.set_yticklabels(["0.3", "1", "2", "5", "10", "20", "50"])
+    a.axhline(2.0, color=INK, lw=0.6, ls=":", zorder=1); a.text(pd.Timestamp("2017-02-01"), 2.25, "MDL 2 ppb", fontsize=FS, color=INK, va="bottom")
+    a.text(w0 - pd.Timedelta(days=20), 60, "8-K window", fontsize=FS, color=RUST, ha="right", va="top")
+    a.set_xlim(pd.Timestamp("2017-01-01"), pd.Timestamp("2026-09-30")); a.set_ylabel("monthly p99 of hourly SO$_2$, ppb"); a.set_title("(a) monthly p99: the autumn peak recurs until 2025")
+    sm = cp[(cp.site == "051-1002") & (cp.stat == "share_ge_mdl")]; sm_mode = sm.loc[sm.posterior.idxmax(), "t"]
+    b.plot([sm_mode], [1.0], marker="o", mfc="white", mec=RUST, mew=1.4, ms=6, ls="none", zorder=4)
+    b.set_xlim(pd.Timestamp("2025-01-01"), pd.Timestamp("2026-02-01")); b.set_ylim(0, 1.08); b.set_ylabel("posterior, first month of new regime")
+    b.set_title("(b) break month")
+    b.xaxis.set_major_locator(matplotlib.dates.MonthLocator(bymonth=[1, 7])); b.xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%Y-%m"))
+    b.xaxis.set_minor_locator(matplotlib.dates.MonthLocator()); b.tick_params(axis="x", which="minor", length=2)
+    figlegend(fig, [Line2D([], [], color=IND, marker="o", ms=3, lw=1.1), Line2D([], [], color=GREY, marker="s", ms=3, lw=0.9), Patch(color=RUST, alpha=0.18),
+                    Line2D([], [], color=INK, ls="--", lw=0.9), Line2D([], [], marker="o", mfc="white", mec=RUST, mew=1.4, ms=6, ls="none")],
+              [S["051-1002"][1], S["051-0021"][1], "8-K staged shutdown 2025-08-20 to 09-30", "modal break, p99 statistic", r"share$\geq$MDL mode at 1002: the re-zero"], 3)
+    return save(fig, "fig_so2cp", out)
 
 def selftest(out="."):
     rng = np.random.default_rng(8905); ok = []
@@ -221,4 +261,5 @@ if __name__ == "__main__":
     if what in ("met", "all"): ok &= fig_met()
     if what in ("femrecon", "all"): ok &= fig_femrecon()
     if what in ("westside", "all"): ok &= fig_westside()
+    if what in ("so2cp", "all"): ok &= fig_so2cp()
     sys.exit(0 if ok else 1)
