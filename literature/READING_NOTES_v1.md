@@ -163,3 +163,146 @@ intended word is unambiguous and marked [sic?] where it is not.
 
 ## H. Still to read: UCC (2007) Toxic Wastes and Race at Twenty (ucc07, 14 pages on main); Corburn ch. 7 pp. 215-220 and Viscelli pp. 104-116,
 275 from the v0.4.2 extracts now on main (commit 091c4eb).
+
+## A. Corburn, J. (2005). Street Science: Community Knowledge and Environmental Health Justice. MIT Press.  [tag ej86]  -- RESTORED 2026-10-13
+(This section and B-D were written at 14:40 CDT and did not reach the file; the Corburn pt-1 notes above them are the earlier 2026-10-12 pass.)
+Pages read this pass: 8 (contents), 15, 30, 32, 35, 87, 223. Pages 269-278 were index (extractor defect, fixed in v0.4.2).
+
+- p.15 -- Residents "drawing on their firsthand experience -- here called local knowledge -- ... are engaging in their own brand of science";
+  scientific knowledge is "always 'co-produced'; science and politics are interdependent, each drawing from the other in a dynamic iterative
+  process"; the book offers "a framework for street science that fuses local and professional knowledge with the aim of achieving
+  environmental health justice".
+  -> Sentence earned (8.6 opening): The admissible-statements table is a co-production instrument in Corburn's sense: receptor placements, the
+     storm mask and the perimeter-street request came from residents; the model says which of their statements the measurements support (p. 15).
+- p.30 -- Four Brooklyn episodes (subsistence fish diets, asthma, childhood lead, local air sources); street science "is not one practice but a
+  set of diverse practices"; EPA's Cumulative Exposure Project pilot used a "default urban diet" and residents "reacted in shock".
+  -> Sentence earned (8.6): A default exposure profile is itself a modelling choice a community can contest; Sec. 1's state line and the
+     weather-conditional source split are where that contest is possible here (p. 30).
+- p.32 -- El Puente CHWs "helped design and perform the health surveys"; Williamsburg Bridge: residents measured lead dust and blood lead, "sued
+  the city to stop the sandblasting"; the State Supreme Court ordered a review and the settlement funded "a team of health experts, chosen by
+  WABBA".
+  -> Sentence earned (8.6, remedy row): A community-chosen technical team funded by settlement is a documented remedy form; it is the model for
+     an "independent reviewer" row in the CEAR request (p. 32).
+- p.35 -- Chapter map; Ch. 7 on "how street science confronts inequitable distributions of power in the science-policymaking process".
+  -> Navigation only; Ch. 7 pages 215-220 are now in the v0.4.2 extract on main.
+- p.87 -- Distributive justice: "the disproportionate public-health and environmental hazards, and lack of environmental benefits ... borne by
+  people of color and those with lower incomes"; local knowledge asks "who are the persons at risk, not just what level of risk is ultimately
+  acceptable"; the local/professional boundary is "porous".
+  -> Sentence earned (8.6 and Sec. 0): tab:pool answers Corburn's first question (who is at risk, by sector and wind regime) before the regulatory
+     one, which is why the paper reports sign and size under every check rather than an exceedance count (p. 87).
+- p.223 -- El Puente moved to a physician "cultural competency" programme when surveys showed trust, not access, drove care; "taking short-term
+  precautionary actions that build toward broad policy changes"; street science "is no panacea" and "should be scrutinized and viewed as
+  partial"; the State's role is "enabling, facilitating, supporting, and responding to local initiatives".
+  -> Sentence earned (8.6, decision rule): separate short-horizon precautionary actions (routing, idling, gate hours) the evidence already supports
+     from long-horizon claims that need the pending administrative data, and say so in those terms (p. 223).
+
+## B. Gross, J., LeRoy, G. and Janis-Aparicio, M. (2005). Community Benefits Agreements: Making Development Projects Accountable.
+Good Jobs First / California Partnership for Working Families.  [tag cba86; file cba2005final]
+Pages read: 13, 17, 43, 49, 51, 63, 73, 75-76, 92, 93, 112, 114, 120, 121.
+
+- p.13 -- "We strongly recommend that a CBA be incorporated into any development agreement ... so that the CBA becomes enforceable by the
+  government entity that is subsidizing the development"; it "should remain a separate, enforceable agreement between the developer and the
+  community groups"; negotiated "before the development agreement is executed". Benefits listed include "environmentally-beneficial changes in
+  major airport operations" and "traffic management rules".
+  -> Sentence earned (8.6, instrument row): Operational commitments -- traffic management, hours, idling -- are an established CBA content class;
+     the two-contract structure makes them enforceable by both the community and the subsidising authority (p. 13).
+- p.17 -- Monitoring and enforcement provisions; successor/contractor/tenant binding; "a defined term of years". Staples CBA (2001): 30+ groups,
+  subsidy up to $150 million, a residential parking programme for surrounding neighbourhoods.
+  -> Sentence earned (8.6): Monitoring and term clauses are the CBA analogue of the paper's clock discipline; Staples shows a neighbourhood
+     traffic/parking commitment inside a CBA (p. 17).
+- p.43 -- NoHo Commons: 75% living-wage goal, biannual reports, $10,000 penalty per missed two-year period, small-business exemption.
+  -> Sentence earned (8.6): a measured proportion, a reporting cadence and a modest penalty -- quantity, cadence, consequence each written down --
+     is the template for an idling or air-quality commitment (p. 43).
+- p.49 -- "The most common complaint ... regarding targeted hiring programs is a lack of enforcement"; many programs "lack any monitoring or
+  enforcement provisions whatsoever".
+  -> Sentence earned (8.6, caution): without a named monitor and a reporting duty a commitment is a statement of intent; the remedy rows therefore
+     name the data stream that would show compliance (p. 49).
+- p.51 -- Enforceability needs clear terms and "who will monitor the program and ... how it will be enforced"; neighbourhood-specific preferences
+  must be "carefully and narrowly designed ... with detailed findings regarding the need".
+  -> Sentence earned (8.6): a geographically targeted commitment is more defensible when tied to documented need in a defined area -- tab:geo, the
+     SAGIS polygons and the ACS block-group table supply that for the four communities (p. 51).
+- p.63 -- Housing and community-facility commitments; Staples' revolving loan fund.  -> No sentence (out of scope).
+- p.73 -- "A clearly defined time frame" for every benefit; reports "no less frequent than once a year ... publicly available ... due by a
+  particular date"; "reports need to be verifiable, and complaints need to be investigated".
+  -> Sentence earned (8.6 and 9): the pending-data register follows the same logic -- a public report, a due date, a verification route (p. 73).
+- pp.75-76 -- Right "to ask for a court order"; developers "cannot escape by paying money damages"; correction period; dispute-resolution
+  system; "the core principle of a CBA is that each side's commitments are legally enforceable by the other side".
+  -> Sentence earned (8.6): reciprocal enforceability is the defining property; a monitoring-only MOU is not a CBA in this sense (pp. 75-76).
+- p.92 -- San Jose 2003: commitments as a "legally binding attachment to the project's development agreement", enforceable by the coalition as
+  "third-party beneficiary"; Marlton Square 2002 incorporated into the master agreement.
+  -> Sentence earned (8.6): third-party-beneficiary status is how a community organisation enforces terms it did not sign with the city (p. 92).
+- p.93 -- SunQuest Industrial Park CBA (Oct 2001, Valley Jobs Coalition / LAANE), 33-acre industrial project: "limitations on truck traffic and
+  truck idling", community review of design, $150,000 neighbourhood fund.
+  -> Sentence earned (8.6, freight precedent): an industrial-park CBA has already written truck-traffic and idling limits as enforceable terms --
+     the closest documented template for a terminal-adjacent neighbourhood (p. 93).
+- pp.112, 114 -- Staples First Source Hiring Policy: three-week / five-day exclusive windows; 50% six-month goal deemed compliance; quarterly
+  employer reports, annual aggregate to the City with a copy to the Coalition; five-year term; meet-and-confer then City enforcement.
+  -> Sentence earned (8.6): the reporting ladder -- quarterly to the operator, annual aggregate to the authority with a copy to the community -- is
+     the cadence an air-quality or routing commitment should borrow (pp. 112-114).
+- pp.120-121 -- NoHo living-wage section: measured each 1 January, reported biannually; two consecutive years below 75% triggers meet-and-confer;
+  $10,000 per period; 45-day notice before any lease.
+  -> Sentence earned (8.6): advance notice before a binding commercial decision is a no-cost procedural benefit; the analogue is notice to the
+     communities before a routing or gate-hour change (pp. 120-121).
+
+## C. (superseded by F/H above)   ## D. Shelf facts recorded while reading
+- `2022 Historical redlining ...` and `2022 Global Endeavors ...` are byte-identical texts; the redlining PDF is mis-saved.
+- 1987TO~1.txt (Toxic Wastes and Race 1987) has no text layer; OCR before ucc1987 is read.
+- Kuo (2018, UCI MS thesis) cites Giuliano & O'Brien 2007 (AB 2650: no measured emission reduction) and Panis & Beckx 2007 (night-shifted
+  trucking raises exposure under a stable boundary layer) -- 8.1 / 8.4.4 sentences once their own pages are noted.
+
+## I. Bullard, R. D., Mohai, P., Saha, R. and Wright, B. (2007). Toxic Wastes and Race at Twenty 1987-2007. United Church of Christ Justice and
+Witness Ministries.  [tag ucc07]   Chapter 4 principal author Robin Saha.
+Pages read: 6 (list of figures), 11, 12, 17, 65, 67, 68, 74, 76, 78, 80, 168, 170, 171.
+
+- p.11 -- First national study to use "2000 Census data and distance-based methods"; "more than nine million people (9,222,000)" live within
+  3 km (1.8 mi) of the nation's 413 commercial hazardous waste facilities; host neighbourhoods are "56% people of color whereas non-host areas
+  are 30%"; African American, Hispanic/Latino and Asian/Pacific Islander shares 1.7, 2.3 and 1.8 times greater; poverty 18% vs 12%.
+  -> Sentence earned (Sec. 3 and 8.6): the host/non-host contrast at a fixed radius is the EJ literature's standard design; the paper's
+     sector-by-wind contrast is the same design with the wind rose supplying the radius (p. 11).
+- p.12 -- Metropolitan areas hold four of five facilities; host 57% vs 33% people of colour; "105 of the 149 metropolitan areas with
+  facilities (70%)" show disparities; "race continues to be a significant and robust predictor ... when socioeconomic factors are taken into
+  account"; clustered-facility neighbourhoods 69% vs 51%; Region 4 (Southeast) 54% vs 30%.
+  -> Sentence earned (Sec. 0): Georgia's EPA Region 4 host neighbourhoods are 54% people of colour against 30% elsewhere; Savannah's west side
+     sits inside that regional pattern, not apart from it (p. 12).
+- p.17 -- Warren County 1982: "more than 500 arrests"; the protests "put 'environmental racism' on the map"; the 1987 report "found race to be
+  the most potent variable in predicting where these facilities were located -- more powerful than household income, the value of homes and the
+  estimated amount of hazardous waste generated by industry"; the 1994 revisit: people of colour "47 percent more likely" to live near a facility.
+  -> Sentence earned (8.6 history row): the quantitative EJ claim has from the start been a comparison of predictors, race against income and
+     housing value, not a single exposure number (p. 17).
+- p.65 -- Distance-based methods "count persons living within the same proximity to each hazardous waste facility as part of the impacted
+  population", unlike unit-hazard coincidence (tract or ZIP containing the site).
+  -> Sentence earned (Sec. 3): unit-hazard coincidence is the aggregation error our block-group-to-receptor assignment (hh_site_to_bg) avoids by
+     construction (p. 65).
+- p.67 -- 413 facilities, 1999 operations matched to 2000 Census; "areal apportionment" to circular host neighbourhoods of 1, 3 and 5 km;
+  results "very consistent regardless of the radius"; aggregates are population sums over all host neighbourhoods, not averages of
+  neighbourhoods; disparity defined as host share > non-host share; Hispanic treated as a racial disparity "for convenience".
+  -> Sentence earned (Sec. 3 and 5): radius-robustness across 1/3/5 km is the EJ precedent for the paper's own sector-width sensitivity; and the
+     population-weighted aggregate, not the neighbourhood mean, is the quantity to report (p. 67).
+- p.68 -- Host neighbourhoods "more than 870 persons per square kilometer" vs 30 in non-host areas; 83% of facilities in metropolitan areas;
+  Table 4.1 shows 1990 and 2000 side by side.
+  -> Sentence earned (Sec. 4): density of the exposed population, not just its composition, is a reported quantity; tab:geo should carry it (p. 68).
+- p.74 -- States with majority people-of-colour host neighbourhoods include Georgia; disparities significant in 32 states; African American
+  disparities in 38 of 44 states (24% vs 11%).
+  -> Sentence earned (Sec. 0): Georgia is named among the majority-people-of-colour host-neighbourhood states (p. 74).
+- p.76 -- Racial disparities "more prevalent and extensive than socioeconomic disparities"; the metropolitan-only comparison is "more
+  conservative"; mean household income and housing value in host neighbourhoods about 20% lower; significant at 0.001.
+  -> Sentence earned (Sec. 7): the conservative comparison -- restricting the control set to the same metropolitan area -- is the EJ analogue of the
+     paper's within-city control sectors (p. 76).
+- p.78 -- Six metropolitan areas hold half of all people of colour near facilities; multivariate: all race variables "highly significant
+  independent predictors ... (at the 0.000 level)"; mean income and blue-collar share also significant; housing value significant "in an
+  unexpected direction".
+  -> Sentence earned (Sec. 7): the sign reversal on housing value is the kind of result the paper's own check table must report rather than
+     drop (p. 78).
+- p.80 (notes 7, 9) -- 49 clustered-facility neighbourhoods (42 with two, 5 with three, 1 with four, 1 with six); a parallel analysis restricted
+  to SIC 4953 / NAICS 562211 landfills and incinerators "very closely parallel" the main results.
+  -> Sentence earned (8.3): clustering -- overlapping 3-km buffers -- is treated as its own exposure class; the terminal, the mill and the
+     interstate are a cluster in that sense (p. 80).
+- p.168 -- Conclusions: "many of these problems could be eliminated if current environmental, health, housing, land use and civil rights laws
+  were vigorously enforced in a nondiscriminatory way"; the movement "redefined environmental protection as a basic right".
+  -> Sentence earned (8.6): enforcement of existing law, not new law, is the first remedy class the report names (p. 168).
+- pp.170-171 -- "Race matters ... Place matters"; people of colour "now comprise a majority in neighborhoods with commercial hazardous waste
+  facilities, and much larger (more than two-thirds) majorities ... with clustered facilities"; AP 2005: African Americans "more than twice as
+  likely as white Americans to live in neighborhoods where air pollution seems to pose the greatest health danger"; "unequal protection ...
+  they can expect different responses from the government when it comes to remediation".
+  -> Sentence earned (Sec. 0 and 8.6): the two UCC findings the paper inherits are composition (who lives in the host area) and response (what
+     the authority does once asked); the pending-data register measures the second (pp. 170-171).
