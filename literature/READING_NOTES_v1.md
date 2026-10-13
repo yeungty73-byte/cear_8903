@@ -89,3 +89,77 @@ v0.2 should keep the first layer only. Quotations below are from the publisher l
 
 ## F. Still to read (extracts on main): Bullard (ej86b, 14 pages), UCC 2007 (ucc07, 14 pages). Corburn ch. 7 and Viscelli chs 2 and 4
 (working conditions, HOS, detention at docks) to be re-extracted under v0.4.2 with --question "detention;dock;wait;unpaid;hours of service".
+
+## G. Bullard, R. D. (2018 [1990]). Dumping in Dixie: Race, Class, and Environmental Quality. Routledge (3rd ed. reissue).  [tag ej86b]
+Pages read this pass: 15, 16, 54, 78, 89, 104, 107, 121, 126, 150, 151, 154 (pp. 11 and 194 were a list of figures and endnotes).
+Shelf fact: this PDF is OCR-only with a high error rate (`Touston', `Lhe', `Fnvironmental'); quotations below are corrected silently where the
+intended word is unambiguous and marked [sic?] where it is not.
+
+- p.15 -- Origin: Bean v. Southwestern Waste Management (1979), "the first lawsuit in the United States that charged environmental discrimination
+  in waste-facility siting under the Civil Rights Act"; Houston is "the only major U.S. city that does not have zoning"; Northwood Manor was
+  "over 82 percent" African American. Siting "was not random. Moreover, this was not a chicken-or-egg (which came first) problem. In all cases,
+  the residential character of the neighborhoods had been established long before the industrial facilities invaded the areas."
+  -> Sentence earned (8.6 and Sec. 3 identification): The temporal-order question -- whether the neighbourhood or the burden came first -- is the
+     one Bullard settled by records search in Houston; here the ACS/decennial lineage of the four communities and the 2017-19 FRM pre-history
+     at 0091 are the equivalent record (Bullard 2018, p. 15).
+- p.16 -- Polluting industries "have generally followed the path of least resistance, which has been to locate in economically poor and
+  politically powerless African American communities"; middle-income Black neighbourhoods "are confronted with many of the same land-use
+  disputes"; "racial segregation is the dominant residential pattern".
+  -> Sentence earned (Sec. 0): Income does not buy the way out of a freight corridor; segregation, not poverty alone, is the siting predictor
+     Bullard documents (Bullard 2018, p. 16).
+- p.54 -- Warren County PCB landfill, 1982: "more than 6,000 truckloads" of contaminated soil; "more than 414 protesters had been arrested";
+  "the first time anyone in the United States had been jailed trying to halt a toxic waste landfill"; an EPA branch chief questioned the
+  disposal method chosen over incineration or on-site neutralisation.
+  -> Sentence earned (8.6, history row): The movement's founding episode was itself a truck-haul dispute -- the burden arrived by road -- which is
+     the lineage the HH-for-EJ framing can claim directly (Bullard 2018, p. 54).
+- p.78 -- Institute, WV: "fewer than 10 percent of the Institute plant workforce are local residents"; the unincorporated community "received no
+  direct tax benefits from the plant"; Alsen, LA sits at the head of the "85-mile industrial corridor where one quarter of America's
+  petrochemicals are produced", dubbed the "cancer corridor".
+  -> Sentence earned (8.6, benefit side): A host community can carry the burden and receive neither the jobs nor the tax base; the CBA
+     literature's "benefit" clauses exist because this asymmetry is typical (Bullard 2018, p. 78).
+- p.89 -- Dispute-resolution mechanisms "fell into four categories": legislation (Houston ordinances only), governmental decision ("improved
+  monitoring systems, upgrading safety and emergency programs, compliance with zoning codes and emission standards, and adjudication"),
+  lawsuits (three communities; only Houston went to trial), and "private negotiation and bargaining" (Emelle, Alsen, Institute), whose
+  concessions "may be viewed by community residents as 'selling-out'". West Dallas was "the only study area that was successful in forcing the
+  polluting industry to completely shut down"; capacity reductions elsewhere "can be viewed as movement in a positive direction".
+  -> Sentence earned (8.6, remedy taxonomy): Bullard's four remedy classes -- ordinance, administrative order, litigation, negotiated
+     concession -- are the rows of the decision table, and "improved monitoring" is already one of them (Bullard 2018, p. 89).
+- p.104 -- "Zoning, deed restrictions, and other 'protectionist' land-use devices have been ineffective in segregating industrial uses from
+  residential uses, especially in low-income, minority, and older areas"; "those living nearby are hurt most ... since the adverse effects
+  generally fall off with distance from the source". Survey: "three-fourths of the residents surveyed felt it was not fair"; "a majority
+  (55 percent) ... felt that their community had been singled out".
+  -> Sentence earned (Sec. 5 and 8.3): Distance-decay is the physical premise Bullard states in one clause and the paper estimates in
+     Sec. 5's dispersion field; the two readings of the same fact should be set beside each other (Bullard 2018, p. 104).
+- p.107 -- Of residents who felt singled out, "nearly two-thirds (63.4 percent) ... said it was because their neighborhood was black"; the two
+  poorest communities (West Dallas, Emelle) gave more non-racial explanations -- jobs, lack of organisation, land values. "Compensation,
+  economic incentives, and monetary inducements have been proposed ... The endorsement of trade-offs usually emanates from city leaders rather
+  than from local citizens."
+  -> Sentence earned (8.6): Compensation offers come from above; a remedy framed as a trade-off should be expected to be read as one by
+     residents (Bullard 2018, p. 107).
+- p.121 -- Definition: "Environmental racism refers to any policy, practice, or directive that differentially affects or disadvantages
+  (whether intended or unintended) individuals, groups, or communities based on race or color." "Race has been found to be independent of class
+  in the distribution of air pollution, contaminated fish consumption, location of municipal landfills and incinerators, abandoned toxic-waste
+  dumps, cleanup of Superfund sites, and lead poisoning in children."
+  -> Sentence earned (Sec. 0 and 8.6): The effect is defined on outcomes, "intended or unintended", which is why the paper's admissible
+     statements are about measured differences and not about motive (Bullard 2018, p. 121).
+- p.126 -- GAO 1983: "three-quarters of the offsite commercial hazardous-waste landfills in Region IV ... were located in predominately African
+  American communities"; a decade later "all of the offsite commercial hazardous-waste landfills in the region were located in two mostly African
+  American communities"; property values near incinerators "38 percent lower than the national average".
+  -> Sentence earned (Sec. 0, regional frame): Georgia sits in EPA Region IV, the region whose landfill siting record started the federal
+     inquiry (Bullard 2018, p. 126).
+- pp.150-151 -- Alsen received an EPA technical assistance grant; West Dallas cleanup "36,000-40,000 cubic yards (roughly 1,800 truckloads)" of
+  lead-contaminated soil, Superfund listing 1995; Houston: "not a single landfill, incinerator, or waste facility has been sited in Houston since
+  the Whispering Pines landfill was built in 1978"; the city council "passed an ordinance regulating solid-waste-facility siting ... a prelude
+  to zoning, in a city that takes pride in being the only major U.S. city without zoning".
+  -> Sentence earned (8.6, remedy precedent): A single-purpose siting ordinance in an unzoned city is the closest precedent for a routing or
+     idling ordinance addressed to one land-use class; the EPA TAG is the precedent for community-held technical capacity (Bullard 2018, pp. 150-151).
+- p.154 -- Louisiana Energy Services uranium plant: Black share within one mile rose from 28.35 percent (78 candidate sites) to 63.74 percent
+  (six sites) to "97.10 percent" at the chosen site; the two communities "were not even mentioned" in the NRC draft EIS; distributive costs not
+  analysed included "noise, traffic, radioactive dust in the air and water, and dislocation by a road closure that connects the two
+  communities".
+  -> Sentence earned (Sec. 3 and 8.6): Site-screening sequences can be audited for drift in the exposed population at each cut -- the same test
+     applies to a routing choice between alternative connector alignments; and traffic and a road closure were themselves recognised
+     distributive costs under NEPA (Bullard 2018, p. 154).
+
+## H. Still to read: UCC (2007) Toxic Wastes and Race at Twenty (ucc07, 14 pages on main); Corburn ch. 7 pp. 215-220 and Viscelli pp. 104-116,
+275 from the v0.4.2 extracts now on main (commit 091c4eb).
