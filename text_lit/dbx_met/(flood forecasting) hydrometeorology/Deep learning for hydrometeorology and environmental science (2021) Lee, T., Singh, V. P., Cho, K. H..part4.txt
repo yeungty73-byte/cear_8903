@@ -1,0 +1,291 @@
+= 0.5, mutpb = 0.1, ngen = num_generations, verbose = False) best_individuals = tools.selBest(population,k = 1) best_epochs = None best_neuron1 = None print("\nBest solution is:") for bi in best_individuals:
+best_epochs = bi[0] best_neuron1 = bi[1] print('\n epochs = ',best_epochs,", neurons = [",best_neuron1,"]") print('Test RMSE: %.3f' % rmse_test)
+#Apply the best hyper-parameter to train LSTM model
+#the best number of hidden neurons neurons= best_neuron1
+#the best number of epochs epochs= best_epochs
+#retrain LSTM with training and validation set
+X, y = create_dataset(train, lags=7) model = lstm_model(X, y, 100, epochs, neurons)
+#prediciton 1 day ahead
+X_test, y_test = create_dataset(test, lags=7)
+X_test1 = X_test.reshape(X_test.shape[0], X_test.shape[1],1 ) y_pred=model.predict(X_test1) y_prescaled=y_pred*std+mean y_true=y_test*std+mean rmse_test = sqrt(mean_squared_error(y_true, y_prescaled))
+
+=== p.200 ===
+12.2 Forecasting Daily Temperature with LSTM def split_sequences(data, n_steps_in, n_steps_out):
+X, y = list(), list() for i in range(len(data)):
+# find the end of this pattern end_ix = i + n_steps_in out_end_ix = end_ix + n_steps_out
+# check if we are beyond the dataset if out_end_ix > len(data)-1:
+break
+# gather input and output parts of the pattern seq_x, seq_y = data[i:end_ix], data[end_ix:out_end_ix]
+X.append(seq_x) y.append(seq_y) return np.array(X), np.array(y) def moving_window_preds(input_data,n_pred_ahead):
+# Creating the first test window moving_window = input_data pred_moving = np.zeros((len(input_data),1)) for i in range(n_pred_ahead):
+pred_one_step = model.predict(moving_window) pred_moving=np.concatenate((pred_moving,pred_one_step),axis=1)
+# Reshaping the prediction to 3D array pred_one_step = pred_one_step.reshape(len(pred_one_step),1,1)
+# This is the new moving test window, where the first element from the window has been removed
+#and the prediction has been appended to the end moving_window = np.concatenate((moving_window[:,1:,:], pred_one_step), axis=1) pred_moving = pred_moving[:,1:]*std+mean return pred_moving best_lags=35
+X, y = create_dataset(train, best_lags)
+X = X.reshape(X.shape[0], X.shape[1],1 ) model = fit_lstm(X, y, 100, best_epochs, [best_neuron1])
+#predicition 15 days ahead error=[] for i in range(1, 16):
+lags, output = best_lags, i
+X, y = split_sequences(test,lags, output)
+X = X.reshape(X.shape[0], X.shape[1],1 ) preds_moving = moving_window_preds(X,i) x_fut=preds_moving y_fut=y*std+mean rmse_test = sqrt(mean_squared_error(y_fut, x_fut)) error.append(rmse_test) print('Test RMSE: %.3f' % error[i-1])
+
+=== p.201 ===
+Hydrometeorological Applications of Deep Learning
+12.3
+Exercises
+1. Program a recurrent neural network (RNN) model to ﬁt the Colorado River monthly streamﬂow data with Python and Matlab. Employ the previous threemonth data as predictors
+
+Xt =
+ yt−1, yt−2, yt−3 , Yt = yt
+(a)
+Estimate the error variance of the RNN model with the errors of testing data
+(b) Simulate the Colorado River data for the same record length of historical data and 100 series
+(c)
+Compare the estimated statistics of mean, standard deviation, skewness, maximum, and minimum at each month (see Fig. 12.2 for detail).
+2. Build a prediction model of LSTM for daily maximum temperature with
+Python and Matlab. Employ the previous ﬁve days data as predictors
+
+Xt =
+ yt−1, yt−2, yt−3, yt−4, yt−5 , Yt = yt and the same dataset of South
+Korea in the case study of Sect. 12.2.
+(a)
+Predict ﬁve previous days sequentially and by output data Yt
+=
+ yt−1, yt+1, yt+2, yt+3, yt+4, yt+5
+(b) Plot the test data and observations (scatterplot) and estimate the coefﬁcient of determination R2.
+References
+Lee T, Salas JD (2006) Record extension of monthly ﬂows for the Colorado River system. US Breau of Reclamation, Denver
+Lee T, Salas JD (2011) Copula-based stochastic simulation of hydrological data applied to Nile
+River ﬂows. Hydrol Res 42(4):318–330. https://doi.org/10.2166/nh.2011.085
+Lee T, Salas JD, Prairie J (2010) An enhanced nonparametric streamﬂow disaggregation model with genetic algorithm. Water Resour Res 46(8). https://doi.org/10.1029/2009WR007761
+Lee T, Shin JY, Kim JS, Singh VP (2020) Stochastic simulation on reproducing long-term memory of hydroclimatological variables using deep learning model. J Hydrol 582. https://doi.org/10.
+1016/j.jhydrol.2019.124540
+Salas JD (1993) Analysis and modeling of hydrologic time series. In: Maidment DR (ed) Handbook of hydrology. McGraw-Hill, New York, pp 19.1–19.72
+
+=== p.202 ===
+Chapter 13
+Environmental Applications of Deep
+Learning
+Abstract A case study of CNN, a spatial deep learning model, is presented in this chapter for analyzing water quality with remote sensing data. Airborne remote sensing of cyanobacteria with multispectral/hyperspectral sensors is employed for input data and its water quality as output data.
+13.1
+Remote Sensing of Water Quality Using CNN
+13.1.1
+Introduction
+Freshwater cyanobacterial bloom is one of the major water quality issues because it substantially deteriorates water quality and public health (Clark et al. 2017). Algal bloom, mainly caused by a combination of non-point or/and point sources, has been regarded as a global water quality issue. Currently, longer water retention times due to the construction of weirs accelerate water quality degradation and intensive algal or cyanobacterial blooms in South Korea (Yoon et al. 2015).
+Here, airborne remote sensing of cyanobacteria with multispectral/hyperspectral sensors has been suggested as a promising technology due to its ability to effectively monitor a broader area of water resources with higher optical/spatial resolution
+(Glasgow et al. 2004; Lee et al. 2001). Multispectral or hyperspectral remote sensing has demonstrated its ability to monitor water quality in natural surface waters. In particular, airborne remote sensing with these sensors has successfully monitored the spatiotemporal water quality in many different waterbodies (Pyo et al. 2019).
+With advances in optical monitoring on cyanobacteria, many researchers have proposed empirical or semi-analytical algorithms to retrieve cyanobacterial pigments for many different waterbodies. Chlorophyll-a (Chl-a, the pigment of phytoplankton biomass) and phycocyanin (PC, unique pigment of cyanobacteria) are target pigments to be quantiﬁed (Duan et al. 2012). These algorithms have been widely used to quantify Chl-a and PC in many different surface waters. However, they are highly dependent on the optical complexity of targeting water (i.e., concentration and composition of phytoplankton, suspended solids, and colored dissolved organic matter).
+© The Author(s), under exclusive license to Springer Nature Switzerland AG 2021
+T. Lee et al., Deep Learning for Hydrometeorology and Environmental Science,
+Water Science and Technology Library 99, https://doi.org/10.1007/978-3-030-64777-3_13
+
+=== p.203 ===
+Environmental Applications of Deep Learning
+Atmospheric interference and its inﬂuence on algal retrieval have been issued for a long time and many researchers have reported their high complexities (Kimes et al.
+2000). As well, airborne monitoring with a hyperspectral sensor provides a substantial amount of optical information about surface waters, but selecting a few optimal wavelengths is always problematic because it loses too much information.
+Due to these imitations of existing algorithms, the deep learning technique could be an alternative way to quantify cyanobacterial pigments because it has demonstrated satisfactory performance for dealing with multi-dimensional images in various research ﬁelds (Huang et al. 2018). Among deep learning techniques, convolutional neural networks (CNNs) are regarded as an adequate method in the handling of these images, especially for resolving multi-classiﬁcation problems (Kellenberger et al. 2018). The CNN model extracts signiﬁcant or desired features from multiple imageries throughout sequential operations, such as convolutional layers, pooling layers, etc.
+Eventually, this leads to achieving the effective pretreatment of multi-dimensional images without much loss of spatial and temporal information. Currently, it has successfully proved its ability to extract or classify features from hyperspectral imageries in many different ﬁelds. In particular, Kumar and Bhandarkar (2017) applied the CNN model to automatically recognize harmful cyanobacteria bloom from smartphone image textures. This study implies that CNN might be a proper technology to monitor algal blooms in surface waters, incorporated with optical sensing observation. Previous applications of CNN in handling hyperspectral imageries have mostly focused on classiﬁcation rather than regression of target variables (Hu et al.
+2015). In particular, it has rarely been implemented to estimate cyanobacteria from hyperspectral images.
+A patch-wise approach for input composition in CNN-based regression was introduced to achieve computational effectiveness (Chen et al. 2016). The size of the input patch plays an important role for extracting the signiﬁcant feature using CNN because of high complexity and heterogeneity from multidimensional image pixels (Zhang et al. 2018). Therefore, selecting an adequate size of the patch is the most critical step to extract high-level features and it signiﬁcantly inﬂuences the spatial distribution of cyanobacteria. Deeper studies are required to investigate the effect of input patch size on CNN regression performance and to determine the optical size for the superior performance. Here, this application aims to (1) make an example on how a
+CNN model can be generated with hyperspectral imageries; (2) to train and validate the CNN model to quantify the concentrations of PC and Chl-a throughout mapping images; and (3) to compare the accuracies of the CNN model with conventional optical models.
+13.1.2
+Study Area and Monitoring
+The study area is Baekje weir in Geum River (36°31′87.75′N 126°93′ 90.52′′E) as shown in Fig. 13.1 with 23 km of stream length, approximately 8,000 km2 of basin
+
+=== p.204 ===
+13.1 Remote Sensing of Water Quality Using CNN
+Fig. 13.1 Study area: Baekje weir with sampling point of each monitoring period. Red box indicates the location of the weir area, and 12.2 million cubic meter of water storage. The weir has four different types of gates (ﬁxed weir, moveable weir, small hydropower gate, and ﬁshway). The major purposes of this weir are ﬂooding control and water supply for domestic, industrial, and agricultural areas.
+Since the weir construction in 2008, the algal/cyanobacteria has been a severe issue due to longer retention time. Furthermore, eutrophication is another trigger on the cyanobacteria blooms in the weir (Ministry of Environment, 2015). For instance, the weir has shown the above standard eutrophication index from January 2012 to August 2014 (Lee et al. 2014). In 2014, an intense algal/cyanobacteria bloom occurred because of the meteorological conditions as decrease of rainfall and increase of temperature, and solar intensity (Yoon et al. 2015).
+13.1.3
+Field Data Collection
+From 2016 to 2017, there were a total of 9 events of on-site ﬁeld experiments. Water samples from the ﬁeld were collected and transferred into a laboratory for further analysis. Concurrently, an aircraft with the hyperspectral imagery sensor monitored the waterbody of the weir with 2-m spatial resolution, as shown in Fig. 13.2. Water surface reﬂectance data from the weir were collected with a wavelength range from
+325 to 1075 nm taken from the aircraft. A FieldSpec HandHeld 2 Spectroradiometer
+
+=== p.205 ===
+Environmental Applications of Deep Learning
+Fig. 13.2 Airborne monitoring with a hyperspectral sensor (ASIA Aero Survey Co.)
+(ASD Inc., US) was used to measure the water surface reﬂectance, which is calculated from downwelling irradiance (Ed), downwelling radiance from the sky (Lsky), and upwelling radiance from the water surface (Lw).
+The remote sensing reﬂectance (Rrs) was used to estimate the remote sensing reﬂectance in this study as:
+Rrs = Lw −0.025Lsky
+Ed
+(13.1)
+The proposed azimuth and zenith angles by Mobley (1999) were adopted for this study. For every sampling point, two liters of water were taken for Chl-a and
+PC quantiﬁcation. The solvent-extraction method using acetone and methanol was selected to measure Chl-a due to its fat-soluble feature. The freezing and thawing method was used to extract the PC due to its water-soluble property.
+During in-situ monitoring, airborne monitoring was also conducted by ASIA
+Aero Survey Co. (Fig. 13.2). The aircraft with the hyperspectral sensor, AISA Eagle
+(SPECIM Inc., Finland) scanned the waterbody of the weir for a total of nine times in 2017 and 2018. The sensor has a spectral range from 400 to 970 nm with 4–5 nm spectral resolution. The geometric correction was performed and MODTRAN 6 was used to estimate the atmospheric correction parameters, eventually calculating the surface reﬂectance of images.
+
+=== p.206 ===
+13.1 Remote Sensing of Water Quality Using CNN
+MODTRAN was developed by Spectral Science, Inc. and the Air Force Research
+Laboratory (AFRL). The MODTRAN code solves the radiative transfer function to generate physical parameters related to atmospheric correction, such as transmittance and spherical albedo. MODTRAN version 6 has a graphical user interface (GUI), making this software user-friendly. The MODTRAN 6 inputs were built to generate atmosphericcorrectionparametersfortheBaekjeweir.Thestatisticalbandmodeland discrete ordinate radiative transfer were selected as the radiative transfer and multiple scattering algorithms, respectively. A mid-latitude summer atmospheric proﬁle was used, and the CO2 concentration was set to 400 ppmv. The rural boundary layer aerosol option was selected.
+The geometry was speciﬁed by selecting the solar zenith angle and solar azimuth angle according to the date the ﬁeld data were collected. This geometry was then used to set the solar geometry speciﬁcation parameters for solar scattering. The zenith angle of the hyperspectral sensor was set to 180° since the sensor was installed on an aircraft perpendicular to the ground. Information on monitoring time and geographic coordinates (i.e., latitude and longitude) for each sampling point were written in the geometry input section. Lambertian spectral reﬂectance was deﬁned in the surface speciﬁcation option.
+The spectral speciﬁcation option sets the spectral range of the MODTRAN output from 400 to 800 nm. The MODTRAN 6 output provides atmospheric correction parameters, such as atmospheric path radiance, total solar ﬂux, direct transmittance, diffuse transmittance, and spherical albedo. Based on simulated atmospheric correction parameters, the radiometric calibration converting the digital number (DN) of the raw hyperspectral image to at-sensor radiance was done following Duan et al.
+(2013). ρsurf was calculated by inverting the radiometric calibration equation:
+ρsurf =
+π
+
+Lat−sensor −L path
+
+π
+
+Lat−sensor −L path
+
+S + T × FT
+(13.2) where ρsurf is the surface reﬂectance (sr−1), Lat−sensor is the total radiance through the sensor (Wcm−2sr−1 cm−1), Lpath is the atmospheric path radiance (WcFm−2sr−1 cm−1), S is the spherical albedo of the atmosphere, T is the atmospheric transmittance, and FT is the total solar ﬂux at the ground (Wcm−2 cm−1). The average value of calibrated radiative parameters was distributed on the hyperspectral image to calculate ρsurf pixel-by-pixel.
+13.1.4
+Point-Centered Regression CNN (PRCNN)
+A CNN was adopted to extract signiﬁcant features to quantify PC and Chl-a pigments in the weir as shown in Fig. 13.3 with the CNN structure using hyperspectral images (i.e., digital number) and atmospheric parameters (i.e., total ﬂux, diffuse transmittance, direct transmittance, spherical albedo, path radiance) estimated from
+
+=== p.207 ===
+Environmental Applications of Deep Learning
+Fig. 13.3 Convolutional neural network architecture, input layer composed of atmospheric correction parameters and digital number, two convolutional layers, and two fully connected layers for phytoplankton pigment estimation
+MODTRAN code. Here, each of 6 parameters had a total of 86 bands (from 400 to 800 nm). The input windows were adopted to generate smaller sectors from the stacked input images, containing monitoring points in the center of the sector. It refers to implementing a point-centered regression CNN (PRCNN) with the stacked input images. Thereby, the input size of input data is 119 × IW × IH × 516, where
+119 is the number of sampling points and 516 is the total spectral depth. IW and
+IH represent the width and height of the extracted input image, respectively, ranging among 8 × 8, 64 × 64, and 128 × 128.
+The input-window size in the convolutional process characterizes the nonlinear feature of the pigment distribution and the linear feature of the concentration. With those input images, two convolutional layers were applied and each convolutional layer sequentially connected to batch normalization, a max-pooling layer, and a dropout layer. The input images with ﬁlter size FW (the ﬁlter width) × FH (the
+ﬁlter height) and N (the ﬁlter depth) are ﬁrst transferred to convolutional layers.
+According to the sizes of stride (S) and padding (P), the output size from the ﬁrst convolutional layer changed to ((IW + 2P-FW)-1)/S × ((IH + 2P-FH)-1)/S ×
+N. After the convolutional layer, the batch normalization is applied to avoid early saturation of the activation function (e.g., vanishing-gradient issue) in the network and to achieve effective training (Chang and Chen 2015; Chen et al. 2016; Ioffe and Szegedy 2015). Then, the max-pooling layer is used to reduce the dimension of signals and to extract important features (Kalchbrenner et al. 2014) and the dropout layer is used to prevent overﬁtting of the network by randomly ignoring the nodes in the layer; thereby weight and bias in the nodes are not estimated in the backward network (Srivastava et al. 2014). After all, the processes mentioned above, the output
+
+=== p.208 ===
+13.1 Remote Sensing of Water Quality Using CNN signal is transferred to the two fully connected layers to produce PC and Chl-a concentration. An optimizer estimates the loss function (i.e., mean square error,
+MSE) in an attempt to minimize the discrepancy between simulated algal pigments and observations. Before this optimization, datasets are randomly separated into 70% training and 30% validation datasets.
+13.1.5
+Results and Discussion
+The PRCNN model has input, including atmospheric parameters and optical information. MODTRAN 6 software produces atmospheric parameters, including total solar
+ﬂux, direct transmittance, diffuse transmittance, path radiance, and spherical albedo
+(Pyo et al. 2018); the radiative transfer equation is used. Additionally, the digital numbers of the hyperspectral image are included to represent the optical properties of the waterbody. It is necessary to include two different types of information; light intensity (e.g., surface reﬂectance) and atmosphere condition (e.g., atmospheric interference). Each of six different inputs has 86 spectral bands from 400 to 800 nm. Here, itwasassumedthatinputsofthePRCNNmodelincludedthespatiotemporalvariation of cyanobacteria pigments and atmospheric radiative properties; thereby, the model quantiﬁes the spatiotemporal variation of pigments. In particular, the convolutional process with the ﬁlter could include the spatial properties of the optical information surrounding the monitoring point.
+Additionally, uncertainty caused by sampling errors would be considered in the estimation of algal pigment by the convolutional process. Here, the ﬁlter depths composite atmospheric and optical information and use to quantify algal pigments.
+If the size of the input window is changed, the feature extracted by the CNN could be altered; the spatial and spectral features, which are used to quantify the pigments, would be enlarged or reduced. Here, we expect that the size of the input window substantially inﬂuences the performance of the CNN model.
+The CNN model was trained to produce the spatiotemporal variation of cyanobacteria pigments using atmospheric radiative properties and hyperspectral images. As well, the convolutional process with different sizes of ﬁlters could mitigate the uncertainty of measurement generated from monitoring procedures. For example, the sampling boat kept moving due to the water ﬂow during sampling events, and it might result in measurement uncertainty. Here, selecting the optimal ﬁlter size is a substantially inﬂuential process. The larger the size, the broader the features extracted from images. The ﬁlter depth compositing multiple input layers is also a signiﬁcant parameter to be an effective training process. Consequently, the main purpose of the convolutional step in this study is to calculate the representative signal from atmospheric parameters and hyperspectral images to quantify algal pigments at the center pixel with consideration of measurement uncertainty.
+
+=== p.209 ===
+Environmental Applications of Deep Learning
+Fig. 13.4 PC and Chl-a map with different input window sizes, A and D are PC and Chl-a maps from 128 × 128 input window, B and E are PC and Chl-a maps from 64 × 64, and C and F are PC and Chl-a maps from 8 × 8
+The inﬂuence of different ﬁlter sizes on the quantiﬁcation of PC and Chl-a is illustrated in Fig. 13.4; the region with an algal bloom in the ﬁgure shows how the retrieval of PC and Chl-a are affected by the ﬁlter size. The model with the size of 128 × 128 showed the worst quantiﬁcation of PC and Chl-a in comparison to the RGB map (Fig. 13.4A–B). The pigment maps with 64 × 64 resulted in better quantiﬁcation but were inaccurate to reproduce the bloom areas (Fig. 13.4 C–D).
+It also underestimated PC and Chl-a in the area of maximum concentration nearby the gate. The model with 8 × 8 much improved the representation of PC and Chl-a showing similar spatial patterns with RGB maps (Fig. 13.4 E–F). This demonstrates that selecting the optimal size of the ﬁlter is a crucial step to extract the feature from images and to quantify algal pigments. It indicated that the smaller size resulted in the best representation, but it was not always the case. Sahiner et al. (1996) mentioned that large size in CNN would be more desirable for the extraction of deep feature from the objective of large-scale. It implies that there should be a necessary step to determine the optimal size with consideration of the size of corresponding or desired features from images. The performance of training and validation steps of PRCNN with 8 × 8 is shown in Fig. 13.5. Overall, the model showed satisfactory results for
+PC quantiﬁcation, showing R2 values of 0.90 (training) and 0.86 (validation) and
+RMSE values of 7.74 mg·m−3 (training) and 9.39 mg·m−3 (validation), even though
+PC estimated from the validation step slightly overestimated those from the training step.
+The performance of Chl-a estimation is slightly poorer than the PC estimation, but it still shows acceptable accuracies in both steps (0.75 and 0.73 of R2 values and
+8.40 mg·m−3 and 8.34 mg·m−3 of RMSE values). The inﬂuence of the ﬁlter size explored in terms of validation error is shown in Fig. 13.6. It was observed that a relatively larger error was driven by the larger size of the ﬁlter (i.e., 64 × 64 and
+128 × 128). Also, 8 × 8 was selected as the optimal size due to the small validation
+
+=== p.210 ===
+13.1 Remote Sensing of Water Quality Using CNN
+Fig. 13.5 Training and validation results of PC and Chl-a: A is the training and validation of PC, and B is training and validation of Chl-a
+Fig. 13.6 Validation error with respect to different input window sizes as 4 × 4,
+8 × 8, 16 × 16, 64 × 64, and
+128 × 128 error. After training the model, the PRCNN model was used to generate the spatial distribution of PC and Chl-a concentrations for August 12, 2016 and August 24, 2016
+(Fig. 13.7). The result showed that the maps generated from the model represent well the spatial distribution of algal pigments compared with RGB images.
+13.1.6
+Conclusion
+This study applied the PRCNN with the hyperspectral images for quantifying PC and
+Chl-a in surface waters of Korea. The input included multiple images of atmospheric correction parameters and digital numbers, and the PRCNN model was trained and validated by the input information. After all processes, the PRCNN model ﬁnally was used to generate maps of PC and Chl-a pigments. In addition, this study explored
+
+=== p.211 ===
+Environmental Applications of Deep Learning
+Fig.13.7 AlgalpigmentmaponAugust12and24:theleftpanels(A,C,andE)arePCconcentration maps, and the middle panels (B, D, and F) are Chl-a maps, while the right panels are true aerial photography images the inﬂuence of the input window size on the performance of PRCNN performance.
+The major points of this study were as follows:
+• TheperformanceofthePRCNNmodelishighlyaccurateintrainingandvalidation steps in terms of concentration of both PC and Chl-a, implying that the deeplearning technique would be an alternative way to quantify the variation of PC and Chl-a.
+• The PC and Chl-a map generated by the PRCNN model well reproduces the spatiotemporal variation of algal pigments with the small size of the input image
+(i.e., 8 × 8)
+13.1.7
+Python Coding
+Below is the python code to import libraries related to TensorFlow, operating system, scipy, and numpy, and to determine the training parameters, including learning rate, training epochs, and batch size. After that, the code addressed two different directories; one is for saving the CNN model and the other is the location of existing data.
+
+=== p.212 ===
+13.1 Remote Sensing of Water Quality Using CNN
+Python 13.1] CNN model python code
+# Import library import tensorflow as tf # Importing TensorFlow library import os # Importing operating system library import scipy.io # Importing python library used for scientific computing and technical computing.
+import numpy as np # Importing fundamental package for scientific computing.
+# Training parameters learning_rate = 0.0001 # Setting learning rate training_epochs = 150 # Setting epoch size batch_size = 16 # Setting batch size of input
+# Directory setting model_path = "t7small8/model.ckpt" # Setting directory for trained model saving
+DATA_PATH1 = os.path.join(os.getcwd(),"wq_1130_plz") # Setting current directory
+The following code imports HSI, PC and Chl-a data from the directory assigned by the previous code where all data, imported from the directory, were separated into training and validation data sets. After that input and output spaces were created by considering their own speciﬁc dimension (i.e., 8 × 8 × 256 of input data).
+Additionally, the dropout probability was also determined.
+[Python 13.1] Continue…
+# Data importing parm_total_tr = scipy.io.loadmat(os.path.join(DATA_PATH1, 'parm_sm8_tr.mat'))['parm_total_tr'] #
+Import input imagery for training wq_tr_pc = scipy.io.loadmat(os.path.join(DATA_PATH1, 'pc_label_tot_tr.mat'))['pc_label_tot_tr'] # Import observed Phycocyanin concentration for training wq_tr_chla = scipy.io.loadmat(os.path.join(DATA_PATH1, 'chla_label_tot_tr.mat'))['chla_label_tot_tr'] #
+Import observed Chlorophyll-a concentration for training parm_total_val = scipy.io.loadmat(os.path.join(DATA_PATH1, 'parm_sm8_val.mat'))['parm_total_val'] #
+Import input imagery for validation wq_val_pc = scipy.io.loadmat(os.path.join(DATA_PATH1, 'pc_label_tot_val.mat'))['pc_label_tot_val'] #
+Import observed Phycocyanin concentration for validation wq_val_chla = scipy.io.loadmat(os.path.join(DATA_PATH1, 'chla_label_tot_val.mat'))['chla_label_tot_val']
+# Import observed Chlorophyll-a concentration for validation
+# Making input and output data space
+W1 = tf.placeholder("float", [None, 8, 8, 516]) # Space for the image data with 8 by 8 pixel window
+Z1 = tf.placeholder("float", [None,1]) # Space for Phycocyanin data
+Z2 = tf.placeholder("float", [None,1]) # Space for Chlorophyll-a data keep_prob = tf.placeholder("float") # Space for the dropout probability
+Below is the python code to build two convolutional layers by assigning ﬁlter size, stride, padding, etc., followed by the batch normalization layers, as shown in
+Fig. 13.3, a max-polling layer was assigned with a dropout layer right after the second batch normalization layer. “Flatten function” was used to vectorize outputs in an attempt to achieve the same dimension with PC and Chl-a observations.
+
+=== p.213 ===
+Environmental Applications of Deep Learning
+[Python 13.1] Continue…
+# Building CNN model
+# Conv # 1
+A1 = tf.layers.conv2d(inputs=W1, filters=32, kernel_size=[2, 2], strides=(1, 1), padding='valid', activation=None, name="Aconv1") # Building convolutional layer #1
+A1_B = tf.contrib.layers.batch_norm(inputs=A1, decay=0.9, center=True, scale=False, epsilon=0.001, activation_fn=tf.nn.crelu) # Building batch normalization layer #1
+# Conv # 2
+A1_2 = tf.layers.conv2d(inputs=A1_B, filters=64, kernel_size=[2, 2], strides=(1, 1), padding='valid', activation=None, name="Aconv1-1") # Building convolutional layer #2
+A1_2B = tf.contrib.layers.batch_norm(inputs=A1_2, decay=0.9, center=True, scale=False, epsilon=0.001, activation_fn=tf.nn.crelu) # Building batch normalization layer #2
+A1_P = tf.layers.max_pooling2d(A1_2B, [2, 2], [2, 2]) # Building max-pooling layer
+A1_P = tf.nn.dropout(A1_P, keep_prob=keep_prob, name="Adrop1") # Building dropout layer fc = tf.contrib.layers.flatten(A1_P) # Vectorize the outputs (A1_P)
+Below is the python code to generate two of sequential fully-connected layers
+(Fig. 13.3); one is for quantifying the PC concentration, while the other is for Chl-a concentration and each layer has the dropout option. The ﬁnal products of the code will be PC and Chl-a concentrations (e.g., Y_pred1 and Y_pred2) calculated from the CNN model.
+[Python 13.1] Continue… dense1 = tf.layers.dense(inputs=fc, units=64, activation=tf.nn.crelu, name="Dense1") # Building fully connected layer #1 for Phycocyanin dense1 = tf.nn.dropout(dense1, keep_prob=keep_prob, name="Dense1_drop") # Building dropout layer dense2 = tf.layers.dense(inputs=fc, units=64, activation=tf.nn.crelu, name="Dense2") # Fully connected layer #1 for Chlorophyll-a dense2 = tf.nn.dropout(dense2, keep_prob=keep_prob, name="Dense2_drop") # Building dropout layer dense3 = tf.layers.dense(inputs=dense1, units=32, activation=tf.nn.crelu, name="Dense3") # Building fully connected layer #2 for Phycocyanin dense3 = tf.nn.dropout(dense3, keep_prob=keep_prob, name="Dense3_drop") # Building dropout layer dense4 = tf.layers.dense(inputs=dense2, units=32, activation=tf.nn.crelu, name="Dense4") # Fully connected layer #2 for Chlorophyll-a dense4 = tf.nn.dropout(dense4, keep_prob=keep_prob, name="Dense4_drop") # Building dropout layer
+Y_pred1 = tf.layers.dense(inputs=dense3, units=1, activation=None, name="Dense7") # Output for estimated Phycocyanin concentration
+Y_pred2 = tf.layers.dense(inputs=dense4, units=1, activation=None, name="Dense8") # Output for estimated Chlorophyll-a concentration
+Below is the python code to set up the loss function of the CNN model, to assign the optimizer, and to train the CNN model. The mean square errors of the Chl-a and
+PC estimation are set to be the loss function of the CNN model. The Adam optimizer was adopted to minimize the loss function in this code.
+
+=== p.214 ===
+13.1 Remote Sensing of Water Quality Using CNN
+[Python 13.1] ConƟnue…
+# Loss funcƟon loss = ƞ.reduce_mean(ƞ.square(Y_pred1 - Z1))+ƞ.reduce_mean(ƞ.square(Y_pred2 - Z2)) # Seƫng loss funcƟon as a mean square error funcƟon for Phycocyanin and Chlorophyll-a
+# OpƟmizer for model training opƟmizer = ƞ.train.AdamOpƟmizer(learning_rate) # Adam opƟmizer adopted for the CNN model training train = opƟmizer.minimize(loss) # The opƟmizer minimizes the loss funcƟon train_size = parm_total_tr.shape[0] # Assign training size
+# Proceeding CNN model training with tf.Session() as sess:
+sess.run(tf.global_variables_initializer()) # Global variable initialization writer=tf.summary.FileWriter('./board/test5',sess.graph) # Operating Tensor board saver=tf.train.Saver(max_to_keep=150) # Operating model saver for epoch in range(training_epochs): # Initiating model training with respect to epoch avg_cost_1 = 0 # Initialize the cost for the loss function total_batch = int(train_size / batch_size) # Calculating batch size depending on the training data size
+# Training step in each iteration for i in range(total_batch):
+_, step_loss_1 = sess.run([train, loss], feed_dict={
+W1: parm_total_tr, Z1: wq_tr_pc, Z2: wq_tr_chla, keep_prob: 0.5}) # Proceeding training with dropout rate as 0.5 avg_cost_1 += step_loss_1 / total_batch # Calculating average errors in each batch size error in each epoch if epoch % 5 == 0:
+saver.save(sess, model_path, global_step=epoch) # Saving model in every 5 epoch
+References
+Chang JR, Chen YS (2015) Batch-normalized maxout network in network. In: Proceedings of the
+33rd international conference on machine learning. W&CP, New York, JMLR
+Chen Y, Jiang H, Li C, Jia X, Ghamisi P (2016) Deep feature extraction and classiﬁcation of hyperspectral images based on convolutional neural networks. IEEE Trans Geosci Remote Sens
+54(10):6232–6251. https://doi.org/10.1109/TGRS.2016.2584107
+Clark JM et al (2017) Satellite monitoring of cyanobacterial harmful algal bloom frequency in recreational waters and drinking water sources. Ecol Ind 80:84–95. https://doi.org/10.1016/j.eco lind.2017.04.046
+Duan H, Ma R, Hu C (2012) Evaluation of remote sensing algorithms for cyanobacterial pigment retrievals during spring bloom formation in several lakes of East China. Remote Sens Environ
+126:126–135. https://doi.org/10.1016/j.rse.2012.08.011
+Duan SB et al (2013) Land surface reﬂectance retrieval from hyperspectral data collected by an unmanned aerial vehicle over the Baotou test site. PLoS One 8(6). https://doi.org/10.1371/jou rnal.pone.0066972
+Glasgow HB, Burkholder JM, Reed RE, Lewitus AJ, Kleinman JE (2004) Real-time remote monitoring of water quality: a review of current applications, and advancements in sensor, telemetry, and computing technologies. J Exp Mar Biol Ecol 300(1–2):409–448. https://doi.org/10.1016/j.
+jembe.2004.02.022
+
+=== p.215 ===
+Environmental Applications of Deep Learning
+Hu W, Huang Y, Wei L, Zhang F, Li H (2015) Deep convolutional neural networks for hyperspectral image classiﬁcation. J Sensors https://doi.org/10.1155/2015/258619
+Huang B, Collins LM, Bradbury K, Malof JM (2018) Deep convolutional segmentation of remote sensing imagery: a simple and efﬁcient alternative to stitching output labels. Int Geoscience and
+Remote Sensing Symposium (IGARSS), pp 6899–6902. https://doi.org/10.1109/IGARSS.2018.
+8518701
+Ioffe S, Szegedy C (2015) Batch normalization: accelerating deep network training by reducing internal covariate shift. Accelerating deep network training by reducing internal covariate shift, batch normalization
+Kalchbrenner N, Grefenstette E, Blunsom P (2014) A convolutional neural network for modelling sentences. In: Proceedings of the conference on 52nd annual meeting of the association for computational linguistics. ACL, pp 655–665
+Kellenberger B, Marcos D, Tuia D (2018) Detecting mammals in UAV images: Best practices to address a substantially imbalanced dataset with deep learning. Remote Sens Environ 216:139–
+153. https://doi.org/10.1016/j.rse.2018.06.028
+Kimes DS, Knyazikhin Y, Privette JL, Abuelgasim AA, Gao F (2000) Inversion methods for physically-based models. Remote Sens Rev 18(2):381–439. https://doi.org/10.1080/027572500
+09532396
+Kumar AC, Bhandarkar SM (2017) A deep learning paradigm for detection of harmful algal blooms.
+In:Proceedingson2017IEEEwinterconferenceonapplicationsofcomputervision,WACV2017, pp 743–751. https://doi.org/10.1109/WACV.2017.88
+Lee DH et al (2014) Seasonal South Korea’s trophic state index in the three weirs of Geum River.
+Korean Soc Anal Sci 2014:278
+Lee Z, Carder KL, Chen RF, Peacock TG (2001) Properties of the water column and bottom derived from Airborne Visible Infrared Imaging Spectrometer (AVIRIS) data. J Geophys Res
+Oceans 106(C6):11639–11651
+Mobley CD (1999) Estimation of the remote-sensing reﬂectance from above-surface measurements.
+Appl Optics 38(36):7442–7455
+Pyo J et al (2019) A convolutional neural network regression for quantifying cyanobacteria using hyperspectral imagery. Remote Sens Environ 233. https://doi.org/10.1016/j.rse.2019.111350
+Pyo JC et al (2018) High-spatial resolution monitoring of phycocyanin and chlorophyll-a using airborne hyperspectral imagery. Remote Sens 10(8). https://doi.org/10.3390/rs10081180
+Sahiner B et al (1996) Classiﬁcation of mass and normal breast tissue: A convolution neural network classiﬁer with spatial domain and texture images. IEEE Trans Med Imaging 15(5):598–610.
+https://doi.org/10.1109/42.538937
+Srivastava N, Hinton G, Krizhevsky A, Sutskever I, Salakhutdinov R (2014) Dropout: A simple way to prevent neural networks from overﬁtting. J Mach Learn Res 15:1929–1958
+Yoon J et al (2015) Effect of hydrological conditions on distribution characteristics of algal concentration in the geum river main stream. Korean Soc Water Environ 2015:631–632
+Zhang C et al (2018) An object-based convolutional neural network (OCNN) for urban land use classiﬁcation. Remote Sens Environ 216:57–70. https://doi.org/10.1016/j.rse.2018.06.034

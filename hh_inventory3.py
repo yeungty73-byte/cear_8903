@@ -1,4 +1,8 @@
+<<<<<<< Updated upstream
 r"""hh_inventory3.py v0.2 -- 2026-10-12 CEAR v1.0.19 (supersedes v0.1 of v1.0.16)
+=======
+"""hh_inventory3.py v0.2 -- 2026-10-12 CEAR v1.0.19 (supersedes v0.1 of v1.0.16)
+>>>>>>> Stashed changes
 Read-only inventory of the three working roots. Nothing is moved or deleted.
 Changes from v0.1:
   * dbx_cear root corrected: the Drakewell daily layer, the decompressed Storm Events details files and the other
