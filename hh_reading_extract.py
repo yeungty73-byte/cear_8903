@@ -1,4 +1,4 @@
-r"""hh_reading_extract.py v0.4.1 -- 2026-10-13 CEAR v1.0.19
+r"""hh_reading_extract.py v0.4.2 -- 2026-10-13 CEAR v1.0.19 (v0.4.1 + patch_v1019c: back matter -- index, contents, references, notes -- dropped from score and chapter test)
 Page-anchored passages in files of <= 24,000 chars (what the connector returns whole), with terms taken from the book's own
 vocabulary (hh_reading_terms.py v0.4+) and a four-stage screen so a book yields three to six parts, not ninety-two.
 v0.4.1 (after TL's run of v0.4, 2026-10-13 morning):
@@ -100,7 +100,7 @@ def main(a):
         parts = re.split(r"\n=== p\.(\d+) ===\n", "\n" + txt); pg = {int(parts[i]): parts[i + 1] for i in range(1, len(parts) - 1, 2)} or {1: txt}
         first = {p: next((ln.strip().lower() for ln in b.split("\n") if ln.strip()), "") for p, b in pg.items()}
         fcount = collections.Counter(first.values()); heads = {ln for ln, k in fcount.items() if ln and k > max(2, 0.03 * len(pg))}
-        vec, spans, score, chap = {}, {}, {}, {}
+        vec, spans, score, chap = {}, {}, {}, {}; back = set()
         for p, b in pg.items():
             v = {}; sp = []
             for t, r in rx.items():
@@ -109,6 +109,11 @@ def main(a):
             nw = len(b.split()); vec[p] = v; spans[p] = sp; score[p] = sum(v.values()) / math.log(20 + nw) if nw >= 40 else 0.0
             lead = "\n".join(ln for ln in b[:600].split("\n") if ln.strip().lower() not in heads)   # running heads removed before the test
             chap[p] = bool(CHAP.search(lead[:400]))
+            lines = [ln.strip() for ln in b.split("\n") if ln.strip() and ln.strip().lower() not in heads]
+            idxish = sum(1 for ln in lines if re.search(r"\d{1,3}\s*$", ln) or len(ln.split()) <= 3) / max(len(lines), 1)
+            head0 = re.sub(r"[^a-z]", "", (lines[0].split()[0] if lines else "").lower())
+            if (len(lines) >= 15 and idxish > 0.5) or head0 in ("index", "contents", "references", "notes", "bibliography", "glossary"):
+                score[p] = 0.0; chap[p] = False; back.add(p)   # v0.4.2: back matter is not content
         top = max(score.values()) if score else 1.0
         chosen = []; reason = {}
         for p in sorted((p for p in pg if chap[p]), key=score.get, reverse=True)[: a.chapters]:
@@ -132,7 +137,7 @@ def main(a):
         for i in range(0, max(len(text), 1), LIMIT):
             k += 1; open(os.path.join(out, f"{slug}__{a.tag}.part{k}.txt"), "w", encoding="utf-8").write(text[i:i + LIMIT])
         left = [p for p in chosen if p not in kept]
-        print(f"{os.path.basename(f)}: {len(pg)} pages; {len(heads)} running head(s) ignored; {sum(chap.values())} chapter-opening pages; {len(kept)} pages written "
+        print(f"{os.path.basename(f)}: {len(pg)} pages; {len(heads)} running head(s) ignored; {len(back)} back-matter page(s) dropped; {sum(chap.values())} chapter-opening pages; {len(kept)} pages written "
               f"({sum(1 for p in kept if reason[p] == 'chapter')} chapter, {sum(1 for p in kept if reason[p] == 'mmr')} mmr); {len(text)} chars -> {k} part(s) {slug}__{a.tag}.partK.txt"
               + (f"; budget stopped before pages {left}" if left else ""))
     I = pd.DataFrame(rows, columns=["file", "tag", "page", "reason", "score", "chapter", "terms", "chars"]); I.to_csv(os.path.join(out, f"extract_index__{a.tag}.csv"), index=False)
@@ -151,6 +156,7 @@ def selftest():
         elif p == 7: body = " ".join(random.choice(filler + dom) for _ in range(1500))   # dense 9k-char page
         elif p % 4 == 0: body = " ".join(random.choice(filler + dom) for _ in range(160)).replace("fi", "\ufb01")
         elif p in (21, 22): body = " ".join(["appointment system turn time"] * 30 + filler * 5)
+        elif p == 40: body = "Index\n" + "\n".join(f"{w}, {i*3+1}, {i*3+7}" for i, w in enumerate(dom * 3))   # index page: dense in every key term
         else: body = " ".join(random.choice(filler) for _ in range(150))
         pages.append(f"=== p.{p} ===\n{head}{body}\n")
     f = os.path.join(root, "repo", "The Big Rig (2016) Viscelli.txt"); open(f, "w", encoding="utf-8").write("\n".join(pages))
@@ -169,6 +175,7 @@ def selftest():
     assert I.chars.max() <= 4000 + 200, I.chars.max()
     assert 7 in set(I.page) and int(I[I.page == 7].chars.iloc[0]) <= 4000 + 200, "dense page not capped"
     assert len(I) <= 12 and I.chars.sum() <= 2 * LIMIT
+    assert 40 not in set(I.page), "index page selected -- back-matter filter failed"
     print("\nselftest passed:", d)
 
 if __name__ == "__main__":
