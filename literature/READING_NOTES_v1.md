@@ -354,3 +354,46 @@ Pages read: 104, 107, 111 (noted in E), 112.
 Noted: Corburn (A, J), CBA 2005 (B), Viscelli (E, K), Bullard (G), UCC 2007 (I). Shelf facts (D). Not yet noted: the freight papers (2004 drayage
 survey, 2007 gate appointments, 2008 Houston diesel, Kuo 2018, Jason's Law), the dispersion set (AERMOD 2005, Schulte & Venkatram, Workbook 1970),
 Southerland 2023 and Mohai & Lee 2026. The 8.6 draft can proceed from A, B, G, I, J; 8.1 from E and K plus the freight papers.
+
+## M. Schulte, N. and Venkatram, A. (2018). Urban Transportation and Air Pollution. Elsevier.  [tag disp83]  (bib key schulte2018)
+Pages read this pass (v0.4.3 extract, part 1): 17, 87, 89, 95, 97, 103, 104, 112. Page 108 was the chapter-4 reference list (kept because it
+is the bibliography the paper already leans on: Snyder et al. 2013, Venkatram et al. 2013, Venkatram & Horst 2006, Heist et al. 2009,
+Finn et al. 2010, Schulte et al. 2014). Part 2 (pp. 117-141, street canyons) is the next read.
+
+- p.17 -- Chapter map: Ch. 3 derives "the vertical and horizontal spreads of a pollutant plume dispersing in the surface boundary layer"
+  as "a prerequisite for understanding the formulation of plume spreads in models such as AERMOD (Cimorelli et al., 2005) and RLINE
+  (Snyder et al., 2013; Venkatram et al., 2013)"; Ch. 4 covers highways, barriers and depressed roads; Ch. 6 gives "simple models" at city scale.
+  -> Sentence earned (8.3): the kernel in tools/hh_dispersion.py is RLINE-form, so the spread equations it uses are those of Ch. 3, and the
+     book is the citation for them rather than the model documentation alone (Schulte & Venkatram 2018, p. 17).
+- p.87 -- Each lane is "a line source"; vehicle wakes add an initial vertical spread, sigma_z,hwy^2 = h_0^2 + sigma_z^2 (Eq. 4.8) with h_0
+  "approximately ... the height of the vehicles", because "the standard plume spread equations may be unrealistically small" very close
+  to the road. Under low wind "horizontal meandering of the wind spreads the plume over large azimuth angles, which leads to concentrations
+  at receptors upwind relative to the vector averaged wind direction"; regulatory models assume 360-degree spread near zero wind.
+  -> Sentence earned (8.3 and Sec. 5): the initial vertical spread of order vehicle height is a stated model term, not a tuning constant;
+     and meander at low wind is the physical reason the paper treats calm hours and sector labels separately (p. 87).
+- p.89 -- U is evaluated at the mean plume height by iteration (Eq. 4.14-4.15). Evaluation: the 1:150 wind-tunnel six-lane highway (Heist
+  et al. 2009) and the Idaho Falls SF6 tracer line source "positioned 1 m above ground level" (Finn et al. 2010); "observations remain
+  within a factor of two of the model estimates", "very little bias ... very good correlation".
+  -> Sentence earned (8.3, uncertainty): factor-of-two agreement on a flat-terrain tracer release is the documented accuracy of the model
+     family the kernel belongs to; the paper's own bridge misfit (orders of magnitude across stability) is therefore not a property of
+     the model family but of its surface-layer inputs (p. 89).
+- p.95 -- Downwind-barrier model: the height of maximum concentration H_p = H + sigma_zB (Eq. 4.23); upwind-barrier model; "the length of
+  the recirculation zone behind the barrier is about 6 barrier heights", shortened to 4 when barriers stand on both sides; the flow in the
+  recirculation zone "is directed toward the upwind barrier close to the highway surface".
+  -> Sentence earned (8.3 and 8.6, measures table): a roadside barrier's effect is a geometry of a few barrier heights; for a connector in
+     cut or behind a wall, the near-road receptor can sit inside a recirculation zone rather than downwind of a line source (p. 95).
+- p.97 -- Emissions inside the recirculation zone are modelled as "a line source located on the upwind barrier at half the height of the
+  barrier" (Eq. 4.24 is the infinite-line form with ground reflection); sources outside contribute directly. Depressed roadways: few studies.
+  -> Sentence earned (8.3): the paper's treatment of the connector's elevated and depressed segments as line sources at modified heights has
+     a stated precedent and a stated equation (p. 97).
+- pp.103-104 -- Sacramento field study, June 2016: downstream of a solid-plus-vegetation barrier sigma_w was "25% smaller" and the average
+  concentration "13% lower" than behind a solid barrier; the model fits by scaling u_* by the sigma_w ratio and raising the effective wall;
+  "over 90% of the model estimates were within a factor of two ... although the correlation was poor". Summary: sigma_z U "varies linearly
+  with distance", so sigma_z = h_0 + sigma_w x / U, "the surface wind speed, U, needs to be measured" near the road.
+  -> Sentence earned (Sec. 4 and 8.3): sigma_w and a near-road U are the two inputs the simple model needs and the two the KSAV archive does
+     not supply at the receptor -- which is the precise content of the AERMET/AERMINUTE request in tab:pending (pp. 103-104).
+- p.112 -- AERMOD treats buildings "at the neighborhood and city scale" through population-based urban heat flux; PRIME "is designed for
+  isolated point sources near single buildings and thus is not applicable to ... roadway emissions at the street scale"; street-canyon
+  models (OSPM) resolve 10-100 m.
+  -> Sentence earned (8.3): the hh and og receptors are street-scale; the paper's flat-terrain kernel is the right family for I-516 and the
+     connector but not for the residential grid itself, which is the scale a street-canyon model would address (p. 112).
