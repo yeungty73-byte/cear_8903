@@ -680,3 +680,33 @@ Extract: text_lit/extracts/Practical_Meteorology_..._met83d.part2.txt (pp. 735, 
 ## V. Next reads
 Mensink 2021 p. 244 (street canyon, disp83h part 2); Seinfeld pp. 772-774 whole (disp83g did not re-select them -- pull from the whole-text file
 by page); Stull pp. 743-748 (Taylor's statistical theory, the sigma equations the kernel borrows); Zimmerman pp. 231-234 (haul road, second site).
+
+## W. Mensink & Matthias (eds.) (2021), *Air Pollution Modeling and its Application XXVII* -- the seeded comb's pages  [tag disp83h; bib key to add: mensink2021 (mensink2022 exists for vol. XXVIII)]
+Extract: text_lit/extracts/Air_Pollution_Modeling_..._disp83h.part2.txt (pp. 244, 285, 304, 310). Pages read: 244 (tail only), 285, 304, 310.
+A proceedings volume: chapter authorship, not the editors', is what is cited. Each chapter's first page is its abstract.
+- p.310 -- Toscano, Mele & Murena, "A CFD Model to Assess the Impact of Cruise Ship Emissions in the Port of Naples": "the presence of buildings very
+  near to the docks can modify significantly the wind field and, as a consequence, the transport of pollutants emitted when ships are at berth.
+  Models (Calpuff, SPRAY) normally adopted to assess the impact of ship emissions do not take in account this effect"; SO2 at berth ("hoteling
+  phase"), CFD on a 7 km^2 x 1 km domain, "some differences" from CALPUFF.
+  -> Sentence earned (8.2.2 / tab:vesselso2): the vessel-call test of 8.2.2 asked whether SO2 at 1002 rose with calls; the port-dispersion
+     literature's own point is that berth emissions are shaped by the dock-side buildings the Gaussian models omit, so a null on calls at a
+     receptor 2 km inland is a null on the regional term, not on the berth (p. 310).
+- p.285 -- Leipzig multi-scale system (COSMO-MUSCAT -> urban CFD with buildings as permeability fields): "the observed values of NO2 and O3 are
+  underestimated, in particular, at high traffic locations ... a likely reason is a still too coarse horizontal resolution".
+  -> Sentence earned (8.4, the fused field): the Google field's failure to resolve the west-side cluster for PM2.5 (Fig. gaq_resolution) is the
+     generic failure of a gridded model at traffic sites that this proceedings reports for a research-grade system too (p. 285).
+- p.304 -- Cesari et al., bVOC from an idealised Quercus ilex park raises midday ozone in a Mediterranean city (ADMS-Urban nested in BOLCHEM).
+  -> Sentence earned (tab:remedy, vegetation row): the vegetation caution already taken from Schulte-Venkatram pp. 103-104 has a second source --
+     urban planting is not monotone in benefit for ozone either (p. 304).
+- p.244 -- Haeger-Eugensson et al. (COWI/Gothenburg): CFD, OSM-type and Gaussian models run on the same input for four urban densities, validated
+  on continuous measurements; only the tail of the page is in the extract, so the result is not recorded here.
+  -> Next read: the whole page via the extractor with --question "street canyon;gaussian;cfd;validation" so the three-model comparison is in hand
+     before 8.3 cites a canyon result.
+
+## X. What the lift run (v0.4, 23:34 CDT) settled about the method
+Seinfeld: lift >= 1.5 beyond the seeds = atmospheric diffusion (2.64), deposition (1.99), steady state (1.60) -- the dispersion chapter's own
+vocabulary and nothing from the aerosol chapters; pages 772-774, 875-889 are where the seeds live. Mensink: street canyons, particulate matter.
+Zimmerman: nothing beyond the seeds clears 1.5 (partial sill 1.39), i.e. the seeds already name the neighbourhood. Stull: no lift above 1.08 --
+the chapter-19 vocabulary (sigma_y, sigma_z, Taylor, Lagrangian time scale, footprint) is not in the global top-40 stems/bigrams, so the graph has
+no node to lift. That is the next tool step (v0.5): add the top bigrams of the seeds' own pages to the candidate set before building the graph,
+so a chapter's local vocabulary can be lifted even when the book's global tables do not carry it.
