@@ -539,3 +539,35 @@ Pages read this pass (extract part 1, pp. 17, 87, 89, 95, 97, 103, 104, 108, 112
 ## P. Next reads
 Schulte & Venkatram part 2 (pp. 117-141, street canyons, ventilation); Workbook 1970 parts 1-2 (stability classes, fumigation, line-source
 nomograms -- the Turner tables behind our Turner A-G lookup); Pulugurtha 2008 parts 1-2 (conformity, MSAT, land use); CAAP 2017 parts 1-3.
+## P. Turner, D. B. (1970). *Workbook of Atmospheric Dispersion Estimates*. US EPA AP-26.  [tag disp83b; bib key turner1970 -- already cited at Ch. 5 for fumigation]
+Pages read this pass (extract part 1: pp. 13, 16, 36-37, 41-43). The sigma curves behind our Turner A-G lookup, their stated accuracy, and the
+sampling-time and wind-rose rules that bear directly on an hourly, sector-conditioned contrast.
+
+- p.13 -- the sigma_y, sigma_z curves "apply strictly only to open level country and probably underestimate the plume dispersion potential from
+  low-level sources in built-up areas"; they represent a sampling time of about 10 minutes; under very light winds on a clear night "frequent
+  shifts in wind direction usually occur which serve to spread the plume horizontally" and quantitative estimates are "nearly impossible".
+  -> Sentence earned (8.3, kernel line; A1 calm rule): the Turner classes we condition on were drawn for open country and ten-minute samples, so a
+     low-level urban source is dispersed more than the class says -- the direction of the bias is known, and it is the direction our within-class
+     slope spread points (p. 13). The calm-hour exclusion has a 1970 pedigree: Turner refuses the estimate that Schulte & Venkatram (p. 87) say meanders.
+- p.16 -- stated accuracy: where sigma_z is within a factor of two, concentrations "should be correct within a factor of 3, including errors in sigma_y
+  and u"; the uncertainty in locating the mean wind over the averaging interval "can cause considerable uncertainty" at a specific point.
+  -> Sentence earned (8.3, Oath line): factor-of-three is the Workbook's own bound on its receptor-point estimates; our kernel is used as an upper
+     bound, not a predictor, which is the use the source itself licenses (p. 16).
+- pp.36-37 -- effective height H rarely equals stack height; Holland's rise equation, 0.8-0.9 x dH under stable conditions; the maximum ground-level
+  concentration from an elevated source occurs at an intermediate "critical" wind speed, not the lightest; aerodynamic downwash: the disturbed region
+  around a building extends to at least twice its height and 5-10 heights downwind.
+  -> Sentence earned (8.4.5, the IP Savannah stack): an elevated SO2 source reaches a 1.6 km receptor through a critical-wind-speed maximum, not a
+     calm maximum, which is why the NNE exceedances at 1002 occur under the midday wind-speed class rather than at calm (pp. 36-37).
+- pp.41-42 -- fumigation and plume trapping: the inversion-burn-off time of Pooler (1965), eq. 5.5; trapping under a stable layer at height L is
+  approximated by letting sigma_z reach 0.47 L, then uniform mixing beyond 2 x_L; at the distance of maximum ground-level concentration the
+  centreline concentration is greater by about a third.
+  -> Sentence earned (8.4.5, the fumigation signature already cited): the Workbook's own formalisation of the morning maximum we attributed to the mill.
+- pp.42-43 -- sampling time: concentrations fall with averaging time through meander, roughly as t^(-1/5) between 3 minutes and 2 hours (eq. 5.12,
+  p = 0.17-0.2); seasonal averages from a stability wind rose assume the effluent is uniformly spread within a 22.5-degree sector (eqs. 5.13-5.14),
+  "Note that a SSW wind effects a receptor to the NNE of a source."
+  -> Sentence earned (A1 / eq. pred): the 30-degree sector predicate is the Workbook's wind-rose sector with a hourly average in place of a season;
+     the one-fifth-power law says an hourly mean already sits ~20% below the ten-minute concentration the curves describe, a scale factor and not a
+     sign change for the contrast (pp. 42-43).
+
+## Q. Next reads
+Workbook part 2 (line-source nomograms, problem 6); Schulte & Venkatram part 2 (street canyons); Pulugurtha 2008 parts 1-2; CAAP 2017 parts 1-3.
