@@ -710,3 +710,15 @@ Zimmerman: nothing beyond the seeds clears 1.5 (partial sill 1.39), i.e. the see
 the chapter-19 vocabulary (sigma_y, sigma_z, Taylor, Lagrangian time scale, footprint) is not in the global top-40 stems/bigrams, so the graph has
 no node to lift. That is the next tool step (v0.5): add the top bigrams of the seeds' own pages to the candidate set before building the graph,
 so a chapter's local vocabulary can be lifted even when the book's global tables do not carry it.
+
+## Y. Corrections to W, and the Gothenburg chapter located  [tag disp83l; bib key mensink2021 -- added in v7.100i]
+- The Leipzig system of p.285 is B. Heinold, M. Weger, O. Knoth, R. Schroedner, T. Mueller and L. Toenisson (TROPOS), chapter DOI
+  10.1007/978-3-662-63760-9_39 -- "High-Resolution Air-Quality Modeling in Urban Areas"; W cited it by city only. The sentence stands.
+- The three-model canyon comparison (CFD, OSPM-type and Gaussian on one input, four urban densities, continuous validation) is
+  M. Haeger-Eugensson, C. Achberger, H. Nygren, E. Baeck, A. Bjurbaeck, M. R. Garcia (COWI/Gothenburg) and J. Forssen (Chalmers),
+  DOI _37; its body is on pp. 271-273 of disp83l part 1, not yet read -- next read.
+- Duchene et al. (RMI), DOI _47, climate-model uncertainty to urban impact: not relevant to Section 8; recorded so the page is not re-pulled.
+- Seinfeld disp83m: the bigram-only question dropped every reference list and index page (206 back-matter pages now excluded, 143 before) but still
+  chose chapter 10/17 aerosol pages for `mixing ratio` and `point source`; p.915 is the one new dispersion page (plume rise, point source).
+  772 and 875 were not re-selected because MMR diversity treats them as near-duplicates of 915 under this term set. Reading of 772/875 is already
+  in S; 915 is next.
