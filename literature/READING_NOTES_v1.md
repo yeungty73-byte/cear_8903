@@ -751,3 +751,20 @@ so a chapter's local vocabulary can be lifted even when the book's global tables
   worse in canyons and courtyards than in the open square.
   -> Sentence earned (8.3, accuracy claim): factor-of-two is the accuracy the dispersion community claims for itself in open geometry -- the same
      figure Schulte-Venkatram p.89 gives for RLINE -- so the kernel's within-class misfit of forty-fold is not a model-family number (p. 265).
+
+## AA. Seinfeld & Pandis, disp83m part 2 -- read 00:37 CDT  [bib key seinfeld2016]
+- p.990 (s.20.6.3-20.7, Hales 1991 synthesis) -- "SO2 is emitted primarily from point sources"; "SO2 is not scavenged efficiently from fresh
+  plumes, but this efficiency improves as the plumes age and dilute"; "roughly one-third of the sulfur emitted annually in North America is
+  believed to be removed by precipitation"; NO2 -> HNO3 by OH "is approximately 10 times faster than the OH reaction with SO2", peak daytime
+  conversion "~10-50% per hour"; the N2O5 pathway "will operate only in the nighttime, as during the daytime NO3 photolyzes rapidly";
+  "virtually no NOx is removed from fresh plumes".
+  -> Sentence earned (8.4.4-8.4.5, with p.989): a fresh SO2 plume is neither converted nor scavenged over the 1.6 km to 1002, which is the
+     chemistry behind reading the analyser as a primary tracer of the stack (p. 990).
+  -> Sentence earned (S1, S10, S12 -- the NO2 statements): at 10-50% per hour, a daytime NO2 excess that is corridor-wide (S10, 25 km) is
+     being renewed continuously along the corridor, not transported from the gate; at night the loss pathway changes to N2O5 and NO2 persists,
+     so the night residual of Fig. 17 and the port-sector NO2 contrast of S1 are the same hours seen by two instruments (p. 990).
+- p.915 -- end-of-chapter exercise (elevated point source, classes F/D/B, power-law K); no sentence. p.795 (Koehler curves) and p.688 (SOA
+  yields, "uncertain by a factor of >2 for significantly different scenarios") are outside the paper's chemistry; the factor-of-two line is noted
+  as the aerosol community's own accuracy claim beside Schulte-Venkatram p.89 and Armand-Duchenne (note Z).
+- Comb note: with the bigram-only question, the Seinfeld extractor still spent 9 of 14 pages on aerosol chapters because "mixing ratio" and
+  "point source" are frequent there; for this book the dispersion chapter is best pulled by page range (pp. 762-790, 865-900) once, not by terms.
