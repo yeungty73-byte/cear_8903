@@ -1,4 +1,4 @@
-r"""hh_power_map.py v0.3 -- 2026-10-14 CEAR v1.0.22. F18 of FIGURE_PROGRAMME_v3_addendum: where the counts can and cannot see a diversion.
+r"""hh_power_map.py v0.3.1 -- 2026-10-14 CEAR v1.0.22. F18 of FIGURE_PROGRAMME_v3_addendum: where the counts can and cannot see a diversion.
 v0.3 (TL, 09:06 CDT): the basemap is the repository's own basemap_imagery.(png|jpg) + basemap_roads.(png|jpg) -- the hh_map.py v9 exports
 georeferenced to its BBOX (-81.33, 31.95, -80.80, 32.22) -- cropped to this figure's window; no new download, no key. A dedicated export
 (basemap_power_*.png, via --fetch) is used first if present. Veil, white-cased markers and ink-on-white labels as in hh_map.py v9.
@@ -33,6 +33,7 @@ def compute(heavy, coords, mdm):
                              group="approach" if r.site in APPROACH else "legacy" if r.site in LEGACY else "far"))
     Pw = pd.DataFrame(rows)
     fs = mdm[mdm.coef == "forecast_sd_T"].copy(); fs["site_id"] = fs.node.astype(int)
+    fs["post26_mean"] = pd.to_numeric(fs["post26_mean"], errors="coerce")  # live CSV: dict strings in other rows type the column as str
     fs = fs.pivot(index="site_id", columns="delta", values="post26_mean"); fs.columns = [f"mdm_forecast_sd_{d}" for d in fs.columns]
     Pw = Pw.merge(coords[["site_id", "site", "description", "lat", "lon", "dist_P_km", "bearing_from_P"]], on="site", how="left")
     Pw = Pw.merge(fs, left_on="site_id", right_index=True, how="left")
