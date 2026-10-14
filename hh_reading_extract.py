@@ -1,4 +1,4 @@
-r"""hh_reading_extract.py v0.4.3 -- 2026-10-13 CEAR v1.0.19 (v0.4.1 + patch_v1019c/d: back matter -- standalone Index/Contents/Notes/References line on raw lines, or > 40% page-number-ended lines -- dropped from score and chapter test)
+r"""hh_reading_extract.py v0.4.4 -- 2026-10-13 CEAR v1.0.20 (v0.4.4: index pages opening "Index ..." and reference lists with >30% year-in-parentheses lines are back matter; v0.4.3 -- 2026-10-13 CEAR v1.0.19 (v0.4.1 + patch_v1019c/d: back matter -- standalone Index/Contents/Notes/References line on raw lines, or > 40% page-number-ended lines -- dropped from score and chapter test)
 Page-anchored passages in files of <= 24,000 chars (what the connector returns whole), with terms taken from the book's own
 vocabulary (hh_reading_terms.py v0.4+) and a four-stage screen so a book yields three to six parts, not ninety-two.
 v0.4.1 (after TL's run of v0.4, 2026-10-13 morning):
@@ -112,8 +112,9 @@ def main(a):
             raw = [ln.strip() for ln in b.split("\n") if ln.strip()]
             lines = [ln for ln in raw if ln.lower() not in heads]
             endnum = sum(1 for ln in lines if re.search(r"(\d{1,3}|\b[ivxl]{1,5})\s*$", ln)) / max(len(lines), 1)
-            standalone = any(ln.lower() in ("index", "contents", "notes", "references", "bibliography", "glossary") for ln in raw)   # v0.4.3: raw lines, before head removal
-            if (len(lines) >= 8 and endnum > 0.4) or standalone:
+            standalone = any(ln.lower() in ("index", "contents", "notes", "references", "bibliography", "glossary") or ln.lower().startswith("index ") for ln in raw)   # v0.4.3/v0.4.4: raw lines, before head removal
+            yearrefs = sum(1 for ln in lines if re.search(r"\(\d{4}[a-z]?\)", ln)) / max(len(lines), 1)   # v0.4.4: reference lists
+            if (len(lines) >= 8 and endnum > 0.4) or standalone or (len(lines) >= 8 and yearrefs > 0.3):
                 score[p] = 0.0; chap[p] = False; back.add(p)   # v0.4.2: back matter is not content
         top = max(score.values()) if score else 1.0
         chosen = []; reason = {}
