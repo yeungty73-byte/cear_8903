@@ -1,20 +1,12 @@
-# MACHINE_ROOTS.md -- where things live on TL's machine (CEAR v1.0.20, 2026-10-13)
-Read this before guessing a path. Amend by appending rows; do not rewrite rows that scripts already encode.
+# MACHINE_ROOTS.md -- the three working roots, from the inventory of 2026-10-13 22:0x CDT (hh_inventory3.py v0.2.2, 9,246 rows)
 
-| key        | path                                                                                   | evidence / note |
-|------------|----------------------------------------------------------------------------------------|-----------------|
-| anaconda   | C:\ProgramData\anaconda3                                                               | TL, 2026-10-13 |
-| env geo    | C:\Users\TimothyLeung\.conda\envs\geo  (Python 3.12)                                   | traceback path 2026-10-13; requirements.txt on main |
-| activate   | `call C:\ProgramData\anaconda3\Scripts\activate.bat geo`  (or `conda activate geo`)     | the miniconda3 path used in earlier blocks does not exist |
-| repo       | C:\Users\TimothyLeung\cear_8903_repo                                                   | == github.com/yeungty73-byte/cear_8903 main; the C:\ data dump, mostly in sync with main |
-| dbx_met    | C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\Meteorological physics           | 61 PDFs, 547 MB (inventory_3roots_summary); Dropbox hoarding root, curated |
-| dbx_cear   | C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\science\8903\CEAR  (UNVERIFIED)  | hh_pdf2txt.py ROOTS; hh_inventory3 printed MISSING -- TL to paste `dir` of the parent |
-| books      | (UNRECORDED -- TL names a separate local books root; path not yet pasted)              | repo\books\ holds byte-identical copies of 20 dbx_met PDFs |
-| text_lit   | <repo>\text_lit\<root>\<relpath>.txt                                                   | hh_pdf2txt.py output; `=== p.N ===` page markers; .partK.txt at 90k chars |
-| inventory  | <repo>\inventory\                                                                      | *_3roots*.csv, json_profile, bigcsv_profile, tex_refaudit, corpus_terms*, corpus_docs |
-| Downloads  | %USERPROFILE%\Downloads                                                                | where chat deliverables land before `copy /Y` into the repo |
+| tag | path | holds | inventory |
+|---|---|---|---|
+| repo | `C:\Users\TimothyLeung\cear_8903_repo` | the tracked tree on github.com/yeungty73-byte/cear_8903 (696 CSV 1.38 GB, 729 JSON 1.2 GB, 106 PDF, 147 .py, 1,341 .txt); the scraper's `raw\<cosit>.xls` tree is git-ignored | inventory_3roots.csv |
+| dbx_cear | `C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\COMP\data science\research\CS8903_CEAR` | `drakewell\` -- 27 Oakley daily per-direction CSVs (file name `000000<cosit>-<county>-<site>.csv`; 5 are <3 KB stubs: 510132, 510137, 510368, 510369, 510383); `dataRequestsEML\` -- 5 .eml; `literature\`; `OpenCourseWare_MIT\` and three code dumps (`OpenShiftProject-main`, `sensorreadingwebbackend-main`, `sensorreadingwebfrontend-main`) that account for the 1,374 .js, 932 .html, 1,079 .json; the prelim PDF/TeX and 17 figure PDFs | inventory_3roots.csv (first time 2026-10-13) |
+| dbx_met | `C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\Meteorological physics` | 61 textbook PDFs, 547 MB; the text layers live in repo `text_lit\dbx_met\` | inventory_3roots.csv |
 
-Console: cmd.exe is cp1252; any script that prints filenames must `sys.stdout.reconfigure(encoding="utf-8")` (hh_corpus_terms v0.1.2 does).
-Connector ceiling: ~90-100k chars per file read from main; long summaries are written as .partK files at <= 88k.
-Fixtures: never written under a repository filename (t_stub_*.tex, t_stub_*.csv only) -- 2026-10-13 rule.
-Version check before running a delivered script: `findstr /C:"v0.1.2" hh_corpus_terms.py` must print the header line.
+Environment: Anaconda base `C:\ProgramData\anaconda3`; active env `geo` at `C:\Users\TimothyLeung\.conda\envs\geo` (Python 3.12; pandas 3.x -- the 4.0 deprecation warnings are from this build).
+Retired paths (do not encode): `...\science\8903\CEAR` (absent as of 2026-10-13 22:0x), `...\COMP\...\cear_8903` (never existed).
+Drakewell glob of record: `"<dbx_cear>\drakewell\0000*.csv"`; scripts that read it take the folder as argv[1].
+Next inventory build: add `OpenCourseWare_MIT`, `OpenShiftProject-main`, `sensorreadingweb*` to SKIPDIR (they are 3 GB of someone else's code and dominate the JSON profile).
