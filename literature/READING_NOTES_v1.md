@@ -768,3 +768,18 @@ so a chapter's local vocabulary can be lifted even when the book's global tables
   as the aerosol community's own accuracy claim beside Schulte-Venkatram p.89 and Armand-Duchenne (note Z).
 - Comb note: with the bigram-only question, the Seinfeld extractor still spent 9 of 14 pages on aerosol chapters because "mixing ratio" and
   "point source" are frequent there; for this book the dispersion chapter is best pulled by page range (pp. 762-790, 865-900) once, not by terms.
+
+## AB. Giuliano and O'Brien (2007): appointments are not total service time
+Read this turn: text_lit/repo/literature/2007 Reducing port-related truck emissions The terminal gate appointment system at the Ports of Los Angeles and Long Beach.txt, extraction pages 1-8 (printed pp. 460-467). The connector returned a truncated text after page 8; later pages are not claimed read. Existing TeX key: giuliano2007.
+
+Page 4: AB 2650 regulated waiting to enter terminal property, not all waiting inside the terminal; it had no jurisdiction over internal queues. The authors distinguish a full before/after evaluation from the mixed evidence their limited data permitted.
+Page 5: no terminal made special arrangements for appointment trucks once inside. Page 7: the trucking company selected subscriptions and made appointments for its contract drivers; mean appointment adherence was 63%, with marine-terminal delays the most common reason given for missed appointments. These are Southern California study observations, not Savannah estimates.
+Page 8: turn time includes both gate entry and completion inside the terminal; respondents did not report unequivocal improvement.
+
+Analytical implication: route offers, road passage speeds, gate entry and internal service time are distinct observations. Even jointly they do not reveal who pays for waiting or who controls the driver's schedule. In the three-party loss model, the carrier and driver must have separate time/payment terms; appointments cannot be assigned a guaranteed positive sign for either merely because they exist.
+
+## AC. Evidence corrections pending in the text
+The night-grid measured quantity is hourly ALL-VEHICLE volume share. Heavy-night counts allocate daily F8-F13 using that share. Passage does not establish parking, staging, a closed gate, unpaid work, or causation by the connector. Intervals covering zero do not reject every negative alternative or prove equivalence.
+The plot's current panel b averages directional interval endpoints; that is not a joint/bootstrap interval for pooled traffic. Keep directional CSV intervals as the inferential evidence until panel b is recomputed from combined daily observations.
+The speed table contains all-vehicle daily speed statistics unless the producing script establishes a class-specific selection. Those speeds are not truck journey durations, route speeds, stopped-time measures or observations of waiting.
+ORS car vs HGV offers can differ. Identical reported lengths do not establish identical geometry; street-name zero means no matching instruction label, not verified physical absence.
