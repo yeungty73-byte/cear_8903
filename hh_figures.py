@@ -1,5 +1,5 @@
 """
-hh_figures.py v3.9.1 (\le->\leq for mathtext; v3.8 + hh_style rc, pdf audit, symbolic rose note; 2026-10-14) -- report figures for hh_preliminary_analysis.tex (cear_8903), with built-in layout QA.
+hh_figures.py v3.9.2 (le to leq for mathtext; beta(s,P); ladder linespacing; v3.8 + hh_style rc, pdf audit, symbolic rose note; 2026-10-14) -- report figures for hh_preliminary_analysis.tex (cear_8903), with built-in layout QA.
 Files are named by content; LaTeX numbers them by order of appearance:
   fig_field   TEMPO source-receptor field (on the fetched Esri imagery when present), decay fits, near/far test
   fig_rose    PM2.5 anomaly roses by wind sector, port-sector increment by wind speed
@@ -168,7 +168,7 @@ def fig_rose():
         if s != "tybee": ax.bar(np.radians({"ogeecheeton": 350, "hudson": 333, "woodville": 357}[s]), 1.8, width=np.radians(60), bottom=0, color=AMBER, alpha=0.14, linewidth=0)
         ax.set_title(LABEL[s], fontsize=9, color=TEAL, pad=8)
     note = fig.add_subplot(gs[1, :4]); note.axis("off")
-    note.text(0, 0.5, "\n".join(textwrap.wrap("bars $\\bar a_s(\\theta)$ by $30^\\circ$ sector (from), rust $>0$, indigo $<0$; ring $=1\\,\\mu$g m$^{-3}$; wedge $\\mathrm{Port}_s=\\{\\theta:|\\theta-\\beta_{sP}|\\leq30^\\circ\\}$", 150)), fontsize=FS, va="center", color=INK)
+    note.text(0, 0.5, "\n".join(textwrap.wrap("bars $\\bar a_s(\\theta)$ by $30^\\circ$ sector (from), rust $>0$, indigo $<0$; ring $=1\\,\\mu$g m$^{-3}$; wedge $\\mathrm{Port}_s=\\{\\theta:|\\theta-\\beta(s,P)|\\leq30^\\circ\\}$", 150)), fontsize=FS, va="center", color=INK)
     ax = fig.add_subplot(gs[:, 4]); order = ["1.5-3", "3-5", ">5"]; x = np.arange(3); w = 0.26
     for k, (s, col) in enumerate((("ogeecheeton", TEAL), ("hudson", CRIM), ("woodville", EMER))):
         g = S[S.site == s].set_index("speed_ms").reindex(order); ax.bar(x + (k - 1) * w, g.increment.values, w, color=col, label=LABEL[s], edgecolor="white")
@@ -218,7 +218,7 @@ def fig_ladder():
         yy = y0 - i * step
         ax.add_patch(patches.Rectangle((0.02, yy - 0.033), 0.13, 0.066, fc=col if not pend else "white", ec=col, lw=1.3, hatch="////" if pend else None, zorder=2))
         ax.text(0.085, yy, tag, ha="center", va="center", fontsize=FS, color="white" if not pend else INK, fontweight="bold", zorder=3)
-        ax.text(0.19, yy, "\n".join(textwrap.wrap(lab, 26)), va="center", fontsize=FS, color=INK, linespacing=1.0)
+        ax.text(0.19, yy, "\n".join(textwrap.wrap(lab, 26)), va="center", fontsize=FS, color=INK, linespacing=1.25)
     # v3.8: the key is stacked vertically under the rows (one swatch + one word per line), each word movable
     for yk, col, hatch, word, wc in ((0.24, TEAL, None, "supported", TEAL), (0.165, AMBER, None, "suggested", AMBER), (0.09, "white", "////", "open: awaits GDOT / GPA data", GREY)):
         ax.add_patch(patches.Rectangle((0.02, yk - 0.022), 0.055, 0.044, fc=col, ec=GREY if hatch else col, hatch=hatch, lw=1.0, zorder=2))

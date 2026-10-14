@@ -804,3 +804,31 @@ What the three usable pages earn:
   KSAV inputs alone Fr_2 is not computable (no dtheta_v/dz), which is one more item the AERMET-grade inputs of tab:pending supply. The "no drainage
   term" decision stands; its stated ground becomes Fr, not the aspect.
 Edition on the shelf: 2015 (bib key stull2015, added v7.100i). Pages are the PDF's own folios as printed in the running head.
+
+## AD. Zimmerman & Ver Hoef (2024), the Cape Krusenstern haul-road case end to end -- pp. 25-26, 118, 235, 269 (read 2026-10-14 from text_lit/extracts/..stat85d2.part1.txt; the targeted --question-only comb)
+The published twin of our design, now read as a whole rather than at its conclusion (p. 269, note R).
+- p. 25-26 (Example 1.4): design. Red Dog mine haul road across the park to the coast; "it is theorized that dust escapes into the environment from
+  trucks"; mosses as biomonitors because they take nutrients from the air; sampled 2001 (Hasselbach et al. 2005) and 2006 (Neitlich et al. 2017),
+  sampling densest near the road (Fig. 1.8A), five prediction strata with the highest density in stratum 1 at the road (Fig. 1.8B). Explanatory
+  variables: log distance from road, side of road (N/S), year, elevation, slope, aspect. The third question posed is ours verbatim in another
+  domain: after the 2001 analysis trucks switched from tarps to hydraulic covers -- "did the use of hydraulic covers reduce environmental
+  contamination?" -> 8.1 and 8.5.1: the intervention (a change in how the trucks run, not how many) sits between two sampling years exactly as
+  the connector sits between ctrl25 and post26, and the receptor layout (dense near the road, sparse far) is the one tab:geo describes.
+- p. 118 (OLS, model 4.11): four intercepts, two slopes -- 7.426 (2001 N), 6.744 (2006 N), 7.242 (2001 S), 6.560 (2006 S); slopes -0.515 (N),
+  -0.602 (S) in log Pb per log metre; R^2 = 0.89 from the explanatory variables alone; residual semivariogram sill falls ten-fold (2.0 -> 0.2) yet
+  still shows dependence, strongest parallel to the road (the 45 degree direction). -> 8.3 and A3: the road-distance term explains most of the field
+  and the residual dependence is anisotropic along the source line -- the wind-sector regressions should expect the same (residual correlation
+  along the I-516 / SR 21 axis, not isotropic), which is the anisotropy the four clustered receptors cannot test (note T, p. 79).
+- p. 235 (REML-EGLS, Sec. 8.8.4): exponential covariance, range 86.9, partial sill 121.2, nugget 0.215 -- "far beyond the bounds" of the data,
+  the likelihood ridge between partial sill and range (Figs 8.5, 8.12C); the 2006 fitted lines behave like the toy example in which the GLS mean
+  exceeded almost all observations. -> 8.5.1 and C10: a weakly identified range/sill pair is the published face of our prior-dependent pooled
+  posterior; the authors keep the model as "perfectly capable and reasonable" once the ridge is understood -- the same posture as reporting the
+  dichotomy rather than a point (M4).
+- p. 269 (conditional simulation, Sec. 9.12.3): dominant effect distance from road; the 2006 lowering "possibly due to better coverings on
+  trucks" at P = 0.118 "would be judged non-significant"; inference back on the original scale by simulating equiprobable surfaces per stratum
+  and computing the 2001-2006 difference on each. -> 8.5.1: the stratum-wise simulated contrast is the form a polygon-level post26-ctrl25
+  statement should take once the perimeter streets fix the polygons -- the difference is computed on simulated surfaces, not read off a coefficient.
+Sentences earned (one each, for the next TeX patch): 8.1 beside S4 -- the twin's intervention is a change in vehicle practice between two
+sampling years, tested as a year effect with the road-distance slope held, and left unattributed at P = 0.118; 8.3 -- residual dependence after
+the distance term is anisotropic along the road, so the kernel's residual should be modelled along the corridor axis; 8.5.1 -- polygon contrasts
+are to be computed on conditionally simulated surfaces per stratum, which is the form the perimeter-street request makes possible.
