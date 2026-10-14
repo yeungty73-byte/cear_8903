@@ -722,3 +722,32 @@ so a chapter's local vocabulary can be lifted even when the book's global tables
   chose chapter 10/17 aerosol pages for `mixing ratio` and `point source`; p.915 is the one new dispersion page (plume rise, point source).
   772 and 875 were not re-selected because MMR diversity treats them as near-duplicates of 915 under this term set. Reading of 772/875 is already
   in S; 915 is next.
+
+## Z. Mensink & Matthias (2021), part 1 of the lift comb -- read 23:57 CDT  [tag disp83l; bib key mensink2021]
+- pp.271-273 -- Haeger-Eugensson et al. (COWI/Chalmers), "Air Quality Modeling in Dense Urban Areas at Ground Level -- CFD, OSM or Gauss?":
+  NO2 in street canyons "can become 5-times higher, compared to open conditions"; "Gaussian models cannot simulate dispersion at ground level in
+  dense urban settlements"; two Gauss models (ADMS, Dispersion-Road), OSPM-type (SIMAIR) and CFD (Miskam) on the same input at four Swedish sites;
+  CFD best at every site, OSM under by 48% in Gothenburg (no canyon-to-canyon export), and "for the open road case, Lerum, the difference between
+  the CFD and Gauss modeling is very small".
+  -> Sentence earned (8.3, kernel domain): the west-side grid is one- and two-storey on wide lots -- the Lerum case, not the Gothenburg one -- so the
+     RLINE-form kernel's Gaussian lineage costs little here, and the canyon factor of five is the error the paper would make only if it moved the
+     method to a downtown receptor (pp. 271-273). Pairs with Schulte-Venkatram p.112 (note O): the two independent sources agree.
+- p.127 -- Theobald et al. (CIEMAT), zero-out source apportionment: Thunis et al. (2019) name four properties a method should have, "unambiguity,
+  additivity, linearity and dynamicity"; brute-force/zero-out "can lack linearity and additivity when applied to secondary pollutants", errors
+  smaller for reductions below 50%, "the results are only valid for the range of emission reductions applied".
+  -> Sentence earned (8.5.1 / tab:attrib): the paper's three-term decomposition of delta_s (counted volume, emission factor, external source) is a
+     brute-force apportionment in Thunis's sense; it is additive for primary PM2.5 and SO2 and would not be for the ozone or secondary-sulfate terms,
+     which is why the SO2 attribution of 8.4.5 is the one the method can carry (p. 127).
+- p.63 -- Matthias et al. (Hereon/DLR), traffic emissions 2040 for Germany: multi-model chain with "fleet composition models and an up-to-date set
+  of emission factors"; NOx from traffic -75-80% by 2040 across all three scenarios; traffic's share of NO2 halved.
+  -> Sentence earned (8.5.1, the e term): fleet turnover alone moves the emission factor by a factor the connector cannot, over a decade; a per-window
+     e is unidentified here (bridge panel) and would in any case be confounded with turnover at the scale this chapter reports (p. 63).
+- p.244 -- Karl & Ramacher, EPISODE-CityChem: a 3-D Eulerian grid "with sub-grid Gaussian dispersion models, allowing computation of pollutant
+  concentrations near road traffic and industrial point sources", 1 km main grid, 100 m receptor grid, line sources and point sources with sector
+  temporal profiles.
+  -> Sentence earned (8.5.1, architecture): the unified model's line-source kernel inside a regional term is the standard urban-CTM architecture;
+     the paper's receptor grid is four sensors rather than 300 x 300 cells, and that is the identification gap, not the model form (p. 244).
+- p.265 -- Armand & Duchenne, PMSS validation (Michelstadt wind tunnel, CUTE): "the main part of the numerical results is in a factor of two";
+  worse in canyons and courtyards than in the open square.
+  -> Sentence earned (8.3, accuracy claim): factor-of-two is the accuracy the dispersion community claims for itself in open geometry -- the same
+     figure Schulte-Venkatram p.89 gives for RLINE -- so the kernel's within-class misfit of forty-fold is not a model-family number (p. 265).
