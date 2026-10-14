@@ -981,3 +981,29 @@ Matthias (2040 fleet) and Haeger-Eugensson (canyon vs open road) at the level of
 Sentences earned: 8.5 Oath line (one) -- the two-source split is a brute-force apportionment and its linearity holds for the observed reduction range
 only; 8.3 (one) -- the canyon factor of five is the penalty the open-grid receptors do not pay, with its page; 8.6 health row (one) -- translate
 delta_s with non-linear RR functions. Status change: none in tab:adm.
+
+## AE-2. Seinfeld & Pandis (2006), ch. 19 pp. 948-951 -- measurement of dry deposition and its caveats (read 2026-10-14 from disp83n2.part2)
+- p. 948 (19.6.2): the gradient method infers v_g from concentrations at two heights; for v_g = 0.2 cm/s and u_* = 0.4 m/s the 2 m and 4 m
+  concentrations "differ by less than 1% under neutral conditions" -- the inference needs one detector sampling both heights. The inferential method
+  multiplies routine monitored concentration by an assumed v_g: "most suited when routine monitoring data are available", and its flux is only as
+  good as the assumed v_g. -> 8.4 and A4: a PurpleAir pair at two heights could not resolve v_g (their precision is far worse than 1%); the only
+  deposition term available to us is the inferential one, an assumed v_g on routine data, which is a modelling input, not a measurement -- hence
+  a tab:pending row, not a local computation.
+- p. 949 (19.7): v_g presumes a constant-flux layer -- reference height of a few metres and a flat, uniform fetch of order 100 x measurement
+  height; "under very stable conditions, when turbulence may be intermittent, turbulent fluxes may become very small, and the constant-flux layer
+  may be very shallow", so r_a is then hard to determine; NO2 is bidirectional at the surface (up to 50% of deposited NO2 re-emerges as NO, Meyers &
+  Baldocchi 1988); similarity "weaken[s] as one moves from flat and uniform surfaces into hilly terrain", with fluxes changing over < 1 km. -> 8.3 and
+  the terrain panel: the two conditions that defeat the sink's own measurement -- stable intermittent nights and non-uniform fetch -- are the two
+  conditions of our receptors' night cells and 5-6 m terrace; the omitted-sink caveat of AE is therefore not fixable by a better v_g table.
+- p. 950: transition periods "for several hours each day around sunrise and sunset" break stationarity and the stability functions "are not well
+  defined"; surface resistance changes as stomata open and dew forms; the constant-flux assumption needs the species conservative on the
+  transport timescale (Pandis & Seinfeld 1990). -> 8.4.2 and Fig. 17: the gate-hours edges (06:00, 18:00) coincide with the transition periods in
+  which neither the Turner class nor v_g is defined -- one more reason the hour-of-day split of Fig. 17 should treat 05-08 and 17-20 as their own
+  bins rather than as day or night.
+- p. 949 (lead resuspension): deposition-then-resuspension of automobile lead, with soil depletion lifetimes "more than a century" (Harris &
+  Davidson 2005). -> the moss haul-road twin (AD): road-dust resuspension is the mechanism the twin's covers address and the one our PM2.5 on
+  the legacy streets cannot distinguish from exhaust; a note for the measures table, not a sentence yet.
+Sentences earned: 8.4 (one) -- the deposition term is inferential, an assumed v_g on routine data, and the conditions that defeat its measurement
+(intermittent stable nights, non-uniform fetch) are the receptors' own, so it is a pending input and not a local computation; 8.4.2 (one) -- the
+sunrise and sunset transitions are hours in which neither the stability class nor the sink is defined, and the hour-of-day analysis should bin them
+apart. Status change: none.
