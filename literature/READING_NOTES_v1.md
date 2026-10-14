@@ -1063,3 +1063,72 @@ Sentences earned: 8.5.1 (one) -- the twin's authors answer their before/after qu
 Pr(decrease) = 1.00 within 4 km of the road and 0.85 at the reference sites, where a single year coefficient had read P = 0.118; 8.6 (one) --
 the twin attributes its decrease to a bundle of measures jointly, as this report's joint-gain predicate does. Bibitem to add: neitlich2017 (and
 hasselbach2005 when its design pages are read). Status change: none.
+## AK. Hasselbach et al. (2005), pp. 214-217 and 225-228: sampling, variance decomposition, and residual diagnostics
+Read from the supplied full article on 2026-10-14. DOI 10.1016/j.scitotenv.2004.12.084.
+
+The source distinguishes directional concentration gradients from residual anisotropy. Its log-response model includes log road distance, log port distance, side of road, and interactions. Q-Q checks supported approximately normal residuals; AIC supplied no evidence of residual anisotropy (p. 217). Thus note AD's directional-dependence discussion does not license imposing anisotropic residual covariance on CEAR. Diagnose the residuals after the mean structure, and preserve uncertainty if a four-receptor configuration cannot discriminate covariance models.
+
+Sampling deliberately separates covariance scales. Random nearby duplicates below 99 m were placed at 40% of primary points; close field duplicates were taken in 9% of grid cells (p. 214). There were 226 moss samples at 151 grid cells. Laboratory repeats informed measurement-error variance, which was separated from microscale variance in the nugget; the prediction distribution removed the measurement-error component (p. 217). Four sparse receptors do not provide that variance identification by themselves.
+
+For each of 200 conditional simulations, predictions were back-transformed, threshold exceedance proportions were computed by stratum, and each proportion was multiplied by that stratum's area. Quantiles across those area estimates supplied uncertainty (p. 217). This is a method for future polygon estimates, not justification for mapping an hourly receptor coefficient to every household now.
+
+Subsurface soil concentrations supplied a competing-source check: their lack of a matching road-distance gradient contrasted with the moss gradient (pp. 220-221). The distant northern deposition remained source-ambiguous because mineralized surface deposits could also contribute, and sparse sampling enlarged prediction error (pp. 227-228). CEAR likewise needs distinct statements for an observed contrast, its spatial extent, and its source.
+
+### Corrections to NIGHT_GRID_v02_SPEC and previous notes
+- hh_night_grid.py v0.1 already defines and exports summer24, although its drawn panels compare ctrl25 and post26. The omission is in the plotted comparison and reported post contrasts, not in the window definitions.
+- Correlated streets do not invalidate a marginal bootstrap interval for an individual street. Shared resampling is required for jointly interpreted contrasts, cross-street differences, and combined quantities. Separability is not a prerequisite for those block-bootstrap estimands.
+- Cross-covariance asymmetry describes lead-lag structure; it does not identify a causal ordering. The new covariance outputs are exploratory, conditional on window standardization, not a formal composite-null separability test.
+- Fixed dawn/dusk clock bands are sensitivity bins. They are not measured solar transitions; matching them to sunrise/sunset would require an astronomical timestamp calculation and a stated site/timezone.
+- A bootstrap percentile interval on a window mean does not generally recover daily sd by multiplying its half-width by sqrt(n)/1.96. The existing power-map approximation needs a direct daily-dispersion check before it supports detectability or minimum-diversion fractions.
+- The P=0.118 in the textbook and the 2017 stratum-wise posterior contrasts are different analyses; establish their data/model correspondence before treating the latter as a resolution of the former.
+
+No CEAR statement changes status from this reading. Candidate writing: directional mean structure and residual anisotropy are separate hypotheses; local evidence does not supply a polygon-scale posterior without an explicitly fitted prediction model.
+## AL. Paciorek (2010), Statistical Science 25(1), 107-125: scale, confounding, and the limits of covariance adjustment
+Read from the supplied primary article; DOI 10.1214/10-STS326.
+
+Section 2.3, equation (5), pp. 110-111: with exposure X and omitted confounder Z sharing a spatial range, the fitted GLS coefficient has bias rho (sigma_z/sigma_x) beta_z, the same bias as OLS in that setting. Knowing the covariance parameters does not remove this omitted-variable bias.
+
+Pages 111-115: for X = X_c + X_u, bias reduction through the spatial residual model depends on unconfounded exposure variation at a finer scale than the confounder. The decomposition and independence of X_u are assumptions, not consequences of splitting a covariate into sector and within-sector terms. Earlier note AH's application of that decomposition to CEAR should therefore be retained only as a candidate sensitivity design, not an established identification result.
+
+Section 2.6, p. 117, and Discussion, p. 122: sandwich uncertainty estimation can address residual correlation under its conditions but does not itself remove omitted spatial confounding. CEAR's dependence checks, CR1/DK errors, model specification, and causal assumptions require separate statements.
+
+Case study, pp. 120-121: an apparently flat residual semivariogram coexists with residual spatial structure visible through a spatial smooth. Large individual nonspatial variation can mask a spatial component that is small relative to overall noise yet large relative to the exposure effect. Failure to detect residual dependence is not proof of independence or absence of confounding.
+
+Implication for the count audit: the new covariance diagnostics assess dependence on specified temporal scales. They cannot establish that shared port activity, route destinations, weather, or unobserved operating schedules have been controlled. A separability result, even if supported by a later formal test, would not decide S4.
+
+Candidate sentence for the report, not yet spliced: correction of the sampling uncertainty for dependence does not identify the source of the contrast; that attribution additionally requires control of confounding at the spatial and temporal scales shared by exposure and outcome.
+
+No new local result and no status change.
+## AL-2. Paciorek (2010), pp. 119-123: precision, a hidden residual field, and aggregation
+
+Section 3.3 separates true and naive OLS variance. Uncertainty distortion depends on
+both residual and exposure scales; the question is not solely whether residuals are
+correlated. Section 4's birthweight example contains an apparently flat semivariogram
+while a spatial smooth reveals variation that is small relative to individual noise but
+large relative to the estimated pollution effect.
+
+The Discussion (p. 123) warns that aggregation removes fine-scale exposure variation,
+reducing the opportunity to distinguish exposure from a spatially patterned confounder.
+It also warns that measurement error becomes especially consequential when inference
+relies on fine-scale exposure variation. These are separate hazards: an hourly-to-daily
+summary may improve stability of the error model while removing variation needed for
+identification. Daily aggregation therefore requires an estimand statement, not just a
+normality check.
+
+For CEAR, retaining station and direction in the night-share outputs preserves some
+heterogeneity; it does not establish that this heterogeneity is unconfounded. The new
+window/half-window and block-length comparisons are diagnostic sensitivity analyses.
+They neither manufacture a route sample nor identify hourly truck composition from
+all-vehicle volume shares. No statement changes status from this reading.
+## AM. Zhang, Gong, Padro, and Barrie (2001), Atmospheric Environment 35, 549-560: field constraints on particle deposition
+Read the supplied primary article, especially pp. 549-556 and the model-assessment section.
+
+The accumulation-mode deposition minimum is not evidence that the sink is negligible. The introduction reports model uncertainty spanning 2-3 orders of magnitude for 0.1-1 micrometre particles and field measurements exceeding earlier theoretical predictions, especially over rough vegetated surfaces. Reported mean fine-particle deposition velocities over vegetation are commonly 0.1-1.0 cm/s, with some field observations larger (pp. 550-554, Table 4). This qualifies the earlier AE interpretation of a small accumulation-mode sink.
+
+The parameterization includes Brownian diffusion, impaction, interception, gravitational settling, rebound, and hygroscopic growth. Its inputs include particle size and density, friction velocity, stability, roughness, collector characteristics, land use, season, and relative humidity. A bulk PM2.5 time series plus an hourly wind class cannot uniquely supply those inputs.
+
+Land-use deposition is computed for each category present in a model cell and area-weighted. That supports a future land-cover-conditioned sensitivity calculation once the input crosswalk is explicit; it does not validate transferring forest-canopy values directly to an urban receptor fence.
+
+Assessment uses empirical models and assumed size distributions because directly comparable observations were limited. The paper notes that daily-average agreement can coexist with differences in hourly behaviour under stable versus unstable conditions (p. 556). A daily fit therefore cannot certify the hourly mechanism used to interpret the night-share plot.
+
+Candidate writing: the accumulation-mode minimum constrains the shape of the deposition-size relation, not its local magnitude; the omitted sink remains a sensitivity term until particle and surface inputs are specified. No local deposition flux was measured, and no CEAR attribution status changes.
