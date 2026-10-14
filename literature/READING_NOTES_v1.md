@@ -783,3 +783,24 @@ The night-grid measured quantity is hourly ALL-VEHICLE volume share. Heavy-night
 The plot's current panel b averages directional interval endpoints; that is not a joint/bootstrap interval for pooled traffic. Keep directional CSV intervals as the inferential evidence until panel b is recomputed from combined daily observations.
 The speed table contains all-vehicle daily speed statistics unless the producing script establishes a class-specific selection. Those speeds are not truck journey durations, route speeds, stopped-time measures or observations of waiting.
 ORS car vs HGV offers can differ. Identical reported lengths do not establish identical geometry; street-name zero means no matching instruction label, not verified physical absence.
+
+## AF. Stull, Practical Meteorology (2015) -- what the met83g comb returned, pp. 433, 665, 675 (read 2026-10-14 from text_lit/extracts/..met83g.part1.txt)
+Method note first. The met83g run was `--auto` plus `--question`, and the book's own top stems (find, check units, sample application,
+answer given -- the worked-example pedagogy, which the df cap removes from the graph but not from the extractor's --auto terms) out-voted
+the five question terms: 14 pages, none in the stable-boundary-layer chapter (pp. 191-200) the graph pointed at. Pages 125, 507, 549,
+641 are moisture flux, bow echoes, thunderstorms and tropical cyclones and earn nothing. Rule for the next comb: a *targeted* comb
+(question terms chosen from the graph) runs with `--question` only; `--auto` is for the first, exploratory pass. met83g2 below does that.
+What the three usable pages earn:
+- p. 433 (eqs 12.13-12.15): "At night, convective turbulence ceases, a stable boundary layer develops"; mixed-layer depth grows as
+  z_i = (2 Q_Ak / gamma)^{1/2}, the square root of accumulated daytime heating over the morning lapse gamma = dtheta/dz. -> 8.4.2 / tab:pgclass:
+  the E-G night cells are the regime in which the near-surface source is trapped, and the morning transition out of it is a sqrt-in-time
+  process, so the 06:00-09:00 hours are not one stability class; one sentence beside the gate-hours shading of Fig. 17.
+- p. 665 (eq. 17.4): steady thermal updraft W = [ g z_i (theta_vp - theta_ve) / (C_w T_ve) ]^{1/2}, C_w ~ 5; "warmer thermals in deeper boundary
+  layers have greater updraft speeds". -> 8.3 stability paragraph: the convective (A-B) cells that tab:pgclass sets aside have W of 3-4 m/s for a
+  1 km layer, larger than the horizontal U that gates the port predicate, which is the physical reason those cells lie outside the kernel's domain.
+- p. 675 (eqs 17.18-17.20): Froude number for a stable layer, Fr_2 = M / [ (g/T_v)(dtheta_v/dz) ]^{1/2} h, subcritical for Fr < 1 (upstream flow
+  "feels" a downstream obstacle), supercritical for Fr > 1. -> Terrain panel (tab:terrainpop): whether the 5-6 m terrace under the three west-side
+  receptors is felt by stable-night flow is a Froude question in h = 5-6 m and the surface-layer dtheta_v/dz, not a slope question; with the
+  KSAV inputs alone Fr_2 is not computable (no dtheta_v/dz), which is one more item the AERMET-grade inputs of tab:pending supply. The "no drainage
+  term" decision stands; its stated ground becomes Fr, not the aspect.
+Edition on the shelf: 2015 (bib key stull2015, added v7.100i). Pages are the PDF's own folios as printed in the running head.

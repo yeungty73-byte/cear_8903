@@ -1,5 +1,5 @@
 """
-hh_figures.py v3.8 -- report figures for hh_preliminary_analysis.tex (cear_8903), with built-in layout QA.
+hh_figures.py v3.9.1 (\le->\leq for mathtext; v3.8 + hh_style rc, pdf audit, symbolic rose note; 2026-10-14) -- report figures for hh_preliminary_analysis.tex (cear_8903), with built-in layout QA.
 Files are named by content; LaTeX numbers them by order of appearance:
   fig_field   TEMPO source-receptor field (on the fetched Esri imagery when present), decay fits, near/far test
   fig_rose    PM2.5 anomaly roses by wind sector, port-sector increment by wind speed
@@ -25,11 +25,8 @@ SITES = {"ogeecheeton": (32.058014, -81.12940), "hudson": (32.090885, -81.12134)
 LABEL = {"ogeecheeton": "Ogeecheeton", "hudson": "Hudson Hill", "woodville": "Woodville", "tybee": "Tybee"}
 P = (32.1300, -81.1450); FS = 7.5; BBOX = (-81.33, 31.95, -80.80, 32.22); VEIL = 0.38
 plt.rcParams["figure.autolayout"] = False; plt.rcParams["figure.dpi"] = 100
-plt.rcParams.update({"figure.constrained_layout.use": False, "font.family": "DejaVu Serif", "font.size": FS, "axes.edgecolor": INK, "axes.labelcolor": INK,
-    "xtick.color": INK, "ytick.color": INK, "text.color": INK, "axes.titlesize": 9, "axes.titleweight": "bold", "axes.titlecolor": TEAL,
-    "axes.titlepad": 6, "axes.labelpad": 4, "xtick.major.pad": 3, "ytick.major.pad": 3, "axes.labelsize": FS, "xtick.labelsize": FS, "ytick.labelsize": FS,
-    "legend.fontsize": FS, "axes.grid": True, "grid.color": PARCH, "grid.linewidth": 0.9, "axes.axisbelow": True, "figure.facecolor": "white",
-    "axes.facecolor": "white", "legend.frameon": False, "pdf.fonttype": 42, "mathtext.fontset": "dejavuserif"})
+import hh_style; hh_style.apply()  # v3.9: one rc for every figure
+plt.rcParams.update({"figure.autolayout": False, "figure.dpi": 100, "font.size": FS})
 DIVERGE = LinearSegmentedColormap.from_list("tc", [TEAL, "#F4F1EA", CRIM]); BOX = dict(fc="white", ec=INK, lw=0.5, alpha=0.95, pad=1.6, boxstyle="round,pad=0.25")
 CASE = [pe.withStroke(linewidth=3.5, foreground="white")]
 
@@ -95,7 +92,8 @@ def qa(fig, name, repair=True):
 def save(fig, name):
     n = qa(fig, name)
     if n: print(f"  {name}: {n} layout violations; not saved"); plt.close(fig); return False
-    fig.savefig(D + name + ".pdf"); fig.savefig(D + name + ".png", dpi=300); plt.close(fig); print("wrote", name); return True
+    fig.savefig(D + name + ".pdf"); fig.savefig(D + name + ".png", dpi=300); plt.close(fig); print("wrote", name)
+    import hh_style; hh_style.audit([D + name + ".pdf"]); return True
 
 def _find(stem):
     for ext in (".png", ".jpg", ".jpeg"):
@@ -170,7 +168,7 @@ def fig_rose():
         if s != "tybee": ax.bar(np.radians({"ogeecheeton": 350, "hudson": 333, "woodville": 357}[s]), 1.8, width=np.radians(60), bottom=0, color=AMBER, alpha=0.14, linewidth=0)
         ax.set_title(LABEL[s], fontsize=9, color=TEAL, pad=8)
     note = fig.add_subplot(gs[1, :4]); note.axis("off")
-    note.text(0, 0.5, "\n".join(textwrap.wrap("Bars: mean PM$_{2.5}$ anomaly (\u00b5g m$^{-3}$) by 30\u00b0 sector the wind blows from; rust above the seasonal mean, indigo below; ring = 1 \u00b5g m$^{-3}$. Orchid wedge: port sector, \u00b130\u00b0 about the bearing to the terminal. Measured now.", 150)), fontsize=FS, va="center", color=INK)
+    note.text(0, 0.5, "\n".join(textwrap.wrap("bars $\\bar a_s(\\theta)$ by $30^\\circ$ sector (from), rust $>0$, indigo $<0$; ring $=1\\,\\mu$g m$^{-3}$; wedge $\\mathrm{Port}_s=\\{\\theta:|\\theta-\\beta_{sP}|\\leq30^\\circ\\}$", 150)), fontsize=FS, va="center", color=INK)
     ax = fig.add_subplot(gs[:, 4]); order = ["1.5-3", "3-5", ">5"]; x = np.arange(3); w = 0.26
     for k, (s, col) in enumerate((("ogeecheeton", TEAL), ("hudson", CRIM), ("woodville", EMER))):
         g = S[S.site == s].set_index("speed_ms").reindex(order); ax.bar(x + (k - 1) * w, g.increment.values, w, color=col, label=LABEL[s], edgecolor="white")
