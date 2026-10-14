@@ -1007,3 +1007,30 @@ Sentences earned: 8.4 (one) -- the deposition term is inferential, an assumed v_
 (intermittent stable nights, non-uniform fetch) are the receptors' own, so it is a pending input and not a local computation; 8.4.2 (one) -- the
 sunrise and sunset transitions are hours in which neither the stability class nor the sink is defined, and the hour-of-day analysis should bin them
 apart. Status change: none.
+
+## AI. Thunis et al. (2019), Source apportionment to support air quality planning, Environment International 130:104825 (pulled by TL 2026-10-14; read the same day)
+Supersedes the second-hand reading of its properties in AG-2 (via Theobald). The paper names three criteria, not four: components must be
+unambiguous (relate to one source), additive (the parts sum to the whole), and dynamic (reflect the effect of an emission change); Theobald's
+"linearity" is the condition under which brute-force methods meet them, not a fourth criterion. Three method families: increments (INC, a
+downwind-minus-background difference), mass-transfer contributions (MT, receptor or tagging models), and emission-reduction impacts (ERI,
+brute force), with ERI-LOW ("source allocation") the regime where reductions are small enough that interaction terms vanish and ERI-HIGH the
+zero-out end. Their findings and ours:
+- For linear species -- primary PM is the named example -- contributions and impacts "provide similar responses over the entire range of
+  emission" and both meet all three criteria; increments do not, because they need zero city spread and equal background, "contradictory
+  constraints" on the two sites (Sec. 3.4-3.5, Figs 7-8). -> 8.5 and tab:attrib: the two-source split is an ERI on a mostly primary increment,
+  so it is unambiguous, additive and dynamic over the observed range; the port-sector-minus-other contrast, by contrast, is an *increment* in
+  their sense, and its validity as an attribution rests on the two increment assumptions -- which A1 (sector exchangeability) and A3 (background
+  validity via ty) are, stated in our vocabulary. That is a sharper statement of what A1 and A3 do than the TeX now carries.
+- The increment assumptions cannot be tested by measurement, only by modelling (Sec. 4.1); measured increments differ by a factor of 2 with the
+  choice of background station. -> the ty sensitivity already run (none / ty / loo) is the test their Sec. 4.1 asks for, and the three regional
+  terms should be presented as that test.
+- Non-linear interaction terms "cannot be attributed unambiguously to one source" (eq. 1); the threshold alpha_t between LOW and HIGH is found
+  by checking that impacts are constant across reduction levels and additive across sources; for yearly PM in the Po valley alpha_t ~ 50%, smaller
+  for daily values (Sec. 4.3). -> 8.5 Oath: the two-source split's range of validity is the observed Brampton reduction (25% below 2024 in winter
+  2025-26), which is inside the yearly alpha_t and at the edge of a daily one -- state it as a monthly, not daily, attribution.
+- "Effective policies are not necessarily the ones tackling the most dominant emission source but those tackling the substance that is most scarce
+  or binding" (Sec. 6). -> 8.6: for a primary increment this reduces to the dominant source; the sentence is worth one line in 8.6 because the
+  NO2 analogue (S12) is the non-linear case where it does not.
+Sentences earned: 3 Identification (one) -- A1 and A3 are the two assumptions under which a measured sector increment is an unambiguous, dynamic
+component (Thunis 2019, Sec. 3.4); 8.5 Oath (one) -- the two-source split is an emission-reduction impact on a primary species, valid as a monthly
+attribution inside the observed reduction range. Bibitem to add: thunis2019. Status change: none.
