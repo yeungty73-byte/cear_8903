@@ -1,4 +1,4 @@
-r"""hh_tex_wordaudit.py v0.3 -- 2026-10-14 CEAR v1.0.20. Report-only audit of one word family in hh_preliminary_analysis.tex.
+r"""hh_tex_wordaudit.py v0.3.1 -- 2026-10-14 CEAR v1.0.20. Report-only audit of one word family in hh_preliminary_analysis.tex.
 Families with rules: regist (v0.1), name (v0.2), clos (v0.3). For "clos" (close/closed/closes/closing/closure): the word is the documented
 verb for three things and is KEPT there -- a facility ceasing operations (the mill: the 8-K's own word is "closure"), an AQS site's close date
 (0017 in 2012, 0091 in 2019; AQS field close_date) and an FRA crossing status (734163M "closed 08-21"); also "closing line" of a derivation
@@ -27,6 +27,8 @@ for i, l in enumerate(lines, 1):
             wl = w.lower()
             if zone != "body" or re.search(r"\\repofile|\\texttt|\.csv|\.py|\.md", low): verdict, prop = "KEEP", ""
             elif wl in ("closing",) and re.search(r"^\s*(line|paragraph|sentence|bracket)", after): verdict, prop = "KEEP", "the last line"
+            elif re.search(r"closed[- ]form|closest pair|close to|closer to|closest to|close agreement", low): verdict, prop = "KEEP", "mathematics / distance"   # v0.3.1: before the site/facility rules
+            elif re.search(r"(deficit|gap|item|question|request|statement|row|ratio|hedge|case|loop|window|issue)\w*\s*(that\s+)?$", before): verdict, prop = "VERB?", "is gone by / returns to unity by / is settled by / is answered by"   # v0.3.1: a ticket subject outranks a nearby file name
             elif wl in ("close", "closer", "closest") and re.search(r"(^|\s)(to|by|enough|together|the)\b", after) and not re.search(r"\b(to close|close (the|a|an|out|it))\b", low): verdict, prop = "KEEP", "distance / proximity"
             elif re.search(FACILITY, low): verdict, prop = "KEEP", "facility ceased operations (8-K word)"
             elif re.search(SITE, low): verdict, prop = "KEEP", "AQS close date"
