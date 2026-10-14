@@ -861,3 +861,61 @@ so the stability-class increment is a joint signature of trapping and of a switc
 daytime canopy sink of 30-300 s/m that closes at night, so day/night contrasts at 1002 are not source contrasts alone; tab:remedy (one row) --
 vegetation barriers act through E_IM + E_IN, a deposition gain. Edition on the shelf 2006 (bib key seinfeld2016 per v7.100h; check the year
 in the bibitem before citing ch. 19 by page).
+
+## AF-2. Stull (2015) -- the pages the targeted comb (met83g2, --question only) put in front of us: pp. 154, 191, 193, 412-413, 508 (read 2026-10-14)
+The --question-only run selected the stable-layer and drainage pages the --auto run never reached; the rule in AF stands.
+- p. 154 (ch. 5): static vs dynamic stability; nonlocal turbulence -- "a thin region that is locally stable might become turbulent if an air parcel
+  moves through it from some distant source", so stability is read on the whole sounding, not at one level. -> 8.3 stability paragraph and the
+  Turner-class lookup: a 10 m class is a local reading; the kernel's z-scale under E-G assumes no nonlocal mixing, which the twice-daily Charleston
+  soundings of tab:pending would test.
+- p. 191 (eq. 6.10-6.11): stable-boundary-layer growth at night with the flat-ground caveat stated as "a poor assumption"; onset and depth laws in
+  the residual-layer temperature T_RL, wind M and surface heat flux F_H -- "faster winds and drier air delay" the onset. -> 8.4.2: the night cells
+  are a function of (M, F_H, T_RL - T_d), i.e. the stable-night indicator of the terrain panel (sun down, u < 2 m/s, Turner E-G) is the first two of
+  these and the KSAV dew point is the third, available now.
+- p. 193: "even gentle slopes can cause katabatic drainage of cold air into the valleys and depressions", which are then the favoured locations
+  for fog; the idealised equations "should not be used for operational forecasting". -> terrain panel: the 5-6 m terrace is a gentle slope in this
+  sense; the no-drainage decision rests on the downslope cells reading nothing (note AF, Fr), not on the slope being too small to matter.
+- p. 412-413 (eqs 12.1-12.2): slope force per mass F/m = (g/T_e) Delta-theta (Delta z/Delta x); worked case 0.072 m s^-2 at 20 K over 0.1 slope,
+  "two orders of magnitude greater than the typical synoptic forces"; Coriolis enters only on multi-day drainage. -> for our terrace, Delta z/Delta x
+  of order 5 m over 500 m = 0.01 and Delta-theta of a few K gives F/m of order 10^-3 m s^-2 -- small but not negligible against a 1 m/s calm-hour
+  wind; the quantity is computable from KSAV temperature and the 10 m DEM already in met/site_terrain_10m.csv. New computation proposed below.
+- p. 508: between midnight and sunrise static stability of the boundary layer increases and "cold nocturnal boundary-layer air resists rising";
+  the residual layer above holds the previous day's mixed-layer air. -> 8.4.2 and Fig. 17: the after-hours heavy traffic sits under exactly this
+  layer; the night increment of tab:pgclass is read in it.
+Sentence earned (one, 8.4.2 or the terrain panel): the stable-night cells are the regime of eqs 6.10-6.11, whose inputs -- residual-layer wind,
+surface heat flux and dew-point depression -- are KSAV quantities, so the night increment can be conditioned on them now rather than on the
+Turner class alone.
+Data/analysis the reading invites (answering TL's question: yes, readings may open new grabs or analyses, and these three are cheap):
+1. Slope-force proxy at the receptors: F/m = (g/T) * Delta-theta * s from KSAV hourly T, the KSAV-minus-1002 on-site temperature difference where
+   1002 reports one, and s from site_terrain_10m.csv; hours with F/m > 10^-3 m s^-2 and u < 1.5 m/s flagged as drainage-capable. Script hh_drainage_force.py;
+   inputs on disk. Status it can change: none in tab:adm; it sharpens the terrain panel's ground from "cells read nothing" to "cells read nothing
+   and the force is this small".
+2. Night-cell conditioning: re-cut tab:pgclass E-G rows by dew-point depression tercile (T - T_d from KSAV) -- the T_RL - T_d term of eq. 6.10 --
+   to see whether the night increment lives in the dry-clear nights (radiative stable layer) or all nights. hh_increment_by_stability.py takes one
+   more column; inputs on disk.
+3. Charleston soundings (met/kchs_soundings_v1.csv is already on disk, 3 MB): the 00Z sounding's inversion depth per night as the z_i for the night
+   cells, replacing the Turner class by a measured depth -- the nonlocal-stability point of p. 154. hh_mixing_height.py already parses KCHS.
+
+## AG. Mensink & Matthias (eds.) 2021, Air Pollution Modeling and its Application XXVII -- the disp83o comb's pp. 283-285 (Heinold et al., Leipzig), 289 (Tinarelli & Trini Castelli, UDINEE), 310 (Toscano, Mele & Murena, Naples) (read 2026-10-14)
+A proceedings volume: each page is a chapter head, so what it yields is the state of practice, not derivations. Three chapters bear on us.
+- Toscano, Mele & Murena, ch. 44 (p. 310): cruise-ship hoteling emissions in the Port of Naples; the models "normally adopted to assess the
+  impact of ship emissions" are Gaussian (CALPUFF, AERMOD) or Lagrangian (SPRAY) and "do not take in account" buildings near the docks, which
+  modify the wind field at berth; a CFD domain of ~7 km^2 x 1 km with 10^7 cells, SAS hybrid turbulence, SO2 on seafront facades, differs from
+  CALPUFF. -> 8.2.2 and 8.4.5: the at-berth SO2 plume is the quantity our vessel-dose table reads against, and the state of practice says a Gaussian
+  model of it near buildings is the weaker tool; our finding that the 1002 SO2 record is the mill's, not the berths', rests on bearing and dating,
+  not on a dispersion model, which is the right ground given this chapter.
+- Heinold et al., ch. 39 (pp. 283-285): COSMO-MUSCAT at neighbourhood scale with a CFD downscaling in which "obstacles are represented by
+  permeability fields", so resolution can be coarser than building-resolving; evaluated against four stationary sites and mobile campaigns in
+  Leipzig; PM10 and NO2 matched at urban background, NO2 and O3 "underestimated, in particular, at high traffic locations", attributed to
+  horizontal resolution. -> 8.3 and 8.6.1: near-road underestimation at the model's finest scale is the published norm; the kernel's misfit at the
+  receptors is in the same direction and for the same stated reason (resolution of the surface layer), and a permeability-field treatment of the
+  low-rise grid is the available step between RLINE and a street-canyon model, should one ever be needed (note O said the grids are not canyons).
+- Tinarelli & Trini Castelli, ch. 40 (p. 289): MicroSpray on JU2003 puff releases, Oklahoma City; "mostly, only single values of wind speed and
+  direction are available ... observations are inevitably affected by local effects and might not be fully representative of the actual incoming
+  flow"; two wind inputs per case, the output difference is the uncertainty. -> 8.3 and the sigma-theta figure: our one-minute-vs-hourly result and
+  the on-site-vs-KSAV 30 degree agreement are this chapter's sensitivity made quantitative for one site; the honest practice is two wind inputs per
+  hour (KSAV and the 1002 anemometer) with the spread carried, which hh_wind_audit.py already measures and tab:model could carry as a band.
+Sentences earned (one each): 8.2.2 -- the at-berth plume is the case the state of practice says Gaussian tools handle worst near buildings, so the
+SO2 attribution is made on bearing and date and not on a modelled plume; 8.3 -- near-road underestimation at the finest model scale is the
+published norm (Leipzig), the same direction as the kernel's misfit here; 8.3 -- the two-wind-input practice of UDINEE is what the KSAV/1002
+pair makes possible and tab:model should carry as a band. Status change: none in tab:adm.
