@@ -1,8 +1,4 @@
-<<<<<<< Updated upstream
-r"""hh_inventory3.py v0.2 -- 2026-10-12 CEAR v1.0.19 (supersedes v0.1 of v1.0.16)
-=======
-"""hh_inventory3.py v0.2 -- 2026-10-12 CEAR v1.0.19 (supersedes v0.1 of v1.0.16)
->>>>>>> Stashed changes
+r"""hh_inventory3.py v0.2.2 -- 2026-10-13 CEAR v1.0.20 (v0.2.2: UTF-8 stdout; v0.2.1: conflict markers removed, dbx_cear = COMP\data science\research\CS8903_CEAR, Drakewell locator; v0.2 -- 2026-10-12 CEAR v1.0.19, supersedes v0.1 of v1.0.16)
 Read-only inventory of the three working roots. Nothing is moved or deleted.
 Changes from v0.1:
   * dbx_cear root corrected: the Drakewell daily layer, the decompressed Storm Events details files and the other
@@ -18,15 +14,20 @@ Usage: python hh_inventory3.py                      (defaults below)
        python hh_inventory3.py "<repo>" "<dbx_cear>" "<dbx_met>"
 """
 import os, sys, gzip, json, hashlib, datetime as dt, io, re
+try: sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception: pass
 import pandas as pd
 ROOTS = {
     "repo":     r"C:\Users\TimothyLeung\cear_8903_repo",
-    "dbx_cear": r"C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\science\8903\CEAR",
+    "dbx_cear": r"C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\COMP\data science\research\CS8903_CEAR",
     "dbx_met":  r"C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\Meteorological physics",
 }
 SKIPDIR = {".git", "__pycache__", ".ipynb_checkpoints", "node_modules"}
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "inventory")
 BIG_MB = 25.0
+PROBE = [r"C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\science\8903\CEAR",
+         r"C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\COMP\data science\research\CS8903_CEAR"]
+DRAKE_RE = re.compile(r"^0000\d{8}-")
 TEXT_EXT = (".csv", ".txt", ".md", ".py", ".json", ".jsonl", ".bib", ".tex", ".bat")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
@@ -164,6 +165,10 @@ def main(roots):
     if len(J): print("\nJSON files:", len(J)); print(J[[c for c in ("root","relpath","mb","top","n_records","keys","item_keys") if c in J]].to_string(index=False))
     if len(B): print("\nCSV above 25 MB:", len(B)); print(B[[c for c in ("root","relpath","mb","rows","date_col","date_first","date_last","id_col") if c in B]].to_string(index=False))
     print(f"exact duplicates across/within roots: {int((F.dup_of != '').sum())}")
+    for q in PROBE: print(("exists  " if os.path.isdir(q) else "absent  ") + q)
+    D = F[F.relpath.map(lambda r: bool(DRAKE_RE.match(os.path.basename(r))))]
+    D.to_csv(os.path.join(OUT, "drakewell_locator_v1.csv"), index=False)
+    print(f"Drakewell daily files found: {len(D)}"); print(D[["root", "relpath", "mb", "modified"]].to_string(index=False) if len(D) else "  none under the three roots -- run: dir /s /b \"%USERPROFILE%\\Dropbox\\000000510649*.csv\"")
     print(f"wrote {OUT}\\inventory_3roots.csv ({len(F)} rows), inventory_3roots_summary.csv, json_profile_v1.csv ({len(J)}), bigcsv_profile_v1.csv ({len(B)})")
 
 if __name__ == "__main__":
