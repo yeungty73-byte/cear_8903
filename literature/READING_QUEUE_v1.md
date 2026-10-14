@@ -104,3 +104,14 @@ dbx_met and repo twins of one book, pass the dbx_met file name explicitly.
 | AH | Pulugurtha, O'Loughlin & Hallmark 2008 | graph not yet run | the planning half of the thesis; tab:remedy truck-route row | hh_reading_graph.py --seed "truck route;land use;environmental justice;freight;near-road" |
 | AI | Li, Hoi, Mok & Yuen 2023 | graph not yet run | 8.4 calibration; Bayesian melding item | --seed "low-cost sensor;calibration;bayesian;spatial interpolation;measurement error" |
 | AJ | Turner 1970 Workbook, second half | 44-86 | 8.3 fumigation, averaging time, multiple sources | extractor on the Workbook slug, --question "fumigation;averaging time;multiple sources;sampling time;effective height" |
+
+## 7. Reading list appended (2026-10-14 12:21 CDT) -- the model families TL named, matched to what is on the shelf or free
+| # | text | status on shelf | why | seeds for the graph |
+|---|---|---|---|---|
+| AK | Ben-Akiva & Lerman 1985, Discrete Choice Analysis (already cited as benakiva1985 in 8.1) | cited, not combed; PDF not in text_lit | the nested-logit / IIA argument of 8.1 is asserted from memory of ch. 3.7 and 10; a comb would give the page-anchored form | "nested logit;independence from irrelevant alternatives;random utility;route choice;value of time" |
+| AL | Cascetta 2009, Transportation Systems Analysis (cited as cascetta2009) | cited, not combed | assignment and the separating-cut argument of the carrier panel (ch. 5-6) | "user equilibrium;stochastic assignment;path flow;link flow;origin destination" |
+| AM | Daganzo 2005, Logistics Systems Analysis (cited as daganzo2005) | cited, not combed | the discontinuous allocation under scale economies in the 8.1 Note line | "economies of scale;dispatching;terminal;cycle time;continuous approximation" |
+| AN | Lee, Singh & Cho 2021, Deep Learning for Hydrometeorology and Environmental Science | on the shelf (dbx_met), text layer present, never combed | the Bayesian/deep-learning-for-meteorology line TL named; its chapters on LSTM for station series and on uncertainty are the nearest fit to a KSAV-driven stability model | "long short-term memory;uncertainty;bayesian neural;boundary layer;downscaling;ensemble" |
+| AO | Li, Hoi, Mok & Yuen 2023 (AI in queue) | on the shelf | Bayesian model class selection and sensor fusion -- the M4 posture in a monitoring context | as in AI |
+Data these models would need and do not yet have: a route sample (S4) for AK-AM; sub-hourly met at the receptors or AERMET-grade inputs for AN.
+None is a dream: the first is one GPA or NPMRDS grant away, the second is the 1-minute ASOS already in met/ksav_1min_hourly_v1.csv.

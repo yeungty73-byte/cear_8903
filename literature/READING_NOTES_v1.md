@@ -919,3 +919,65 @@ Sentences earned (one each): 8.2.2 -- the at-berth plume is the case the state o
 SO2 attribution is made on bearing and date and not on a modelled plume; 8.3 -- near-road underestimation at the finest model scale is the
 published norm (Leipzig), the same direction as the kernel's misfit here; 8.3 -- the two-wind-input practice of UDINEE is what the KSAV/1002
 pair makes possible and tab:model should carry as a band. Status change: none in tab:adm.
+
+## AH. Zimmerman & Ver Hoef (2024), pp. 131-139, 155, 248, 304, 352 -- the stat85d comb's second part (read 2026-10-14)
+Pages 137, 155 and 248 were taken in notes T and R; what is new here is pp. 131-132 (the definition of spatial confounding), p. 304 (process
+mean vs realised mean) and p. 352 (cross-semivariograms), and one line on p. 137 not previously recorded.
+- pp. 131-132 (Sec. 5.5, "spatial confounding and the red shift"): spatial confounding is "approximate collinearity of the regression variables
+  corresponding to the model's fixed effects with variables corresponding to implicit random effects that yield the model's covariance
+  structure" -- distinct from ordinary collinearity; it inflates the variance of the GLS estimator. -> 8.5.1: the port-sector indicator times post
+  is a fixed effect whose spatial pattern (one bearing from every receptor) is the pattern the regional random effect also carries; the hazard
+  named in note T (variance, not bias) is this definition applied.
+- p. 137 (one line not in T): bias from confounding "only arises if the regression variables are regarded as random variables and are correlated
+  with the spatial random effects"; Paciorek's additional bias needs a regressor decomposable into a confounded and an unconfounded component. ->
+  the kernel dose X_{s,t} is such a random regressor (it inherits the wind), and the second clause is the case for us: X splits into the sector
+  component (confounded with the regional field) and the within-sector speed/stability component (not) -- which is why the within-class slopes of
+  tab:bridge are the part of the bridge that can be read, and the sector main effect is not.
+- p. 304 (Sec. 11.3-11.4): under positive correlation the variance of a sample mean exceeds sigma^2/n but the variance of a *difference* is
+  2 - 2 rho and goes to zero as rho -> 1: "strong correlation among the errors ... better reveals any differences due to the treatment effects";
+  the estimand must be stated as a treatment effect added to the realised mean (mu_r + tau_i = mu + tau_i + e-bar), in which case inference is
+  prediction, not estimation. -> 2 Estimand and 7: the within-sector DiD is a difference of correlated means at the same site, so its precision
+  benefits from the very dependence that widens the level's interval; and delta_s is, in this vocabulary, an effect on the realised mean of the
+  2025-2026 record, which is the BLUP framing -- one sentence for the Estimand section's remark.
+- p. 352 (Sec. 12.3): sample cross-covariance and variance-based cross-semivariogram between two variables; comparing C_lm(h) with C_ml(h)
+  tests symmetry; standardise by sample sd when the variables are not commensurate. -> 5 Space-Time: the receptor-pair statistics of tab:sep
+  are the univariate case; the PM2.5-NO2 (sensor-TEMPO) pair at the same sites is the bivariate case the book's tools cover, and the symmetry
+  comparison is a test of whether the port signal leads in one variable -- an analysis not yet run, inputs on disk (hh_hourly_v2.csv, the TEMPO
+  receptor cells).
+Sentences earned: 8.5.1 (one) -- the hazard is spatial confounding in the book's sense, a fixed effect collinear with the implicit random effect,
+and its consequence here is variance, with bias arising only through the sector component of the random regressor X; 2 Estimand remark (one) --
+delta_s is an effect on the realised mean of the record and its within-site difference gains precision from the dependence that widens the
+level. Analysis invited: cross-semivariogram of PM2.5 and NO2 at og/hh/wv with the symmetry comparison (new script, inputs on disk).
+
+## AG-2. Mensink & Matthias (eds.) 2021 -- the disp83o comb's first part, pp. 30, 63, 75-78, 115, 127, 190, 248, 271 (read 2026-10-14)
+Chapter heads again; what each lends is a stated method or a stated number, not a derivation. Note Z already took Theobald (zero-out properties),
+Matthias (2040 fleet) and Haeger-Eugensson (canyon vs open road) at the level of their claims; the pages here add the clauses those claims rest on.
+- Theobald et al., ch. 16 (p. 127): the four properties a source-apportionment method must be judged on, after Thunis et al. 2019 -- unambiguity,
+  additivity, linearity, dynamicity; brute-force (emission-reduction) methods lose linearity and additivity for secondary pollutants, with errors
+  reduced only by small (< 50%) reductions and results then valid only for that range. -> 8.5 and tab:attrib: the two-source split
+  (hh_source_split.py) is a brute-force apportionment of a mostly primary PM2.5 increment, so linearity is the property to claim and additivity the
+  one to check; the claim should be written as valid for the reduction range actually observed (the 2025-26 Brampton deficit), not as a general
+  attribution -- one sentence for the 8.5 Oath line.
+- Matthias et al., ch. 6 (p. 63): a model chain -- transport demand -> fleet composition -> emission factors (HBEFA-class) -> CMAQ -- with NOx
+  falling 75-80% by 2040 across all three scenarios and traffic's share of NO2 halved. -> 8.6 measures table: the clean-truck row's evidence base is
+  of this kind (fleet turnover, not routing); the quantity the gate records would supply is the fleet-age distribution the chain needs.
+- Frid, Haeger-Eugensson & Rayner, ch. 8 (pp. 75-78): HBEFA emission factors for 2016 and 2030 by vehicle class; the NO2 improvement to 2030 is
+  "most likely ... caused by a shift towards Euro VI for heavy transport"; a single high-concentration hour used to map the scenario ratio, with up
+  to 35% further reduction "at the most heavy trafficked road sections". -> 8.4 / tab:no2: the NO2 excess under port flow is the pollutant on which
+  fleet turnover acts fastest; a hour-of-record ratio map is a form our TEMPO cells could take once a second year of scans exists.
+- Aksoyoglu et al., ch. 14 (p. 115): same CAMx version, same year, two projects -- differences came from boundary conditions, biogenic emissions
+  and the vertical distribution of anthropogenic emissions, not from meteorology. -> A3 and the regional term: what moves a regional model's PM2.5
+  is its boundary and its biogenic inputs, which is the content of our regional factor xi; the ty covariate is the empirical stand-in for exactly
+  those two inputs.
+- Haeger-Eugensson et al., ch. 37 (p. 271): NO2 in street canyons "can become 5-times higher, compared to open conditions"; Gaussian models
+  "cannot simulate dispersion at ground level in dense urban settlements"; CFD or obstacle-resolving (OSM) models needed there; four environments
+  from dense to open suburban validated on continuous measurements. -> 8.3 (already in Z as a claim): the factor-of-five is the canyon penalty our
+  low-rise grids do not pay, which is why RLINE is the admissible kernel here and a canyon model is not required -- the number now has its page.
+- Jiang et al., ch. 1 (p. 30) and Tarin-Carrasco et al., ch. 26 (p. 190): organic-aerosol scheme choice moves modelled PM2.5 by 0.4-1.3 ug/m3 across
+  Europe; non-linear exposure-response functions (Lelieveld 2015, Liang 2018) differ from linear ones in the mortality they imply. -> 8.6 and the
+  health row of tab:remedy: the delta_s of 0.5-1.0 ug/m3 we report is of the same size as the scheme uncertainty of a continental model, which is
+  the scale argument for a reference-grade west-side monitor; and any health translation of delta_s should use the non-linear RR functions, not a
+  linear slope.
+Sentences earned: 8.5 Oath line (one) -- the two-source split is a brute-force apportionment and its linearity holds for the observed reduction range
+only; 8.3 (one) -- the canyon factor of five is the penalty the open-grid receptors do not pay, with its page; 8.6 health row (one) -- translate
+delta_s with non-linear RR functions. Status change: none in tab:adm.
