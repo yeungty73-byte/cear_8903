@@ -629,3 +629,54 @@ Extract: text_lit/extracts/Atmospheric_Chemistry_and_Physics_..._disp83c.part2.t
 
 ## T. Next reads
 Zimmerman pp. 132 (spatial confounding) and 10 (sampling design) from part1; Seinfeld pp. 83, 227 (NOx, hourly standard) from part1; Stull met83d parts 1-3 (pp. 714-758 boundary layer and dispersion); Mensink 2021 pp. 127-128 (source apportionment, zero-out) and p. 310 (ship emissions).
+
+## T. Zimmerman & Ver Hoef (2024), second pass -- the seeded comb's pages  [tag stat85b; bib key zimmerman2024]
+Extract: text_lit/extracts/Spatial_Linear_Models_..._stat85b.part1.txt (pp. 32, 39, 55, 57, 79, 137, 155). Pages read: 55, 57, 79, 137, 155.
+- p.137 (s.5.x, spatial confounding) -- restricted spatial regression and the Hughes-Haran (2013) variant "were put forward as methods for reducing
+  the deleterious effects of spatial confounding, actually they yield inferior inferences and we strongly discourage using them. Instead, we recommend
+  sticking with the GLS-based analysis of the original spatial linear model"; for the extremely concerned, "revert to an OLS-based analysis, or use the
+  OLS estimator but properly account for spatial correlation in the estimation of its variance". Bias from confounding "only arises if the regression
+  variables are regarded as random variables and are correlated with the spatial random effects" (Paciorek 2010); Lennon (2000)/Hanks et al. (2015):
+  OLS coefficients on strongly autocorrelated regressors are overstated when residuals are also autocorrelated.
+  -> Sentence earned (7 / 8.5.1): the paper's practice -- a site model with a sector regressor and Driscoll-Kraay / day-cluster errors -- is the second
+     of the two courses the book endorses (OLS with a dependence-aware variance); the port-sector indicator is a fixed design variable, not a random
+     regressor correlated with the residual field, so the confounding bias of Paciorek's scenario does not arise and the hazard is variance, which the
+     DK band absorbs (p. 137).
+  -> Sentence earned (8.3, kernel X_{s,t}): X is a strongly autocorrelated regressor (it inherits the wind's persistence), so its OLS slope e is the
+     case Lennon names -- overstated when residuals are autocorrelated -- one more reason the bridge treats e as an upper bound (p. 137).
+- p.55 / p.57 (Ex. 2.12) -- the residual decomposes as e(s) = Z(s) + delta(s), noiseless process plus measurement error; the covariance of e is
+  C_Z(h) for h > 0 and C_Z(0) + sigma_0^2 at h = 0, and sigma_0^2 "satisfies the definition of the nugget effect".
+  -> Sentence earned (4 / A4): the PurpleAir correction removes a common level shift, not delta(s); what remains at a receptor is the nugget, and the
+     within-sector contrast at a single site carries sigma_0^2 twice (pp. 55, 57).
+- p.79 (s.3.6) -- clean wet sulfate deposition: WLS nugget 0.086, partial sill 0.632 (kg/ha)^2, practical range 2,142 km; "at least three directions
+  are needed to distinguish isotropy from geometric anisotropy, and four or more" for nongeometric; the rose diagram is "often ineffective".
+  -> Sentence earned (5, space-time): with four west-side receptors in one cluster there are not three independent directions in the design, so
+     anisotropy of the receptor field cannot be tested from the sensors and is taken from the wind instead -- the sector model is the anisotropy model (p. 79).
+- p.155 (s.6.x) -- nugget as C(0) - lim_{r->0} C(r), from measurement error or microscale variation W_ms; every model in Table 6.2 but the cosine
+  decays monotonically to zero ("Tobler's first law").
+  -> Sentence earned (8.3): the exponential-with-nugget form is the one whose nugget term is a scalar multiple of the identity, which is exactly the
+     structure the CR1/DK error already assumes at the receptor (p. 155).
+
+## U. Stull (2015), *Practical Meteorology*, ch. 19 Pollutant Dispersion  [tag met83d; bib key stull1988 -> add stull2015 for this edition]
+Extract: text_lit/extracts/Practical_Meteorology_..._met83d.part2.txt (pp. 735, 742, 749, 750, 751, 757). Pages read: 742, 749, 750, 751.
+- p.742 -- mean wind "usually averaged over time (~30 min) or horizontal distance (~15 km)"; sigma_v > sigma_w reads as the "statically stable" case:
+  "By looking at the spread of a smoke plume, you can estimate the static stability."
+  -> Sentence earned (8.4.2 / Fig. sigma_theta): the one-minute KSAV record measures the lateral spread term directly, and the hourly record the mean;
+     the 30-minute averaging convention is the reason the hour is the wrong unit for sigma_v and the right one for M (p. 742).
+- p.749 -- plume rise: neutral z_CL = z_s + (a l_m x + b l_b x^2)^{1/3}, a = 8.3, b = 4.2 (19.16); stable equilibrium height
+  z_CLeq = z_s + 2.6 (l_b M / N_BV^2)^{1/3} (19.19); worked example: a 75 m stack, 250 g/s SO2, rises 217 m to 292 m under 5 C/km stability.
+  -> Sentence earned (8.4.4 / 8.4.5): a kraft-mill stack of the International Paper class sits in the stable-night equilibrium regime of (19.19) and the
+     neutral-day rising regime of (19.16); the midday maximum at 1002 is the fumigation/unstable case, which is why the diurnal shape, not the
+     absolute height, dates the source (p. 749).
+- p.750 -- Gaussian footprint (19.20-19.21) is for PG classes C-F, "do not work for dispersion in statically unstable mixed layers"; sigma_v, sigma_w
+  from the ABL chapter, sigma_y, sigma_z from Taylor's statistical theory; "faster wind speeds also cause more dilution".
+  -> Sentence earned (8.3, stability paragraph): the RLINE-form kernel and the Gaussian footprint share the C-F domain; the A-B cells of tab:pgclass
+     are outside both, and the convective procedure of p. 751 is the model for those hours (p. 750).
+- p.751 -- convective mixed layers (PG A-B): looping plumes, dispersion "works completely differently than the small-eddy dispersion in neutral and
+  stable ABLs", scaled by w* and z_i, mass-conserving crosswind-integrated concentration.
+  -> Sentence earned (8.3): the kernel's sevenfold convective inflation found in v0.1 was a Gaussian form applied where the book says it does not
+     apply; the Deardorff-scaled form is the correction the open u*, L inputs would allow (p. 751).
+
+## V. Next reads
+Mensink 2021 p. 244 (street canyon, disp83h part 2); Seinfeld pp. 772-774 whole (disp83g did not re-select them -- pull from the whole-text file
+by page); Stull pp. 743-748 (Taylor's statistical theory, the sigma equations the kernel borrows); Zimmerman pp. 231-234 (haul road, second site).

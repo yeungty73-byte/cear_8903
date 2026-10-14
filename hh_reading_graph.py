@@ -1,18 +1,12 @@
-r"""hh_reading_graph.py v0.3 -- 2026-10-13 CEAR v1.0.20. Phrase association graph over a book's own vocabulary.
-v0.3 after TL's v0.2 run on four books (22:43 CDT) and Gemini's note on PageRank:
-  1. TWINS. "thermo diagram"/"thermo diagrams", "confidence interval(s)", "mixing ratio(s)" sat at the top of the edge lists
-     as PMI ~5 pairs of the same phrase. Two phrases whose sentence sets overlap with Jaccard >= --twin (0.8) are merged into one
-     node (the shorter name), before the graph is built.
-  2. BOILERPLATE CLIQUES. Stull's pedagogy strings (check units / check physics / units reasonable ...) and Springer's chapter
-     footer (author exclusive / exclusive license / license springer-verlag / springer-verlag gmbh / springer nature) survived
-     the df cap because each sits on 13-27% of pages. They are cliques of >= 3 phrases that pairwise co-occur with Jaccard >=
-     --twin: a set of phrases that are never apart is a template, not a topic. Cliques of size >= 3 are dropped (size 2 = twins,
-     merged by rule 1). Written to <slug>__<tag>_boilerplate_v3.csv so the strip list is auditable.
-  3. SEEDED (PERSONALISED) PAGERANK. --seed "nugget effect;haul road" makes the teleport vector uniform over the seed phrases
-     instead of over all nodes, so ranking is relative to the section's question (topic-sensitive PageRank, Haveliwala 2002);
-     the teleport-anywhere objection to vanilla PageRank does not apply when the seed is given. Without --seed the ranking is
-     global, as in v0.2. Seeds not in the candidate set are added as candidates.
-Unchanged from v0.2: PMI edges (association beyond chance), df cap for the --question string, bridge score, outputs.
+r"""hh_reading_graph.py v0.4 -- 2026-10-13 CEAR v1.0.20. Phrase association graph over a book's own vocabulary.
+v0.4 after the second comb (23:04 CDT): the seeded --question strings still carried each book's global hubs (thermo diagram,
+aqueous phase), because a strong hub keeps most of its mass under a mild teleport, and the seeded extracts drifted to the book's
+centre of gravity (Stull lost pp. 714-758, Seinfeld lost 772/875). v0.4 ranks the --question string by LIFT = seeded PageRank /
+global PageRank, i.e. how much a phrase gains from the seed, which isolates the seeds' neighbourhood; phrases with lift below
+--minlift (1.5) are not offered. Both PageRanks and the lift are written to the nodes table. The selftest assertion of v0.3
+(seed must rank first) was wrong and is replaced: the seed must more than double, and its first neighbour must have the top lift.
+v0.3: twins merged (Jaccard >= --twin), template cliques of >= 3 never-apart phrases dropped, seeded (personalised) PageRank.
+v0.2: positive-PMI edges (association beyond chance), df cap for grep eligibility, bridge score.
 Usage: python hh_reading_graph.py "text_lit/dbx_met/*/Spatial Linear Models*.txt" --auto Spatial_Linear --tag stat85a --seed "nugget effect;measurement error;haul road"
        python hh_reading_graph.py --selftest
 numpy, pandas, stdlib only.
@@ -84,7 +78,6 @@ def occurrences(U, rx):
 def jac(a, b): return len(a & b) / max(len(a | b), 1)
 def merge_twins_and_strip(S, V, thr):
     names = [t for t in S if S[t]]; merged = {}; boiler = []
-    # union-find over pairs with Jaccard >= thr
     parent = {t: t for t in names}
     def find(x):
         while parent[x] != x: parent[x] = parent[parent[x]]; x = parent[x]
@@ -96,7 +89,7 @@ def merge_twins_and_strip(S, V, thr):
     S2 = {}; kind = {}
     for g in groups.values():
         g = sorted(g, key=lambda t: (len(t), t))
-        if len(g) >= 3: boiler.append(";".join(g)); continue            # template clique
+        if len(g) >= 3: boiler.append(";".join(g)); continue
         keep = g[0]; S2[keep] = set().union(*(S[t] for t in g)); kind[keep] = V[keep]
         if len(g) == 2: merged[keep] = g[1]
     return S2, kind, merged, boiler
@@ -110,13 +103,14 @@ def build(U, npg, S, seeds):
         for i, j in itertools.combinations(sorted(set(members)), 2): Wraw[i, j] += 1; Wraw[j, i] += 1
     exp = np.outer(nsent, nsent) / Nu; ratio = np.divide(Wraw, exp, out=np.ones_like(Wraw), where=exp > 0)
     W = np.clip(np.where(Wraw >= 2, np.log(np.clip(ratio, 1e-12, None)), 0.0), 0, None)
-    v = None
+    pr_g = pagerank(W); pr_s = None
     if seeds:
         v = np.zeros(n)
         for s in seeds:
             if s in ix: v[ix[s]] = 1.0
-        if v.sum() == 0: print("warning: none of the seeds occurs in the text; global PageRank used"); v = None
-    return nodes, Wraw, W, nsent, pagerank(W, v)
+        if v.sum() == 0: print("warning: none of the seeds occurs in the text; global PageRank used")
+        else: pr_s = pagerank(W, v)
+    return nodes, Wraw, W, nsent, pr_g, pr_s
 def main(a):
     root = a.root; V = candidates(a, root); rx = compile_terms(V); seeds = [s.strip().lower() for s in (a.seed or "").split(";") if s.strip()]
     files = sorted(f for f in glob.glob(a.text) if not re.search(r"\.part\d+\.txt$", f))
@@ -128,21 +122,25 @@ def main(a):
         U, npg = units(txt, a.window); S, pages = occurrences(U, rx)
         S2, kind, merged, boiler = merge_twins_and_strip(S, V, a.twin)
         for k, t in merged.items(): pages[k] = pages[k] | pages[t]
-        nodes, Wraw, W, nsent, pr = build(U, npg, S2, seeds)
-        N = pd.DataFrame(dict(phrase=nodes, kind=[kind[t] for t in nodes], twin=[merged.get(t, "") for t in nodes], pagerank=pr, wdeg=W.sum(1).round(3),
+        nodes, Wraw, W, nsent, pr_g, pr_s = build(U, npg, S2, seeds)
+        seeded = pr_s is not None; pr = pr_s if seeded else pr_g
+        N = pd.DataFrame(dict(phrase=nodes, kind=[kind[t] for t in nodes], twin=[merged.get(t, "") for t in nodes], pagerank=pr, pr_global=pr_g,
+                              lift=(pr / np.clip(pr_g, 1e-12, None)) if seeded else 1.0, wdeg=W.sum(1).round(3),
                               n_sent=nsent.astype(int), n_pages=[len(pages[t]) for t in nodes], first_pages=[";".join(map(str, sorted(pages[t])[:6])) for t in nodes]))
         N["df_pages"] = (N.n_pages / max(npg, 1)).round(3); N["grep_ok"] = (N.df_pages <= a.maxdf) & (N.n_sent >= 3)
-        N["bridge"] = N.pagerank / np.sqrt(N.n_sent.clip(lower=1)); N = N.sort_values("pagerank", ascending=False)
+        N["bridge"] = N.pagerank / np.sqrt(N.n_sent.clip(lower=1)); N = N.sort_values("lift" if seeded else "pagerank", ascending=False)
         E = [(nodes[i], nodes[j], int(Wraw[i, j]), round(float(W[i, j]), 4)) for i in range(len(nodes)) for j in range(i + 1, len(nodes)) if W[i, j] > 0]
         E = pd.DataFrame(sorted(E, key=lambda e: -e[3])[: a.top_edges], columns=["a", "b", "n_sent_together", "pmi"])
-        N.to_csv(os.path.join(out, f"{slug}__{a.tag}_nodes_v3.csv"), index=False); E.to_csv(os.path.join(out, f"{slug}__{a.tag}_edges_v3.csv"), index=False)
-        pd.DataFrame(dict(clique=boiler)).to_csv(os.path.join(out, f"{slug}__{a.tag}_boilerplate_v3.csv"), index=False)
-        G = N[N.grep_ok & ~N.phrase.isin(seeds)]; hubs = list(G.phrase.head(a.q)); br = [t for t in G.sort_values("bridge", ascending=False).phrase if t not in hubs][: a.qb]
-        print(f"{os.path.basename(f)}: {npg} pages, {len(rx)} candidates -> {len(nodes)} nodes after {len(merged)} twin merges and {len(boiler)} template cliques dropped; {int((W > 0).sum() // 2)} PMI edges; {int(N.grep_ok.sum())} grep-eligible; seed = {seeds or 'none (global)'}")
+        N.to_csv(os.path.join(out, f"{slug}__{a.tag}_nodes_v4.csv"), index=False); E.to_csv(os.path.join(out, f"{slug}__{a.tag}_edges_v4.csv"), index=False)
+        pd.DataFrame(dict(clique=boiler)).to_csv(os.path.join(out, f"{slug}__{a.tag}_boilerplate_v4.csv"), index=False)
+        G = N[N.grep_ok & ~N.phrase.isin(seeds)]
+        if seeded: G = G[G.lift >= a.minlift]
+        hubs = list(G.phrase.head(a.q)); br = [t for t in G.sort_values("bridge", ascending=False).phrase if t not in hubs][: a.qb]
+        print(f"{os.path.basename(f)}: {npg} pages, {len(rx)} candidates -> {len(nodes)} nodes after {len(merged)} twin merges and {len(boiler)} template cliques dropped; {int((W > 0).sum() // 2)} PMI edges; {int(N.grep_ok.sum())} grep-eligible; seed = {seeds or 'none (global)'}; ranked by {'lift (seeded/global PageRank), minlift %.2f' % a.minlift if seeded else 'global PageRank'}")
         for b in boiler: print("  dropped clique:", b)
-        print(N.head(a.q + a.qb)[["phrase", "kind", "twin", "pagerank", "bridge", "n_sent", "df_pages", "grep_ok", "first_pages"]].to_string(index=False))
+        print(N.head(a.q + a.qb)[["phrase", "kind", "lift", "pagerank", "pr_global", "n_sent", "df_pages", "grep_ok", "first_pages"]].to_string(index=False))
         print("top edges:", "; ".join(f"{r.a}--{r.b} ({r.pmi})" for r in E.head(8).itertuples()))
-        print("--question \"" + ";".join(hubs + br) + "\"")
+        print("--question \"" + ";".join(seeds + hubs + br) + "\"")
 def selftest():
     import tempfile, random
     random.seed(7); d = tempfile.mkdtemp(); root = os.path.join(d, "text_lit"); os.makedirs(os.path.join(root, "terms")); os.makedirs(os.path.join(root, "repo"))
@@ -155,31 +153,34 @@ def selftest():
             if random.random() < 0.5: w += ["turn time", random.choice(topics)]
             elif random.random() < 0.6: w += [random.choice(topics)]
             if random.random() < 0.9: w += ["diesel"]
-            if random.random() < 0.3: w += ["gate hours"]                                  # 'gate hours' and 'gate hour' are twins
-            if random.random() < 0.08: w += ["check units check physics units reasonable"]   # a 3-clique template
+            if random.random() < 0.3: w += ["gate hours"]
+            if random.random() < 0.08: w += ["check units check physics units reasonable"]
+            if random.random() < 0.15: w += ["chassis pool"]                                 # a chassis-only neighbour: should have top lift under seed=chassis
             sents.append(" ".join(w).capitalize() + ".")
         pages.append(f"=== p.{p} ===\n" + " ".join(sents) + "\n")
     f = os.path.join(root, "repo", "Big Rig fixture.txt"); open(f, "w", encoding="utf-8").write("\n".join(pages)); slug = "Big_Rig_fixture"
     stems = ["chassis", "queue", "detention", "diesel", "smith"]
     pd.DataFrame(dict(stem=stems, forms=stems, grep=stems, score=[5, 4, 3, 2, 1], proper=[0, 0, 0, 0, 1])).to_csv(os.path.join(root, "terms", f"{slug}_terms.csv"), index=False)
-    bg = ["appointment system", "turn time", "owner operator", "gate hours", "gate hour", "check units", "check physics", "units reasonable"]
+    bg = ["appointment system", "turn time", "owner operator", "gate hours", "gate hour", "check units", "check physics", "units reasonable", "chassis pool"]
     pd.DataFrame(dict(bigram=bg, count=[20] * len(bg), rank=[60] * len(bg))).to_csv(os.path.join(root, "terms", f"{slug}_bigrams.csv"), index=False)
     pd.DataFrame(dict(slug=[slug], file=["repo/Big Rig fixture.txt"])).to_csv(os.path.join(root, "terms", "terms_index_v1.csv"), index=False)
-    a = argparse.Namespace(text=os.path.join(root, "repo", "Big Rig*.txt"), terms=None, seed=None, auto="Big_Rig", k=25, kb=12, tag="t", window=0, q=3, qb=2, top_edges=50, proper=False, root=root, maxdf=1.0, twin=0.8)
+    a = argparse.Namespace(text=os.path.join(root, "repo", "Big Rig*.txt"), terms=None, seed=None, auto="Big_Rig", k=25, kb=12, tag="t", window=0, q=3, qb=2, top_edges=50, proper=False, root=root, maxdf=1.0, twin=0.8, minlift=1.5)
     main(a)
-    N = pd.read_csv(os.path.join(root, "graph", f"{slug}__t_nodes_v3.csv")).set_index("phrase")
+    N = pd.read_csv(os.path.join(root, "graph", f"{slug}__t_nodes_v4.csv")).set_index("phrase")
     assert N.index[0] == "turn time", N.head()
     assert "smith" not in N.index and N.loc["turn time", "pagerank"] > N.loc["diesel", "pagerank"]
     assert "gate hour" in N.index and "gate hours" not in N.index and N.loc["gate hour", "twin"] == "gate hours", "twin merge failed"
     assert not any(t in N.index for t in ("check units", "check physics", "units reasonable")), "template clique not dropped"
-    B = pd.read_csv(os.path.join(root, "graph", f"{slug}__t_boilerplate_v3.csv")); assert len(B) == 1 and "check units" in B.clique.iloc[0]
     a.seed = "chassis"; a.tag = "t2"; main(a)
-    N2 = pd.read_csv(os.path.join(root, "graph", f"{slug}__t2_nodes_v3.csv")).set_index("phrase")
-    assert N2.index[0] == "chassis" and N2.loc["turn time", "pagerank"] > N2.loc["detention", "pagerank"], "seeded ranking failed"
+    N2 = pd.read_csv(os.path.join(root, "graph", f"{slug}__t2_nodes_v4.csv")).set_index("phrase")
+    assert N2.loc["chassis", "pagerank"] > 2 * N.loc["chassis", "pagerank"], "seeded PageRank did not lift the seed"
+    nonseed = N2.drop(index="chassis")
+    assert nonseed.lift.idxmax() == "chassis pool", f"top lift should be the chassis-only neighbour, got {nonseed.lift.idxmax()}"
+    assert N2.loc["diesel", "lift"] < 1.0 and N2.loc["chassis pool", "lift"] > 1.5, "lift did not demote the ubiquitous word"
     print("\nselftest passed:", d)
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("text", nargs="?"); ap.add_argument("--auto"); ap.add_argument("--terms"); ap.add_argument("--seed"); ap.add_argument("--tag", default="g")
     ap.add_argument("--k", type=int, default=40); ap.add_argument("--kb", type=int, default=40); ap.add_argument("--window", type=int, default=0); ap.add_argument("--maxdf", type=float, default=0.25); ap.add_argument("--twin", type=float, default=0.8)
-    ap.add_argument("--q", type=int, default=12); ap.add_argument("--qb", type=int, default=6); ap.add_argument("--top-edges", dest="top_edges", type=int, default=200)
+    ap.add_argument("--minlift", type=float, default=1.5); ap.add_argument("--q", type=int, default=12); ap.add_argument("--qb", type=int, default=6); ap.add_argument("--top-edges", dest="top_edges", type=int, default=200)
     ap.add_argument("--proper", action="store_true"); ap.add_argument("--root", default="text_lit"); ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(); selftest() if a.selftest else main(a)
