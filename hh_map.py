@@ -1,5 +1,5 @@
 """
-hh_map.py v9 -- study geography on satellite imagery; measured layers in palette colours, pending layers hatched grey.
+hh_map.py v10.1 (v9 + hh_style rc; 2026-10-14) -- study geography on satellite imagery; measured layers in palette colours, pending layers hatched grey.
 Output: fig_map.pdf / fig_map.png.   python hh_map.py --fetch  downloads the two basemap exports first (no key).
 
 Colour analysis (WCAG relative luminance, computed on the fetched Esri imagery for this box):
@@ -22,7 +22,9 @@ from matplotlib import patches, patheffects as pe
 from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
 
 D = os.path.dirname(os.path.abspath(__file__)) + os.sep
-INK, TEAL, CRIM, EMER, AMBER, AMBER_L, PARCH, GREY = "#14141A", "#2B3F7A", "#9C3B1E", "#4A6B3A", "#93286B", "#D9A93A", "#DDE3F2", "#8C8C86"
+import hh_style
+INK, TEAL, CRIM, EMER, AMBER, PARCH, GREY = hh_style.INK, hh_style.NAVY, hh_style.RUST, hh_style.SAGE, hh_style.ORCHID, hh_style.PARCH, hh_style.GREY
+AMBER_L = "#D9A93A"  # corridor tint, contrast-measured on the veiled imagery (v9 docstring); the one map-only colour
 SITES = {"ogeecheeton": (32.058014, -81.12940), "hudson": (32.090885, -81.12134), "woodville": (32.088720, -81.14223), "tybee": (31.994675, -80.84849)}
 LABEL = {"ogeecheeton": "Ogeecheeton", "hudson": "Hudson Hill", "woodville": "Woodville", "tybee": "Tybee (background)"}
 P = (32.1300, -81.1450); I16_JCT = (32.084, -81.235)
@@ -32,9 +34,8 @@ URL_ROAD = f"https://services.arcgisonline.com/ArcGIS/rest/services/Reference/Wo
 ROUTES = {"I-16": r"\bI[- ]?16\b", "I-95": r"\bI[- ]?95\b", "I-516": r"\bI[- ]?516\b", "SR 307": r"\b(SR|GA|STATE RTE?)[- ]?307\b|DEAN FOREST",
           "SR 21": r"\b(SR|GA|STATE RTE?)[- ]?21\b|AUGUSTA R", "SR 17 / Jimmy DeLoach": r"\b(SR|GA)[- ]?17\b|DELOACH", "SR 25 / US 17": r"\b(SR|GA)[- ]?25\b|\bUS[- ]?17\b"}
 FS, FL = 8.5, 10
-plt.rcParams["figure.autolayout"] = False; plt.rcParams["figure.dpi"] = 100
-plt.rcParams.update({"figure.constrained_layout.use": False, "font.family": "DejaVu Sans", "font.size": FS, "text.color": INK, "axes.edgecolor": INK,
-    "axes.labelpad": 4, "xtick.major.pad": 3, "ytick.major.pad": 3, "axes.titlepad": 6, "figure.facecolor": "white", "pdf.fonttype": 42, "mathtext.fontset": "dejavusans"})
+hh_style.apply()  # v10: one rc for every figure; the map keeps only its pads and sizes
+plt.rcParams.update({"figure.autolayout": False, "figure.dpi": 100, "font.size": FS, "axes.labelpad": 4, "xtick.major.pad": 3, "ytick.major.pad": 3, "axes.titlepad": 6, "axes.grid": False})
 DIVERGE = LinearSegmentedColormap.from_list("tc", [TEAL, "#F4F1EA", CRIM])
 LBL = dict(fc="white", ec=INK, lw=0.6, alpha=0.96, pad=2.2, boxstyle="round,pad=0.25")
 CASE = [pe.withStroke(linewidth=4, foreground="white")]
@@ -211,10 +212,11 @@ def main():
     note = "basemap: " + (", ".join(got) if got else "none (offline render)") + f"; imagery veiled {int(VEIL*100)}% white for label contrast" + (("; routes not drawn from HPMS: " + ", ".join(missing)) if missing else "")
     ax.text(0.01, 0.01, "\n".join(textwrap.wrap(note, 64)), transform=ax.transAxes, fontsize=FS, va="bottom", bbox=LBL)
     fig.text(0.01, 0.985, "\n".join(textwrap.wrap("Study geography: Garden City Terminal, the Brampton Road Connector, carrier corridors, the three Harambee House receptors and the Tybee background", 95)), fontsize=11, fontweight="bold", va="top")
-    ax.set_xlabel("longitude"); ax.set_ylabel("latitude"); ax.tick_params(labelsize=FS)
+    ax.set_xlabel("longitude", fontsize=FS); ax.set_ylabel("latitude", fontsize=FS); ax.tick_params(labelsize=FS)
     n = qa(fig, "fig_map")
     out = "fig_map" if n == 0 else "fig_map_QAFAIL"
     fig.savefig(D + out + ".pdf"); fig.savefig(D + out + ".png", dpi=250); print(f"wrote {out} | basemap:", got or "none", "| roads:", list(roads) if roads else "none", f"| QA violations: {n}")
+    hh_style.audit([D + out + ".pdf"])
 
 if __name__ == "__main__":
     main()
