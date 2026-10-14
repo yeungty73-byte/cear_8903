@@ -397,3 +397,145 @@ Finn et al. 2010, Schulte et al. 2014). Part 2 (pp. 117-141, street canyons) is 
   models (OSPM) resolve 10-100 m.
   -> Sentence earned (8.3): the hh and og receptors are street-scale; the paper's flat-terrain kernel is the right family for I-516 and the
      connector but not for the residential grid itself, which is the scale a street-canyon model would address (p. 112).
+
+## N. Federal Highway Administration (2015). Jason's Law Truck Parking Survey Results and Comparative Analysis. U.S. Department of Transportation.  [tag frt81b; bib key fhwa_parking2019 in the current TeX should be audited before a prose citation]
+Pages read this pass: 6, 13, 18, 32, 33, 65, 73, 89. Pages 65 and 73 are figure pages; retained only for their labels of hourly/daily
+unofficial-parking distributions.
+
+- p.6 -- MAP-21 section 1401 directs DOT to evaluate each state's capacity for adequate commercial-vehicle parking, assess truck volume,
+  and develop adequacy metrics. Shortages coincide with projected truck growth, limited capacity information, delivery-window and rest-period
+  constraints; the survey joins state DOTs, safety officials, truck drivers, logistics personnel, and truck-stop operators.
+  -> Sentence earned (8.1): Parking is not an amenity separate from the freight system; federal design treats parking capacity, volumes,
+     information, delivery windows and required rest as one operating problem (FHWA 2015, p. 6).
+- p.13 -- FHWA's prior work found demand underserved by supply; the NTSB finds parking adequacy, availability information and hours primary
+  challenges and says the full supply chain belongs in the discussion because it affects schedules and routing. Drivers park on shoulders,
+  ramps or vacant lots when official parking is unavailable.
+  -> Sentence earned (8.1 and 8.6): A connector-end rest/staging measure must be designed with carriers, drivers, facilities and dispatch,
+     not as a roadside restriction alone; otherwise the restriction relocates rather than resolves the shortage (FHWA 2015, p. 13).
+- p.18 -- Congestion lowers productivity while HOS and physical rest needs are time-, not distance-based; congestion therefore increases rest
+  area/service-area demand. Shoulder/ramp parking creates entry/exit speed-mismatch risk; enforcement faces a dilemma because waking a driver
+  who must comply with HOS but has nowhere safe to park can increase danger.
+  -> Sentence earned (8.1): Any route restriction that consumes minutes rather than miles raises parking demand under HOS; enforcement without
+     a safe alternative turns a compliance requirement into a safety hazard (FHWA 2015, p. 18).
+- pp.32-33 -- Adequacy requires consultation with DOTs, drivers and dispatchers, private stop operators and safety enforcement; each observes a
+  different slice of the shortage. The six survey instruments record public/private supply, unofficial-location demand, hourly/weekly/monthly
+  demand, and driver/logistics experience; states vary sharply in the data they possess.
+  -> Sentence earned (8.6, monitoring row): The CBA-style monitoring table should join exactly these constituencies and report both official
+     capacity and unofficial parking by time of day; a single traffic count cannot measure parking adequacy (FHWA 2015, pp. 32-33).
+- p.89 -- State and stakeholder responses identify shortages on shoulders, ramps, local streets and commercial areas; they correlate with major
+  truck corridors, peak late-night to late-morning activity, weekday maxima and year-round activity. Operators emphasise driver communication
+  on locations and amenities; officials emphasise the diversity of truck operations, drivers and equipment and public-private opportunities.
+  -> Sentence earned (8.1 and 8.6): The measure is not simply ``add spaces'': it is a timed, communicated, operation-specific supply of safe
+     rest/staging, with public and private sites both counted (FHWA 2015, p. 89).
+
+## O. Next reads
+CAAP 2017 (3 parts): interventions and implementation; Pulugurtha 2008 (2): land-use/conformity; Workbook 1970 (2): dispersion register;
+Schulte & Venkatram part 2: street canyon. Small whole papers follow: Giuliano & O'Brien 2007, Monaco & Grobar 2004, Houston 2008,
+Kuo 2018, Southerland 2023, Mohai & Lee 2026.
+
+## N. Federal Highway Administration (2015). Jason's Law Truck Parking Survey Results and Comparative Analysis. U.S. Department of Transportation.  [tag frt81b; bib key fhwa_parking2019 in the current TeX should be audited before a prose citation]
+Pages read this pass: 6, 13, 18, 32, 33, 65, 73, 89. Pages 65 and 73 are figure pages; retained only for their labels of hourly/daily
+unofficial-parking distributions.
+
+- p.6 -- MAP-21 section 1401 directs DOT to evaluate each state's capacity for adequate commercial-vehicle parking, assess truck volume,
+  and develop adequacy metrics. Shortages coincide with projected truck growth, limited capacity information, delivery-window and rest-period
+  constraints; the survey joins state DOTs, safety officials, truck drivers, logistics personnel, and truck-stop operators.
+  -> Sentence earned (8.1): Parking is not an amenity separate from the freight system; federal design treats parking capacity, volumes,
+     information, delivery windows and required rest as one operating problem (FHWA 2015, p. 6).
+- p.13 -- FHWA's prior work found demand underserved by supply; the NTSB finds parking adequacy, availability information and hours primary
+  challenges and says the full supply chain belongs in the discussion because it affects schedules and routing. Drivers park on shoulders,
+  ramps or vacant lots when official parking is unavailable.
+  -> Sentence earned (8.1 and 8.6): A connector-end rest/staging measure must be designed with carriers, drivers, facilities and dispatch,
+     not as a roadside restriction alone; otherwise the restriction relocates rather than resolves the shortage (FHWA 2015, p. 13).
+- p.18 -- Congestion lowers productivity while HOS and physical rest needs are time-, not distance-based; congestion therefore increases rest
+  area/service-area demand. Shoulder/ramp parking creates entry/exit speed-mismatch risk; enforcement faces a dilemma because waking a driver
+  who must comply with HOS but has nowhere safe to park can increase danger.
+  -> Sentence earned (8.1): Any route restriction that consumes minutes rather than miles raises parking demand under HOS; enforcement without
+     a safe alternative turns a compliance requirement into a safety hazard (FHWA 2015, p. 18).
+- pp.32-33 -- Adequacy requires consultation with DOTs, drivers and dispatchers, private stop operators and safety enforcement; each observes a
+  different slice of the shortage. The six survey instruments record public/private supply, unofficial-location demand, hourly/weekly/monthly
+  demand, and driver/logistics experience; states vary sharply in the data they possess.
+  -> Sentence earned (8.6, monitoring row): The CBA-style monitoring table should join exactly these constituencies and report both official
+     capacity and unofficial parking by time of day; a single traffic count cannot measure parking adequacy (FHWA 2015, pp. 32-33).
+- p.89 -- State and stakeholder responses identify shortages on shoulders, ramps, local streets and commercial areas; they correlate with major
+  truck corridors, peak late-night to late-morning activity, weekday maxima and year-round activity. Operators emphasise driver communication
+  on locations and amenities; officials emphasise the diversity of truck operations, drivers and equipment and public-private opportunities.
+  -> Sentence earned (8.1 and 8.6): The measure is not simply ``add spaces'': it is a timed, communicated, operation-specific supply of safe
+     rest/staging, with public and private sites both counted (FHWA 2015, p. 89).
+
+## O. Next reads
+CAAP 2017 (3 parts): interventions and implementation; Pulugurtha 2008 (2): land-use/conformity; Workbook 1970 (2): dispersion register;
+Schulte & Venkatram part 2: street canyon. Small whole papers follow: Giuliano & O'Brien 2007, Monaco & Grobar 2004, Houston 2008,
+Kuo 2018, Southerland 2023, Mohai & Lee 2026.
+
+## N. Federal Highway Administration (2015). Jason's Law Truck Parking Survey Results and Comparative Analysis. U.S. Department of Transportation.  [tag frt81b; bib key fhwa_parking2019 in the current TeX should be audited before a prose citation]
+Pages read this pass: 6, 13, 18, 32, 33, 65, 73, 89. Pages 65 and 73 are figure pages; retained only for their labels of hourly/daily
+unofficial-parking distributions.
+
+- p.6 -- MAP-21 section 1401 directs DOT to evaluate each state's capacity for adequate commercial-vehicle parking, assess truck volume,
+  and develop adequacy metrics. Shortages coincide with projected truck growth, limited capacity information, delivery-window and rest-period
+  constraints; the survey joins state DOTs, safety officials, truck drivers, logistics personnel, and truck-stop operators.
+  -> Sentence earned (8.1): Parking is not an amenity separate from the freight system; federal design treats parking capacity, volumes,
+     information, delivery windows and required rest as one operating problem (FHWA 2015, p. 6).
+- p.13 -- FHWA's prior work found demand underserved by supply; the NTSB finds parking adequacy, availability information and hours primary
+  challenges and says the full supply chain belongs in the discussion because it affects schedules and routing. Drivers park on shoulders,
+  ramps or vacant lots when official parking is unavailable.
+  -> Sentence earned (8.1 and 8.6): A connector-end rest/staging measure must be designed with carriers, drivers, facilities and dispatch,
+     not as a roadside restriction alone; otherwise the restriction relocates rather than resolves the shortage (FHWA 2015, p. 13).
+- p.18 -- Congestion lowers productivity while HOS and physical rest needs are time-, not distance-based; congestion therefore increases rest
+  area/service-area demand. Shoulder/ramp parking creates entry/exit speed-mismatch risk; enforcement faces a dilemma because waking a driver
+  who must comply with HOS but has nowhere safe to park can increase danger.
+  -> Sentence earned (8.1): Any route restriction that consumes minutes rather than miles raises parking demand under HOS; enforcement without
+     a safe alternative turns a compliance requirement into a safety hazard (FHWA 2015, p. 18).
+- pp.32-33 -- Adequacy requires consultation with DOTs, drivers and dispatchers, private stop operators and safety enforcement; each observes a
+  different slice of the shortage. The six survey instruments record public/private supply, unofficial-location demand, hourly/weekly/monthly
+  demand, and driver/logistics experience; states vary sharply in the data they possess.
+  -> Sentence earned (8.6, monitoring row): The CBA-style monitoring table should join exactly these constituencies and report both official
+     capacity and unofficial parking by time of day; a single traffic count cannot measure parking adequacy (FHWA 2015, pp. 32-33).
+- p.89 -- State and stakeholder responses identify shortages on shoulders, ramps, local streets and commercial areas; they correlate with major
+  truck corridors, peak late-night to late-morning activity, weekday maxima and year-round activity. Operators emphasise driver communication
+  on locations and amenities; officials emphasise the diversity of truck operations, drivers and equipment and public-private opportunities.
+  -> Sentence earned (8.1 and 8.6): The measure is not simply ``add spaces'': it is a timed, communicated, operation-specific supply of safe
+     rest/staging, with public and private sites both counted (FHWA 2015, p. 89).
+
+## O. Next reads
+CAAP 2017 (3 parts): interventions and implementation; Pulugurtha 2008 (2): land-use/conformity; Workbook 1970 (2): dispersion register;
+Schulte & Venkatram part 2: street canyon. Small whole papers follow: Giuliano & O'Brien 2007, Monaco & Grobar 2004, Houston 2008,
+Kuo 2018, Southerland 2023, Mohai & Lee 2026.
+## O. Schulte, N., & Venkatram, A. (2018). *Urban Transportation and Air Pollution*. Elsevier.  [tag disp83; bib key schulte2018 -- already cited in the TeX at Ch.3-4, Ch.6]
+Pages read this pass (extract part 1, pp. 17, 87, 89, 95, 97, 103, 104, 108, 112): the highway model, its near-road limits, barriers, and what AERMOD cannot do at street scale.
+
+- p.87 -- RLINE represents each lane as a line source; vehicle wakes mix emissions over roughly vehicle height, so the model carries an initial
+  vertical spread h0 (sigma_z,hwy^2 = h0^2 + sigma_z^2, eq. 4.8); without it the standard spread "may be unrealistically small" very close to the
+  road and concentrations unrealistically large. Under low wind speed the wind meanders over large azimuths and produces concentrations at
+  receptors UPWIND of the vector-mean direction; AERMOD and ADMS treat near-zero wind as a 360-degree horizontal spread.
+  -> Sentence earned (8.3, kernel line): the near-road kernel is bounded below by the vehicle-height initial spread, so the 500 m range of the kernel
+     is a property of h0 and sigma_w, not of the emission factor (Schulte & Venkatram 2018, p. 87).
+  -> Sentence earned (8.4 / A1, sector predicate): below about 1.5 m/s the sector label is not a transport statement -- meander places the plume
+     upwind of the hourly vector mean -- which is why calm hours are excluded from the port predicate and why the C6 signature is read at 1.5-3 m/s
+     rather than at calm (p. 87).
+- p.89 -- the highway model reproduces the Idaho Falls SF6 line-source tracer (54 m line, 1 m AGL) within a factor of two with very little bias;
+  wind speed is evaluated at the mean plume height by iterating sigma_z = f(x, u*, L, U(z)) (eqs. 4.14-4.15).
+  -> Sentence earned (8.3, Oath line): "within a factor of two" is the book's own accuracy claim for the kernel we use as an upper bound; our
+     sigma_z^-1 half-range at 500 m (Table refit) is the same order (p. 89).
+- p.95, p.97 -- solid barriers: the recirculation zone behind a barrier extends about six barrier heights (four when barriers stand on both sides);
+  flow inside it runs back toward the upwind barrier at road level, so emissions inside the zone are modelled as a line source on the upwind barrier
+  at half its height (eq. 4.24); the same leeward return flow is what street-canyon models (OSPM) encode.
+  -> Sentence earned (8.6, remedy table, new row "roadside barrier"): a barrier of height H protects receptors beyond ~6H downwind and relocates,
+     rather than removes, the near-road maximum; it is a measure for a fixed corridor (I-516, SR 21), not for a residential grid (pp. 95-97).
+- p.103-104 -- a solid-plus-vegetation barrier (Sacramento, June 2016) lowered downwind UFP by 13% relative to a solid barrier, but vegetation also
+  cut sigma_w by 25%, and lower turbulence can RAISE concentrations relative to no barrier when upwind turbulence is already low; >90% of model
+  estimates within a factor of two, correlation poor. Simple summary model: sigma_z = h0 + sigma_w x / U, so sigma_z U is linear in x and the surface
+  wind "needs to be measured" near the road.
+  -> Sentence earned (8.3, the u, L indictment): the quantity the kernel needs is sigma_w / U at the road, which the one-minute KSAV record measures
+     and the hourly record does not (our sigma_theta finding, 37% of lateral variance below the hour) -- the book's own closed form says why (p. 104).
+  -> Sentence earned (8.6, same remedy row, caveat): vegetation added to a wall is not monotone in benefit; it helps when turbulence is already
+     moderate and can hurt when it is low (pp. 103-104).
+- p.112 -- AERMOD treats buildings only at neighbourhood/city scale through urban heat flux and boundary-layer height; PRIME downwash is for isolated
+  point sources and "is not applicable" to roadway emissions at street scale; street-canyon models (OSPM, 10-100 m) are European operational practice.
+  -> Sentence earned (8.3, scope line): Hudson Hill and Woodville are low-rise grids, not canyons, so the trapping regime of OSPM is not the one in
+     play; the RLINE-form kernel with h0 is the right class, and its open inputs remain u and L (p. 112).
+
+## P. Next reads
+Schulte & Venkatram part 2 (pp. 117-141, street canyons, ventilation); Workbook 1970 parts 1-2 (stability classes, fumigation, line-source
+nomograms -- the Turner tables behind our Turner A-G lookup); Pulugurtha 2008 parts 1-2 (conformity, MSAT, land use); CAAP 2017 parts 1-3.

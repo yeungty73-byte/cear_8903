@@ -67,3 +67,17 @@ Form follows a civil evidentiary submission: exhibit letter, description, authen
 | H | 2026-10-07 12:14 → 16:10 ET (thread: Oakley 12:14, Leung 13:54, Oakley 13:34 as stamped, Leung 14:51, Oakley 16:10) | R. Oakley (Drakewell, Dover DE) ↔ T. Leung (cc K. Morano) | RE: Research access to Chatham County vehicle-classification counts (TADA / GEOCOUNTS) | Vendor engagement on request #6: Oakley confirms the site is public and asks for the IP; Leung supplies IP, the VPN finding, the 29-station list, and asks for a bulk dump or read-only API; Oakley asks timeframe/scope; Leung answers "all, else key dates before/after the Parkway and Brampton"; Oakley states an internal and a GDOT request have been sent and asks about AQ data sources and weekday/weekend deltas. Offered to show that the vendor is pursuing a lawful bulk route, which is why no automated pull is made after this date. | .eml 4,131,935 B; SHA-256 `e5fa52c506c3b53e3f7df598f8f29699f3c9b9fc19909dc2750efd9496890754`. |
 
 Exhibits A–D are lettered in the order received or sent on 2026-10-05; E was received 2026-10-06; F–H on 2026-10-07 (H is the full Drakewell thread as one .eml, attached to the project chat 2026-10-08). Earlier correspondence (the five outbound requests of 2026-10-02 and the two GovQA acknowledgements of that evening) is recorded in the table above from Outlook screenshots and is not yet lettered; it will be lettered A0–G0 when the .eml exports are retrieved. Hashes are SHA-256 of the exported .eml byte stream as attached to the project chat on 2026-10-05 (A–D) and 2026-10-06 (E); re-export from Outlook changes the bytes and therefore the hash, so the attached copies are the ones of record.
+
+## Addendum 2026-10-13 (CEAR v1.0.20) -- clocks as of this date
+- RITIS / NPMRDS (CATT Lab, UMD). Account request filed 2026-10-02 15:57 EDT; reply from Deborah Ferraro, Customer Support, 2026-10-05 08:42:
+  not verified (non-DOT domain); private-sector access only when working for a specific DOT on a project; "If you are working on an academic
+  project, please provide your professor's information and details about the project. In some rare cases, we are able to grant limited access
+  for academic purposes." Ticket [P6MV5J-DZXML]. Forwarded to K. Morano and R. Clark 2026-10-05 11:02; both agreed 10-13 that a reply be drafted
+  in their name -> literature/RITIS_reply_draft_v1.md. Status: academic route open; GDOT project-sponsor route not pursued (see next item).
+- GDOT Office of Legal Services, ORR-22896 (filed 2026-10-02). Akia Coley, Paralegal, 2026-10-13 14:54 ET: estimate $215.87 (9.75 h x $22.14 after
+  the statutory first 15 min), invoice on approval, up to 10 further business days to locate and review. Decision pending with K. Morano / R. Clark;
+  the counts the request sought are already in hand from Drakewell (R. Oakley, 10-09) via OTD customer service (Shronica Holland, 10-02 reply),
+  so the legal-services route is likely to be declined as duplicative.
+- GPA R002588-100226 (filed 2026-10-02): Gabi Green, Records, acknowledged; retrieval and redaction "estimated complete by October 16, 2026";
+  notification to sign in to the Records Request Center will follow. Items: gate transactions/moves, turn time, single/dual move, queue or wait
+  time, appointments, idling, route/connector-use measures, with time zone, interval, range and summary type.
