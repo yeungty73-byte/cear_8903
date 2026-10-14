@@ -1,4 +1,4 @@
-r"""hh_metric_screen.py v0.1 -- CEAR CS 8903, 2026-10-14 (chat v1.0.23).
+r"""hh_metric_screen.py v0.1.1 -- CEAR CS 8903, 2026-10-14 (chat v1.0.23).
 The screening battery Sections 5 and 7 ran on PM2.5 (distribution, seasonality, temporal dependence, admissible
 aggregation level), applied to the two metrics the TeX uses without having screened them: the hourly SO2 record at
 1002 (AQS 42401) and the Drakewell daily counts on the legacy streets. Spatial separability is not testable for SO2
@@ -60,8 +60,9 @@ def independence_lag(r, maxlag):
 def aggregation_ladder(s, levels):
     """s: Series indexed by timestamp. For each level, between-level variance share and median within-level CV."""
     tot = s.var(ddof=0); rows = []
+    ix = s.index.tz_localize(None) if getattr(s.index, "tz", None) is not None else s.index
     for name, rule in levels:
-        g = s.groupby(s.index.to_period(rule) if rule != "Y" else s.index.year)
+        g = s.groupby(ix.to_period(rule) if rule != "Y" else ix.year)
         m = g.transform("mean"); n = g.size()
         cv = (g.std(ddof=0) / g.mean()).replace([np.inf, -np.inf], np.nan)
         rows.append(dict(level=name, n_groups=int(n.shape[0]), median_n_per_group=float(n.median()),
