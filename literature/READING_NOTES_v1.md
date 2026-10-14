@@ -832,3 +832,32 @@ Sentences earned (one each, for the next TeX patch): 8.1 beside S4 -- the twin's
 sampling years, tested as a year effect with the road-distance slope held, and left unattributed at P = 0.118; 8.3 -- residual dependence after
 the distance term is anisotropic along the road, so the kernel's residual should be modelled along the corridor axis; 8.5.1 -- polygon contrasts
 are to be computed on conditionally simulated surfaces per stratum, which is the form the perimeter-street request makes possible.
+
+## AE. Seinfeld & Pandis (2006, 2nd ed.), ch. 19 Dry Deposition, pp. 923-937 (read 2026-10-14 from text_lit/extracts/..disp83n2.part1.txt; targeted --question-only comb, 14 of 14 pages in the chapter)
+- p. 923-924 (19.1): F = -v_g C at a reference height (10 m or less); v_g bundles three steps in series -- aerodynamic transport through the surface
+  layer, Brownian/molecular transport across the quasi-laminar sublayer, uptake -- and "all the complexities ... are bundled in a single parameter",
+  entering models as a surface boundary condition on the diffusion equation. -> 8.3: the RLINE kernel has no sink; a receptor-fence term is one
+  parameter, v_g, at the receptor height, and the kernel's dose-response slope absorbs it -- a reason the implied factor reads as a bound.
+- p. 925-926 (19.2, eqs 19.2, 19.7): v_g^{-1} = r_a + r_b + r_c for gases; for particles r_c = 0 and settling runs in parallel,
+  v_d = (r_a + r_b + r_a r_b v_s)^{-1} + v_s. r_a + r_b falls with wind speed and vegetation height and is smaller under unstable than under stable
+  or neutral conditions; typical r_a at 4 m/s: grass 60, crop 20, conifer 10 s/m. -> 8.3 stability paragraph: deposition is weakest exactly in the
+  E-G cells where tab:pgclass puts the largest increment -- the night increment is partly the sink switching off, not only the source trapping;
+  the two are not separable from a receptor series alone.
+- p. 928-929 (Fig. 19.2, 19.3): v_d has its minimum for 0.1-1.0 um particles (Brownian too weak, impaction not yet effective); 2-20 um go by
+  impaction, >20 um by settling; "uncertainties in ambient particle size distributions thus have a marked effect" on v_d; at night stable
+  stratification "effectively diminish[es] the overall dry deposition flux". -> 8.4 and A4: PM2.5 sits in the deposition minimum, so the fence sink
+  is small for the accumulation mode the PurpleAir reads and larger for the coarse fraction the T640 also reports -- a reason the FEM/sensor
+  reconciliation need not be one number across sizes.
+- p. 929 (19.3): r_a from flux-gradient similarity, K proportional to u_* z modified by phi(z/L); L the Monin-Obukhov length. -> the same unmeasured
+  input (L) that note S names for the kernel also governs the sink; AERMET-grade inputs fix both at once.
+- p. 932 (eq. 19.19, Zhang et al. 2001): r_b^{-1} = eps_0 u_* R_1 (E_B + E_IM + E_IN), collection by Brownian diffusion (Sc^{-gamma}, gamma 1/2..2/3
+  by land use), impaction, interception; R_1 the sticking fraction. -> tab:remedy vegetation row: the barrier/vegetation benefit of Schulte-Venkatram
+  pp. 103-104 (note O) is this E_IM + E_IN term made large by leaf area; it is a deposition gain, not a dispersion gain.
+- p. 935-937 (19.5): canopy resistance r_c dominates SO2 deposition to plants (Matt et al. 1987); stomatal r_s 30-300 s/m by day, higher at night;
+  cuticle resistance falls with humidity. -> 8.4.5: SO2 at 1002 has a diurnal sink as well as a diurnal source; the midday NNE exceedances are
+  read against a smaller daytime r_c, i.e. the record under-states the midday plume relative to night by the stomatal cycle.
+Sentences earned: 8.3 (one) -- the kernel carries no sink, and the sink it omits is smallest where the increment is largest (stable nights, 0.1-1 um),
+so the stability-class increment is a joint signature of trapping and of a switched-off sink; 8.4.5 (one) -- the SO2 series is read against a
+daytime canopy sink of 30-300 s/m that closes at night, so day/night contrasts at 1002 are not source contrasts alone; tab:remedy (one row) --
+vegetation barriers act through E_IM + E_IN, a deposition gain. Edition on the shelf 2006 (bib key seinfeld2016 per v7.100h; check the year
+in the bibitem before citing ch. 19 by page).
