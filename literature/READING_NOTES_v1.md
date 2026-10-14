@@ -571,3 +571,34 @@ sampling-time and wind-rose rules that bear directly on an hourly, sector-condit
 
 ## Q. Next reads
 Workbook part 2 (line-source nomograms, problem 6); Schulte & Venkatram part 2 (street canyons); Pulugurtha 2008 parts 1-2; CAAP 2017 parts 1-3.
+## Q. Pulugurtha, S., O'Loughlin, R., & Hallmark, S. (Eds.) (2008). *Transportation, Land Use, Planning, and Air Quality*. ASCE.  [tag plan82; bib key TBD -- not yet in companion_review.bib]
+Pages read this pass (extract part 1: pp. 7, 11, 99, 202-207, 216, 250-251). A conference volume; the chapters that bear on 8.2 and 8.6 are
+Claggett & Sun (FHWA, p. 99), Bai et al. (San Joaquin Valley, pp. 202-207), Morton et al. (Charlotte TRANUS, p. 216), Shackelford & Murray
+(ATRI freight capacity, pp. 250-251), and the port chapter listed on p. 7 (Newman & Brown, Clean Air Act General Conformity for the Port of
+Baltimore, p. 250 ff. -- part 2).
+- p.11 -- the land-use/air-quality literature "has not established the underlying direction of causality -- whether neighborhood design
+  influences travel behavior or whether preferences ... influence the choice of neighborhood"; EPA accepts land-use policy in SIPs on
+  "limited empirical evidence".
+  -> Sentence earned (8.6, decision rule): the identification problem of 8.1 (route share latent) is the freight twin of the self-selection
+     problem this literature never solved for residents; the report's refusal to attribute until a route sample exists is the same discipline (p. 11).
+- p.99 -- Claggett & Sun: conformity and NEPA hot-spot analyses multiply a MOBILE emission factor by VMT, and the outcome turns on the
+  speed-estimation method; emission factors vary strongly with volume-to-capacity ratio.
+  -> Sentence earned (8.3, emission layer): our e x X_{s,t} bridge is the hot-spot method's own form, and its weakest input in the regulatory
+     literature -- speed at the link -- is exactly the term NPMRDS would supply and the counts do not (p. 99).
+- pp.202-207 -- Bai et al.: an integrated UPLAN -> four-step travel demand -> gridded mobile-emissions chain; controlled growth lowers VMT 6.5%
+  and VHT 12.5%, uncontrolled growth raises criteria-pollutant emissions 18-19% over controlled, at the regional scale, 2030.
+  -> Sentence earned (8.2, scale caveat): regional land-use levers move inventories by tens of per cent over decades; a connector moves a
+     corridor's share within a season -- the two are not on the same axis, and the report should not borrow the first's language for the second (p. 207).
+- p.216 -- Morton et al.: TRANUS with random-utility location choice and a built-environment typology; emissions from portable emissions
+  measurement systems (PEMS) coupled to assigned link volumes.
+  -> Sentence earned (8.5.1, the unified model): the assignment-emission coupling we specified is the standard architecture of this literature;
+     what is unusual here is the receptor layer and the identification status we state for the route share (p. 216).
+- pp.250-251 -- Shackelford & Murray (ATRI): a freight capacity model that prices congestion to carriers and public agencies together;
+  3.7 billion hours of delay and 2.3 billion gallons in 2003; road miles +6% against VMT +148% (1970-2003).
+  -> Sentence earned (8.6, joint-gain): the carrier-side cost of congestion is the quantity ATRI already models for planners; the joint-gain
+     frame of this report puts the residents' receptor on the same ledger-free footing -- one table, two losses (pp. 250-251).
+APA for the bib: Pulugurtha, S. S., O'Loughlin, R., & Hallmark, S. L. (Eds.). (2008). Transportation, land use, planning, and air quality:
+Selected papers of the 2007 Transportation Land Use, Planning, and Air Quality Conference. American Society of Civil Engineers.
+
+## R. Next reads
+Pulugurtha part 2 (Newman & Brown, Port of Baltimore General Conformity -- the one port chapter); Workbook part 2; Schulte-Venkatram part 2; CAAP 2017.
