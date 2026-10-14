@@ -1034,3 +1034,32 @@ zero-out end. Their findings and ours:
 Sentences earned: 3 Identification (one) -- A1 and A3 are the two assumptions under which a measured sector increment is an unambiguous, dynamic
 component (Thunis 2019, Sec. 3.4); 8.5 Oath (one) -- the two-source split is an emission-reduction impact on a primary species, valid as a monthly
 attribution inside the observed reduction range. Bibitem to add: thunis2019. Status change: none.
+
+## AJ. Neitlich, Ver Hoef, Berryman, Mines, Geiser, Hasselbach & Shiel (2017), PLoS ONE 12(5): e0177936 -- the twin in its authors' words (pulled by TL 2026-10-14; read the same day)
+What the textbook summarised at P = 0.118 (note AD, p. 269) is here a Bayesian spatial regression with stratum-wise posterior predictions, and
+the result is not non-significant at all once the question is asked by stratum.
+- Design (pp. 6-9): 2006 resample of 107 sites on twelve non-linear transects at 10, 50, 100, 300, 1000, 2000, 4000 m, an `autocorrelation
+  plot' 10-20 m from a far plot on each transect "to help model fine-scale spatial autocorrelation", two reference groups >= 40 km off; the
+  2001 design (Hasselbach 2005) used different strata, so both years are fitted to one prediction grid of 2,374 points in five strata (0-100,
+  100-2000, 2000-4000, 4000-5000 m, and the southern reference). Model (eq. 1): log Y = b0 + b1 d + b2 s + b3 d s + U_site + Z_spatial + e, exponential
+  covariance, flat priors on b, reference prior on the four variance parameters, 200 retained MCMC draws; prediction surfaces simulated per draw and
+  block-averaged per stratum; change and percent change computed per draw; "probability of decrease" = share of draws with negative change.
+- Result (Tables 4-7): Pb slope steepened from -0.516 to -0.622 in log Pb per log metre; stratum 1 (0-100 m) Pb fell 366 -> 199 mg/kg (-45%,
+  Pr(decrease) 100%), strata 2-4 fell 40-46% at Pr 100%, the reference stratum 5 fell 18% at Pr 85% with an interval spanning zero. The north
+  side (downwind in the eight winter months) stayed 46-74% above the south, and in stratum 1 the N/S ratio rose from 1.5 to 1.8 -- the nearest
+  band improved least where the flux was largest. Production did not fall over the period (1.2 Mt in 2001, rising 130-175 kt), so the decrease
+  is not a throughput effect; the interventions were a fleet with hydraulically sealed lids (2001), enclosed loading and conveyors (2003), summer
+  truck rinsing, traffic segregation, CaCl2 dust palliative.
+- The sentence for us: the textbook's P = 0.118 is the year coefficient of one pooled OLS/REML fit; the authors' own answer is a stratum-wise
+  posterior contrast with Pr(decrease) = 1.00 in every road stratum and ~0.85 in the reference stratum. The two are not in conflict -- one is a
+  global year effect, the other a set of local differences on simulated surfaces -- and the second is the form that resolves the first. -> 8.5.1:
+  this is precisely why a polygon-wise contrast on simulated surfaces (note AD's last sentence) is the target form for post26 - ctrl25 once the
+  perimeter streets fix the polygons; a single delta_s per receptor is the P = 0.118 form of our question.
+- Also for us: the intervention bundle is several measures at once with no between-measure attribution attempted -- the authors write "appear to
+  have resulted" and leave the components joint; the 2004-05 uptick at the mine site tied to a traffic increase is their one dated, single-cause
+  observation. -> 8.6: the measures table should expect joint, not per-measure, attribution from any before/after design, which is what the
+  joint-gain predicate already assumes.
+Sentences earned: 8.5.1 (one) -- the twin's authors answer their before/after question stratum by stratum on simulated surfaces, with
+Pr(decrease) = 1.00 within 4 km of the road and 0.85 at the reference sites, where a single year coefficient had read P = 0.118; 8.6 (one) --
+the twin attributes its decrease to a bundle of measures jointly, as this report's joint-gain predicate does. Bibitem to add: neitlich2017 (and
+hasselbach2005 when its design pages are read). Status change: none.
