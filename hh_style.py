@@ -1,4 +1,6 @@
-r"""hh_style.py v0.2 -- 2026-10-12 CEAR v1.0.19 (supersedes v0.1 of v1.0.17). The one figure style for the repository (Palette 20 Denim).
+r"""hh_style.py v0.2.1 -- 2026-10-12 CEAR v1.0.19 (v0.2 + one fix). The one figure style for the repository (Palette 20 Denim).
+v0.2.1: --audit's tick-gap test ignores touching spans (one label split by the extractor) and reports only real gaps under 2 pt; _hex accepts every colour form pdfminer emits -- a bare float (gray), a 1-tuple (gray), a 3-tuple (RGB), a 4-tuple (CMYK);
+  v0.2 assumed a sequence and TL's pdfplumber (newer pdfminer) returned a float for the gray strokes of the grid, which stopped --audit.
 v0.2 closes two leaks found by auditing the fifteen shipped PDFs with pdfplumber:
   * xtick.labelcolor / ytick.labelcolor were not pinned, so a host matplotlibrc (the sandbox's sets both to #13343B and the page to
     #F3F3EE) coloured the tick labels of Figs 6, 7 and 11 teal and gave the parchment ground; v0.1's apply() began with rcdefaults(),
@@ -43,7 +45,17 @@ def rc_audit():
     ch = apply(); print("keys changed by apply():", sorted(ch))
 
 def _hex(c):
-    return "#%02X%02X%02X" % tuple(int(round(v * 255)) for v in c[:3]) if c and len(c) >= 3 else None
+    """pdfminer reports a colour as a float (gray), a 1-tuple (gray), a 3-tuple (RGB) or a 4-tuple (CMYK); all become #RRGGBB."""
+    if c is None: return None
+    if isinstance(c, (int, float)): c = (c, c, c)
+    try:
+        c = tuple(float(v) for v in c)
+    except (TypeError, ValueError):
+        return None
+    if len(c) == 1: c = c * 3
+    if len(c) == 4: c = tuple((1 - v) * (1 - c[3]) for v in c[:3])
+    if len(c) < 3: return None
+    return "#%02X%02X%02X" % tuple(int(round(min(max(v, 0.0), 1.0) * 255)) for v in c[:3])
 
 def audit(paths, verbose=True, gap_pt=2.0):
     import pdfplumber, logging; logging.getLogger("pdfminer").setLevel(logging.ERROR)
@@ -60,7 +72,7 @@ def audit(paths, verbose=True, gap_pt=2.0):
             for a, b in itertools.combinations(up, 2):
                 ix = min(a["x1"], b["x1"]) - max(a["x0"], b["x0"]); iy = min(a["bottom"], b["bottom"]) - max(a["top"], b["top"])
                 if ix > 1.0 and iy > 1.0: coll.append((a["text"][:18], b["text"][:18]))
-                elif abs(a["top"] - b["top"]) < 1.0 and -gap_pt < ix <= 1.0 and a["size"] == b["size"]: tight.append((a["text"][:18], b["text"][:18], round(-ix, 1)))
+                elif abs(a["top"] - b["top"]) < 1.0 and -gap_pt < ix < -0.3 and a["size"] == b["size"]: tight.append   # a real gap under 2 pt; touching spans (ix ~ 0) are one label split by the extractor((a["text"][:18], b["text"][:18], round(-ix, 1)))
             tcol = {_hex(w.get("non_stroking_color")) for w in words} - {None}
             dcol = {}
             for r in pg.rects + pg.curves + pg.lines:

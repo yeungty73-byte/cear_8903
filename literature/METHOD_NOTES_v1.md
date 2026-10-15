@@ -1115,3 +1115,35 @@ the flip is the slice leaving the regime the test was built for rather than evid
 The pooled neutral slope at wv is 4.1 [2.3, 6.0] at umin = 3 against 4.9 [2.0, 7.9] at 5 -- the one receptor coefficient is stable across the cut.
 Open: 510334 and 510509 at <1% heavy share on arterials with 25-45 mph limits is implausible for streets carrying any delivery traffic;
 their class-8-13 record needs the same classifier check as 510138 before any arterial statement is made.
+## BU. Diurnal profiles of the whole network, read natively from met/drakewell_profile_v1.csv -- CEAR v1.0.24, 2026-10-15, Fable
+Sixteen stations have all four windows. Shape distance (Jensen-Shannon on the 24-hour share vector): median post26-to-pre26 0.015,
+post26-to-ctrl25 0.014, post26-to-summer24 0.021, against 0.015 between the two prior summers and 0.018 between pre26 and ctrl25; at 11 of
+16 stations the post26 profile is nearer pre26 than ctrl25 is to summer24. Night share (20-06) changes against pre26 lie in [-2.3, +1.1] pp
+and the two outside +/-1 pp are 519828 (Harbor Pkwy ramp, -2.3, whose whole profile is the least stable in the network, JS 0.046-0.078 to
+every baseline) and 290178 (far field, +1.1). Brampton: dusk share +1.0 pp against pre26 and +2.7 pp against ctrl25, night -0.1 / -1.6 pp;
+so the AN finding (dusk, not night; direction-specific there, all-vehicle here) is reproduced on the summed channels and about two-thirds
+of the dusk rise sits between ctrl25 and pre26, before tau. Louisville: night -0.5 / -0.7 / -0.9 pp against the three baselines, dusk flat.
+Approach pair: Grange and Jimmy DeLoach profiles within 0.2 pp of pre26 in every band -- the volume rose (BS) and the hour of travel did not.
+Figure: fig_network_profile (16 panels, 7.2 in, the four hues of the palette, post26 heavy; night and dusk bands shaded) with a
+judgement caption staged in tex_staged/fig_network_profile_v1.tex. Limits: window means only, no interval -- the per-station daily shares
+are in the station files and a day-block bootstrap on them is the next tool (hh_network_profile.py), which also makes the figure
+reproducible from the repo instead of from the sandbox. Status: nothing in tab:adm changes; the statement this licenses is negative
+(no redistribution of the hour of travel at tau anywhere counted), which is the count-side counterpart of the receptor-side "weather of
+post26 is ordinary".
+## BV. fig_network_profile redrawn as three questions (v0.2) -- CEAR v1.0.24, 2026-10-15, Fable
+The dialectic TL asked for, answered before drawing. Sixteen identical panels of hourly share asked nothing; the profile table can answer
+three things and no more. (1) Separability of shape from the opening: JS(post26, pre26) against JS(ctrl25, summer24). Fifteen of sixteen
+stations lie at or below the one-year yardstick (0.010-0.030 across tau); 519828 (Savannah Harbor Pkwy -> US 17) is the exception at 0.055,
+its 17:00 share 0.091 -> 0.107 and night share 0.113 -> 0.090, still inside its own between-year 0.068. So the clock is separable from tau
+network-wide -- the same conclusion tab:sep reached for PM2.5 at the day scale, now for the counts at the hour. (2) Route sequence: the
+peak hour is identical in pre26 and post26 at every station, and the network keeps three clocks -- morning 06-07 (Brampton 06 at 11% of the
+day, Jimmy DeLoach 07, the I-16->SR204 ramp 07), midday 12 (Grange: 47% of the day between 09 and 15, the gate-day profile), evening 15-18
+(every interstate, far-field and arterial station, and Louisville). The "ebb and flow" reading is therefore not a sequence propagating
+along a route after tau; it is three standing rhythms -- shift change on Brampton, gate day on Grange, commuting everywhere else -- and
+the Brampton-06 / Grange-12 pair is the morning entry and the working day of the terminal seen from its two sides. (3) Night: no station
+moved by more than 0.012 except 519828; Brampton's night fall against ctrl25 (0.166 -> 0.150) is 0.151 -> 0.150 against pre26, the Fig. 17
+finding repeated for the whole network. Caveat carried into the caption: all-vehicle shares; the heavy clock is allocated, not observed.
+Figure form: one focal scatter against the diagonal, three class-mean curves over faint station curves, one identity-line scatter; class hues
+rust / sage / navy / orchid / grey per hh_style; PDF only (no PNG in the repository; a preview PNG is delivered for the eye and not moved).
+Superimposing the sixteen curves on the basemap was considered and declined: the finding is that the curves did not move, which a map cannot
+show; the map's job is Fig. 18's (where power to detect a change exists), not this one's.
