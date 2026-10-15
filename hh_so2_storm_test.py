@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""hh_so2_storm_test.py v0.1.2 (mask as hour list; matching adds wind class and Turner class) (tolerant humidity / mask columns) (2026-10-15, CEAR v1.0.24) -- does weather mask SO2 and not PM2.5? The Seinfeld-Pandis claim (READING_NOTES BA:
+"""hh_so2_storm_test.py v0.1.3 (Beta posteriors on effective sample size) (mask as hour list; matching adds wind class and Turner class) (tolerant humidity / mask columns) (2026-10-15, CEAR v1.0.24) -- does weather mask SO2 and not PM2.5? The Seinfeld-Pandis claim (READING_NOTES BA:
 p. 977 SO2 uptake into cloud water governed by H2O2 and droplet pH; p. 989 more than half of an episode's sulfate formed inside a fog layer the
 previous night) entered 8.4.5 as a CONDITION on the SO2 reading. It has not been tested on our record. This is the test, pre-registered:
   H1 (wet removal / aqueous uptake): in storm hours the odds that SO2 at 1002 exceeds its MDL fall relative to matched dry hours.
@@ -50,7 +50,8 @@ def matched(h, flag):
     keys = ["month", "hod", "mill", "ucls", "pg"]; cond = h[h[flag]]; dry = h[~h.storm & ~h.fog]
     cells = set(map(tuple, cond[keys].drop_duplicates().values)); dry = dry[[tuple(r) in cells for r in dry[keys].values]]
     return cond, dry
-def beta_logodds(k1, n1, k0, n0, rng, draws=20000):
+def beta_logodds(k1, n1, k0, n0, rng, draws=20000, deflate=1.0):
+    k1, n1, k0, n0 = k1 * deflate, n1 * deflate, k0 * deflate, n0 * deflate   # v0.1.3: effective sample size under lag-1 autocorrelation
     p1 = rng.beta(k1 + 1, n1 - k1 + 1, draws); p0 = rng.beta(k0 + 1, n0 - k0 + 1, draws); d = np.log(p1 / (1 - p1)) - np.log(p0 / (1 - p0))
     return float(np.mean(d)), float(np.percentile(d, 2.5)), float(np.percentile(d, 97.5)), float((d < 0).mean())
 def block_diff(cond, dry, col, rng, B):
@@ -63,11 +64,13 @@ def block_diff(cond, dry, col, rng, B):
     return est, float(np.percentile(out, 2.5)), float(np.percentile(out, 97.5)), float((np.array(out) < 0).mean()), len(c)
 def run(h, B, seed=0):
     rng = np.random.default_rng(seed); rows = []
+    e = h.exc.dropna(); rho = float(np.corrcoef(e.values[1:], e.values[:-1])[0, 1]) if len(e) > 100 else 0.0; rho = max(rho, 0.0)
+    defl = (1 - rho) / (1 + rho); print(f"exceedance indicator lag-1 autocorrelation {rho:.2f} -> effective-sample deflation {defl:.2f}")
     for flag in ("storm", "fog"):
         cond, dry = matched(h, flag)
         c1 = cond.dropna(subset=["exc"]); d0 = dry.dropna(subset=["exc"])
         if len(c1) >= 10 and len(d0) >= 10:
-            m, lo, hi, p = beta_logodds(int(c1.exc.sum()), len(c1), int(d0.exc.sum()), len(d0), rng)
+            m, lo, hi, p = beta_logodds(int(c1.exc.sum()), len(c1), int(d0.exc.sum()), len(d0), rng, deflate=defl)
             rows.append(dict(condition=flag, series="SO2 1002 >= MDL", n_cond=len(c1), n_dry=len(d0), rate_cond=round(c1.exc.mean(), 4), rate_dry=round(d0.exc.mean(), 4), estimate=round(m, 3), lo=round(lo, 3), hi=round(hi, 3), p_lt0=round(p, 3), unit="delta log-odds"))
         for s, col in EXC.items():
             if col not in h: continue
