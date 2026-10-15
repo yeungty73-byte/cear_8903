@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""hh_bridge_neutral.py v0.1.1 (open_data/ lookup) (2026-10-15, CEAR v1.0.24) -- the neutral-hour-only refit of the counted-road bridge.
+"""hh_bridge_neutral.py v0.1.2 (decile linearity check on the neutral slice) (open_data/ lookup) (2026-10-15, CEAR v1.0.24) -- the neutral-hour-only refit of the counted-road bridge.
 Why: tab:refit's within-class slope spread (three orders of magnitude) was attributed to the KSAV->Turner->Golder surface-layer bridge
 (u_*, L) rather than to the traffic term. Stull p.718 gives u_* = k M(z_R)/ln(z_R/z_o) as exact only in neutral stability, and the p.750
 worked example closes sigma_w = 1.25 u_* [1 - 0.5 z/h] (eq. 18.25c) from that u_* alone. So the neutral slice (Turner D, wind >= --umin)
@@ -45,11 +45,15 @@ def analyse(h, sites, exc, xcols, umin, z0, B, allclass=None):
         pos = [abs(v) for v in slopes.values() if v == v and v != 0]
         ratio = (max(pos) / min(pos)) if len(pos) >= 2 else np.nan
         b_all = np.polyfit(d[xcols[s]], d[exc[s]], 1)[0]; lo, hi = block_boot(d.set_index("day", drop=False), xcols[s], exc[s], B)
+        dq = d.assign(dec=pd.qcut(d[xcols[s]].rank(method="first"), 10, labels=False)).groupby("dec").agg(x=(xcols[s], "median"), y=(exc[s], "mean"))
+        b_lo = np.polyfit(dq.x.iloc[:5], dq.y.iloc[:5], 1)[0] if dq.x.iloc[:5].std() > 0 else np.nan; b_hi = np.polyfit(dq.x.iloc[5:], dq.y.iloc[5:], 1)[0] if dq.x.iloc[5:].std() > 0 else np.nan
+        lr = (b_hi / b_lo) if (b_lo == b_lo and b_lo != 0) else np.nan; lin = "linear" if (lr == lr and 0.5 <= lr <= 2) else ("concave" if (lr == lr and lr < 0.5) else ("convex" if lr == lr else "n/a"))
+        print(f"  {s} neutral-slice deciles (X median -> mean excess): " + "; ".join(f"{x:.4f}->{y:+.2f}" for x, y in zip(dq.x, dq.y)) + f" | slope lower five {b_lo:.2f}, upper five {b_hi:.2f}, ratio {lr:.2f} -> {lin}")
         ac = np.nan
         if allclass is not None and len(allclass):
             a = allclass[(allclass.site == s) & (allclass.kernel == "v0.2")]; v = a.ols_slope.abs(); v = v[v > 0]
             ac = (v.max() / v.min()) if len(v) >= 2 else np.nan
-        summ.append(dict(site=s, n=len(d), umin=umin, z0=z0, slope=round(b_all, 3), lo=round(lo, 3), hi=round(hi, 3), excl0=bool(lo > 0 or hi < 0),
+        summ.append(dict(site=s, n=len(d), umin=umin, z0=z0, slope=round(b_all, 3), lo=round(lo, 3), hi=round(hi, 3), excl0=bool(lo > 0 or hi < 0), dec_slope_lo=round(b_lo, 3) if b_lo == b_lo else np.nan, dec_slope_hi=round(b_hi, 3) if b_hi == b_hi else np.nan, linearity=lin,
                          tercile_ratio=round(ratio, 2) if ratio == ratio else np.nan, allclass_ratio=round(ac, 1) if ac == ac else np.nan,
                          verdict=("bridge" if (ratio == ratio and ac == ac and ratio < 3 and ac > 10) else "not u_*" if (ratio == ratio and ratio >= 10) else "undecided")))
     return pd.DataFrame(rows), pd.DataFrame(summ)
