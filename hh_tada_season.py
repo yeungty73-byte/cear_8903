@@ -1,4 +1,4 @@
-r"""hh_tada_season.py v0.1.2 -- 2026-10-12 CEAR v1.0.18. Weekday FHWA 8-13 heavy count per day by comparison season at every Drakewell
+r"""hh_tada_season.py v0.2 (ar1 interval columns) -- 2026-10-12 CEAR v1.0.18. Weekday FHWA 8-13 heavy count per day by comparison season at every Drakewell
 station, from the daily per-direction files (000000<station>-<county>-<site>[-n].csv). The raw layer is not in the repository; its folder
 of record is  Dropbox\Tim L's audio-textbooks!\COMP\data science\research\CS8903_CEAR\drakewell  and is passed as the argument.
 Seasons: summer24 / ctrl25 / post26 = 15 Jul..31 Aug of 2024/2025/2026; win2425 / win2526 = Dec..Feb. Weekly-block bootstrap (2000 reps,
@@ -7,6 +7,7 @@ joined from met/tada_station_coords_v1.csv. Reproduces hh_tada_dose.py (510649 2
 Output met/tada_heavy_season_v1.csv (feeds tab:heavydose).  (Docstring is a raw string: Windows paths carry backslashes.)
 """
 import sys, os, glob, numpy as np, pandas as pd
+from hh_ar1_interval import ar1_ci  # v0.2: interval of record beside the weekly-block one
 W = {"summer24": ("2024-07-15", "2024-08-31"), "ctrl25": ("2025-07-15", "2025-08-31"), "post26": ("2026-07-15", "2026-08-31"),
      "win2425": ("2024-12-01", "2025-02-28"), "win2526": ("2025-12-01", "2026-02-28")}
 def load_daily(f):
@@ -30,7 +31,7 @@ def main(folder):
         r = {"station": os.path.basename(f)[6:12]}
         for w, (a, b) in W.items():
             x = g.loc[a:b]; r[w] = round(x.mean(), 0) if len(x) >= 5 else np.nan; r[w + "_n"] = len(x)
-            if w in ("ctrl25", "post26"): r[w + "_lo"], r[w + "_hi"] = boot(x, rng)
+            if w in ("ctrl25", "post26"): r[w + "_lo"], r[w + "_hi"] = boot(x, rng); r[w + "_ar1lo"], r[w + "_ar1hi"] = (tuple(round(v, 0) for v in ar1_ci(x.values)) if len(x) >= 5 else (np.nan, np.nan))
         r["ctrl25_over_24"] = round(r["ctrl25"] / r["summer24"], 2) if r.get("summer24") else np.nan
         r["post26_over_24"] = round(r["post26"] / r["summer24"], 2) if r.get("summer24") else np.nan
         r["win2526_over_2425"] = round(r["win2526"] / r["win2425"], 2) if r.get("win2425") else np.nan
