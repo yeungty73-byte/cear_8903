@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""hh_diurnal_align.py v0.1 (2026-10-15, CEAR v1.0.24) -- the foundational hourly relation, stated before anything conditions it:
+"""hh_diurnal_align.py v0.1.1 (H anomalised by hour x month; weekday pass; port column search) (2026-10-15, CEAR v1.0.24) -- the foundational hourly relation, stated before anything conditions it:
 does the receptor's PM2.5 anomaly in hour t follow the heavy-vehicle count on the nearest counted roads in hours t, t-1, t-2, t-3?
 Data in hand are hourly on both sides: hh_hourly_v2.csv (11,712 UTC hours; anomaly a_{s,t} = y - hour-of-day x month mean, Eq. 6; excess_*
 columns) and the Drakewell station files under open_data/ (hourly all-vehicle volume; FHWA class 8-13 daily, allocated to hours by the
@@ -39,8 +39,10 @@ def analyse(h, roads, B, seed=0):
     rows, cond, curves = [], [], []
     for r, Hr in roads.items():
         h["H"] = Hr.reindex(h.index).values
-        for w in ["all", "ctrl25", "pre26", "post26"]:
-            g = h if w == "all" else h[h.win == w]
+        h["month"] = h.index.tz_convert(TZ).month; h["H"] = h.H - h.groupby(["month", "hod"]).H.transform("mean")   # v0.1.1: Eq. 6 treatment on H too
+        h["wkday"] = h.day.dt.dayofweek < 5
+        for w in ["all", "weekday", "ctrl25", "pre26", "post26"]:
+            g = h if w == "all" else (h[h.wkday] if w == "weekday" else h[h.win == w])
             if len(g) < 200: continue
             for lag in range(4):
                 Hz = zscore(g.H.shift(lag)) if lag else zscore(g.H)
@@ -50,6 +52,7 @@ def analyse(h, roads, B, seed=0):
                     rows.append(dict(road=r, receptor=s, window=w, lag_h=lag, n=n, beta=round(b, 3) if b == b else np.nan, lo=round(lo, 3) if lo == lo else np.nan, hi=round(hi, 3) if hi == hi else np.nan, p_gt0=round(p, 3) if p == p else np.nan, unit="ug/m3 per sd of hourly heavy count"))
                     if lag == 0 and w == "all":
                         pcol = next((c for c in g.columns if c.lower().startswith("port") and (s in c.lower() or {"og": "ogeechee", "hh": "hudson", "wv": "woodville"}[s] in c.lower())), None)
+                        if pcol is None: print("  no port predicate column found for", s, "-- columns with port:", [c for c in g.columns if "port" in c.lower()])
                         for fac, colf in (("port", pcol or f"port_{s}"), ("uclass", "uclass")):
                             if colf not in g: continue
                             for lev, gg in g.groupby(colf, observed=True):
@@ -77,6 +80,6 @@ def selftest():
     r = R[(R.receptor == "og") & (R.window == "all")].set_index("lag_h"); assert r.loc[1, "beta"] > r.loc[3, "beta"] and r.loc[1, "p_gt0"] > 0.95, r
     w = R[(R.receptor == "wv") & (R.window == "all") & (R.lag_h == 0)].iloc[0]; assert w.lo < 0 < w.hi, w
     c = Cd[(Cd.receptor == "og") & (Cd.factor == "port")].set_index("level"); assert c.loc["True", "beta"] > c.loc["False", "beta"], c
-    assert len(Cu) and set(Cu.window) == {"all", "ctrl25", "post26"}; print("selftest ok: og beta lag1 %.2f > lag3 %.2f; port %.2f vs other %.2f" % (r.loc[1, "beta"], r.loc[3, "beta"], c.loc["True", "beta"], c.loc["False", "beta"]))
+    assert len(Cu) and set(Cu.window) == {"all", "weekday", "ctrl25", "post26"}; print("selftest ok: og beta lag1 %.2f > lag3 %.2f; port %.2f vs other %.2f" % (r.loc[1, "beta"], r.loc[3, "beta"], c.loc["True", "beta"], c.loc["False", "beta"]))
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--B", type=int, default=300); ap.add_argument("--stations", default="510649,510107,510129"); ap.add_argument("--selftest", action="store_true"); a = ap.parse_args(); selftest() if a.selftest else main(a)

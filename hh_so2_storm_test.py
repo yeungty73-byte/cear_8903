@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""hh_so2_storm_test.py v0.1 (2026-10-15, CEAR v1.0.24) -- does weather mask SO2 and not PM2.5? The Seinfeld-Pandis claim (READING_NOTES BA:
+"""hh_so2_storm_test.py v0.1.1 (tolerant humidity / mask columns) (2026-10-15, CEAR v1.0.24) -- does weather mask SO2 and not PM2.5? The Seinfeld-Pandis claim (READING_NOTES BA:
 p. 977 SO2 uptake into cloud water governed by H2O2 and droplet pH; p. 989 more than half of an episode's sulfate formed inside a fog layer the
 previous night) entered 8.4.5 as a CONDITION on the SO2 reading. It has not been tested on our record. This is the test, pre-registered:
   H1 (wet removal / aqueous uptake): in storm hours the odds that SO2 at 1002 exceeds its MDL fall relative to matched dry hours.
@@ -30,14 +30,17 @@ def storm_hours(path="met/storm_mask_hourly_v1.csv"):
     if not os.path.exists(path): return None
     m = pd.read_csv(path); tcol = next((c for c in m.columns if "hour" in c.lower() or "time" in c.lower() or "date" in c.lower()), m.columns[0])
     fcol = next((c for c in m.columns if c != tcol and set(pd.to_numeric(m[c], errors="coerce").dropna().unique()) <= {0, 1}), None)
-    t = pd.to_datetime(m[tcol], utc=True, errors="coerce")
-    return set(t[(pd.to_numeric(m[fcol], errors="coerce") == 1) if fcol else slice(None)].dropna())
+    t = pd.to_datetime(m[tcol], utc=True, errors="coerce"); print("storm mask columns:", list(m.columns), "| time column:", tcol, "| flag column:", fcol)
+    if fcol is None or (pd.to_numeric(m[fcol], errors="coerce") == 1).all(): return set(t.dropna().dt.floor("h"))
+    return set(t[pd.to_numeric(m[fcol], errors="coerce") == 1].dropna().dt.floor("h"))
 def angdiff(a, b): return np.abs((a - b + 180) % 360 - 180)
 def build(h, so2, storms, rh_cut):
     h = h.copy(); h["hour_utc"] = pd.to_datetime(h.hour_utc, utc=True); h = h.set_index("hour_utc")
     h["so2"] = so2.reindex(h.index).values if len(so2) else np.nan; h["exc"] = (h.so2 >= MDL).astype(float).where(h.so2.notna())
     h["storm"] = h.index.isin(storms) if storms is not None else False
-    h["fog"] = (h.RH >= rh_cut) & ~h.storm & (h.ws_ms < 3.0)
+    rhc = next((c for c in h.columns if c.lower() in ("rh", "relh", "rh_pct", "humidity") or "humid" in c.lower() or c.lower().startswith("rh")), None)
+    h["fog"] = ((h[rhc] >= rh_cut) & ~h.storm & (h.ws_ms < 3.0)) if rhc else False
+    if not rhc: print("no humidity column in hh_hourly_v2.csv -- fog rows skipped; columns:", list(h.columns)[:40])
     h["mill"] = (angdiff(h.drct, MILL_BRG) <= HALF) & ~h.calm.fillna(True).astype(bool)
     loc = h.index.tz_convert(TZ); h["month"] = loc.month; h["hod"] = loc.hour; h["day"] = loc.normalize().tz_localize(None); h["smoke"] = h.smoke.astype(bool)
     return h[~h.smoke]
@@ -72,6 +75,7 @@ def run(h, B, seed=0):
     return pd.DataFrame(rows)
 def main(a):
     h = pd.read_csv("hh_hourly_v2.csv"); so2 = so2_hourly(); st = storm_hours()
+    print("hh_hourly_v2 columns:", list(h.columns))
     print(f"SO2 hours: {len(so2)}; storm hours in mask: {len(st) if st is not None else 'no mask file'}")
     H = build(h, so2, st, a.rh); print(f"hours: {len(H)}; storm {int(H.storm.sum())}, fog(RH>={a.rh}, ws<3, no storm) {int(H.fog.sum())}, mill-sector {int(H.mill.sum())}")
     R = run(H, a.B); os.makedirs("met", exist_ok=True); R.to_csv("met/hh_so2_storm_test_v1.csv", index=False); print(R.to_string(index=False))
