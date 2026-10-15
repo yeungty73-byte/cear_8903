@@ -1,4 +1,4 @@
-r"""hh_reading_dialectic.py v0.2 -- CEAR CS 8903, 2026-10-14 (chat v1.0.23). Audit of every Reading paragraph in the TeX under TL's rule:
+r"""hh_reading_dialectic.py v0.2.1 (table rows excluded) -- CEAR CS 8903, 2026-10-14 (chat v1.0.23). Audit of every Reading paragraph in the TeX under TL's rule:
 a Reading is a legal-brief period -- kernel (one subject, one verb, one asserted relation), limbs in front of it as subordinate clauses,
 a payoff a later paragraph spends -- and not a flat exposition. v0.2 over v0.1: raw docstring (the \l warning); Reading detection widened to
 \lead{Reading...}, \paragraph{Reading...}, \textbf{Reading...}, bare "Reading." paragraphs, and dl/dlw lines carrying \textsc{Reading.};
@@ -23,7 +23,9 @@ LEX = [r"\bregisters?\b", r"\bclos(e|es|ing)\b(?! to)", r"\bledgers?\b", r"\bcar
        r"\btapestry\b", r"\bpivotal\b", r"\bseamless(ly)?\b", r"\bcomprehensive\b", r"\bmultifaceted\b", r"\bat its core\b", r"\bit is worth noting\b", r"\bserves? as\b", r"\bspeaks? to\b"]
 HEADS = (r"\lead{Reading", r"\paragraph{Reading", r"\textbf{Reading", "Reading.")
 def is_reading(l):
-    s = l.lstrip(); return s.startswith(HEADS) or ((s.startswith(r"\dl{") or s.startswith(r"\dlw{")) and r"\textsc{Reading.}" in s)
+    s = l.lstrip()
+    if " & " in s and "\\\\" in s: return False
+    return s.startswith(HEADS) or ((s.startswith(r"\dl{") or s.startswith(r"\dlw{")) and r"\textsc{Reading.}" in s)
 def plain(p):
     p = re.sub(r"\$[^$]*\$", " M ", p); p = re.sub(r"\\[A-Za-z]+\*?(\[[^\]]*\])?\{[^{}]*\}", " R ", p); p = re.sub(r"\\[A-Za-z]+", " ", p); p = re.sub(r"[{}]", "", p)
     return re.sub(r"---", " -- ", p)
