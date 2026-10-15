@@ -1,4 +1,4 @@
-r"""hh_reading_graph.py v0.4.1 -- 2026-10-13 CEAR v1.0.20 (v0.4.1: selftest fixture and assertions corrected, minlift 1.2). Phrase association graph over a book's own vocabulary.
+r"""hh_reading_graph.py v0.5 (local candidates from the seeds' own pages; v0.4.1 lift) -- 2026-10-13 CEAR v1.0.20 (v0.4.1: selftest fixture and assertions corrected, minlift 1.2). Phrase association graph over a book's own vocabulary.
 v0.4 after the second comb (23:04 CDT): the seeded --question strings still carried each book's global hubs (thermo diagram,
 aqueous phase), because a strong hub keeps most of its mass under a mild teleport, and the seeded extracts drifted to the book's
 centre of gravity (Stull lost pp. 714-758, Seinfeld lost 772/875). v0.4 ranks the --question string by LIFT = seeded PageRank /
@@ -44,6 +44,21 @@ def candidates(a, root):
                 for b in B.bigram: V.setdefault(str(b).lower(), "bigram")
     if not V: raise SystemExit("no candidates: give --auto, --seed and/or --terms")
     return V
+STOP = set('the of and to in is that for with as this are from which were have people place year a an at be by on or it its into than then there these those was will can may also not only such their they them we our one two three four more most other some any all each both when where while after before between over under about above below figure table section chapter example equation given find answer check units'.split())
+def local_candidates(U, seeds, k):
+    sx = [re.compile(r"\b" + r"(?:\W+\w+){0,2}\W+".join(re.escape(w) for w in s.split()) + r"\w*", re.I) if " " in s else re.compile(r"\b" + re.escape(s) + r"\w*", re.I) for s in seeds]
+    pages = {p for p, u in U if any(r.search(u) for r in sx)}
+    if not pages: return {}
+    uni, bi = collections.Counter(), collections.Counter()
+    for p, u in U:
+        if p not in pages: continue
+        tok = [w for w in re.findall(r"[a-z][a-z\-]{3,}", u.lower()) if w not in STOP]
+        uni.update(tok); bi.update(" ".join(b) for b in zip(tok, tok[1:]))
+    out = {}
+    for w, _ in uni.most_common(k): out[w] = "local"
+    for b, c in bi.most_common(k):
+        if c >= 3: out[b] = "local"
+    return out
 def compile_terms(V):
     rx = {}
     for t in V:
@@ -119,7 +134,11 @@ def main(a):
     for f in files:
         with open(f, encoding="utf-8", errors="ignore") as fh: txt = norm(fh.read())
         slug = re.sub(r"[^A-Za-z0-9]+", "_", os.path.basename(f)[:-4])[:60]
-        U, npg = units(txt, a.window); S, pages = occurrences(U, rx)
+        U, npg = units(txt, a.window)
+        if seeds and getattr(a, "klocal", 0) > 0:
+            loc = {w: k for w, k in local_candidates(U, seeds, a.klocal).items() if w not in V}; V.update(loc); rx = compile_terms(V)
+            print(f"local candidates from the seeds' own pages: {len(loc)} added (kind 'local')")
+        S, pages = occurrences(U, rx)
         S2, kind, merged, boiler = merge_twins_and_strip(S, V, a.twin)
         for k, t in merged.items(): pages[k] = pages[k] | pages[t]
         nodes, Wraw, W, nsent, pr_g, pr_s = build(U, npg, S2, seeds)
@@ -164,7 +183,7 @@ def selftest():
     bg = ["appointment system", "turn time", "owner operator", "gate hours", "gate hour", "check units", "check physics", "units reasonable", "pool allocation"]
     pd.DataFrame(dict(bigram=bg, count=[20] * len(bg), rank=[60] * len(bg))).to_csv(os.path.join(root, "terms", f"{slug}_bigrams.csv"), index=False)
     pd.DataFrame(dict(slug=[slug], file=["repo/Big Rig fixture.txt"])).to_csv(os.path.join(root, "terms", "terms_index_v1.csv"), index=False)
-    a = argparse.Namespace(text=os.path.join(root, "repo", "Big Rig*.txt"), terms=None, seed=None, auto="Big_Rig", k=25, kb=12, tag="t", window=0, q=3, qb=2, top_edges=50, proper=False, root=root, maxdf=1.0, twin=0.8, minlift=1.2)
+    a = argparse.Namespace(text=os.path.join(root, "repo", "Big Rig*.txt"), terms=None, seed=None, auto="Big_Rig", k=25, kb=12, tag="t", window=0, q=3, qb=2, top_edges=50, proper=False, root=root, maxdf=1.0, twin=0.8, minlift=1.2, klocal=30)
     main(a)
     N = pd.read_csv(os.path.join(root, "graph", f"{slug}__t_nodes_v4.csv")).set_index("phrase")
     assert "turn time" in list(N.index[:2]), N.head()
@@ -177,10 +196,12 @@ def selftest():
     nonseed = N2.drop(index="chassis")
     assert nonseed.lift.idxmax() == "pool allocation", f"top lift should be the chassis-only neighbour, got {nonseed.lift.idxmax()}"
     assert N2.loc["diesel", "lift"] < 1.0 and N2.loc["pool allocation", "lift"] > 1.2, "lift did not demote the ubiquitous word"
-    print("\nselftest passed:", d)
+    assert (N2.kind == "local").any(), "v0.5: no local candidates entered under seed=chassis"
+    assert not any(w in STOP for w in N2[N2.kind == "local"].index), "v0.5: a stopword became a local candidate"
+    print("\nselftest passed (v0.5: %d local nodes under seed=chassis):" % int((N2.kind == "local").sum()), d)
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("text", nargs="?"); ap.add_argument("--auto"); ap.add_argument("--terms"); ap.add_argument("--seed"); ap.add_argument("--tag", default="g")
     ap.add_argument("--k", type=int, default=40); ap.add_argument("--kb", type=int, default=40); ap.add_argument("--window", type=int, default=0); ap.add_argument("--maxdf", type=float, default=0.25); ap.add_argument("--twin", type=float, default=0.8)
-    ap.add_argument("--minlift", type=float, default=1.2); ap.add_argument("--q", type=int, default=12); ap.add_argument("--qb", type=int, default=6); ap.add_argument("--top-edges", dest="top_edges", type=int, default=200)
+    ap.add_argument("--minlift", type=float, default=1.2); ap.add_argument("--klocal", type=int, default=30); ap.add_argument("--q", type=int, default=12); ap.add_argument("--qb", type=int, default=6); ap.add_argument("--top-edges", dest="top_edges", type=int, default=200)
     ap.add_argument("--proper", action="store_true"); ap.add_argument("--root", default="text_lit"); ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(); selftest() if a.selftest else main(a)
