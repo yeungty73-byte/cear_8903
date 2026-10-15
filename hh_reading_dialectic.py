@@ -1,4 +1,4 @@
-r"""hh_reading_dialectic.py v0.2.1 (table rows excluded) -- CEAR CS 8903, 2026-10-14 (chat v1.0.23). Audit of every Reading paragraph in the TeX under TL's rule:
+r"""hh_reading_dialectic.py v0.2.2 (table rows excluded; flat by connectives per sentence) -- CEAR CS 8903, 2026-10-14 (chat v1.0.23). Audit of every Reading paragraph in the TeX under TL's rule:
 a Reading is a legal-brief period -- kernel (one subject, one verb, one asserted relation), limbs in front of it as subordinate clauses,
 a payoff a later paragraph spends -- and not a flat exposition. v0.2 over v0.1: raw docstring (the \l warning); Reading detection widened to
 \lead{Reading...}, \paragraph{Reading...}, \textbf{Reading...}, bare "Reading." paragraphs, and dl/dlw lines carrying \textsc{Reading.};
@@ -41,7 +41,7 @@ def measure(par):
     last = S[-1]; payoff = len(re.findall(r"\bR\b", last)) + len(re.findall(r"\bFig", last))
     pointer_tail = 1 if re.match(r"^(Figures?|Tables?)\b.*\b(draw|drawn|show|shows|give|gives)\b", last) else 0
     flat_share = flat / n; mean_w = sum(words) / n; flags = []
-    if flat_share >= 0.33 and conn <= 1: flags.append("flat")
+    if flat_share >= 0.33 and conn / n <= 0.34: flags.append("flat")
     if re.search(SUB, last, re.I) is None and payoff == 0: flags.append("no-kernel")
     if pointer_tail: flags.append("pointer-tail")
     if mean_w > 60: flags.append("overlong")
