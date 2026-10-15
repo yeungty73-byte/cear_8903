@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""hh_so2_storm_test.py v0.1.1 (tolerant humidity / mask columns) (2026-10-15, CEAR v1.0.24) -- does weather mask SO2 and not PM2.5? The Seinfeld-Pandis claim (READING_NOTES BA:
+"""hh_so2_storm_test.py v0.1.2 (mask as hour list; matching adds wind class and Turner class) (tolerant humidity / mask columns) (2026-10-15, CEAR v1.0.24) -- does weather mask SO2 and not PM2.5? The Seinfeld-Pandis claim (READING_NOTES BA:
 p. 977 SO2 uptake into cloud water governed by H2O2 and droplet pH; p. 989 more than half of an episode's sulfate formed inside a fog layer the
 previous night) entered 8.4.5 as a CONDITION on the SO2 reading. It has not been tested on our record. This is the test, pre-registered:
   H1 (wet removal / aqueous uptake): in storm hours the odds that SO2 at 1002 exceeds its MDL fall relative to matched dry hours.
@@ -31,7 +31,8 @@ def storm_hours(path="met/storm_mask_hourly_v1.csv"):
     m = pd.read_csv(path); tcol = next((c for c in m.columns if "hour" in c.lower() or "time" in c.lower() or "date" in c.lower()), m.columns[0])
     fcol = next((c for c in m.columns if c != tcol and set(pd.to_numeric(m[c], errors="coerce").dropna().unique()) <= {0, 1}), None)
     t = pd.to_datetime(m[tcol], utc=True, errors="coerce"); print("storm mask columns:", list(m.columns), "| time column:", tcol, "| flag column:", fcol)
-    if fcol is None or (pd.to_numeric(m[fcol], errors="coerce") == 1).all(): return set(t.dropna().dt.floor("h"))
+    fnum = pd.to_numeric(m[fcol], errors="coerce") if fcol else None
+    if fcol is None or fnum.isna().all() or (fnum == 1).all(): return set(t.dropna().dt.floor("h"))   # a list of storm hours (string event column)
     return set(t[pd.to_numeric(m[fcol], errors="coerce") == 1].dropna().dt.floor("h"))
 def angdiff(a, b): return np.abs((a - b + 180) % 360 - 180)
 def build(h, so2, storms, rh_cut):
@@ -42,11 +43,11 @@ def build(h, so2, storms, rh_cut):
     h["fog"] = ((h[rhc] >= rh_cut) & ~h.storm & (h.ws_ms < 3.0)) if rhc else False
     if not rhc: print("no humidity column in hh_hourly_v2.csv -- fog rows skipped; columns:", list(h.columns)[:40])
     h["mill"] = (angdiff(h.drct, MILL_BRG) <= HALF) & ~h.calm.fillna(True).astype(bool)
-    loc = h.index.tz_convert(TZ); h["month"] = loc.month; h["hod"] = loc.hour; h["day"] = loc.normalize().tz_localize(None); h["smoke"] = h.smoke.astype(bool)
+    loc = h.index.tz_convert(TZ); h["month"] = loc.month; h["hod"] = loc.hour; h["ucls"] = (h.ws_ms < 3.0).astype(int); h["pg"] = pd.to_numeric(h.get("pg_class", np.nan), errors="coerce").fillna(-1).astype(int); h["day"] = loc.normalize().tz_localize(None); h["smoke"] = h.smoke.astype(bool)
     return h[~h.smoke]
 def matched(h, flag):
     """rows of h in condition `flag` and their dry matches (same month, hour of day, mill state) with neither storm nor fog."""
-    keys = ["month", "hod", "mill"]; cond = h[h[flag]]; dry = h[~h.storm & ~h.fog]
+    keys = ["month", "hod", "mill", "ucls", "pg"]; cond = h[h[flag]]; dry = h[~h.storm & ~h.fog]
     cells = set(map(tuple, cond[keys].drop_duplicates().values)); dry = dry[[tuple(r) in cells for r in dry[keys].values]]
     return cond, dry
 def beta_logodds(k1, n1, k0, n0, rng, draws=20000):
@@ -54,7 +55,7 @@ def beta_logodds(k1, n1, k0, n0, rng, draws=20000):
     return float(np.mean(d)), float(np.percentile(d, 2.5)), float(np.percentile(d, 97.5)), float((d < 0).mean())
 def block_diff(cond, dry, col, rng, B):
     """mean(cond) - mean(dry) within matched cells, weights = cond cell counts; day-block bootstrap of the cond rows."""
-    keys = ["month", "hod", "mill"]; dm = dry.groupby(keys)[col].mean(); c = cond.dropna(subset=[col]).copy(); c["dm"] = [dm.get(tuple(k), np.nan) for k in c[keys].values]; c = c.dropna(subset=["dm"])
+    keys = ["month", "hod", "mill", "ucls", "pg"]; dm = dry.groupby(keys)[col].mean(); c = cond.dropna(subset=[col]).copy(); c["dm"] = [dm.get(tuple(k), np.nan) for k in c[keys].values]; c = c.dropna(subset=["dm"])
     if len(c) < 10: return np.nan, np.nan, np.nan, np.nan, len(c)
     est = float((c[col] - c.dm).mean()); days = c.day.unique(); g = {d: (c.loc[c.day == d, col] - c.loc[c.day == d, "dm"]).values for d in days}; out = []
     for _ in range(B):

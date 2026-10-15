@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""hh_diurnal_align.py v0.1.1 (H anomalised by hour x month; weekday pass; port column search) (2026-10-15, CEAR v1.0.24) -- the foundational hourly relation, stated before anything conditions it:
+"""hh_diurnal_align.py v0.1.2 (fromport_* predicate found) (H anomalised by hour x month; weekday pass; port column search) (2026-10-15, CEAR v1.0.24) -- the foundational hourly relation, stated before anything conditions it:
 does the receptor's PM2.5 anomaly in hour t follow the heavy-vehicle count on the nearest counted roads in hours t, t-1, t-2, t-3?
 Data in hand are hourly on both sides: hh_hourly_v2.csv (11,712 UTC hours; anomaly a_{s,t} = y - hour-of-day x month mean, Eq. 6; excess_*
 columns) and the Drakewell station files under open_data/ (hourly all-vehicle volume; FHWA class 8-13 daily, allocated to hours by the
@@ -51,7 +51,7 @@ def analyse(h, roads, B, seed=0):
                     b, lo, hi, p, n = beta_boot(g[col], Hz, g.day, B, rng)
                     rows.append(dict(road=r, receptor=s, window=w, lag_h=lag, n=n, beta=round(b, 3) if b == b else np.nan, lo=round(lo, 3) if lo == lo else np.nan, hi=round(hi, 3) if hi == hi else np.nan, p_gt0=round(p, 3) if p == p else np.nan, unit="ug/m3 per sd of hourly heavy count"))
                     if lag == 0 and w == "all":
-                        pcol = next((c for c in g.columns if c.lower().startswith("port") and (s in c.lower() or {"og": "ogeechee", "hh": "hudson", "wv": "woodville"}[s] in c.lower())), None)
+                        pcol = next((c for c in g.columns if "port" in c.lower() and ({"og": "ogeechee", "hh": "hudson", "wv": "woodville"}[s] in c.lower() or c.lower().endswith("_" + s))), None)
                         if pcol is None: print("  no port predicate column found for", s, "-- columns with port:", [c for c in g.columns if "port" in c.lower()])
                         for fac, colf in (("port", pcol or f"port_{s}"), ("uclass", "uclass")):
                             if colf not in g: continue
