@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""hh_network_profile_fig.py v0.4 (2026-10-15, CEAR v1.0.24) -- fig_network_profile: sixteen weekday diurnal profiles read as three questions.
+"""hh_network_profile_fig.py v0.4.1 (no rotated text; --minweekdays 20 filter) (2026-10-15, CEAR v1.0.24) -- fig_network_profile: sixteen weekday diurnal profiles read as three questions.
 v0.4 after TL's VQA of v0.3: (1) panel (c)'s title collided with panel (b)'s x-axis label -- the right column now has its own row gap and
 the (b) x-label is set inside the axes' own margin; (2) panel (a) shades the side below the diagonal, JS_tau < JS_year, the side on which
 the opening moved a station's rhythm by less than one ordinary year does; the wash is chosen by hh_style.wash_choice from the palette
@@ -16,11 +16,12 @@ def js(p, q):
     p = np.asarray(p, float) + 1e-9; q = np.asarray(q, float) + 1e-9; p = p / p.sum(); q = q / q.sum(); m = (p + q) / 2
     return float(np.sqrt(0.5 * np.sum(p * np.log2(p / m)) + 0.5 * np.sum(q * np.log2(q / m))))
 def peak_group(pk): return "peak 06-07" if pk <= 8 else ("peak 12" if pk <= 13 else "peak 15-18")
-def decompose(P, cls):
+def decompose(P, cls, minweekdays=20):
     rows = []
     for st, g in P.groupby("station"):
         g = g.set_index("window")
         if not {"post26", "pre26"} <= set(g.index): continue
+        if "weekdays_n" in g and min(float(g.loc["post26", "weekdays_n"]), float(g.loc["pre26", "weekdays_n"])) < minweekdays: print(f"  {st}: fewer than {minweekdays} weekdays in a window -- not decomposed"); continue
         f = lambda w, c: float(g.loc[w, c].astype(float).sum()) if w in g.index else np.nan
         pk = lambda w: int(np.argmax(g.loc[w, H].values.astype(float))) if w in g.index else -1
         rows.append(dict(station=st, cls=cls.get(st, "other"), js_tau_pre26=js(g.loc["post26", H], g.loc["pre26", H]),
@@ -47,7 +48,7 @@ def draw(P, D, out, contrast_csv=None):
     ax.fill([0, lim, lim], [0, 0, lim], color=wash, alpha=alpha, lw=0, zorder=0)
     ax.plot([0, lim], [0, lim], color=C["INK"], lw=0.8, ls=(0, (3, 2)), zorder=1)
     ax.text(lim * 0.97, lim * 0.06, r"$\mathrm{JS}_\tau<\mathrm{JS}(\mathrm{yr})$", ha="right", va="bottom", fontsize=8, color=C["INK"], zorder=2)
-    ax.text(lim * 0.56, lim * 0.60, r"$\mathrm{JS}_\tau=\mathrm{JS}(\mathrm{yr})$", ha="left", va="bottom", fontsize=7.5, color=C["INK"], rotation=45, rotation_mode="anchor", zorder=2)
+    ax.text(lim * 0.62, lim * 0.70, r"$\mathrm{JS}_\tau=\mathrm{JS}(\mathrm{yr})$", ha="right", va="bottom", fontsize=7.5, color=C["INK"], zorder=2)
     exc = D.loc[D.js_tau_pre26.idxmax(), "station"]
     for r in D.itertuples():
         ax.scatter(r.js_year, r.js_tau_pre26, s=34, color=hue[r.cls], marker=mark.get(r.cls, "o"), edgecolor="white", linewidth=0.5, zorder=3)
@@ -85,7 +86,7 @@ def main(a):
     P = pd.read_csv("met/drakewell_profile_v1.csv", dtype={"station": str}); cls = {}
     if os.path.exists("met/drakewell_station_geometry_v1.csv"):
         G = pd.read_csv("met/drakewell_station_geometry_v1.csv", dtype={"station": str}); cls = dict(zip(G.station, G["class"]))
-    D = decompose(P, cls); os.makedirs("met", exist_ok=True); D.round(4).to_csv("met/hh_network_profile_decomp_v1.csv", index=False)
+    D = decompose(P, cls, a.minweekdays); os.makedirs("met", exist_ok=True); D.round(4).to_csv("met/hh_network_profile_decomp_v1.csv", index=False)
     w, al, comp = draw(P, D, "fig_network_profile.pdf", "met/fig_network_profile_contrast_v1.csv")
     print(D.round(4).to_string(index=False)); print(f"fig_network_profile.pdf written; {len(D)} stations; wash {w} at {al} (composite {comp})")
     if not a.no_gate and not gate("fig_network_profile.pdf"): sys.exit(1)
@@ -103,4 +104,4 @@ def selftest():
     import hh_style; rows = hh_style.audit(["_fx_network_profile.pdf"], verbose=False); assert set(rows[0]) >= {"n_wide", "n_overlap", "n_walls"}, rows[0]
     os.remove("_fx_network_profile.pdf"); print("selftest ok (gate exercised; the fixture's synthetic labels may collide, the shipped figure is gated in main)")
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("--selftest", action="store_true"); ap.add_argument("--no-gate", action="store_true"); a = ap.parse_args(); selftest() if a.selftest else main(a)
+    ap = argparse.ArgumentParser(); ap.add_argument("--selftest", action="store_true"); ap.add_argument("--no-gate", action="store_true"); ap.add_argument("--minweekdays", type=int, default=20); a = ap.parse_args(); selftest() if a.selftest else main(a)
