@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""hh_network_shift.py v0.1.1 (2026-10-15, CEAR v1.0.24) -- the whole Drakewell network, not four stations: did heavy weekday volume move
+"""hh_network_shift.py v0.1.2 (classification guard) (2026-10-15, CEAR v1.0.24) -- the whole Drakewell network, not four stations: did heavy weekday volume move
 after tau, station by station, with partial pooling? Input: met/drakewell_weekly_v1.csv (hh_drakewell_compact.py). For each station s and
 each baseline b in {ctrl25, pre26, summer24}, y_sb = log(mean weekly heavy, post26) - log(mean weekly heavy, b), with sampling variance
 v_sb from the weekly log-series, AR(1)-inflated: v = (s_post^2/n_post + s_b^2/n_b) (1+rho)/(1-rho), rho pooled across stations -- the
@@ -55,7 +55,11 @@ def run(C, draws=4000, burn=1000, seed=0):
                            share_up=round(float((pg > 0.95).mean()), 2), share_down=round(float((pg < 0.05).mean()), 2)))
     return pd.DataFrame(res), pd.DataFrame(pooled)
 def main(a):
-    Wk = pd.read_csv("met/drakewell_weekly_v1.csv", dtype={"station": str}); C, rho = contrasts(Wk, a.minweeks); R, Pq = run(C)
+    Wk = pd.read_csv("met/drakewell_weekly_v1.csv", dtype={"station": str})
+    if os.path.exists("met/drakewell_inventory_v1.csv"):
+        I = pd.read_csv("met/drakewell_inventory_v1.csv", dtype={"station": str}); bad = sorted(I[I.heavy_share_all.fillna(0) < a.minheavy].station)
+        print(f"classification guard: heavy share < {a.minheavy} -> excluded {bad}"); Wk = Wk[~Wk.station.isin(bad)]
+    C, rho = contrasts(Wk, a.minweeks); R, Pq = run(C)
     print(f"pooled weekly AR(1) rho = {rho:.2f}; stations modelled per baseline: {R.groupby('baseline').size().to_dict() if len(R) else {}}; not modelled: {sorted(set(C[C.y.isna()].station))}")
     print(Pq.to_string(index=False))
     if len(R) and os.path.exists(a.geometry):
@@ -78,5 +82,5 @@ def selftest():
     p = Pq.set_index("baseline").loc["ctrl25"]; assert 0.10 < p.tau < 0.35 and p.mu_lo < 0.0 < p.mu_hi + 0.1, p.to_dict()
     print("selftest ok (v0.1.1):", p.to_dict())
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("--minweeks", type=int, default=4); ap.add_argument("--geometry", default="met/drakewell_station_geometry_v1.csv"); ap.add_argument("--selftest", action="store_true")
+    ap = argparse.ArgumentParser(); ap.add_argument("--minweeks", type=int, default=4); ap.add_argument("--minheavy", type=float, default=0.02); ap.add_argument("--geometry", default="met/drakewell_station_geometry_v1.csv"); ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(); selftest() if a.selftest else main(a)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""hh_drakewell_compact.py v0.1 (2026-10-15, CEAR v1.0.24) -- one small table from the 27 Drakewell station files now under open_data/.
+"""hh_drakewell_compact.py v0.1.1 (full station ids; pandas-4 sums) (2026-10-15, CEAR v1.0.24) -- one small table from the 27 Drakewell station files now under open_data/.
 The station files are 300-440 KB each and the connector returns 25 KB whole, so the network-wide reading needs a reduction that fits:
   met/drakewell_weekly_v1.csv   station, iso_week (Mon-start), window, weekdays_n, heavy (F8-13, weekday sum), total (weekday sum), heavy_share
   met/drakewell_profile_v1.csv  station, window, 24 hourly all-vehicle shares (weekday mean) -- the diurnal fingerprint per window
@@ -32,7 +32,7 @@ def read_station(f):
     for c in HC + FC:
         if c not in d.columns: d[c] = np.nan
     g = d.groupby("date")[HC + FC].sum(min_count=1); g["rows"] = d.groupby("date").size()
-    g["total"] = g[HC].sum(1, min_count=1); g["heavy"] = g[HEAVY].sum(1, min_count=1); g["hours_ok"] = g[HC].notna().sum(1)
+    g["total"] = g[HC].sum(axis=1, min_count=1); g["heavy"] = g[HEAVY].sum(axis=1, min_count=1); g["hours_ok"] = g[HC].notna().sum(axis=1)
     return g
 def main(a):
     W = windows(); files = sorted(glob.glob(os.path.join(a.src, "0000*.csv"))); coords = {}
@@ -41,11 +41,11 @@ def main(a):
         C = pd.read_csv(cp, dtype=str); C.columns = [c.strip().lower() for c in C.columns]
         idc = next((c for c in C.columns if "site" in c or "station" in c or "id" in c), C.columns[0]); la = next((c for c in C.columns if "lat" in c), None); lo = next((c for c in C.columns if "lon" in c), None)
         for r in C.itertuples(index=False):
-            k = re.sub(r"\D", "", str(getattr(r, idc) if hasattr(r, idc) else r[0]))[-6:]
+            k = re.sub(r"\D", "", str(getattr(r, idc) if hasattr(r, idc) else r[0])).lstrip("0")
             if la and lo: coords[k] = (pd.to_numeric(getattr(r, la), errors="coerce"), pd.to_numeric(getattr(r, lo), errors="coerce"))
     wk, pr, inv = [], [], []
     for f in files:
-        st = re.search(r"(\d{12})", os.path.basename(f)).group(1)[-6:]; g = read_station(f)
+        st = re.search(r"(\d{12})", os.path.basename(f)).group(1).lstrip("0"); g = read_station(f)
         if g is None or len(g) == 0: inv.append(dict(station=st, n_dates=0, note="no date rows")); continue
         g = g[g.index.dayofweek < 5].copy(); g["window"] = tag(pd.Series(g.index, index=g.index), W).values; g["iso_week"] = g.index.to_period("W-SUN").start_time
         for (w, iw), gg in g.groupby(["window", "iso_week"]):
