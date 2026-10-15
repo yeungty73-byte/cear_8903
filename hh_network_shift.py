@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""hh_network_shift.py v0.1.5 (stationary bootstrap se, Politis-Romano 1994) (week-block bootstrap se) (assumption check: QQ slope, tails, lag-2 ACF) (classification guard) (2026-10-15, CEAR v1.0.24) -- the whole Drakewell network, not four stations: did heavy weekday volume move
+"""hh_network_shift.py v0.1.6 (log-grid Jacobian in the tau conditional, SBC-calibrated) (stationary bootstrap se, Politis-Romano 1994) (week-block bootstrap se) (assumption check: QQ slope, tails, lag-2 ACF) (classification guard) (2026-10-15, CEAR v1.0.24) -- the whole Drakewell network, not four stations: did heavy weekday volume move
 after tau, station by station, with partial pooling? Input: met/drakewell_weekly_v1.csv (hh_drakewell_compact.py). For each station s and
 each baseline b in {ctrl25, pre26, summer24}, y_sb = log(mean weekly heavy, post26) - log(mean weekly heavy, b), with sampling variance
 v_sb from the weekly log-series, AR(1)-inflated: v = (s_post^2/n_post + s_b^2/n_b) (1+rho)/(1-rho), rho pooled across stations -- the
@@ -82,7 +82,7 @@ def gibbs(y, se, draws=4000, burn=1000, scale=0.25, seed=0):
     for it in range(draws + burn):
         pv = 1 / (1 / v + 1 / tau2); th = rng.normal(pv * (y / v + mu / tau2), np.sqrt(pv))
         mu = rng.normal(th.mean(), np.sqrt(tau2 / n))
-        ss = np.sum((th - mu) ** 2); lp = -n * np.log(grid) - ss / (2 * grid ** 2) + np.log(1 / (1 + (grid / scale) ** 2))
+        ss = np.sum((th - mu) ** 2); lp = -n * np.log(grid) - ss / (2 * grid ** 2) + np.log(1 / (1 + (grid / scale) ** 2)) + np.log(grid)  # v0.1.6: log-grid Jacobian (hh_sbc_pool.py)
         p = np.exp(lp - lp.max()); tau2 = float(rng.choice(grid, p=p / p.sum())) ** 2
         if it >= burn: out.append(np.r_[th, mu, np.sqrt(tau2)])
     return np.array(out)

@@ -2172,3 +2172,47 @@ confounding; Statist. Sci. 25); Zimmerman & Ver Hoef 2022 (RSR inference; Amer. 
 dependence; Ecol. Appl. 16); Kelly et al. 2017 and Zheng et al. 2018 (OPC-type PM sensor nonlinearity, from Li et al. p. 136); Concas et al.
 2021 (ACM Trans. Sens. Netw. 17, LCS calibration survey); Malings et al. 2019 (AMT 12, general calibration of low-cost gas sensors); Miskell
 et al. 2019 (Atmos. Environ. 214, hierarchical sensor network); Hoi, Yuen & Mok 2009 (Atmos. Environ. 43, time-varying PM10 model).
+## CN. Gelb, Kasper, Nash, Price & Sutherland 1974, Applied Optimal Estimation -- Sec. 4.4-4.7 (pp. 132-143), Sec. 8.1 (pp. 278-289) -- CEAR v1.0.24, 2026-10-15, Fable
+Read from TL's scan (attached; OCR is rough, quotations checked against context). Two passages earn, one of them a warning the DLM paragraph owed.
+Sec. 8.1 (pp. 278-281). Divergence comes in two kinds -- "apparent", where errors are "larger, albeit bounded, than those predicted by theory",
+and "true", where they "eventually become infinite"; Example 8.1-1 is a filter that assumes a bias when the truth is a bias plus a ramp, and its
+gain k(t) -> 0 so the estimate "diverges as x_1(0) t". The remedy of record is fictitious process noise: "if certain elements of Q are zero,
+corresponding elements in the steady-state value of P, and consequently K, are zero. Thus ... the filter disregards new measurements ...
+However, if these elements of Q are assumed to be nonzero, then ... the filter will always try to track the true system"; and "the choice of the
+appropriate level of the elements of Q is largely heuristic". Earns one sentence (7.5, beside the Li et al. sentence of CG): a q^{1/2} at the
+grid floor is exactly the vanishing-Q case this book warns about -- a filter that has stopped listening -- and the reason the report's reading
+("no drift") is not that failure is that Q is ESTIMATED under M4 with the Student-t alternative scored against it, so the floor is a property of
+the series and not a setting; the ramp of S11 was the bias-plus-ramp truth model tried and declined by marginal likelihood, which is the
+test Gelb's Example 8.1-1 says a designer must run. Landed as v7.100az (two-branch patch: after the CG sentence if v7.100aw ran, else both).
+Sec. 4.6, Example 4.6-1 (p. 141): with no noise driving the state "the theoretical prediction P(t) -> 0 should be viewed as unrealistically
+optimistic, and should in practice be adjusted to account for other expected noise terms" -- the one-line version of the same point; cited
+with the 8.1 pages. Sec. 4.5 (pp. 133-136): correlated measurement errors handled by state augmentation make R singular; the derived-measurement
+route differences the observations -- noted for the hourly PM2.5 series, whose residual ACF of 0.72 at one hour (tab:screen) is the correlated
+measurement error this section treats, and whose remedy here was aggregation to the day rather than augmentation. No sentence.
+Sec. 7.6 (pp. 269-273): the covariance-analysis programme -- an n-state filter evaluated in an m-state truth model, with "an error budget showing
+the contribution of each system state or driving noise ... both those that are modeled and those that are unmodeled" -- is the form a sensitivity
+appendix for the kernel's omitted sink would take; noted for 8.3, no sentence yet. tab:adm: none changes. Queue: Gelb Sec. 5 (smoothing) when the
+DLM's smoothed path is next revised; Talts et al. 2018 for the tab:pool calibration row.
+
+## CP -- Talts, Betancourt, Simpson, Vehtari, Gelman 2018 (SBC, pp. 2-9); Mathieu-Campbell et al. 2024 (AMT 17:6735); Hanks et al. 2015 (Environmetrics 26:243)  [chat v1.0.25]
+
+**Talts et al. 2018, read whole from the attached PDF (19 pp.).**
+- p. 3, eq. (1): the data-averaged posterior returns the prior, so "any discrepancy between the data averaged posterior and the prior distribution indicates some error in the Bayesian analysis" -- the licence for testing a sampler without knowing the true posterior.
+- p. 5, Thm 1: the rank of the prior draw among L exact posterior draws is "uniformly distributed across the integers [0, L]". p. 6, Alg. 1 is what hh_sbc_pool.py implements; the gray band is the 0.005-0.995 Binomial(N, 1/(L+1)) interval; "keeping N/B >= 20" bins.
+- p. 7, Sec. 4.2 (the reading rule we used): a symmetric cup is over-dispersion, a cap is under-dispersion, and asymmetry is bias in the opposite direction -- "posterior samples biased to smaller values results in higher rank statistics". Our tau ranks had mean 0.58-0.59 of L on all three se designs: posterior tau biased low. That is the line the M3 sentence (v7.100ba) cites.
+- p. 9, Sec. 5.1: MCMC output must be thinned to ~L effective draws or the histogram spikes at both ends; Alg. 2. We thinned 600 post-burn Gibbs draws to 99 (the chain's lag-1 autocorrelation on mu is ~0.3 here, so 600/99 is well past N/N_eff).
+- p. 12, Sec. 6.2: the eight-schools centered parameterisation gives tau draws biased *above* the truth in HMC -- the funnel. Our defect is the opposite sign and a different cause (a grid density, not geometry), which is why the fix is a one-term Jacobian and not a reparameterisation.
+- p. 15: the authors found global chi-square tests "did not perform particularly well" against the known failure modes; we report chi-square and the ECDF gap together and read the rank mean as the direction. Two sentences owed: M3 (landed in v7.100ba) and a METHOD_NOTES rule (CQ).
+
+**Mathieu-Campbell, Guo, Grieshop, Richmond-Bryant 2024 -- the first of the two A4 papers.**
+- p. 6735: RH is "the primary source of measurement error" in PurpleAir PM; the EPA Barkjohn model had "few sites in the southeastern US, the most humid region" -- five sites, four states (p. 6736). Zones 2A/3A; Savannah is in the study area.
+- p. 6740, Table 1 (0.5 km buffer, hourly): Model 4 (PA, RH, T) RMSE 2.96, MAE 1.99, R^2 0.73 against Barkjohn RMSE 3.52, MAE 2.51; daily RMSE 2.24 vs 2.76. Error metrics fall "by 16-23 %".
+- p. 6741, Table 2: the semi-supervised clustering splits at RH = 50 %; "the RH factor is 10 times greater in Cluster 2 (RH > 50 %) than Cluster 1" and the intercept is 5.5 ug/m3 higher -- the nonlinearity "associated with hygroscopic growth" emerges at RH 50 %.
+- p. 6741: every retained PurpleAir reported RH 10-20 % *below* the nearest NOAA station, uncertainty rising with RH -- which bears directly on our RH >= 95 % fog predicate (8.4.5): a sensor-RH threshold of 95 % is a stricter ambient condition than it reads; KSAV relh is what hh_so2_storm_test uses, so the predicate is unaffected, but any receptor-RH correction would be.
+- p. 6743: T640 FEMs carry "a positive bias of approximately 20 %" against other FRM/FEM -- the 1002 instrument in our FEM reconciliation is a T640; a sentence for 8.4 is staged (tex_staged/sec84_purpleair_rh_v1.tex), anchored by TL on the A4/correction-basis line.
+- The second 2024 paper (physics-based calibration vs ML, file 71) is next turn's part 2.
+
+**Hanks, Schliep, Hooten, Hoeting 2015 -- the paper behind Zimmerman-Ver Hoef p. 137 (READING_NOTES CJ).**
+- p. 247, Sec. 5.1: Type-S error of RSR 0.218 against SGLMM 0.051 when the true model is the SGLMM; rising with the range of the random effect; p. 249 Table 1 (Gambia): RSR 0.70 vs SLM 0.069.
+- p. 245-246: under a flat prior RSR's posterior mean is OLS and its variance is a *scaled-down* NS variance -- which is exactly why Zimmerman says "properly account for spatial correlation in the estimation of its variance": the eq:site estimator with day clusters + Driscoll-Kraay is the OLS-with-honest-variance route, not RSR.
+- p. 252: "we recommend erring on the side of caution and employing the conservative SGLMM or RSR-PPD approaches". No TeX sentence owed beyond the C11 clause already in 7.4; one register row confirmed (eq:site: OLS + dependent-variance, not RSR).
