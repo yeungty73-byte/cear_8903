@@ -1,0 +1,38 @@
+"""patch_v7100aj.py -- CEAR TeX v7.100ai -> v7.100aj (2026-10-14, chat v1.0.23). (1) split the FEM derivation before the Placebo-dates line;
+(2) remove the duplicate stull2015 bibitem added in v7.100ag if a second stull2015 exists; (3) insert tab:screen before the Receptor-measurement
+derivation if no tab:screen label exists, else repair any \\secref{sec:sep} in it; (4) forward-link the two gauge lines if not already linked;
+(5) changelog. Each anchor exactly once. Refuses to run twice. Usage: python patch_v7100aj.py [selftest]"""
+import hashlib, sys
+F = "hh_preliminary_analysis.tex"
+PLA_A, NEW_DER, BIB_DUP, TABLE, DER_A, GAUGE_LINKS, CHANGELOG = '\\dlw{\\textsc{Placebo dates.}', '\\begin{derivation}{Placebo dates on the FEM and the sensors: what a moved $\\tau$ returns}', '\\bibitem{stull2015} R. B. Stull, \\emph{Practical Meteorology: An Algebra-based Survey of Atmospheric Science}, v1.02b. Vancouver: University of British Columbia, 2015 (corr. 2017). Ch.~19, Pollutant Dispersion.', "\\begin{table*}[tp]\\centering\\footnotesize\\caption{The screening battery of \\S5 (\\tabref{tab:sep}) and \\secref{sec:model}{\\S7}, applied to the two metrics Section 8 reads without having screened them (\\repofile{hh_metric_screen.py} v0.1.1; \\repofile{met/hh_metric_screen_so2_v1.csv}, \\repofile{met/hh_metric_screen_counts_v1.csv}). Variance shares are sequential one-way decompositions (hour, weekday, month); $\\mathrm{acf}_k$ is the residual autocorrelation after those means; the independence lag is the first $k$ with $|\\mathrm{acf}_k|<0.1$; between-level share is the fraction of total variance held by the period means at each level. Counts are weekday window rows (Mon--Fri), heavy = FHWA 8--13, both directions listed E/W or N/S. Spatial separability: SO$_2$ untestable at one site; counts in \\repofile{met/hh_count_covdiagnostics_v2.csv} (Brampton--Louisville, ctrl25, read; three windows and two pairs pending). \\takeaway{PM$_{2.5}$ aggregates to the day (\\tabref{tab:sep}); SO$_2$ is a censored episode series with no clock and aggregates to the hour, organised into episodes; the heavy counts hold a third of their variance at the month on the legacy streets and almost none at the year, with an independence lag of 8--16 business days that one-week blocks under-cover (\\tabref{tab:tadawin}'s posterior form integrates it).} \\tabback{sec:s82}{8.2\\ Network flow and freight dose}}\\label{tab:screen}\n\\stripesx\\begin{tabular}{@{}l r r r r r r r r r r r r l@{}}\\toprule\nmetric & $n$ & $\\Pr(y\\le\\mathrm{MDL})$ & skew & hour & wkday & month & $\\mathrm{acf}_1$ & indep.\\ lag & day & week & month & year & admissible unit\\\\\\midrule\nSO$_2$ 1002, hourly ppb & 22{,}383 & 0.875 & 9.8 & 0.025 & 0.001 & 0.032 & 0.72 & 32 h & 0.33 & 0.16 & 0.11 & 0.05 & hour, episodes; blocks $\\geq32$ h\\\\\nBrampton 510107 heavy E/W & 2$\\times$57 wk & -- & -- & -- & 0.07/0.08 & 0.15/0.15 & 0.44/0.44 & 8/10 bd & 1 & 0.48/0.47 & 0.39/0.37 & 0.16/0.15 & week; AR(1)-integrated contrast\\\\\nLouisville 510649 heavy E/W & 2$\\times$57 wk & -- & -- & -- & 0.10/0.05 & 0.09/0.06 & 0.37/0.38 & 16/10 bd & 1 & 0.48/0.54 & 0.34/0.31 & 0.25/0.21 & week; AR(1)-integrated contrast\\\\\nGrange 511113 heavy E/W & 2$\\times$53 wk & -- & -- & -- & 0.05/0.08 & 0.14/0.16 & 0.25/0.17 & 10/9 bd & 1 & 0.46/0.40 & 0.39/0.34 & 0.22/0.17 & week\\\\\nI-516 510129 heavy N/S & 2$\\times$57 wk & -- & -- & -- & 0.11/0.11 & 0.10/0.09 & 0.24/0.34 & 4/10 bd & 1 & 0.38/0.45 & 0.23/0.32 & 0.15/0.26 & week\\\\\nLouisville 510649 total E/W & 2$\\times$57 wk & -- & -- & -- & 0.06/0.05 & 0.25/0.29 & 0.56/0.57 & 7/7 bd & 1 & 0.71/0.72 & 0.38/0.41 & 0.15/0.18 & week; seasonal denominator\\\\\nCamera 510138 heavy N/S & 2$\\times$57 wk & -- & -- & -- & 0.04/0.01 & 0.20/0.25 & 0.75/0.88 & 60/$>$60 & 1 & 0.78/0.92 & 0.70/0.88 & 0.66/0.86 & none: classifier trend, set aside\\\\\nPM$_{2.5}$ receptors, hourly & \\multicolumn{12}{l}{screened in \\S5 (\\tabref{tab:sep}, Sensitivity~B) and \\secref{sec:model}{\\S7} (Driscoll--Kraay bandwidth): aggregates to the day; not beyond} & day\\\\\\bottomrule\\end{tabular}\\end{table*}", '\\begin{derivation}{Receptor measurement and calibration}', [('\\dl{\\textsc{Gauge} (count ceiling). Legacy heavy series:', '\\dl{\\textsc{Gauge} (count ceiling; \\tabref{tab:screen}). Legacy heavy series:'), ('\\dl{\\textsc{Gauge} (SO$_2$ ceiling). 1002, $n=22{,}383$~h:', '\\dl{\\textsc{Gauge} (SO$_2$ ceiling; \\tabref{tab:screen}). 1002, $n=22{,}383$~h:')], "% v7.100aj (2026-10-14, chat v1.0.23): the FEM derivation split a second time, before 'Placebo dates' (p. 44 left the page again); the duplicate stull2015 bibitem of v7.100ag removed (a stull2015 entry already existed); tab:screen inserted if the v7.100ai that ran did not carry it, with \\S5 cited through tab:sep (no sec:sep label exists) and the two gauge lines forward-linked."
+def main():
+    t = open(F, encoding="utf-8").read().replace("\r\n", "\n"); print("before:", len(t), hashlib.sha1(t.encode()).hexdigest()[:12])
+    if "v7.100aj (2026-10-14" in t: sys.exit("already present -- nothing done")
+    L = t.split("\n"); msgs = []
+    ip = [k for k, l in enumerate(L) if l.startswith(PLA_A)]; assert len(ip) == 1, ("Placebo anchor", ip)
+    nb = sum(1 for l in L if l.startswith("\\bibitem{stull2015}")); kd = [k for k, l in enumerate(L) if l == BIB_DUP]
+    if nb >= 2 and len(kd) == 1: del L[kd[0]]; msgs.append("duplicate stull2015 removed at L%d" % (kd[0] + 1))
+    else: msgs.append("stull2015 count %d, v7.100ag line found %d -- bibitem untouched" % (nb, len(kd)))
+    ip = [k for k, l in enumerate(L) if l.startswith(PLA_A)][0]; L[ip:ip] = ["\\end{derivation}", NEW_DER]; msgs.append("split before Placebo at L%d" % (ip + 1))
+    t2 = "\n".join(L)
+    if "label{tab:screen}" not in t2:
+        L = t2.split("\n"); i = [k for k, l in enumerate(L) if l.startswith(DER_A)]; assert len(i) == 1, ("derivation anchor", i)
+        L[i[0]:i[0]] = TABLE.split("\n"); t2 = "\n".join(L); msgs.append("tab:screen inserted before L%d" % (i[0] + 1))
+    else:
+        n = t2.count("\\secref{sec:sep}{\\S5}"); t2 = t2.replace("\\secref{sec:sep}{\\S5}", "\\S5 (\\tabref{tab:sep})"); msgs.append("tab:screen present; %d sec:sep refs repaired" % n)
+    for a, n_ in GAUGE_LINKS:
+        if t2.count(a) == 1: t2 = t2.replace(a, n_); msgs.append("gauge linked: " + a[:28])
+        elif n_ in t2: msgs.append("gauge already linked: " + a[:28])
+        else: raise AssertionError(("gauge anchor", a[:40]))
+    L = t2.split("\n"); ich = max(k for k, l in enumerate(L) if l.startswith("% v7.100")); L.insert(ich + 1, CHANGELOG); s = "\n".join(L)
+    open(F, "w", encoding="utf-8", newline="\n").write(s); print("after: ", len(s), hashlib.sha1(s.encode()).hexdigest()[:12], "|", "; ".join(msgs))
+def selftest():
+    global F; F = "_fx_v7100aj.tex"
+    fx = ["% v7.100ai: z", "\\begin{derivation}{FEM}", "\\dlw{\\textsc{Window mean.} x}{s}", PLA_A + " old}{s}", "\\dl{conclusion}{s}", "\\end{derivation}",
+          GAUGE_LINKS[0][0] + " a}{b}", GAUGE_LINKS[1][0] + " c}{d}", DER_A, "\\bibitem{stull2015} existing.", BIB_DUP, "end"]
+    open(F, "w", encoding="utf-8", newline="\n").write("\n".join(fx)); main(); s = open(F, encoding="utf-8").read(); L = s.split("\n")
+    assert L.count("\\end{derivation}") == 2 and L.count(NEW_DER) == 1 and BIB_DUP not in L and s.count("label{tab:screen}") == 1 and all(n_ in s for _, n_ in GAUGE_LINKS), L
+    assert TABLE.count("{") == TABLE.count("}") and TABLE.count("\\begin{") == TABLE.count("\\end{") and "sec:sep" not in TABLE
+    import os; os.remove(F); print("selftest ok")
+if __name__ == "__main__":
+    selftest() if (len(sys.argv) > 1 and sys.argv[1] == "selftest") else main()
