@@ -1,4 +1,4 @@
-r"""hh_reading_extract.py v0.4.4 -- 2026-10-13 CEAR v1.0.20 (v0.4.4: index pages opening "Index ..." and reference lists with >30% year-in-parentheses lines are back matter; v0.4.3 -- 2026-10-13 CEAR v1.0.19 (v0.4.1 + patch_v1019c/d: back matter -- standalone Index/Contents/Notes/References line on raw lines, or > 40% page-number-ended lines -- dropped from score and chapter test)
+r"""hh_reading_extract.py v0.4.5 (strip list: STRIP_DEFAULT + text_lit/terms/strip_v1.csv applied to candidate terms) -- v0.4.4 -- 2026-10-13 CEAR v1.0.20 (v0.4.4: index pages opening "Index ..." and reference lists with >30% year-in-parentheses lines are back matter; v0.4.3 -- 2026-10-13 CEAR v1.0.19 (v0.4.1 + patch_v1019c/d: back matter -- standalone Index/Contents/Notes/References line on raw lines, or > 40% page-number-ended lines -- dropped from score and chapter test)
 Page-anchored passages in files of <= 24,000 chars (what the connector returns whole), with terms taken from the book's own
 vocabulary (hh_reading_terms.py v0.4+) and a four-stage screen so a book yields three to six parts, not ninety-two.
 v0.4.1 (after TL's run of v0.4, 2026-10-13 morning):
@@ -55,8 +55,30 @@ def pick_terms(a, root):
     for q in (a.question or "").split(";"):
         if q.strip(): terms[q.strip().lower()] = 2.0
     terms = {t: w for t, w in terms.items() if t and t != "nan"}
+    terms = strip_terms(terms, root, a.auto or "")
     if not terms: raise SystemExit("no terms: give --terms, --auto and/or --question")
     return terms
+
+STRIP_DEFAULT = ("find", "find answer", "answer given", "check units", "sample application", "physics ok", "units ok", "check physics",
+                 "units reasonable", "stull practical", "practical meteorology", "springer proceedings", "exposition", "hint")
+def strip_terms(terms, root, slug_hint=""):
+    """v-strip: drop pedagogy/boilerplate phrases from a candidate dict. Sources: STRIP_DEFAULT and, if present,
+    <root>/terms/strip_v1.csv with columns phrase[,slug_regex]; a row applies to every book when slug_regex is empty."""
+    rules = [(p, "") for p in STRIP_DEFAULT]
+    fp = os.path.join(root, "terms", "strip_v1.csv")
+    if os.path.exists(fp):
+        try:
+            S = pd.read_csv(fp).fillna("")
+            rules += [(str(r.phrase).strip().lower(), str(getattr(r, "slug_regex", "")).strip()) for r in S.itertuples() if str(r.phrase).strip()]
+        except Exception as e: print("strip_v1.csv unreadable, defaults only:", e)
+    rx = [(re.compile(r"(?<![A-Za-z])" + re.escape(p) + r"(?![A-Za-z])"), sr) for p, sr in rules if p]
+    keep, gone = {}, []
+    for t, v in terms.items():
+        hit = any(r.search(t) and (not sr or re.search(sr, slug_hint or "", re.I)) for r, sr in rx)
+        if hit: gone.append(t)
+        else: keep[t] = v
+    if gone: print(f"strip list removed {len(gone)} candidate(s): {', '.join(sorted(set(gone))[:12])}{' ...' if len(set(gone)) > 12 else ''}")
+    return keep
 
 def compile_terms(terms):
     rx = {}

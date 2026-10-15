@@ -1,4 +1,4 @@
-r"""hh_reading_graph.py v0.5.3 (selftest tolerant of clique merges; local candidates from the seeds' own pages; v0.4.1 lift) -- 2026-10-13 CEAR v1.0.20 (v0.4.1: selftest fixture and assertions corrected, minlift 1.2). Phrase association graph over a book's own vocabulary.
+r"""hh_reading_graph.py v0.5.4 (strip list shared with hh_reading_extract v0.4.5) -- v0.5.3 (selftest tolerant of clique merges; local candidates from the seeds' own pages; v0.4.1 lift) -- 2026-10-13 CEAR v1.0.20 (v0.4.1: selftest fixture and assertions corrected, minlift 1.2). Phrase association graph over a book's own vocabulary.
 v0.4 after the second comb (23:04 CDT): the seeded --question strings still carried each book's global hubs (thermo diagram,
 aqueous phase), because a strong hub keeps most of its mass under a mild teleport, and the seeded extracts drifted to the book's
 centre of gravity (Stull lost pp. 714-758, Seinfeld lost 772/875). v0.4 ranks the --question string by LIFT = seeded PageRank /
@@ -16,6 +16,27 @@ import numpy as np, pandas as pd
 try: sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 except Exception: pass
 def norm(t): return unicodedata.normalize("NFKC", t).replace("\u0002", " ").replace("\u00ad", "")
+STRIP_DEFAULT = ("find", "find answer", "answer given", "check units", "sample application", "physics ok", "units ok", "check physics",
+                 "units reasonable", "stull practical", "practical meteorology", "springer proceedings", "exposition", "hint")
+def strip_terms(terms, root, slug_hint=""):
+    """v-strip: drop pedagogy/boilerplate phrases from a candidate dict. Sources: STRIP_DEFAULT and, if present,
+    <root>/terms/strip_v1.csv with columns phrase[,slug_regex]; a row applies to every book when slug_regex is empty."""
+    rules = [(p, "") for p in STRIP_DEFAULT]
+    fp = os.path.join(root, "terms", "strip_v1.csv")
+    if os.path.exists(fp):
+        try:
+            S = pd.read_csv(fp).fillna("")
+            rules += [(str(r.phrase).strip().lower(), str(getattr(r, "slug_regex", "")).strip()) for r in S.itertuples() if str(r.phrase).strip()]
+        except Exception as e: print("strip_v1.csv unreadable, defaults only:", e)
+    rx = [(re.compile(r"(?<![A-Za-z])" + re.escape(p) + r"(?![A-Za-z])"), sr) for p, sr in rules if p]
+    keep, gone = {}, []
+    for t, v in terms.items():
+        hit = any(r.search(t) and (not sr or re.search(sr, slug_hint or "", re.I)) for r, sr in rx)
+        if hit: gone.append(t)
+        else: keep[t] = v
+    if gone: print(f"strip list removed {len(gone)} candidate(s): {', '.join(sorted(set(gone))[:12])}{' ...' if len(set(gone)) > 12 else ''}")
+    return keep
+
 def candidates(a, root):
     V = {}
     for t in (a.terms or "").split(";"):
@@ -42,6 +63,7 @@ def candidates(a, root):
             if len(B):
                 B = B.sort_values("rank" if "rank" in B else "count", ascending=False).head(a.kb)
                 for b in B.bigram: V.setdefault(str(b).lower(), "bigram")
+    V = strip_terms(V, root, a.auto or "")
     if not V: raise SystemExit("no candidates: give --auto, --seed and/or --terms")
     return V
 STOP = set('the of and to in is that for with as this are from which were have people place year a an at be by on or it its into than then there these those was will can may also not only such their they them we our one two three four more most other some any all each both when where while after before between over under about above below figure table section chapter example equation given find answer check units'.split())
@@ -136,7 +158,7 @@ def main(a):
         slug = re.sub(r"[^A-Za-z0-9]+", "_", os.path.basename(f)[:-4])[:60]
         U, npg = units(txt, a.window)
         if seeds and getattr(a, "klocal", 0) > 0:
-            loc = {w: k for w, k in local_candidates(U, seeds, a.klocal).items() if w not in V}; V.update(loc); rx = compile_terms(V)
+            loc = {w: k for w, k in strip_terms(local_candidates(U, seeds, a.klocal), root, a.auto or "").items() if w not in V}; V.update(loc); rx = compile_terms(V)
             print(f"local candidates from the seeds' own pages: {len(loc)} added (kind 'local')")
         S, pages = occurrences(U, rx)
         S2, kind, merged, boiler = merge_twins_and_strip(S, V, a.twin)
