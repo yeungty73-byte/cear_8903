@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""hh_network_shift.py v0.1.4 (week-block bootstrap se) (assumption check: QQ slope, tails, lag-2 ACF) (classification guard) (2026-10-15, CEAR v1.0.24) -- the whole Drakewell network, not four stations: did heavy weekday volume move
+"""hh_network_shift.py v0.1.5 (stationary bootstrap se, Politis-Romano 1994) (week-block bootstrap se) (assumption check: QQ slope, tails, lag-2 ACF) (classification guard) (2026-10-15, CEAR v1.0.24) -- the whole Drakewell network, not four stations: did heavy weekday volume move
 after tau, station by station, with partial pooling? Input: met/drakewell_weekly_v1.csv (hh_drakewell_compact.py). For each station s and
 each baseline b in {ctrl25, pre26, summer24}, y_sb = log(mean weekly heavy, post26) - log(mean weekly heavy, b), with sampling variance
 v_sb from the weekly log-series, AR(1)-inflated: v = (s_post^2/n_post + s_b^2/n_b) (1+rho)/(1-rho), rho pooled across stations -- the
@@ -43,6 +43,17 @@ def _erfinv(y):
         w = np.sqrt(w) - 3.0; p = -0.000200214257
         for c in (0.000100950558, 0.00134934322, -0.00367342844, 0.00573950773, -0.0076224613, 0.00943887047, 1.00167406, 2.83297682): p = c + p * w
     return p * y
+def sb_var(x, p=1.0 / 3.0, B=600, seed=11):
+    """v0.1.5: stationary bootstrap (Politis & Romano 1994) variance of the mean: geometric block lengths with mean 1/p, circular wrap."""
+    x = np.asarray(x, float); n = len(x); rng = np.random.default_rng(seed)
+    if n < 4: return float(np.var(x, ddof=1) / max(n, 1))
+    out = []
+    for _ in range(B):
+        idx = []; i = int(rng.integers(n))
+        while len(idx) < n:
+            idx.append(i); i = int(rng.integers(n)) if rng.random() < p else (i + 1) % n
+        out.append(x[idx].mean())
+    return float(np.var(out, ddof=1))
 def mbb_var(x, block=3, B=600, seed=11):
     """v0.1.4: moving-block bootstrap variance of the mean of a short weekly series (blocks of `block` consecutive weeks)."""
     x = np.asarray(x, float); n = len(x); rng = np.random.default_rng(seed)
@@ -61,8 +72,8 @@ def contrasts(Wk, minweeks):
             Bb = g[g.window == b].ly
             if len(P) < minweeks or len(Bb) < minweeks: rows.append(dict(station=st, baseline=b, n_post=len(P), n_base=len(Bb), y=np.nan, se=np.nan)); continue
             v_ar1 = (P.var(ddof=1) / len(P) + Bb.var(ddof=1) / len(Bb)) * (1 + rho) / (1 - rho)
-            v = mbb_var(P.sort_index().values) + mbb_var(Bb.sort_index().values)   # v0.1.4: week-block bootstrap replaces the AR(1) inflation
-            if st == sorted(Wk.station.unique())[0] and b == BASES[0]: print(f"  se basis: moving-block bootstrap (3-week blocks); AR(1)-inflated se would be {np.sqrt(v_ar1):.3f} vs block {np.sqrt(v):.3f} at {st}/{b}")
+            v = sb_var(P.sort_index().values) + sb_var(Bb.sort_index().values)   # v0.1.5: stationary bootstrap (geometric blocks, mean 3 weeks, circular)
+            if st == sorted(Wk.station.unique())[0] and b == BASES[0]: print(f"  se basis: stationary bootstrap (geometric blocks, mean 3 weeks); AR(1)-inflated se would be {np.sqrt(v_ar1):.3f} vs block {np.sqrt(v):.3f} at {st}/{b}")
             rows.append(dict(station=st, baseline=b, n_post=len(P), n_base=len(Bb), y=float(P.mean() - Bb.mean()), se=float(np.sqrt(max(v, 1e-6)))))
     return pd.DataFrame(rows), rho
 def gibbs(y, se, draws=4000, burn=1000, scale=0.25, seed=0):
