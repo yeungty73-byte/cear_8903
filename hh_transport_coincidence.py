@@ -1,10 +1,10 @@
 #!/usr/bin/env python
-r"""hh_transport_coincidence.py v0.1 (2026-10-16, CEAR v1.0.25) -- coincidence in the dispersion sense: the receptor at hour t is compared
+r"""hh_transport_coincidence.py v0.1.1 (2026-10-16, CEAR v1.0.25) -- coincidence in the dispersion sense: the receptor at hour t is compared
 with the traffic of the hour its air actually crossed the road, found by a back-trajectory through the hourly wind field, not with traffic
 at a fixed lag inside a fixed cone. Delay and circulation enter through the trajectory: a wind that turns between hours bends it.
 Back-trajectory: from receptor s at the end of hour t, step back in dt minutes; in hour t-j the air moved toward theta+180 at u, so going
 back moves the parcel toward theta (upwind) by u*dt. Arrival: first step whose distance to road r is <= r0 (a polyline from --roads, else the
-counting station with radius r0). tau_{s,r,t} = elapsed time; emission hour e = t - ceil(tau). Horizon T_max hours.
+counting station with radius r0). tau_{s,r,t} = elapsed time; emission hour e = t - floor(tau). Horizon T_max hours.
 Tests, fixed before the run (literature/METHOD_NOTES_v1_add_DC.md):
   T1 arrival   beta_arr  = slope of eps_{s,t} on z(H_{r,e}) over arrived hours; interval > 0
   T2 contrast  beta_arr - beta_not, beta_not = slope on z(H_{r,t}) over hours whose trajectory never meets the road; interval > 0
@@ -14,6 +14,7 @@ Verdict: DISPERSION = T1 & T2 & T3; TIMING-ONLY = T1 & not T2; NONE = not T1. Pa
 Usage: python hh_transport_coincidence.py [--block-days 3] [--B 300] [--r0 300] [--tmax 3] [--wdcol drct] [--wscol ws_ms] [--roads FILE.jsonl]
        python hh_transport_coincidence.py --selftest"""
 import os, sys, glob, json, argparse, numpy as np, pandas as pd
+LAST = {}
 TZ = "America/New_York"; EXC = {"og": "excess_ogeecheeton", "hh": "excess_hudson", "wv": "excess_woodville"}; R_E = 6371000.0
 def to_xy(lat, lon, lat0, lon0): return np.radians(np.asarray(lon) - lon0) * R_E * np.cos(np.radians(lat0)), np.radians(np.asarray(lat) - lat0) * R_E
 def seg_dist(px, py, xs, ys):
@@ -58,11 +59,11 @@ def ci(x): x = np.asarray(x, float); x = x[np.isfinite(x)]; return (np.percentil
 def analyse_cell(df, ycol, H, road_xy, rec_xy, wd, ws, B, k, rng, r0, tmax):
     """df indexed by hourly UTC, sorted; H hourly anomaly series on the same index."""
     tau = arrival(df[wd].values, df[ws].values, road_xy, rec_xy, r0, tmax)
-    e = np.arange(len(df)) - np.ceil(np.nan_to_num(tau, nan=0)).astype(int); Hv = H.values
+    e = np.arange(len(df)) - np.floor(np.nan_to_num(tau, nan=0)).astype(int); Hv = H.values
     He = np.where(np.isfinite(tau) & (e >= 0), Hv[np.clip(e, 0, len(Hv) - 1)], np.nan)
     Hl = np.where(np.isfinite(tau) & (e + 3 < len(Hv)), Hv[np.clip(e + 3, 0, len(Hv) - 1)], np.nan)
     g = pd.DataFrame(dict(y=df[ycol].values, He=He, H0=Hv, Hlead=Hl, tau=tau, day=df.day.values))
-    g = g[df.keep.values]; pt = stats_of(g); bt = boot(g, B, k, rng)
+    g = g[df.keep.values]; LAST["g"] = g.assign(hour_utc=df.index[df.keep.values]); pt = stats_of(g); bt = boot(g, B, k, rng)
     T1 = ci(bt.arr); T2 = ci(bt.arr - bt.not_); T3 = ci(bt.arr - bt.lead); T4 = ci(bt.arr - bt.fix)
     v = "DISPERSION" if T1[0] > 0 and T2[0] > 0 and T3[0] > 0 else ("TIMING-ONLY" if T1[0] > 0 else "NONE")
     f = lambda p, c: f"{p:+.3f} [{c[0]:+.3f}, {c[1]:+.3f}]"
@@ -89,14 +90,17 @@ def main(a):
             if col not in h: continue
             sxy = tuple(np.ravel(to_xy([rec[s][0]], [rec[s][1]], lat0, lon0)))
             r = analyse_cell(h, col, H, rxy, sxy, a.wdcol, a.wscol, a.B, a.block_days, rng, a.r0, a.tmax); r.update(receptor=s, station=st, geometry=geom); rows.append(r); print(r)
+            if a.export_hourly: LAST["g"].to_csv(f"met/hh_transport_hourly_{s}_{st}_v1.csv", index=False)
     V = pd.DataFrame(rows); os.makedirs("met", exist_ok=True); V.to_csv(f"met/hh_transport_coincidence_k{a.block_days}_v1.csv", index=False)
     pd.set_option("display.width", 250); print("block days:", a.block_days, "r0:", a.r0, "tmax:", a.tmax); print(V.to_string(index=False))
 def selftest():
     rng = np.random.default_rng(5); n = 24 * 120; t = pd.date_range("2025-06-01", periods=n, freq="h", tz="UTC")
     theta = (180 + 60 * np.sin(np.arange(n) / 7.0) + rng.normal(0, 25, n)) % 360; u = rng.gamma(3, 1.0, n) + 0.5
     road = (np.array([-3000.0, 3000.0]), np.array([-2000.0, -2000.0])); rec = (0.0, 0.0)   # road 2 km south of the receptor, east-west
-    H = pd.Series(rng.normal(0, 1, n), index=t)
-    tau = arrival(theta, u, road, rec, 300, 3); e = np.arange(n) - np.ceil(np.nan_to_num(tau, nan=0)).astype(int)
+    z = rng.normal(0, 1, n); a_ = np.zeros(n)
+    for i in range(1, n): a_[i] = 0.8 * a_[i - 1] + z[i]
+    H = pd.Series(a_, index=t)
+    tau = arrival(theta, u, road, rec, 300, 3); e = np.arange(n) - np.floor(np.nan_to_num(tau, nan=0)).astype(int)
     y = np.where(np.isfinite(tau) & (e >= 0), 0.5 * H.values[np.clip(e, 0, n - 1)], 0) + rng.normal(0, 0.5, n)
     df = pd.DataFrame(dict(wd=theta, ws=u, y=y, keep=True), index=t); df["day"] = t.tz_convert(TZ).normalize().tz_localize(None)
     r = analyse_cell(df, "y", H, road, rec, "wd", "ws", 80, 3, rng, 300, 3)
@@ -106,5 +110,5 @@ def selftest():
     print("selftest ok: delayed plume ->", r["verdict"], "(arrived", r["arrived_share"], "median tau", r["median_tau_h"], "h); shared clock ->", r2["verdict"])
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--B", type=int, default=300); ap.add_argument("--block-days", type=int, default=3); ap.add_argument("--r0", type=float, default=300)
-    ap.add_argument("--tmax", type=int, default=3); ap.add_argument("--wdcol", default="drct"); ap.add_argument("--wscol", default="ws_ms"); ap.add_argument("--roads")
+    ap.add_argument("--tmax", type=int, default=3); ap.add_argument("--wdcol", default="drct"); ap.add_argument("--wscol", default="ws_ms"); ap.add_argument("--roads"); ap.add_argument("--export-hourly", action="store_true")
     ap.add_argument("--stations", default="510649,510107,510129"); ap.add_argument("--selftest", action="store_true"); a = ap.parse_args(); selftest() if a.selftest else main(a)
