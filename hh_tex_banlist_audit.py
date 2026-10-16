@@ -49,7 +49,10 @@ def slash_rows(L):
             rows.append(dict(cls=cls, line=i, context=ctx.strip()))
     return pd.DataFrame(rows)
 def main(path):
-    L = open(path, encoding="utf-8").read().split("\n"); B = ban_rows(L); S = slash_rows(L); os.makedirs("met", exist_ok=True)
+    import sys as _s
+    if not path.lower().endswith(".tex"): _s.exit("usage: python hh_tex_banlist_audit.py [file.tex] > stdout.txt")
+    L = open(path, encoding="utf-8").read().split("\n"); B = ban_rows(L); S = slash_rows(L)
+    B = B if len(B) else pd.DataFrame(columns=["token", "cls", "line", "sentence"]); S = S if len(S) else pd.DataFrame(columns=["cls", "line", "context"]);  # v0.1.1 guard os.makedirs("met", exist_ok=True)
     B.to_csv("met/tex_banlist_v1.csv", index=False); S.to_csv("met/tex_slash_v1.csv", index=False)
     print("banned tokens by token x class:"); print(B.pivot_table(index="token", columns="cls", values="line", aggfunc="count", fill_value=0).to_string() if len(B) else "none")
     print("slashes by class:"); print(S.cls.value_counts().to_string() if len(S) else "none")
