@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-r"""hh_transport_coincidence.py v0.1.1 (2026-10-16, CEAR v1.0.25) -- coincidence in the dispersion sense: the receptor at hour t is compared
+r"""hh_transport_coincidence.py v0.1.2 (2026-10-16, CEAR v1.0.25) -- coincidence in the dispersion sense: the receptor at hour t is compared
 with the traffic of the hour its air actually crossed the road, found by a back-trajectory through the hourly wind field, not with traffic
 at a fixed lag inside a fixed cone. Delay and circulation enter through the trajectory: a wind that turns between hours bends it.
 Back-trajectory: from receptor s at the end of hour t, step back in dt minutes; in hour t-j the air moved toward theta+180 at u, so going
@@ -14,6 +14,7 @@ Verdict: DISPERSION = T1 & T2 & T3; TIMING-ONLY = T1 & not T2; NONE = not T1. Pa
 Usage: python hh_transport_coincidence.py [--block-days 3] [--B 300] [--r0 300] [--tmax 3] [--wdcol drct] [--wscol ws_ms] [--roads FILE.jsonl]
        python hh_transport_coincidence.py --selftest"""
 import os, sys, glob, json, argparse, numpy as np, pandas as pd
+import functools; print = functools.partial(print, flush=True)
 LAST = {}
 TZ = "America/New_York"; EXC = {"og": "excess_ogeecheeton", "hh": "excess_hudson", "wv": "excess_woodville"}; R_E = 6371000.0
 def to_xy(lat, lon, lat0, lon0): return np.radians(np.asarray(lon) - lon0) * R_E * np.cos(np.radians(lat0)), np.radians(np.asarray(lat) - lat0) * R_E
@@ -26,20 +27,21 @@ def seg_dist(px, py, xs, ys):
         u = np.clip(((px - ax) * vx + (py - ay) * vy) / L2, 0, 1); d = np.minimum(d, np.hypot(px - (ax + u * vx), py - (ay + u * vy)))
     return d
 def arrival(theta, u, road_xy, rec_xy, r0=300.0, tmax=3, dt_min=5):
-    """theta, u: hourly arrays (wind FROM, deg; m/s), index 0 = earliest hour. Returns tau hours (nan if no arrival within tmax) per hour."""
+    """theta, u: hourly arrays (wind FROM, deg; m/s), index 0 = earliest hour. Returns tau hours (nan if no arrival within tmax) per hour.
+    v0.1.2: all hours advance together (vectorised); same steps, same stopping rule as the per-hour loop of v0.1.1."""
     n = len(theta); tau = np.full(n, np.nan); steps = int(60 / dt_min); xs, ys = road_xy
     th = np.radians(np.asarray(theta, float)); uu = np.asarray(u, float)
-    for t in range(n):
-        x, y = rec_xy; el = 0.0
-        if seg_dist(np.array([x]), np.array([y]), xs, ys)[0] <= r0: tau[t] = 0.0; continue
-        for j in range(tmax):
-            h = t - j
-            if h < 0 or not np.isfinite(th[h]) or not np.isfinite(uu[h]): break
-            dx, dy = np.sin(th[h]) * uu[h] * dt_min * 60, np.cos(th[h]) * uu[h] * dt_min * 60
-            for _ in range(steps):
-                x, y = x + dx, y + dy; el += dt_min / 60
-                if seg_dist(np.array([x]), np.array([y]), xs, ys)[0] <= r0: tau[t] = el; break
-            if np.isfinite(tau[t]): break
+    if seg_dist(np.array([rec_xy[0]]), np.array([rec_xy[1]]), xs, ys)[0] <= r0: return np.zeros(n)
+    x = np.full(n, float(rec_xy[0])); y = np.full(n, float(rec_xy[1])); alive = np.ones(n, bool); idx = np.arange(n); el = 0.0
+    for j in range(tmax):
+        h = np.clip(idx - j, 0, n - 1); thj, uj = th[h], uu[h]
+        alive &= (idx - j >= 0) & np.isfinite(thj) & np.isfinite(uj)
+        dx = np.where(alive, np.sin(thj) * uj * dt_min * 60, 0.0); dy = np.where(alive, np.cos(thj) * uj * dt_min * 60, 0.0)
+        for _ in range(steps):
+            el += dt_min / 60; a = np.flatnonzero(alive)
+            if a.size == 0: return tau
+            x[a] += dx[a]; y[a] += dy[a]; hit = seg_dist(x[a], y[a], xs, ys) <= r0
+            tau[a[hit]] = el; alive[a[hit]] = False
     return tau
 def slope(a, h):
     m = np.isfinite(a) & np.isfinite(h)
@@ -74,6 +76,8 @@ def main(a):
     h = pd.read_csv("hh_hourly_v2.csv"); h["hour_utc"] = pd.to_datetime(h.hour_utc, utc=True); h = h.set_index("hour_utc").sort_index()
     h = h[~h.index.duplicated()].asfreq("h"); loc = h.index.tz_convert(TZ); h["day"] = loc.normalize().tz_localize(None); h["hod"] = loc.hour; h["month"] = loc.month
     h["keep"] = ~h.smoke.fillna(True).astype(bool) & ~h.calm.fillna(True).astype(bool)
+    if a.hours: lo_, hi_ = map(int, a.hours.split("-")); h["keep"] &= (h.hod >= lo_) & (h.hod <= hi_)
+    if a.umax: h["keep"] &= h[a.wscol] < a.umax
     G = pd.read_csv("met/drakewell_station_geometry_v1.csv", dtype={"station": str}); rec = trilaterate(G); lat0, lon0 = 32.08, -81.13
     roads = {}
     if a.roads and os.path.exists(a.roads):
@@ -90,8 +94,8 @@ def main(a):
             if col not in h: continue
             sxy = tuple(np.ravel(to_xy([rec[s][0]], [rec[s][1]], lat0, lon0)))
             r = analyse_cell(h, col, H, rxy, sxy, a.wdcol, a.wscol, a.B, a.block_days, rng, a.r0, a.tmax); r.update(receptor=s, station=st, geometry=geom); rows.append(r); print(r)
-            if a.export_hourly: LAST["g"].to_csv(f"met/hh_transport_hourly_{s}_{st}_v1.csv", index=False)
-    V = pd.DataFrame(rows); os.makedirs("met", exist_ok=True); V.to_csv(f"met/hh_transport_coincidence_k{a.block_days}_v1.csv", index=False)
+            if a.export_hourly: LAST["g"].to_csv(f"met/hh_transport_hourly_{s}_{st}{a.tag}_v1.csv", index=False)
+    V = pd.DataFrame(rows); os.makedirs("met", exist_ok=True); V.to_csv(f"met/hh_transport_coincidence_k{a.block_days}{a.tag}_v1.csv", index=False)
     pd.set_option("display.width", 250); print("block days:", a.block_days, "r0:", a.r0, "tmax:", a.tmax); print(V.to_string(index=False))
 def selftest():
     rng = np.random.default_rng(5); n = 24 * 120; t = pd.date_range("2025-06-01", periods=n, freq="h", tz="UTC")
@@ -110,5 +114,5 @@ def selftest():
     print("selftest ok: delayed plume ->", r["verdict"], "(arrived", r["arrived_share"], "median tau", r["median_tau_h"], "h); shared clock ->", r2["verdict"])
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--B", type=int, default=300); ap.add_argument("--block-days", type=int, default=3); ap.add_argument("--r0", type=float, default=300)
-    ap.add_argument("--tmax", type=int, default=3); ap.add_argument("--wdcol", default="drct"); ap.add_argument("--wscol", default="ws_ms"); ap.add_argument("--roads"); ap.add_argument("--export-hourly", action="store_true")
+    ap.add_argument("--tmax", type=int, default=3); ap.add_argument("--wdcol", default="drct"); ap.add_argument("--wscol", default="ws_ms"); ap.add_argument("--roads"); ap.add_argument("--hours"); ap.add_argument("--umax", type=float); ap.add_argument("--tag", default=""); ap.add_argument("--export-hourly", action="store_true")
     ap.add_argument("--stations", default="510649,510107,510129"); ap.add_argument("--selftest", action="store_true"); a = ap.parse_args(); selftest() if a.selftest else main(a)
