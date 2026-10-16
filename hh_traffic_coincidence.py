@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""hh_traffic_coincidence.py v0.1 (2026-10-16, CEAR v1.0.25) -- the foundation test the TeX lacked: do hours of more counted heavy
+"""hh_traffic_coincidence.py v0.2 (2026-10-16, CEAR v1.0.25; --block-days) -- the foundation test the TeX lacked: do hours of more counted heavy
 traffic coincide with hours of more receptor PM2.5 excess *in the geometry only dispersion produces*?
 Axioms tested (fixed before the run; literature/METHOD_NOTES_v1_add_CZ.md):
   D1 timing     beta(lag 0) > 0 over all hours (interval excludes zero)
@@ -16,6 +16,7 @@ Outputs: met/hh_traffic_coincidence_v1.csv (all betas), met/hh_traffic_coinciden
 Usage: python hh_traffic_coincidence.py [--B 300] [--wdcol NAME]     python hh_traffic_coincidence.py --selftest"""
 import os, sys, glob, argparse, numpy as np, pandas as pd
 TZ = "America/New_York"; EXC = {"og": "excess_ogeecheeton", "hh": "excess_hudson", "wv": "excess_woodville"}
+BLOCK_DAYS = 1
 PORT = (320, 20); WDC = ["wd_deg", "wdir_deg", "wind_dir", "wdir", "wd", "dir_deg", "drct", "wd_ksav", "ksav_wd"]
 def angdist(a, b): d = np.abs((np.asarray(a, float) - b) % 360); return np.minimum(d, 360 - d)
 def in_port(x): return (x >= PORT[0]) | (x <= PORT[1])
@@ -41,7 +42,7 @@ def boot(df, ycol, stats, B, rng):
     days = df.day.values; ud = np.unique(days); idx = {d: np.where(days == d)[0] for d in ud}
     point = {k: fit(df[ycol].values[m(df)], df[h].values[m(df)]) for k, (m, h) in stats.items()}; draws = {k: [] for k in stats}
     for _ in range(B):
-        g = df.iloc[np.concatenate([idx[ud[i]] for i in rng.integers(0, len(ud), len(ud))])]
+        g = df.iloc[np.concatenate([idx[ud[(s0 + j) % len(ud)]] for s0 in rng.integers(0, len(ud), -(-len(ud) // BLOCK_DAYS)) for j in range(BLOCK_DAYS)])]
         for k, (m, h) in stats.items(): mm = m(g); draws[k].append(fit(g[ycol].values[mm], g[h].values[mm]))
     return point, {k: np.array(v, float) for k, v in draws.items()}
 def ci(x): x = x[np.isfinite(x)]; return (np.percentile(x, 2.5), np.percentile(x, 97.5)) if len(x) > 20 else (np.nan, np.nan)
@@ -83,7 +84,7 @@ def main(a):
         roads[st] = hourly_heavy(fs[0]); g = G[G.station == st].iloc[0]
         for s, (la, lo, _) in rec.items(): geo[(s, st)] = bearing(la, lo, float(g.lat), float(g.lon))
     R, V = analyse(h, roads, geo, a.B, wdcol=wd); os.makedirs("met", exist_ok=True)
-    R.to_csv("met/hh_traffic_coincidence_v1.csv", index=False); V.to_csv("met/hh_traffic_coincidence_verdict_v1.csv", index=False)
+    R.to_csv(f"met/hh_traffic_coincidence_k{BLOCK_DAYS}_v2.csv", index=False); V.to_csv(f"met/hh_traffic_coincidence_verdict_k{BLOCK_DAYS}_v2.csv", index=False); print("block days:", BLOCK_DAYS)
     pd.set_option("display.width", 250); print("wind-direction column:", wd); print(V.to_string(index=False)); print(R.pivot_table(index=["road", "receptor"], columns="stat", values="beta").to_string())
 def selftest():
     rng = np.random.default_rng(3); t = pd.date_range("2025-06-01", periods=24 * 150, freq="h", tz="UTC"); loc = t.tz_convert(TZ)
@@ -101,4 +102,4 @@ def selftest():
     print("selftest ok:", v.to_dict())
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--B", type=int, default=300); ap.add_argument("--wdcol"); ap.add_argument("--stations", default="510649,510107,510129")
-    ap.add_argument("--selftest", action="store_true"); a = ap.parse_args(); selftest() if a.selftest else main(a)
+    ap.add_argument("--selftest", action="store_true"); ap.add_argument("--block-days", type=int, default=1); a = ap.parse_args(); BLOCK_DAYS = a.block_days; selftest() if a.selftest else main(a)
