@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-r"""hh_dbma_exposure.py v0.1 (2026-10-16, CEAR v1.0.25) -- dynamic Bayesian model averaging of exposure definitions, after Li, Hoi, Mok and
+r"""hh_dbma_exposure.py v0.1.1 (2026-10-16, CEAR v1.0.25) -- dynamic Bayesian model averaging of exposure definitions, after Li, Hoi, Mok and
 Yuen (2023, ch. 5.3-5.5): each candidate is a Kalman-filter dynamic linear model with random-walk coefficients, beta_k = beta_{k-1} + w_k,
 w_k ~ N(0, q I), y_k = x_k' beta_k + v_k, v_k ~ N(0, s2); (q, s2) per candidate by maximum log evidence on a grid (their 5.3.3); model
 probabilities recursed with forgetting alpha, pi_{k|k-1} propto pi_{k-1}^alpha, and updated by the one-step predictive density (their Table 5.4).
@@ -11,14 +11,15 @@ information the shared clock does not; M1 dominant -> clock only; M0 dominant ->
 Inputs: met/hh_transport_hourly_{s}_{r}_v1.csv from hh_transport_coincidence.py --export-hourly.
 Usage: python hh_dbma_exposure.py [--alpha 0.99]     python hh_dbma_exposure.py --selftest"""
 import sys, glob, os, argparse, numpy as np, pandas as pd
+P0 = 10.0
 def kf_loglik(y, X, q, s2):
-    n, p = X.shape; b = np.zeros(p); P = np.eye(p) * 10.0; ll = np.zeros(n)
+    n, p = X.shape; b = np.zeros(p); P = np.eye(p) * P0; ll = np.zeros(n)
     for k in range(n):
         P = P + q * np.eye(p); x = X[k]; f = x @ b; S = x @ P @ x + s2
         ll[k] = -0.5 * (np.log(2 * np.pi * S) + (y[k] - f) ** 2 / S)
         K = P @ x / S; b = b + K * (y[k] - f); P = P - np.outer(K, x) @ P
     return ll
-def fit(y, X, grid_q=(1e-5, 1e-4, 1e-3, 1e-2), grid_s=None):
+def fit(y, X, grid_q=(0.0, 1e-5, 1e-4, 1e-3, 1e-2), grid_s=None):
     v = np.var(y); grid_s = grid_s or (0.25 * v, 0.5 * v, v, 2 * v); best = None
     for q in grid_q:
         for s2 in grid_s:
@@ -50,8 +51,8 @@ def main(a):
         P, info = analyse(d, a.alpha); mean = P[5:].mean(axis=0)
         r = dict(cell=tag, days=len(d), **{f"p_{m}": round(v, 3) for m, v in zip(CANDS, mean)}, **{f"logev_{m}": info[m]["logev"] for m in CANDS})
         r["reading"] = "dose" if mean[2] + mean[3] > 0.5 else ("clock" if mean[1] > 0.5 else ("none" if mean[0] > 0.5 else "mixed")); rows.append(r)
-        pd.DataFrame(P, columns=list(CANDS), index=d.index).to_csv(f"met/hh_dbma_probs_{tag}_v1.csv")
-    V = pd.DataFrame(rows); V.to_csv("met/hh_dbma_exposure_v1.csv", index=False); pd.set_option("display.width", 220); print(V.to_string(index=False))
+        pd.DataFrame(P, columns=list(CANDS), index=d.index).to_csv(f"met/hh_dbma_probs_{tag}_p0{P0:g}_v1.csv")
+    V = pd.DataFrame(rows); V.to_csv(f"met/hh_dbma_exposure_p0{P0:g}_v1.csv", index=False); print("prior variance P0:", P0); pd.set_option("display.width", 220); print(V.to_string(index=False))
 def selftest():
     rng = np.random.default_rng(2); n = 300; H0 = rng.normal(0, 1, n); D = 0.3 * H0 + rng.normal(0, 1, n)
     y = 0.8 * D + rng.normal(0, 1, n); d = pd.DataFrame(dict(y=y, H0=H0, D=D)); P, info = analyse(d, 0.99); m = P[50:].mean(axis=0)
@@ -60,5 +61,5 @@ def selftest():
     assert m2[1] + m2[3] > 0.8 and m2[1] > m2[2], m2
     print("selftest ok: dose world p(M2+M3) = %.2f; clock world p(M1) = %.2f, p(M2) = %.2f" % (m[2] + m[3], m2[1], m2[2]))
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("--alpha", type=float, default=0.99); ap.add_argument("--selftest", action="store_true"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("--alpha", type=float, default=0.99); ap.add_argument("--selftest", action="store_true"); ap.add_argument("--p0", type=float, default=10.0); a = ap.parse_args(); P0 = a.p0
     selftest() if a.selftest else main(a)
