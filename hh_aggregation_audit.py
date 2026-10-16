@@ -14,22 +14,43 @@ Usage: python hh_aggregation_audit.py [--part A|B|AB] [--B 400] [--daily FILE]  
 import sys, os, glob, argparse, numpy as np, pandas as pd
 TZ = "America/New_York"
 def month_standardise(d, xcol, ycol):
-    d = d.copy(); d["dec"] = pd.qcut(d[xcol], 10, labels=False, duplicates="drop"); w = d.month.value_counts(normalize=True)
-    raw = d.groupby("dec")[ycol].mean(); cell = d.groupby(["dec", "month"])[ycol].mean().unstack()
-    std = (cell * w.reindex(cell.columns).values).sum(axis=1) / (cell.notna() * w.reindex(cell.columns).values).sum(axis=1)
-    comp = pd.crosstab(d.dec, d.month); from scipy.stats import chi2_contingency
+    from scipy.stats import chi2_contingency
+    d = d.copy(); d["dec"] = pd.qcut(d[xcol], 10, labels=False, duplicates="drop")
+    w = d.month.value_counts(normalize=True).sort_index()
+    cell = d.groupby(["dec", "month"])[ycol].mean().unstack().reindex(columns=w.index)
+    common = cell.notna().all(axis=0)
+    wc = w.loc[common]; mass = float(wc.sum())
+    std = cell.loc[:, common].mul(wc / mass).sum(axis=1) if mass else pd.Series(np.nan, index=cell.index)
+    raw = d.groupby("dec")[ycol].mean()
+    comp = pd.crosstab(d.dec, d.month)
     chi = chi2_contingency(comp.values)[:2]
-    return pd.DataFrame(dict(x_median=d.groupby("dec")[xcol].median(), raw=raw, month_std=std, diff=std - raw)), chi
+    tab = pd.DataFrame(dict(x_median=d.groupby("dec")[xcol].median(), raw=raw, month_std=std, diff=std-raw))
+    tab["target_month_mass_retained"] = mass
+    tab["common_months"] = ";".join(map(str,wc.index))
+    return tab, chi
 def sector_stats(d, xcol, ycol, q10):
-    lo = d[xcol] <= q10; diff = d.loc[~lo, ycol].mean() - d.loc[lo, ycol].mean()
-    e = d.loc[~lo]; lx = np.log10(e[xcol].clip(lower=1e-12)); beta = np.polyfit(lx, e[ycol], 1)[0] if lx.std() > 0 else np.nan
-    return diff, beta
+    x = pd.to_numeric(d[xcol], errors="coerce").to_numpy(float)
+    y = pd.to_numeric(d[ycol], errors="coerce").to_numpy(float)
+    valid = np.isfinite(x) & np.isfinite(y); low = valid & (x <= q10); high = valid & (x > q10)
+    diff = float(y[high].mean()-y[low].mean()) if low.any() and high.any() else np.nan
+    beta = float(np.polyfit(x[high],y[high],1)[0]) if high.sum()>=8 and np.std(x[high])>0 else np.nan
+    return diff,beta
 def block_ci(d, xcol, ycol, q10, k, B, rng):
-    days = d.day.values; ud = np.unique(days); idx = {u: np.where(days == u)[0] for u in ud}; out = []
+    days = pd.DatetimeIndex(pd.to_datetime(d.day)).normalize()
+    calendar = pd.date_range(days.min(),days.max(),freq="D")
+    idx = {day:np.flatnonzero(days==day) for day in calendar}
+    out = []
     for _ in range(B):
-        sel = np.concatenate([idx[ud[(s + j) % len(ud)]] for s in rng.integers(0, len(ud), -(-len(ud) // k)) for j in range(k)])
-        out.append(sector_stats(d.iloc[sel], xcol, ycol, q10))
-    a = np.array(out); return np.nanpercentile(a, [2.5, 97.5], axis=0)
+        starts = rng.integers(0,len(calendar),int(np.ceil(len(calendar)/k)))
+        positions = np.concatenate([(start+np.arange(k))%len(calendar) for start in starts])[:len(calendar)]
+        chosen = [idx[calendar[i]] for i in positions]
+        sel = np.concatenate(chosen) if chosen else np.array([],dtype=int)
+        out.append(sector_stats(d.iloc[sel],xcol,ycol,q10))
+    a = np.asarray(out); ans=np.full((2,2),np.nan)
+    for j in range(2):
+        good=a[np.isfinite(a[:,j]),j]
+        if len(good)>=max(30,int(B*0.8)): ans[:,j]=np.percentile(good,[2.5,97.5])
+    return ans
 def part_a(B):
     import hh_bridge_neutral_log as LG
     class A_: umin = 5.0; z0 = 0.0; B = 400; x0 = 1e-4
@@ -47,22 +68,36 @@ def part_a(B):
     T = pd.concat(rows, ignore_index=True); Bk = pd.DataFrame(brows); T.round(4).to_csv("met/hh_aggaudit_neutral_v1.csv", index=False); Bk.to_csv("met/hh_aggaudit_neutral_blocks_v1.csv", index=False)
     print(T.groupby("site").agg(max_abs_diff=("diff", lambda x: float(np.nanmax(np.abs(x)))), chi2=("chi2_dec_x_month", "first"), p=("p", "first")).round(4).to_string()); print(Bk.to_string(index=False))
 def find_daily(path):
+    import re
     cands = [path] if path else sorted(glob.glob("met/aqs_westside_daily*.csv")) + ["aqs_chatham_pm25_2008_2025.csv"]
+    normal = lambda c: re.sub(r"[^a-z0-9]+","_",c.strip().lower()).strip("_")
     for f in cands:
-        if f and os.path.exists(f):
-            d = pd.read_csv(f, low_memory=False); cl = {c.lower(): c for c in d.columns}
-            dc = next((cl[c] for c in ("date_local", "date", "day", "sample_date") if c in cl), None)
-            sc = next((cl[c] for c in ("site_number", "site", "site_id", "aqs_site_id", "local_site_name") if c in cl), None)
-            vc = next((cl[c] for c in ("arithmetic_mean", "pm25", "value", "sample_measurement", "daily_mean") if c in cl), None)
-            if dc and sc and vc: print("daily file:", f, "columns", dc, sc, vc); return d.rename(columns={dc: "date", sc: "site", vc: "y"})[["date", "site", "y"]]
-            print(f, "lacks date/site/value columns:", list(d.columns)[:30])
-    sys.exit("no daily PM2.5 file with date, site and value columns; pass --daily FILE")
+        if not f or not os.path.exists(f): continue
+        d=pd.read_csv(f,low_memory=False); cl={normal(c):c for c in d.columns}
+        dc=next((cl[c] for c in ("date_local","date","day","sample_date") if c in cl),None)
+        sc=next((cl[c] for c in ("site_num","site_number","site","site_id","aqs_site_id") if c in cl),None)
+        vc=next((cl[c] for c in ("arithmetic_mean","pm25","value","daily_mean") if c in cl),None)
+        if not(dc and sc and vc): continue
+        identity=[cl[c] for c in ("state_code","county_code","poc","parameter_code","sample_duration","method_code","event_type") if c in cl]
+        out=pd.DataFrame(dict(date=d[dc],site=d[sc].astype(str),y=pd.to_numeric(d[vc],errors="coerce")))
+        for c in identity: out["site"] += "|"+normal(c)+"="+d[c].astype(str)
+        out=out.drop_duplicates(["site","date","y"])
+        bad=out.groupby(["site","date"]).y.nunique(dropna=True)
+        if (bad>1).any(): raise ValueError("conflicting daily values within monitor/method: inspect before annual averaging")
+        print("daily file:",f,"rows:",len(d),"deduplicated:",len(out),"date span:",out.date.min(),out.date.max())
+        return out
+    raise FileNotFoundError("No daily AQS file at the known paths; inspect inventory rather than infer columns")
 def quarter_balance(d):
-    d = d.copy(); d["date"] = pd.to_datetime(d.date); d = d.dropna(subset=["y"]).groupby(["site", "date"], as_index=False).y.mean()
-    d["year"] = d.date.dt.year; d["q"] = d.date.dt.quarter; n = d.groupby(["site", "year", "q"]).y.size().unstack(fill_value=0)
-    qm = d.groupby(["site", "year", "q"]).y.mean().unstack(); out = pd.DataFrame(dict(days=n.sum(axis=1), min_q_days=n.min(axis=1)))
-    out["annual_mean"] = d.groupby(["site", "year"]).y.mean(); out["quarter_mean"] = qm.mean(axis=1, skipna=False); out["shift"] = out.quarter_mean - out.annual_mean
-    out["passes_50"] = out.days >= 50; out["quarter_complete_1in3"] = out.min_q_days >= 23; out["flag"] = out.passes_50 & ~out.quarter_complete_1in3
+    d=d.copy();d["date"]=pd.to_datetime(d.date);d=d.dropna(subset=["y"]).drop_duplicates(["site","date"])
+    d["year"]=d.date.dt.year;d["q"]=d.date.dt.quarter
+    n=d.groupby(["site","year","q"]).y.size().unstack(fill_value=0).reindex(columns=[1,2,3,4],fill_value=0)
+    qm=d.groupby(["site","year","q"]).y.mean().unstack().reindex(columns=[1,2,3,4])
+    out=pd.DataFrame(dict(days=n.sum(axis=1),min_q_days=n.min(axis=1)))
+    out["annual_mean"]=d.groupby(["site","year"]).y.mean();out["quarter_mean"]=qm.mean(axis=1,skipna=False)
+    out["shift"]=out.quarter_mean-out.annual_mean;out["passes_50"]=out.days>=50
+    out["quarters_present"]=(n>0).sum(axis=1);out["quarter_complete_1in3"]=pd.NA
+    out["regulatory_completeness"]="NOT_ASSESSED_schedule_required"
+    out["flag"]=out.passes_50 & (out.quarters_present<4)
     return out.reset_index()
 def part_b(path):
     Q = quarter_balance(find_daily(path)); Q.round(3).to_csv("met/hh_aggaudit_westside_v1.csv", index=False)
@@ -81,3 +116,5 @@ if __name__ == "__main__":
         os.makedirs("met", exist_ok=True)
         if "A" in a.part: part_a(a.B)
         if "B" in a.part: part_b(a.daily)
+
+# audit-v012
