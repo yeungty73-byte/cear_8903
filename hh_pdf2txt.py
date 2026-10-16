@@ -27,7 +27,7 @@ except ImportError:
 
 ROOTS = {
     "repo":     r"C:\Users\TimothyLeung\cear_8903_repo",
-    "dbx_cear": r"C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\science\8903\CEAR",
+    "dbx_cear": r"C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\COMP\data science\research\CS8903_CEAR",
     "dbx_met":  r"C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\Meteorological physics",
 }
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "text_lit")
