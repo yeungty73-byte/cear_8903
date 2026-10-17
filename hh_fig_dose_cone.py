@@ -1,5 +1,6 @@
 #!/usr/bin/env python
-r"""hh_fig_dose_cone.py v0.1 (2026-10-16, CEAR v1.0.27) -- fig_dose_cone.pdf: the foundation test twice, old method beside new (contrast rule).
+r"""hh_fig_dose_cone.py v0.1.1 (2026-10-16, CEAR v1.0.27) -- fig_dose_cone.pdf: the foundation test twice, old method beside new (contrast rule).
+v0.1.1: the (a) x-label no longer uses a combining tilde, which the glyph-overlap audit flagged (-0.107 em) on the Windows font stack.
 (a) T1: slope of receptor excess on the standardised dilution-weighted dose Xdose = sum_r H_r w_sr (3-day calendar blocks, 95%).
 (b) the direction test two ways for the same cell: cone (v0.2, k = 3): beta(upwind cone) - beta(downwind cone); dose (v0.1): beta_H(upper-tercile w) - beta_H(lower-tercile w).
 Colour: complementary pair, navy (dose, new) against amber (cone, old); grey = hh (984 h record). Verdicts printed per cell.
@@ -29,7 +30,7 @@ def draw(D, C, out="fig_dose_cone.pdf"):
                 e3, lo3, hi3 = parse(c.D2_up_minus_down.iloc[0]); b.plot([lo3, hi3], [yi + 0.17, yi + 0.17], color=AMBER, lw=1.2); b.plot(e3, yi + 0.17, "s", color=AMBER, ms=4.0, mec=WHITE, mew=0.4)
     for ax in (a, b): ax.axvline(0, color=INK, lw=0.6); ax.set_ylim(-0.7, len(cells) - 0.3)
     a.set_yticks(y); a.set_yticklabels([f"{s} \u2013 {lab[r]}" for s, r in cells]); a.set_xlim(-0.25, 0.32); b.set_xlim(-0.9, 0.9)
-    a.set_xlabel("\u03b2(excess ~ z(X\u0303)), \u00b5g m\u207b\u00b3 per sd"); a.set_title("(a) dose slope", loc="left")
+    a.set_xlabel("\u03b2(excess on z(dose)), \u00b5g m\u207b\u00b3 per sd"); a.set_title("(a) dose slope", loc="left")
     b.set_xlabel("direction contrast, \u00b5g m\u207b\u00b3 per sd of H"); b.set_title("(b) direction: dose vs cone", loc="left")
     h = [plt.Line2D([], [], color=NAVY, marker="o", ms=4.5, lw=1.6, label="dose weight (v0.1, new)"), plt.Line2D([], [], color=AMBER, marker="s", ms=4.0, lw=1.2, label="bearing cone (v0.2, k = 3)"), plt.Line2D([], [], color=GREY, marker="o", ms=4.5, lw=1.6, label="hh: 984-h record")]
     fig.legend(handles=h, loc="lower center", bbox_to_anchor=(0.5, 0.01), ncol=3, handlelength=1.8, columnspacing=1.4)
