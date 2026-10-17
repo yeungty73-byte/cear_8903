@@ -1,53 +1,51 @@
 #!/usr/bin/env python
-r"""hh_fig_femrecon.py v0.1 (2026-10-17, CEAR v1.0.27) -- fig_femrecon.pdf redrawn as a visual judgement (METHOD_NOTES DS s.2).
-Two hypotheses, each with a bar the eye can apply:
-  H_cal : a corrected PurpleAir receptor's post26 - ctrl25 window-mean excess over Tybee agrees with the L&A T640 FEM's.
-          Bar: the receptor's 95% day-bootstrap interval overlaps the FEM's. Drawn as the FEM interval shaded across the whole panel;
-          a receptor whose interval touches the band passes (solid marker), one that misses it fails (hollow marker).
-  H_sign: sign(delta_s) is the same under xi = 0 and xi = a_ty and both intervals exclude zero (S4 robustness to the regional term).
-          Bar: both exclude zero with one sign -> supported (navy); one covers zero -> unresolved (grey); opposite signs -> refuted (rust).
-          Drawn as a connected pair (slope mark) per receptor; the pair is solid when supported.
-One panel per hypothesis, same row order (T640 at top as the reference), so the two bars are read down the same four rows.
-Reads met/aqs_fem_vs_receptors_v1.csv and met/hh_model_basis_sensitivity_v1.csv (corrected basis pm25loc for the sensors, pm25 for the T640).
-Writes met/hh_femrecon_verdicts_v1.csv (the two verdicts per receptor) so the caption's \judgement quotes the file, not the eye."""
-import sys, os, numpy as np, pandas as pd, matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
-import hh_style; hh_style.apply(); from hh_style import NAVY, RUST, GREY, INK, WHITE, PARCH
-ROWS = [("FEM_1002", "fem1002", "pm25", "T640 (FEM)"), ("og", "ogeecheeton", "pm25loc", "og"), ("wv", "woodville", "pm25loc", "wv"), ("hh", "hudson", "pm25loc", "hh")]
-def verdicts():
-    A = pd.read_csv("met/aqs_fem_vs_receptors_v1.csv").set_index("series"); B = pd.read_csv("met/hh_model_basis_sensitivity_v1.csv")
-    fem = A.loc["FEM_1002"]; out = []
-    for ka, kb, basis, lab in ROWS:
-        r = A.loc[ka]; cal = (r.hi >= fem.lo) and (r.lo <= fem.hi)
-        d = B[(B.site == kb) & (B.basis == basis)].set_index("xi"); d0, dt = d.loc["none"], d.loc["tybee"]
-        ex0, ext = (d0.lo > 0 or d0.hi < 0), (dt.lo > 0 or dt.hi < 0); same = np.sign(d0.delta) == np.sign(dt.delta)
-        sign_v = "supported" if (ex0 and ext and same) else ("refuted" if (ex0 and ext and not same) else "unresolved")
-        out.append(dict(receptor=lab, e=r.d_post_ctrl, e_lo=r.lo, e_hi=r.hi, H_cal="pass" if cal else "fail", d_none=d0.delta, d_none_lo=d0.lo, d_none_hi=d0.hi, d_ty=dt.delta, d_ty_lo=dt.lo, d_ty_hi=dt.hi, H_sign=sign_v))
-    return pd.DataFrame(out), (fem.lo, fem.hi)
-def draw(V, band, out="fig_femrecon.pdf"):
-    col = {"supported": NAVY, "unresolved": GREY, "refuted": RUST}
-    fig, (a, b) = plt.subplots(1, 2, figsize=(7.0, 2.9), gridspec_kw=dict(wspace=0.10, left=0.11, right=0.985, top=0.86, bottom=0.30), sharey=True)
-    y = np.arange(len(V))[::-1]
-    a.axvspan(band[0], band[1], color=PARCH, lw=0, zorder=0); a.axvline(0, color=INK, lw=0.6)
+r"""hh_fig_femrecon.py v0.2 (2026-10-17, CEAR v1.0.28) -- fig_femrecon.pdf as a comparison-region plot.
+v0.1's H_cal ("receptor interval overlaps the FEM interval") was withdrawn: overlap of two marginal intervals is not a test of
+their difference; panel (a) is descriptive only.
+(a) window-mean excess over Tybee, post26 - ctrl25, per series; FEM interval as a reference band; no verdict drawn.
+(b) (delta_s | xi = 0, delta_s | xi = a_ty) as one point; the S4 sign rule is a region of the plane:
+    supported :<=> the interval cross lies inside one quadrant, off both axes;  refuted :<=> inside quadrant II or IV;
+    unresolved otherwise. Dashed diagonal: equal estimates under both regional terms.
+Assumption block -> met/fig_femrecon_assumptions_v1.csv:
+  B1 joint coverage of a cross built from two marginal 95% intervals >= 90% (Bonferroni); stated on the figure.
+  B2 the two coordinates share data (same days), so the cross is not a confidence region for independence-based claims.
+  B3 interval type inherited from tab:model (CR1, day clusters); not re-estimated here.
+v0.2: constrained layout, legend row, page-box audit; H_cal and H_sign written in math, not underscores."""
+import sys, numpy as np, pandas as pd, matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
+import hh_palette_v2 as P; P.apply()
+KEY = {"T640 (FEM)": "FEM", "og": "og", "wv": "wv", "hh": "hh"}
+def draw(out="fig_femrecon.pdf"):
+    V = pd.read_csv("met/hh_femrecon_verdicts_v1.csv")
+    pd.DataFrame([dict(check="B1 joint coverage of cross", value=">= 0.90", ok=True),
+                  dict(check="B2 coordinates share days", value="stated", ok=True),
+                  dict(check="B3 interval type", value="CR1 (tab:model)", ok=None)]).to_csv("met/fig_femrecon_assumptions_v1.csv", index=False)
+    fig, (a, b), lg = P.frame(7.0, 3.5, 2, width_ratios=[1, 1.1], legend_h=0.16)
+    fem = V[V.receptor == "T640 (FEM)"].iloc[0]; y = np.arange(len(V))[::-1]
+    a.axvspan(fem.e_lo, fem.e_hi, color=P.CREAM, lw=0, zorder=0); a.axvline(0, color=P.INK, lw=0.6)
     for yi, r in zip(y, V.itertuples()):
-        ok = r.H_cal == "pass"; a.plot([r.e_lo, r.e_hi], [yi, yi], color=NAVY, lw=1.4); a.plot(r.e, yi, "o", color=NAVY if ok else WHITE, mec=NAVY, mew=1.2, ms=5.5)
-    a.set_yticks(y); a.set_yticklabels(V.receptor); a.set_xlabel("window-mean excess over Tybee, post26 \u2212 ctrl25 (\u00b5g m\u207b\u00b3)"); a.set_title("(a) H_cal: receptor inside the FEM interval (band)", loc="left")
-    b.axvline(0, color=INK, lw=0.6)
-    for yi, r in zip(y, V.itertuples()):
-        c = col[r.H_sign]; solid = r.H_sign == "supported"
-        b.plot([r.d_none_lo, r.d_none_hi], [yi + 0.14, yi + 0.14], color=c, lw=1.0, alpha=0.6); b.plot([r.d_ty_lo, r.d_ty_hi], [yi - 0.14, yi - 0.14], color=c, lw=1.0, alpha=0.6)
-        b.plot([r.d_none, r.d_ty], [yi + 0.14, yi - 0.14], color=c, lw=1.6)
-        b.plot(r.d_none, yi + 0.14, "o", color=c if solid else WHITE, mec=c, mew=1.2, ms=5); b.plot(r.d_ty, yi - 0.14, "s", color=c if solid else WHITE, mec=c, mew=1.2, ms=5)
-    b.set_xlabel("\u03b4\u209b, port-sector post \u2212 pre (\u00b5g m\u207b\u00b3): \u03be = 0 (circle) to \u03be = a\u209c\u1d67 (square)"); b.set_title("(b) H_sign: one sign, both intervals off zero", loc="left")
-    h = [plt.Line2D([], [], color=NAVY, marker="o", ls="none", ms=5.5, label="H_cal pass: interval meets the FEM band"), plt.Line2D([], [], color=WHITE, mec=NAVY, mew=1.2, marker="o", ls="none", ms=5.5, label="H_cal fail"),
-         plt.Line2D([], [], color=NAVY, lw=1.6, marker="o", ms=5, label="H_sign supported"), plt.Line2D([], [], color=GREY, lw=1.6, marker="o", mfc=WHITE, ms=5, label="unresolved: one interval covers zero"), plt.Line2D([], [], color=RUST, lw=1.6, marker="o", mfc=WHITE, ms=5, label="refuted: signs differ")]
-    fig.legend(handles=h, loc="lower center", bbox_to_anchor=(0.5, 0.0), ncol=3, handlelength=1.8, columnspacing=1.2, fontsize=7.0)
-    for ax in (a, b):
-        for sp in ("top", "right"): ax.spines[sp].set_visible(False)
-    fig.savefig(out); fig.savefig(out.replace(".pdf", ".png"), dpi=200); plt.close(fig)
+        c = P.SITE[KEY[r.receptor]]; a.plot([r.e_lo, r.e_hi], [yi, yi], color=c, lw=1.8); a.plot(r.e, yi, "o", color=c, ms=5.5, mec="white", mew=0.5)
+    a.set_yticks(y); a.set_yticklabels(V.receptor); a.set_ylim(-0.6, len(V) - 0.4)
+    a.set_xticks([-1.5, -1.0, -0.5, 0.0, 0.5]); a.set_xlim(-2.0, 0.9)
+    a.set_xlabel(r"excess over Tybee ($\mu$g m$^{-3}$)"); a.set_title(r"(a) post26 $-$ ctrl25 window mean", loc="left")
+    lo = np.floor(min(V.d_none_lo.min(), V.d_ty_lo.min()) * 2) / 2 - 0.2; hi = 1.2
+    b.fill_between([lo, 0], lo, 0, color=P.CREAM, lw=0, zorder=0); b.fill_between([0, hi], 0, hi, color=P.PARCH, lw=0, zorder=0)
+    b.fill_between([lo, 0], 0, hi, color=P.ROSE, alpha=0.18, lw=0, zorder=0); b.fill_between([0, hi], lo, 0, color=P.ROSE, alpha=0.18, lw=0, zorder=0)
+    b.plot([lo, hi], [lo, hi], color=P.INK, lw=0.6, ls=(0, (3, 2))); b.axhline(0, color=P.INK, lw=0.6); b.axvline(0, color=P.INK, lw=0.6)
+    off = {"FEM": (6, -10), "og": (6, 4), "wv": (-14, 6), "hh": (6, 4)}
+    for r in V.itertuples():
+        k = KEY[r.receptor]; c = P.SITE[k]; solid = r.H_sign == "supported"
+        b.plot([r.d_none_lo, r.d_none_hi], [r.d_ty, r.d_ty], color=c, lw=1.4); b.plot([r.d_none, r.d_none], [r.d_ty_lo, r.d_ty_hi], color=c, lw=1.4)
+        b.plot(r.d_none, r.d_ty, "o", ms=6, color=c if solid else "white", mec=c, mew=1.4, zorder=3)
+        b.annotate(k, (r.d_none, r.d_ty), xytext=off[k], textcoords="offset points", fontsize=7)
+    b.set_xlim(lo, hi); b.set_ylim(lo, hi); b.set_aspect("equal", adjustable="box")
+    tk = list(range(int(np.ceil(lo)), 2)); b.set_xticks(tk); b.set_yticks(tk)
+    b.set_xlabel(r"$\delta_s$, $\xi = 0$ ($\mu$g m$^{-3}$)"); b.set_ylabel(r"$\delta_s$, $\xi = a_{\mathrm{ty}}$")
+    b.set_title(r"(b) sign of $\delta_s$ under two regional terms", loc="left")
+    b.text(lo + 0.1, lo + 0.1, "both negative", fontsize=6.8); b.text(0.1, lo + 0.1, "signs differ", fontsize=6.8)
+    h = [plt.Line2D([], [], color=P.SITE[k], marker="o", ms=5.5, lw=1.6, label=l) for k, l in (("FEM", "T640 (FEM)"), ("og", "og"), ("wv", "wv"), ("hh", "hh"))]
+    h += [plt.Line2D([], [], color=P.INK, marker="o", mfc="white", ms=5.5, ls="none", label="hollow: cross meets an axis"),
+          plt.Line2D([], [], color="none", label=r"cross = two marginal 95% intervals; joint $\geq$ 90%")]
+    lg.legend(handles=h, loc="center", ncol=3, handlelength=1.5, columnspacing=1.0, frameon=False)
+    return P.save(fig, out)
 if __name__ == "__main__":
-    V, band = verdicts(); V.round(3).to_csv("met/hh_femrecon_verdicts_v1.csv", index=False); print(V[["receptor", "H_cal", "H_sign"]].to_string(index=False)); print("FEM band:", [round(x, 3) for x in band])
-    draw(V, band)
-    try:
-        import hh_figures_v3 as F3  # house QA when available
-    except Exception: F3 = None
-    print("drawn fig_femrecon.pdf")
+    bad = draw(); print("fig_femrecon.pdf", "QA clean" if not bad else "QA FLAGGED: " + "; ".join(bad)); sys.exit(1 if bad else 0)
