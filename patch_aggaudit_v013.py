@@ -1,10 +1,9 @@
 #!/usr/bin/env python
-"""patch_aggaudit_v013.py (2026-10-16, CEAR v1.0.27): hh_aggregation_audit.py v0.1.2 -> v0.1.3. Adds --standardised to Part A: Delta and beta
-recomputed on month-standardised means inside every calendar-block replicate, so the standardised contrast gets the interval the Status line owes.
-Delta_std = sum_m w_m [mean(y|high,m) - mean(y|low,m)] over months present in both groups; beta_std = WLS slope of y on log10 X within the exposed
-hours with each month's total weight equal to w_m (the whole-slice month share). Writes met/hh_aggaudit_neutral_std_blocks_v1.csv.
-Idempotent. Selftest (python hh_aggregation_audit.py --selftest after patching) checks a planted month confound is removed."""
-import sys
+"""patch_aggaudit_v013.py v2 (2026-10-16, CEAR v1.0.27): hh_aggregation_audit.py -> v0.1.3 (--standardised). v2 fixes the v1 failure on
+Tim's machine: v1 tested a marker string that an earlier partial write had left behind, so it printed `already' while std_stats/part_a_std
+were absent and the main block already called them. v2 tests for the functions themselves, normalises CRLF, inserts the block before the
+`if __name__` line (the `# audit-v012` marker sits after the main block, so appending there defines the functions too late), and re-checks the three main-block lines. Idempotent."""
+import sys, re
 F = "hh_aggregation_audit.py"
 NEW = '''
 # ---- v0.1.3: standardised contrast with calendar-block intervals ----
@@ -57,12 +56,15 @@ def selftest_std():
     ci = std_block_ci(d, "lx", "y", q10, w, 3, 60, rng); assert raw > 0.15 and abs(std) < 0.08 and np.isfinite(ci).all(), (raw, std, ci)
     print("selftest-std ok: planted month confound raw Delta %.2f -> standardised %.2f; blocks finite" % (raw, std))
 '''
-s = open(F, encoding="utf-8").read()
-if "v0.1.3: standardised contrast" not in s:
-    s = s.replace("\n# audit-v012\n", "\n# audit-v012\n" + NEW)
+raw = open(F, "rb").read(); crlf = b"\r\n" in raw; s = raw.replace(b"\r\n", b"\n").decode("utf-8"); s0 = s
+if "def part_a_std(" not in s:
+    i = s.find('\nif __name__ == "__main__":'); s = s[:i] + "\n" + NEW + s[i:] if i >= 0 else s + NEW
+    print("inserted std_stats / std_block_ci / part_a_std / selftest_std")
+if "--standardised" not in s:
     s = s.replace('ap.add_argument("--selftest", action="store_true"); a = ap.parse_args()', 'ap.add_argument("--selftest", action="store_true"); ap.add_argument("--standardised", action="store_true"); a = ap.parse_args()')
-    s = s.replace("    if a.selftest: selftest()\n", "    if a.selftest: selftest(); selftest_std()\n")
-    s = s.replace('        if "A" in a.part: part_a(a.B)\n', '        if "A" in a.part: part_a_std(a.B) if a.standardised else part_a(a.B)\n')
-    s = s.replace("hh_aggregation_audit.py v0.1 (", "hh_aggregation_audit.py v0.1.3 (")
-    open(F, "w", encoding="utf-8").write(s); print("hh_aggregation_audit.py -> v0.1.3 (--standardised)")
-else: print("already v0.1.3")
+if "selftest(); selftest_std()" not in s: s = s.replace("    if a.selftest: selftest()\n", "    if a.selftest: selftest(); selftest_std()\n")
+if "part_a_std(a.B) if a.standardised" not in s: s = s.replace('        if "A" in a.part: part_a(a.B)\n', '        if "A" in a.part: part_a_std(a.B) if a.standardised else part_a(a.B)\n')
+s = s.replace("hh_aggregation_audit.py v0.1 (", "hh_aggregation_audit.py v0.1.3 (")
+ok = all(k in s for k in ("def part_a_std(", "def selftest_std(", "--standardised", "selftest(); selftest_std()", "part_a_std(a.B) if a.standardised"))
+if s != s0: open(F, "wb").write((s.replace("\n", "\r\n") if crlf else s).encode("utf-8"))
+print("hh_aggregation_audit.py v0.1.3:", "complete" if ok else "INCOMPLETE -- paste the file head and main block", "| changed" if s != s0 else "| unchanged")
