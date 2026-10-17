@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-r"""hh_linesource_weight.py v0.2 (2026-10-16, CEAR v1.0.27). Finite-line-source dilution weight for the counted-road exposure.
+r"""hh_linesource_weight.py v0.2.1 (--sigthfile; 2026-10-16, CEAR v1.0.27). Finite-line-source dilution weight for the counted-road exposure.
 v0.1/v0.1.1: Venkatram & Horst (2006) exact integral, HV and LE approximations, Briggs urban sigmas by class (READING_NOTES DE).
 v0.2 (READING_NOTES DG, Schulte & Venkatram 2018 ch. 4): three upgrades, each switchable so the v0.1.1 weight can be reproduced beside it.
   (1) initial vertical spread from vehicle wakes, sigma_z,hwy^2 = h0^2 + sigma_z^2 (their Eq. 4.8), h0 = 4 m (heavy-vehicle height);
@@ -91,9 +91,12 @@ def main(a):
     tcol = next((c for c in ("hour_utc", "hour", "time", "ts", "datetime") if c in h.columns), None)
     wd = pd.to_numeric(h[a.wdcol], errors="coerce"); U = pd.to_numeric(h[a.wscol], errors="coerce"); pg = pd.to_numeric(h[a.classcol], errors="coerce") if a.classcol in h else pd.Series(4, index=h.index)
     sth = pd.to_numeric(h[a.sigthcol], errors="coerce") if a.sigthcol and a.sigthcol in h else pd.Series(np.nan, index=h.index)
+    if sth.isna().all() and a.sigthfile and os.path.exists(a.sigthfile) and tcol:
+        k = pd.read_csv(a.sigthfile); k["hour"] = pd.to_datetime(k["hour"], utc=True); k = k[pd.to_numeric(k.get("n_valid", 60), errors="coerce").fillna(0) >= 30]
+        sth = pd.Series(pd.to_datetime(h[tcol], utc=True).map(k.set_index("hour")["sigma_theta"]).values, index=h.index); print("sigma_theta joined from", a.sigthfile, ": %d of %d hours" % (int(sth.notna().sum()), len(sth)), flush=True)
     ok = wd.notna() & U.notna() & (U >= 0.5)
     cell = pd.DataFrame(dict(wd=np.round(wd[ok]).astype(int) % 360, u=np.round(U[ok] * 2) / 2, cls=pg[ok].fillna(4).astype(int).map(CLASS).fillna("D"), sv=np.round((U[ok] * np.radians(sth[ok])).fillna(-1) * 4) / 4))
-    uniq = cell.drop_duplicates().reset_index(drop=True); print("hours", int(ok.sum()), "unique wind cells", len(uniq), "sigma_theta column:", a.sigthcol if a.sigthcol in h else "none (sigma_v floor 0.5)", "mode:", "v0.1.1" if a.v011 else "v0.2", flush=True); out = []
+    uniq = cell.drop_duplicates().reset_index(drop=True); print("hours", int(ok.sum()), "unique wind cells", len(uniq), "sigma_theta:", (a.sigthcol if a.sigthcol in h else ("joined from " + a.sigthfile if sth.notna().any() else "none (sigma_v floor 0.5)")), "mode:", "v0.1.1" if a.v011 else "v0.2", flush=True); out = []
     for st in roads:
         segs = split([tuple(c) for c in st["coords"]], a.maxlen); sid = str(st.get("station"))
         for s, rc in rec.items():
@@ -120,5 +123,5 @@ def selftest():
     print("selftest ok: Calder %.3f; HV worst %.4f (<=60 deg); RLINE limit at 88 deg err %.2f vs plain HV %.2f; meander fr at U=3: %.3f, at U=0.6: %.3f; upwind-receptor total %.2e; v0.1.1 reproduced" % (c45 / c0, worst, abs(h88 / e88 - 1), abs(h88o / e88 - 1), t2["fr"], t3["fr"], t2["total"]))
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--selftest", action="store_true"); ap.add_argument("--hourly"); ap.add_argument("--roads", default="met/route_lines_by_station_v2.jsonl")
-    ap.add_argument("--receptors", default="met/receptor_polygon_geometry_v1.csv"); ap.add_argument("--wdcol", default="drct"); ap.add_argument("--wscol", default="ws_ms"); ap.add_argument("--classcol", default="pg_class"); ap.add_argument("--sigthcol", default="sigma_theta"); ap.add_argument("--maxlen", type=float, default=250.0); ap.add_argument("--v011", action="store_true")
+    ap.add_argument("--receptors", default="met/receptor_polygon_geometry_v1.csv"); ap.add_argument("--wdcol", default="drct"); ap.add_argument("--wscol", default="ws_ms"); ap.add_argument("--classcol", default="pg_class"); ap.add_argument("--sigthcol", default="sigma_theta"); ap.add_argument("--sigthfile", default="met/ksav_1min_hourly_v1.csv"); ap.add_argument("--maxlen", type=float, default=250.0); ap.add_argument("--v011", action="store_true")
     a = ap.parse_args(); selftest() if a.selftest or not a.hourly else main(a)
