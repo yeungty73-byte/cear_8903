@@ -2385,3 +2385,13 @@ DLM's smoothed path is next revised; Talts et al. 2018 for the tab:pool calibrat
 4. Pre-registered rule for the weighted D2 rerun is in METHOD_NOTES DM and in the new TeX panel.
 
 **Grep terms that paid off:** Calder, Esplin, Luhar, "effective distance", erf, "downwind of the receptor", Briggs, "normalized". **Not found in this paper (owed elsewhere):** elevated sources, deposition, chemistry — none, as expected from the terms table.
+
+## READING_NOTES add DF (2026-10-16, CEAR v1.0.27) — reading graph on Schulte & Venkatram (2018), *Urban Transportation and Air Pollution* (graph_disp86a_stdout.txt)
+
+**Run.** 182 pages, 81 candidates → 73 nodes, 1025 PMI edges, global PageRank (none of the seed phrases occurs verbatim, so the graph ranked the whole book). Top stems and bigrams: *depressed* (0.0236; pp. 12, 17, 80, 82, 97, 98), turbulence, spread, *mean wind*, velocity, horizontal, *stable*, *plume spread*, length, *traffic emissions* (pp. 92, 102, 110–113), roadway, urban quality, wind speed, unstable, formulation, *atmospheric boundary* (pp. 25, 36, 44–47), dispersion. Strongest edges: terrain–flat terrain, point source–elevated point, micrometeorology–dispersion, urban quality–impact highways, unstable–unstable conditions, Coriolis–pressure gradient, highway–impact highways.
+
+**What the ranking tells us before reading a page.** The book's own emphasis is (i) *depressed* roadways — the cut sections where a highway runs below grade, which is the I-516 configuration near Woodville and the case where the Briggs flat-terrain σ curves in our Oath 2 are least defensible; (ii) stable/unstable classification through the atmospheric boundary layer and Monin–Obukhov scaling rather than Pasquill classes; (iii) traffic emissions as the source term (pp. 92–113), the quantity our H count stands in for.
+
+**Pre-registered page plan for DG (next turn).** Excerpt pp. 10–19 (formulation, mean wind, plume spread), pp. 80–98 (depressed roadway, solid barrier, impact of highways), pp. 44–47 (boundary layer). Questions to answer from the text, written now: (a) how large is the near-field initial σ_z for a depressed section and does it change the 1–6 km weight materially? (b) does the book give a σ_z(x) under Monin–Obukhov scaling we can substitute for Briggs when KSAV gives u* and L? (c) what emission factor per heavy vehicle does it use, so H·w can become a concentration rather than a relative dose?
+
+**Fits with.** DE (line-source weight: Oath 2 is the Briggs assumption this book can tighten), DM §4 (assumption table row "Briggs urban curves": the book is the sensitivity source), CV (foundation panel).
