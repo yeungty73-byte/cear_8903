@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-r"""hh_l1_joint.py v0.1 (2026-10-17, CEAR v1.0.28) -- L1 joint Bayesian model: freight volume through the dilution weight,
+r"""hh_l1_joint.py v0.1.1 (2026-10-17, CEAR v1.0.29; geometry default, receptor codes, local day) -- L1 joint Bayesian model: freight volume through the dilution weight,
 residual with a non-separable (Gneiting) space-time covariance, regression coefficients integrated out.
 Model (receptor s in {og, wv, hh}, day d; y = excess over Tybee, which removes the regional term):
   y_{s,d} = a_s + gamma_m(d) + kappa log U_d + beta_H Ht_{s,d} + beta_L Lt_{s,d} + eta_{s,d} + eps_{s,d}
@@ -23,6 +23,7 @@ from scipy import linalg, stats
 try: sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 except Exception: pass
 REC = ("woodville", "hudson", "ogeecheeton")
+CODE = {"woodville": "wv", "hudson": "hh", "ogeecheeton": "og"}
 NAMES = ("sigma", "tau", "c", "A", "alpha", "b")
 def gneiting(H, U, th):
     sig, tau, c, A, al, b = th; psi = A * np.abs(U) ** (2 * al) + 1.0
@@ -119,6 +120,7 @@ def load_classes(folder, stations):
     return pd.concat(rows)
 def coords(geom):
     xy = {}
+    if not (geom and os.path.exists(geom)): geom = next((g for g in ("met/receptor_polygon_geometry_v1.csv", "met/polygon_geometry_v1.csv") if os.path.exists(g)), geom)
     if geom and os.path.exists(geom):
         G = pd.read_csv(geom); lat0 = G.centroid_lat.mean()
         for s in REC:
@@ -141,17 +143,17 @@ def selftest():
           f"b median {S['b_sep_med']:.2f}; short chains, so the R-hat and ESS gate is reported, not asserted ({S['verdict']})")
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--daily"); ap.add_argument("--drakewell"); ap.add_argument("--stations", default="510107,510129,510649")
-    ap.add_argument("--weights"); ap.add_argument("--geom", default="met/polygon_geometry_v1.csv"); ap.add_argument("--iters", type=int, default=3000)
+    ap.add_argument("--weights"); ap.add_argument("--geom", default="met/receptor_polygon_geometry_v1.csv"); ap.add_argument("--iters", type=int, default=3000)
     ap.add_argument("--chains", type=int, default=4); ap.add_argument("--tag", default="no2"); ap.add_argument("--selftest", action="store_true"); a = ap.parse_args()
     if a.selftest or not a.daily: selftest(); sys.exit()
     D = pd.read_csv(a.daily, index_col=0, parse_dates=True); xy = coords(a.geom); C = load_classes(a.drakewell, set(a.stations.split(",")))
     Hcols, Lcols = {}, {}
     if a.weights and os.path.exists(a.weights):
-        W = pd.read_csv(a.weights); tc = next(c for c in W.columns if re.search(r"time|hour|date", c, re.I)); W["d"] = pd.to_datetime(W[tc]).dt.normalize()
+        W = pd.read_csv(a.weights); tc = next(c for c in W.columns if re.search(r"time|hour|date", c, re.I)); W["d"] = pd.to_datetime(W[tc], utc=True).dt.tz_convert("America/New_York").dt.tz_localize(None).dt.normalize()
         wc = "w_total" if "w_total" in W else next(c for c in W.columns if c.startswith("w")); W["station"] = W.station.astype(str)
         Wd = W.groupby(["receptor", "station", "d"])[wc].mean().reset_index()
         for s in REC:
-            ws = Wd[Wd.receptor.astype(str).str.lower().str.startswith(s[:2])]
+            ws = Wd[Wd.receptor.astype(str).str.lower().isin([s, CODE[s]])]
             M = ws.merge(C.reset_index(), left_on=["station", "d"], right_on=["st", "d"])
             M["Hw"] = M[wc] * M.H; M["Lw"] = M[wc] * M.L; g = M.groupby("d")[["Hw", "Lw"]].sum()
             D[f"Ht_{s}"] = g.Hw; D[f"Lt_{s}"] = g.Lw; Hcols[s], Lcols[s] = f"Ht_{s}", f"Lt_{s}"
