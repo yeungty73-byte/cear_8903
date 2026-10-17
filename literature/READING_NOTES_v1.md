@@ -2421,3 +2421,37 @@ DLM's smoothed path is next revised; Talts et al. 2018 for the tab:pool calibrat
 **Reading under the DG pre-registration.** The depressed-road effect is not only an initial spread (which dies out within ~50 H) but a growth-rate factor α on σ_z, which persists with x. For a receptor at 600 m (wv–I-516) a line-source weight scales roughly as 1/σ_z, so w falls by ~1/α along the depressed stretch; Table 4.1 is needed for α. Sensitivity set now: α ∈ [1, 2] → wv–I-516 weight between 1× and 0.5× the flat-terrain value. Since the verdicts are decided by signs and the T₁′ interval at wv–I-516 already touches zero, a factor ≤ 2 on the weight cannot turn NONE into DOSE; it can only move TIMING-ONLY to NONE. The elevation factor (4.7) is not triggered: no release height exceeds 2σ_z at 600 m.
 
 **Owed.** Table 4.1 (α, h₀ by configuration) from the PDF's image layer; which I-516 segments are depressed (route geometry + OpenTopography tiles already pulled); emission factor per heavy vehicle (ch. 1) to turn H·w into µg m⁻³.
+
+## READING_NOTES add DJ (2026-10-17, CEAR v1.0.27) — Venkatram, A., Snyder, M. G., Heist, D. K., Perry, S. G., Petersen, W. B., & Isakov, V. (2013). Re-formulation of plume spread for near-surface dispersion. *Atmospheric Environment, 77*, 846–855. Read from text_lit/excerpts/venkatram2013_ascii.md (pp. 1–8 of 10; §3.3 onward truncated by the connector).
+
+**Problem (§1–2).** RLINE's development (Snyder et al. 2013) and the Idaho Falls SF₆ line-source tracer (Finn et al. 2010; 54 m line at 1 m, samplers 18–180 m, five 3-h tests: neutral, convective, slightly stable, stable) showed that the Prairie Grass-based spreads in AERMOD (Eq. 2 σ_z with the (1+0.7x/L)^{-1/3} stable and (1+0.0006(x/L)²)^{1/2} unstable branches; Eq. 3 σ_y = σ_v x/U (1+78X)^{-0.3}) underestimate stable and neutral concentrations and overestimate unstable ones; discrepancies trend with concentration (Fig. 3). Prairie Grass itself: SO₂ point release at 0.46 m, arcs at 50–800 m, 70 runs, u* and L from van Ulden (1978).
+
+**Meander (§2, Eqs. 4–6), the source of our v0.2 blend.** H(x,y) = f_r/(2πr) + (1−f_r)/(√(2π)σ_y) e^{−y²/2σ_y²}; U_e = (2σ_v² + U(z̄)²)^{1/2}, minimum 2σ_v; f_r = 2σ_v²/U_e². They note the correction only works with measured σ_v — our KSAV one-minute σ_θ (9,737 of 20,472 hours covered in v0.2.1) is exactly that measurement.
+
+**Reformulation (§3).** Start from the eddy-diffusivity mass-conservation equation (9) with power-law U(z) and K(z) (10–11); solution (12) with mean plume height z̄ and σ_z = f_z z̄ (16); the working equation is van Ulden's dz̄/dx = sB^s K(z̄)/(U(z̄) z̄) (18). With K = a u* z^n |L|^{1−n} (n = 1 neutral, 0 very stable, 3/2 very unstable), z̄ ∝ (u*/U(z̄)) x |L|^{1−n}, implicit because U is evaluated at z̄ (20–22, iterated). Results: σ_z = a u* x / U_e (neutral, 23); σ_z = a (u* x / U_e) [1 + b_s (u* x /(U_e |L|))^{2/3}]^{-1} (stable, 24); σ_z = a (u* x / U_e)[1 + b_u u* x/(U_e |L|)] (unstable, 26); fitted a = 0.57, b_s = 1.5, b_u = 0.5 on Prairie Grass + Idaho Falls (§3.3). Horizontal spread from Eckman (1994), dσ_y/dx = σ_v/Ū (27), giving σ_y = c σ_v σ_z/u* [1 + d σ_z/|L|]^{1−n} (29); c, d in the truncated part. Headline: spreads and the wind speed used are **coupled** and cannot be set independently; for ground-level source and receptor near the line, ground concentration ∝ 1/(σ_z U) is insensitive to the height at which U is taken.
+
+**Checked natively against our Oath 2 (met/sigma_z_briggs_vs_vs2013_v1.csv).** Neutral, u*/U = 0.12 (urban roughness): VS2013 σ_z = 41 m at 600 m and 274 m at 4 km; Briggs urban D gives 77 m and 378 m — ratios 1.88 at 600 m, 1.46 at 3 km. That fails the 20 % criterion pre-registered in DI (i), so the weight gains a `--sigma vs2013` switch and Briggs and VS2013 run side by side (directive 9). The difference is not an error in either: Briggs urban curves fold in urban heat-island mixing; VS2013 is fitted to rural flat-terrain tracers. Which is closer to Savannah's west side (z₀ from NLCD in met/aersurface_z0_nlcd_v2.csv, heat-island weak) is an empirical question the two-way run answers through the dose test, not by assertion.
+
+**Inputs the switch needs.** Hourly u* and L (hh_aermet_lite.py computes both from KSAV; store them hourly), σ_v (v0.2.1 join), U at z̄ by iteration (Eqs. 21–22) — the item left open in DG(e), now closable because the paper gives the iteration.
+
+**Owed.** §3.3 fit statistics and the σ_y constants c, d (pp. 8–10); Table 1 of Schulte ch. 4 (α, h₀) remains owed.
+
+## READING_NOTES add DK -- 2026-10-17 (CEAR v1.0.28)
+
+**Object.** Foundation item (outstanding): traffic pattern -> residential pollution. Which tracer can carry a road signal to receptors at x_r = 0.6 km (wv), 1.04 km (hh), 3.4 km (og)?
+
+**Source checked this turn (web).** UAV profiles beside elevated highways (Sustainability 12:1204, 2020): particle number spreads to ~100 m then declines; black carbon decays rapidly beyond ~50 m; PM mass varies far less with distance than PN or BC.
+
+**Formal consequence.**
+- (K1) Let l_k := e-folding distance of the road increment of tracer k. Delta c_k(x) = Delta c_k(0) exp(-x / l_k).
+- (K2) l_BC, l_PN = O(10^2 m)  AND  x_r >= 600 m  =>  x_r / l_k >= 6  =>  Delta c_k(x_r) <= e^-6 Delta c_k(0) ~ 0.25 % (to be replaced by Karner 2010 values, Q-DK1).
+- (K3) PM2.5 mass: road increment small relative to the regional term (Tab. covfit: l_s ~ 100 km)  =>  signal-to-noise at x_r is the binding quantity, not the sign of a slope.
+- (K4) Hence the foundation Status "refuted" is admissible only if the test had power; otherwise the admissible form is "not detectable with PM2.5 at these distances". Rule: METHOD_NOTES DU s.5 (minimum detectable increment), set before any run.
+
+**Pre-registered questions (grep seeds from hh_corpus_keyphrase.py, not chosen a priori).**
+- Q-DK1 Karner, Eisinger & Niemeier 2010 (literature/2010 Near-roadway air quality...): distance to background by pollutant class; PM2.5 mass gradient present or absent.
+- Q-DK2 HEI SR23 2022 (literature/...Special Report 23).txt): which TRAP surrogate (proximity, NO2, EC/BC, UFP) the panel rates with highest confidence for exposure contrast.
+- Q-DK3 Zhu et al. 2002 (literature/2002 Study of ultrafine particles near a major highway with heavy-duty diesel traffic): UFP decay distance downwind of a diesel-heavy freeway; the I-516 analogue.
+- Q-DK4 Hu et al. 2009 / 2013: pre-sunrise wide-area footprint (km-scale) -- the only regime in which l_k reaches x_r for hh and og.
+
+**Compliance.** hh_reading_graph.py was not executed natively this turn: the text_lit .txt layers sit on TL's machine and several return as binary through the connector. The run block executes it with seeds from the key-phrase tool.
