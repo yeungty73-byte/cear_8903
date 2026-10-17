@@ -1,16 +1,18 @@
 #!/usr/bin/env python
-r"""hh_aggregation_audit.py v0.1.3 (2026-10-16, CEAR v1.0.25) -- the two cells of tab:aggaudit marked `unchecked' and one marked `no'.
+r"""hh_aggregation_audit.py v0.1.3 (2026-10-16, CEAR v1.0.27) -- the two cells of tab:aggaudit marked `unchecked' and one marked `no'.
 A  neutral slice (Fig. fig:neutralslice): (A1) month composition of each X-decile, chi-square of decile x month; (A2) decile means after
    month standardisation (each month weighted by its share of the whole slice); (A3) Delta and beta recomputed with 1-, 3- and 5-day
    circular blocks. Reading fixed before the run (METHOD_NOTES DH): if the standardised decile curve stays within 0.15 ug/m3 of the raw one
    at every decile and the og indicator / wv slope verdicts survive k = 3, Rules 1 and 3 hold; otherwise the figure is redrawn standardised.
+   --standardised (v0.1.3): Delta_std and beta_std recomputed on month-standardised means inside every calendar-block replicate (METHOD_NOTES DJ).
 B  west-side annual means (Fig. fig:westside): per site-year, valid days in each calendar quarter; flags years that pass `>= 50 days' but
    miss the EPA completeness test (>= 75% of scheduled days in every quarter; for 1-in-3 sampling, >= 23 of 30); the annual mean recomputed
    as the mean of quarterly means. Reading: years whose quarter-balanced mean moves by more than 0.5 ug/m3 are marked in the figure.
 Inputs: A uses hh_bridge_neutral_log.build (as hh_fig_neutral_slice --live); B auto-detects a daily AQS PM2.5 file with site, date and value
 columns (default aqs_chatham_pm25_2008_2025.csv plus met/aqs_westside_daily*.csv if present).
-Outputs: met/hh_aggaudit_neutral_v1.csv, met/hh_aggaudit_neutral_blocks_v1.csv, met/hh_aggaudit_westside_v1.csv.
-Usage: python hh_aggregation_audit.py [--part A|B|AB] [--B 400] [--daily FILE]     python hh_aggregation_audit.py --selftest"""
+Outputs: met/hh_aggaudit_neutral_v1.csv, met/hh_aggaudit_neutral_blocks_v1.csv, met/hh_aggaudit_neutral_std_blocks_v1.csv, met/hh_aggaudit_westside_v1.csv.
+Usage: python hh_aggregation_audit.py [--part A|B|AB] [--B 400] [--daily FILE] [--standardised]     python hh_aggregation_audit.py --selftest
+v0.1.3 file layout: every def precedes the __main__ block (the v1 patch had appended the new defs after the `# audit-v012` marker, i.e. after main)."""
 import sys, os, glob, argparse, numpy as np, pandas as pd
 TZ = "America/New_York"
 def month_standardise(d, xcol, ycol):
@@ -109,15 +111,6 @@ def selftest():
     dd = pd.DataFrame(dict(date=pd.date_range("2018-01-01", periods=365 * 2, freq="D").repeat(1), site="a", y=1.0)); dd.loc[dd.date.dt.quarter == 3, "y"] = np.nan; dd.loc[(dd.date.dt.year == 2018) & (dd.date.dt.month == 1), "y"] = 5.0
     Q = quarter_balance(dd); assert Q.flag.all() and Q.quarter_mean.isna().all(), Q
     print("selftest ok: composition confound detected (chi2 %.0f); quarter-incomplete years flagged" % chi2)
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("--part", default="AB"); ap.add_argument("--B", type=int, default=400); ap.add_argument("--daily"); ap.add_argument("--selftest", action="store_true"); ap.add_argument("--standardised", action="store_true"); a = ap.parse_args()
-    if a.selftest: selftest(); selftest_std()
-    else:
-        os.makedirs("met", exist_ok=True)
-        if "A" in a.part: part_a_std(a.B) if a.standardised else part_a(a.B)
-        if "B" in a.part: part_b(a.daily)
-
-# audit-v012
 
 # ---- v0.1.3: standardised contrast with calendar-block intervals ----
 def std_stats(d, xcol, ycol, q10, w):
@@ -168,3 +161,13 @@ def selftest_std():
     q10 = d.lx.quantile(0.1); w = d.month.value_counts(normalize=True).to_dict(); raw = sector_stats(d, "lx", "y", q10)[0]; std = std_stats(d, "lx", "y", q10, w)[0]
     ci = std_block_ci(d, "lx", "y", q10, w, 3, 60, rng); assert raw > 0.15 and abs(std) < 0.08 and np.isfinite(ci).all(), (raw, std, ci)
     print("selftest-std ok: planted month confound raw Delta %.2f -> standardised %.2f; blocks finite" % (raw, std))
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(); ap.add_argument("--part", default="AB"); ap.add_argument("--B", type=int, default=400); ap.add_argument("--daily"); ap.add_argument("--selftest", action="store_true"); ap.add_argument("--standardised", action="store_true"); a = ap.parse_args()
+    if a.selftest: selftest(); selftest_std()
+    else:
+        os.makedirs("met", exist_ok=True)
+        if "A" in a.part: part_a_std(a.B) if a.standardised else part_a(a.B)
+        if "B" in a.part: part_b(a.daily)
+
+# audit-v012
