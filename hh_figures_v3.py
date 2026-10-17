@@ -1,4 +1,4 @@
-"""hh_figures_v3.py v0.4 -- 2026-10-12 CEAR v1.0.19 (patch_v1019a on v0.3.2). Figures 6-9 of hh_preliminary_analysis.tex under the one repository style.
+"""hh_figures_v3.py v0.5 (fig_westside quarter-audit marks) -- 2026-10-12 CEAR v1.0.19 (patch_v1019a on v0.3.2). Figures 6-9 of hh_preliminary_analysis.tex under the one repository style.
   fig_gaq_resolution  (Fig 6)  met/gaq_cluster_resolution_v1.csv
   fig_mdm_510649_bf   (Fig 7)  Queen-Smith DLM of hh_network_mdm.py on the Drakewell daily files (any folder given by --tada, default
                                tada_raw/drakewell; station id matched anywhere in the file name, e.g. 000000510649-051-0649.csv)
@@ -183,22 +183,36 @@ def fig_femrecon(met="met", out="."):
               [r"$\xi=0$", r"$\xi=a_{\mathrm{ty}}$", "95%: day bootstrap (a), CR1 (b)"], 3)
     return save(fig, "fig_femrecon", out)
 
-# ---------------- Fig 12
+# ---------------- Fig 12 (v0.5: quarter-audit marks from met/hh_westside_year_flags_v1.csv)
 def fig_westside(met="met", out="."):
-    """Annual means at the west-side regulatory sites. v0.3.2: wider left margin for the y-label, legend on its own row clear of `year',
-    closure labels placed at mid-height in a white box so they never touch a series."""
+    """Annual means at the west-side regulatory sites. v0.5: years the quarter audit marks are drawn differently -- a hard flag (two quarters
+    or fewer, a method splice, a year in progress, or a quarter-balanced mean more than 0.5 from the plain mean) is a hollow marker; a soft flag
+    (one quarter under 75% of an assumed 1-in-3 or daily schedule) is a half-tone marker; unflagged years are solid. Flags come from
+    met/hh_westside_year_flags_v1.csv (hh_aggregation_audit.py --part B on the 1999-2026 daily pull); if the file is absent every year is solid
+    and the legend says so. v0.3.2 layout kept: wide left margin, legend on its own rows, closure labels in white boxes."""
     w = pd.read_csv(f"{met}/aqs_westside_annual_1999_2026_v1.csv"); cols = [c for c in w.columns if c != "y"]
+    fp = f"{met}/hh_westside_year_flags_v1.csv"; F = pd.read_csv(fp) if os.path.exists(fp) else None
     style = {"0017": ("o", RUST, "0017 Market St (FRM)"), "0091": ("s", SAGE, "0091 Mercer (FRM)"), "T640": ("^", IND, "1002 L&A T640 (24 h)"), "1002_LA_FRM": ("D", ORCH, "1002 L&A FRM")}
-    fig, ax = plt.subplots(figsize=(7.0, 2.9), gridspec_kw=dict(left=0.11, right=0.985, top=0.88, bottom=0.36)); hs = []
+    fig, ax = plt.subplots(figsize=(7.0, 3.2), gridspec_kw=dict(left=0.11, right=0.985, top=0.89, bottom=0.41)); hs = []
     for c in cols:
         key = next((k for k in style if k in c), None)
         if key is None: continue
-        mk, col, lab = style[key]; ax.plot(w.y, w[c], marker=mk, color=col, ms=3.5, lw=1.2); hs.append(Line2D([], [], marker=mk, color=col, lw=1.2, label=lab))
+        mk, col, lab = style[key]; d = w[["y", c]].dropna(); ax.plot(d.y, d[c], color=col, lw=1.2, zorder=2)
+        tier = pd.Series("none", index=d.y.values)
+        if F is not None:
+            f = F[F.series == c].set_index("year").tier; tier.loc[tier.index.isin(f.index)] = f.reindex(tier.index[tier.index.isin(f.index)]).values
+        for t, kw in (("none", dict(mfc=col, mec=col, alpha=1.0)), ("soft", dict(mfc=col, mec=col, alpha=0.45)), ("hard", dict(mfc="white", mec=col, mew=1.3, alpha=1.0))):
+            m = tier == t
+            if m.any(): ax.plot(d.y[m.values], d[c][m.values], marker=mk, ls="none", ms=4.2 if t == "hard" else 3.6, zorder=3, **kw)
+        hs.append(Line2D([], [], marker=mk, color=col, lw=1.2, label=lab))
     ymax = float(np.nanmax(w[cols].values)); ax.set_ylim(4, ymax * 1.08)
     for x, lab in [(2012.5, "0017 closed"), (2019.5, "0091 closed"), (2026.54, r"$\tau$")]:
         ax.axvline(x, color=INK, lw=0.7, ls="--"); ax.text(x + 0.15, ymax * 1.04, lab, fontsize=FS, color=INK, va="top", bbox=dict(fc="white", ec="none", pad=1.0))
     ax.set_xlim(1998.5, 2027.3); ax.set_xlabel("year"); ax.set_ylabel(r"annual mean PM$_{2.5}$, $\mu$g m$^{-3}$"); ax.set_title("west-side regulatory record: three sites to one")
-    figlegend(fig, hs, [h.get_label() for h in hs], 4, y=0.02)
+    hs2 = [Line2D([], [], marker="o", color=INK, ls="none", ms=3.6, label="four quarters, schedule met"), Line2D([], [], marker="o", color=INK, ls="none", ms=3.6, alpha=0.45, label="a quarter under 75% of schedule"),
+           Line2D([], [], marker="o", mfc="white", mec=INK, mew=1.3, ls="none", ms=4.2, label="hard flag: few quarters, splice, in progress, shift > 0.5" if F is not None else "no flag file found")]
+    fig.legend(hs, [h.get_label() for h in hs], loc="lower center", bbox_to_anchor=(0.5, 0.10), ncol=4, handlelength=2.0, columnspacing=1.4)
+    fig.legend(hs2, [h.get_label() for h in hs2], loc="lower center", bbox_to_anchor=(0.5, 0.01), ncol=3, handlelength=1.6, columnspacing=0.9, fontsize=7.0)
     return save(fig, "fig_westside_frm", out)
 
 # ---------------- Fig 16: two-site SO2 change point (v0.4)
