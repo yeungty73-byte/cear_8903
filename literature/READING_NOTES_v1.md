@@ -2491,3 +2491,27 @@ DLM's smoothed path is next revised; Talts et al. 2018 for the tab:pool calibrat
 - (W1) A weekday-weekend contrast in the receptor-minus-Tybee excess identifies a freight-tracking component iff the heavy-class weekend drop is real at the counted stations  =>  r_H is measured from Drakewell, never assumed (trucks are the least elastic class).
 - (W2) PM2.5 weekly effects are small and sign-unstable  =>  NO2 runs beside PM2.5; a PM2.5 NOT-DETECTED is interpreted against the NO2 row.
 - (W3) Meteorology confounds the weekly cycle only through calendar alignment  =>  adjustment by month fixed effects + log wind speed, raw shown beside.
+
+## READING_NOTES add DM -- 2026-10-17 (CEAR v1.0.28)
+
+**1. Karner, Eisinger & Niemeier 2010 through hh_reading_graph (lit86a, seeded from the paper's own vocabulary).**
+- Lift ranking: near-road 3.27, uf2 particle 2.60, background 2.56, distance 2.54; next tier distance-road, uf1, near-road concentrations, edge-of-road concentration, normalized, decay (lift ~1.0).
+- Only 1 phrase grep-eligible: the paper has 11 pages, so any phrase on >= 3 pages exceeds maxdf 0.25.  =>  R7 (METHOD_NOTES DW s.5) for short documents.
+- Pre-registered quote pull (next run, R7 settings): sentences joining {background, distance, decay} with {PM2.5, NOx, black carbon, UF2} -> the distance-to-background per pollutant class (Q-DK1).
+
+**2. How the two-parameter rules are drawn in the literature (web).**
+- Comparison regions for two-parameter problems: a post hoc hypothesis is judged by whether the confidence region lies inside the region the hypothesis defines.  =>  fig:femrecon (b) and fig:dosecone redrawn as planes whose decision rules are shaded regions.
+- Eyeballing fallacy: overlap of two marginal intervals does not test their difference.  =>  v0.1 H_cal (receptor interval meets FEM interval) withdrawn; panel (a) descriptive.
+- Forest plots with prediction intervals: the reference band belongs behind the estimates, drawn as a field, not a line.  =>  FEM interval as a cream band in fig:femrecon (a).
+
+## READING_NOTES add DM -- 2026-10-17 (CEAR v1.0.28)
+
+**1. Karner, Eisinger & Niemeier 2010 through hh_reading_graph (lit86a, seeded from the paper's own phrases).**
+- 11 pages, 56 nodes, 665 PMI edges; seeded lift: near-road 3.27, uf2 particle 2.60, background 2.56, distance 2.54; local neighbours distance road, edge road, background concentration(s), normalized, decay.
+- Only 1 phrase grep-eligible: df_pages <= 0.25 on an 11-page paper admits only phrases on <= 2 pages, so every core phrase fails.  =>  R7 (METHOD_NOTES DW s.4): papers below 30 pages run with --window 80 and --maxdf 0.75.
+- Consequence for Q-DK1: the paper's centre of gravity is edge-normalised concentration against distance with background as the floor  =>  the figure grammar of our weekly-cycle result is distance on x, increment on y, background removed (fig:weekend follows it).
+
+**2. Visual grammar of a decision (web).**
+- Comparison regions (Biometrical Journal 2019): for two-parameter problems the evidence for a hypothesis is shown as whether the confidence region lies inside the region the hypothesis defines.  =>  fig:femrecon (b) draws S4 as quadrant membership of an interval cross; fig:dose_cone draws the D2 rule as zones of the (T1, T2) plane.
+- Eyeballing fallacy (pheatplot note, 2025): overlap of marginal intervals is not a test of a difference.  =>  the v0.1 H_cal bar (receptor interval meets FEM interval) is withdrawn; panel (a) is descriptive.
+- Forest plots with prediction intervals (random-effects meta-analysis note, 2012): estimate, interval and the range expected for a new unit are distinct marks.  =>  the PM2.5 panel of fig:weekend carries the detectability band (+-MDI) as a mark distinct from the interval.
