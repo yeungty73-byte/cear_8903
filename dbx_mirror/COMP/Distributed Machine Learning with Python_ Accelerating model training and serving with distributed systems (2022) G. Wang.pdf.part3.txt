@@ -1,0 +1,1596 @@
+
+=== p.147 ===
+128     Pipeline Input and Layer Split
+•	 For each input batch, the number of items is large enough to be split into multiple 
+partitions.
+•	 For each layer of the model, there are enough neurons for us to split and 
+re-distribute them to multiple accelerators.
+•	 For the number of layers of an NLP model, there are enough layers for us to 
+partition them among multiple accelerators.
+In this chapter, we will mainly focus on system efficiency in model parallelism. First, we 
+will discuss the shortcomings of vanilla model parallelism. Vanilla model parallelism 
+cannot scale well mainly due to system inefficiency. Second, we will cover the first kind 
+of approach (pipeline parallelism) to improve system efficiency in model parallelism 
+training. Third, we then describe pipeline parallelism on top of model parallelism in order 
+to improve system efficiency. Fourth, we will discuss the advantages and disadvantages 
+of using pipeline parallelism. Fifth, we will discuss a second kind of approach, that is, 
+intra-layer model parallelism. And lastly, we will discuss variations of intra-layer model 
+parallelism.
+In summary, we will cover the following topics in this chapter:
+•	 Vanilla model parallelism is inefficient
+•	 Pipeline parallelism
+•	 Pros and cons of pipeline parallelism
+•	 Layer split
+•	 Notes on intra-layer model parallelism
+Now we will illustrate why vanilla model parallelism is very inefficient. Then we will 
+discuss pipeline parallelism and intra-layer model parallelism separately.
+Vanilla model parallelism is inefficient
+As mentioned in a huge number of papers from academia and technical reports from the 
+industry, vanilla model parallelism is very inefficient regarding GPU computation and 
+memory utilization. To illustrate why vanilla model parallelism is not efficient, let's look at 
+a simple DNN model, which is shown in Figure 6.1:
+
+=== p.148 ===
+Vanilla model parallelism is inefficient     129
+Figure 6.1 – A simple NLP model with three layers
+As shown in Figure 6.1, given the training input, we pass it into our three-layer NLP 
+model. The layers are denoted as Layer 1, Layer 2, and Layer 3. After the forward 
+propagation, the model will generate some output.
+Now let's assume we use three GPUs. Each GPU only holds one layer of the original 
+model. It is shown in Figure 6.2:
+Figure 6.2 – Model partition on three GPUs
+
+=== p.149 ===
+130     Pipeline Input and Layer Split
+In Figure 6.2, we have GPU1 holding Layer 1 of the model. Similarly, we have GPU2 
+holding Layer 2 and GPU3 holding Layer 3. 
+Now, we will discuss forward propagation and backward propagation step by step.
+Forward propagation
+Given a batch of input training data, we will first conduct forward propagation on the 
+model. Since we partition the model onto GPUs 1-3, the forward propagation happens in 
+the following order:
+1.	 GPU1 will first conduct forward propagation of Layer 1 on input data. 
+2.	 Then, GPU2 will start forward propagation.
+3.	 Finally, GPU3 will start forward propagation. 
+The preceding three-step forward propagation can be visualized as follows: 
+Figure 6.3 – Forward propagation in model parallelism
+As shown in Figure 6.3, on GPU1 we conduct Layer 1's forward propagation, and we 
+rename it F1. Similarly, Layer 2's forward propagation is called F2 and Layer 3's forward 
+propagation is called F3.
+After Layer 3 is finished with forward propagation, it will generate the model's output. The 
+model serving stage is the end of model serving for the current input data batch. However, 
+if you are doing model training (that is, the fine-tuning stage of NLP model training), we 
+need to generate gradients for each layer via backward propagation.
+
+=== p.150 ===
+Vanilla model parallelism is inefficient     131
+Backward propagation
+After Layer 3's forward propagation (that is, F3 in Figure 6.3), it generates an output 
+prediction. At the model parallel training stage, we compare the prediction with the 
+correct label/output via the loss function. Then we start the backward propagation, which 
+is illustrated in the following diagram:
+Figure 6.4 – Backward propagation in model parallelism training
+As shown in the preceding diagram, compared to forward propagation in Figure 6.3, 
+backward propagation is in the reverse order. It works as follows:
+1.	 First, Layer 3 on GPU3 starts backward propagation to generate local gradients of 
+Layer 3. We call this Layer 3 backward propagation B3 in the preceding diagram. 
+Then, GPU3 will pass Layer 3's gradient output to Layer 2 on GPU2.
+2.	 After receiving GPU3's gradient output, GPU2 will use it (together with the 
+activations generated from the previous forward propagation) to generate Layer 
+2's local gradients. We call Layer 2's backward propagation B2 in Figure 6.4. Then, 
+GPU2 will pass its gradient output to GPU1. 
+3.	 Finally, Layer 1 on GPU1 conducts backward propagation and generates local 
+gradients. We call this step B1 in Figure 6.4.
+
+=== p.151 ===
+132     Pipeline Input and Layer Split
+After all the layers generate their local gradients, we use these gradients to update the 
+model parameters.
+In this section, we described the details of forward propagation and backward propagation 
+in model parallelism training. Next, we will analyze the system inefficiency during 
+each training iteration, which consists of one forward propagation and one backward 
+propagation.
+GPU idle time between forward and backward 
+propagation
+Now let's analyze a whole training iteration, which consists of one forward propagation 
+followed by one backward propagation. We will illustrate it using the previous three-layer 
+model training example.
+The whole workflow of one training iteration is depicted in the following diagram:
+Figure 6.5 – Workflow of one training iteration with model parallelism
+
+=== p.152 ===
+Vanilla model parallelism is inefficient     133
+The whole workflow of one training iteration in model parallelism is depicted in Figure 
+6.5. Here, F1 means Layer 1's forward propagation, which is defined in Figure 6.3. 
+Similarly, B1 means Layer 1's backward propagation, which is defined in Figure 6.4. 
+The whole workflow of one training iteration shown in Figure 6.5 is as follows:
+•	 During the forward propagation, the execution order is F1->F2->F3.
+•	 During the backward propagation, the execution order is B3->B2->B1.
+As you can see from the preceding execution order, the execution order of backward 
+propagation is the inverse of forward propagation. The differing execution order of 
+forward and backward propagation in model parallelism training is one of the causes of 
+system inefficiency.
+There is plenty of GPU idle time among all three GPUs in use. For example, GPU1 is idle 
+between the processing of F1 and B1 in Figure 6.5.
+In Figure 6.6, we highlight all the time periods that each GPU is idle in, which are denoted 
+by the double-arrow lines.
+Let's look at each GPU's idle time in Figure 6.6: 
+•	 GPU 1: Idle between F1 and B1
+•	 GPU 2: Idle during the F1 period, also between the F2 and B2 period, and the B1 
+period
+•	 GPU 3: Idle during the F1, F2, B2, and B1 periods
+
+=== p.153 ===
+134     Pipeline Input and Layer Split
+To check how much time is spent idling, let's assume that each GPU's forward and 
+backward propagation times are the same.
+Figure 6.6 – GPU idle time in one training iteration with model parallelism
+As shown in Figure 6.6, we can calculate each GPU's working and idle times as follows:
+•	 GPU1: Working in the F1 and B1 time slots, idle in the F2, F3, B3, B2 time slots
+•	 GPU2: Working in the F2 and B2 time slots, idle in the F1, F3, B3, B1 time slots
+•	 GPU3: Working in the F3 and B3 time slots, idle in the F1, F2, B2, B1 time slots
+As per the GPU working/idle times in the preceding list, given the assumption that the 
+forward propagation time is equal to the backward propagation time, we can conclude 
+that every GPU works for 1/3 of the time of one training iteration, and is idle for 2/3 of 
+the time in one training iteration. Therefore, with vanilla model parallelism training, the 
+average GPU utilization is only around 33%, which is very low.
+
+=== p.154 ===
+Vanilla model parallelism is inefficient     135
+The main reason for this inefficiency is that GPUs with different model partitions need to 
+wait for each other. To be more specific, in our Figure 6.6 example, we have the following:
+•	 After the execution of F1, GPU 1 needs to wait for B2 to complete.
+•	 GPU 2's F2 needs to wait for GPU1's F1 to complete, and GPU2's B2 needs to wait 
+for GPU 3's B3 to complete.
+•	 GPU3's F3 needs to wait for GPU2's F2 to complete.
+This sequential layer dependency is the main reason for system inefficiency. 
+Vanilla Model Parallelism Training Is Inefficient
+The main reason is the sequential layer dependency. Layer dependency 
+means that GPUs with different model partitions need to wait for other GPUs' 
+intermediate outputs.
+Note that in the preceding cases we only used three GPUs. This system inefficiency can be 
+more severe when more GPUs are involved in a model parallelism training job.
+For example, let's assume we have a 10-layer deep neural network (DNN) model, and 
+we split each layer into a single GPU. Let's still assume each layer's forward propagation 
+and backward propagation take roughly the same amount of time. Then, for one training 
+iteration, the total amount of time is 20 time slots: 10 for 10 layers' forward propagation, 
+and another 10 time slots for 10 layers' backward propagation. However, each GPU only 
+works for 2 time slots and is idle for the other 18 time slots. The two working time slots 
+are one for its local forward propagation and the other for its local backward propagation. 
+Therefore, each GPU's utilization rate is only 10%.
+With the assumption that each GPU's forward and backward propagation take the same 
+amount of time with N GPUs in use, we can get the following equation:
+The preceding equation is similar to the 10-GPU example mentioned previously. Basically, 
+with N GPUs in use, we need N time slots to finish the whole forward propagation of the 
+model, and another N time slots to finish the backward propagation of the whole model. 
+Each GPU's working time is depicted in the following equation:
+𝑡𝑡𝑡𝑡𝑡𝑡𝑡𝑡𝑡𝑡_𝑡𝑡𝑡𝑡𝑡𝑡𝑡𝑡 = 2 ∗ 𝑁𝑁 
+𝐺𝐺𝐺𝐺𝐺𝐺_𝑤𝑤𝑤𝑤𝑤𝑤𝑤𝑤 = 2
+
+=== p.155 ===
+136     Pipeline Input and Layer Split
+Basically, each GPU only works for two time slots: one for forward propagation, and the 
+other for backward propagation. Now, we calculate each GPU's idle time using the 
+following equation:
+For each GPU, during the entire N time slots' forward propagation, it only works for 1 
+time slot, and remains idle for the rest of the N-1 time slots. Similarly, for the backward 
+propagation, each GPU only works for 1 time slot, and remains idle for the remaining N-1 
+time slots. Therefore, in total, each GPU's idle time is (N-1) + (N-1) = 2 * (N-1).
+Now we can calculate each GPU's utilization rate with the following equation:
+Given the preceding equation, the more GPUs we use for the same model parallelism 
+training, the lower the GPU utilization rate each GPU will have. For example, say we 
+use 100 GPUs to train a giant NLP model and we use model parallelism training to split 
+the model layer-wise among 100 GPUs. In this case, for each GPU, the utilization rate 
+is only 1%. It is definitely not acceptable because each GPU idles for 99% of the total 
+training time.
+GPU Utilization Rate in Vanilla Model Parallel Training
+To simplify the problem, we assume that each GPU's forward propagation and 
+backward propagation times are the same. Given N GPUs in use for the same 
+model parallelism training job, we can conclude that each GPU's utilization 
+rate is 1/N.
+As you can now see the inefficiency problem in vanilla model parallelism training, next, 
+we will discuss several widely adopted approaches to improve system efficiency in model 
+parallelism training.
+𝐺𝐺𝐺𝐺𝐺𝐺_𝑖𝑖𝑖𝑖𝑖𝑖𝑖𝑖 = 2 ∗(𝑁𝑁−1)
+𝐺𝐺𝐺𝐺𝐺𝐺_𝑢𝑢𝑢𝑢𝑢𝑢𝑢𝑢= 𝐺𝐺𝐺𝐺𝐺𝐺_𝑤𝑤𝑤𝑤𝑤𝑤𝑤𝑤
+𝑡𝑡𝑡𝑡𝑡𝑡𝑡𝑡𝑡𝑡_𝑡𝑡𝑡𝑡𝑡𝑡𝑡𝑡=
+2
+2 ∗𝑁𝑁 = 1
+𝑁𝑁 
+
+=== p.156 ===
+Pipeline input     137
+The first one we will introduce is called pipeline parallelism. Pipeline parallelism tries 
+to pipeline the input processing during both the forward and backward propagation of 
+model parallelism training.
+After that, we will talk about recent techniques for improving model parallelism training 
+by splitting the layers of each NLP model.
+Pipeline input
+In this section, we will explain how pipeline parallelism works. At a high level, pipeline 
+parallelism breaks each batch of training input into smaller micro-batches and conducts 
+data pipelining over these micro-batches. To illustrate it more clearly, let's first describe 
+how normal batch training works.
+We will use the three-layer model example depicted in Figure 6.1. We will also maintain 
+the GPU setup depicted in Figure 6.2.
+Now assume that each training batch contains three input items: input 1, input 2, and 
+input 3. We use this batch to feed in the model. We draw the forward propagation 
+workflow as shown in Figure 6.7. It works as follows:
+1.	 After GPU1 receives the training batch of inputs 1, 2, and 3, GPU1 conducts 
+forward propagation as F1i (forward propagation on input i on GPU1), which is, 
+F11, F12, and F13. 
+2.	 After GPU1 finishes the forward propagation of inputs 1, 2, and 3, it passes its 
+layer output of F11, F12, F13 to GPU2. Based on GPU1's output, GPU2 starts the 
+forward propagation of F2i (forward propagation based on input i's data on GPU2) 
+as F21, F22, and F23.
+
+=== p.157 ===
+138     Pipeline Input and Layer Split
+3.	 After GPU2 finishes its forward propagation, GPU3 works on its local forward 
+propagation as F3i (forward propagation based on input i on GPU3) as F31, F32, 
+and F33.
+Figure 6.7 – Forward propagation of model parallelism training with an input batch size of 3
+As shown in Figure 6.7, each input is being processed sequentially. This sequential data 
+processing remains in the backward propagation, as shown in the following diagram:
+
+=== p.158 ===
+Pipeline input     139
+Figure 6.8 – Backward propagation of model parallelism training with an input batch size of 3
+As shown in the preceding diagram, during the backward propagation, GPU3 first 
+calculates the gradients based on inputs 1, 2, and 3 sequentially. Then, GPU2 starts 
+calculating its local gradients based on inputs 1, 2, and 3. Finally, GPU1 starts calculating 
+the gradients based on inputs 1, 2, and 3.
+In Figures 6.7 and 6.8, we just zoomed in to take a look at what is inside each Fi and Bi in 
+Figures 6.4, 6.5, and 6.6 (where i is inputs 1, 2, 3). Now we will discuss how we can do data 
+pipelining with these three input data items.
+Let's first look at how to do data pipelining in the forward propagation of Figure 6.7. As 
+shown in Figure 6.9, the data pipeline of forward propagation works on input 1 and is 
+illustrated as follows:
+1.	 GPU1 first calculates F11 based on input 1. After this is done, GPU1 will pass its 
+layer output of F11 to GPU2.
+2.	 After receiving GPU1's F11 output, GPU2 can start working on F21, which can 
+happen when GPU1 is working on F12. 
+
+=== p.159 ===
+140     Pipeline Input and Layer Split
+3.	 After GPU2 is done processing F21, GPU2 can pass its layer output of F21 
+to GPU3.
+4.	 After GPU3 receives GPU2's F21 output, GPU3 can start working on F31, which 
+can happen simultaneously with GPU2's processing of F22.
+Figure 6.9 – Pipeline parallelism for forward propagation
+Comparing the forward propagation in Figure 6.9 with data pipelining and Figure 6.7 
+without pipelining, we can clearly see the end-to-end time difference. For the sake of 
+illustration, we also assume that processing each input data item takes the same amount 
+of time. 
+As shown in Figure 6.7, without pipeline parallelism, it takes 9 time slots to finish the 
+whole forward propagation with a batch size of 3. However, as shown in Figure 6.9, 
+by adopting pipeline parallelism, it only takes 5 time slots to finish the whole forward 
+propagation with the same batch size of 3.
+Therefore, adopting pipeline parallelism significantly reduces the total training time (for 
+example, from 9 time slots to 5 in our example). Similar things happen during backward 
+propagation. We illustrate pipeline parallelism of backward propagation 
+as follows:
+
+=== p.160 ===
+Pros and cons of pipeline parallelism     141
+Figure 6.10 – Pipeline parallelism for backward propagation
+By comparing Figure 6.8 and Figure 6.10, we can see that adopting pipeline parallelism 
+during backward propagation reduces the total training time as well. In our batch size 3 
+example, with pipeline parallelism, we can reduce the overall backward propagation from 
+9 time slots (Figure 6.8) to just 5 time slots (Figure 6.10).
+Next, we will discuss the pros and cons of pipeline parallelism.
+Pros and cons of pipeline parallelism
+In the preceding sections, we discussed how pipeline parallelism works in both forward 
+and backward propagation during model parallelism training. In this section, we will 
+discuss the advantages and disadvantages of pipeline parallelism.
+Advantages of pipeline parallelism
+The most important advantage of pipeline parallelism is that it helps to reduce the GPU 
+idle time during model parallelism training. Here, we list all the advantages:
+•	 Reduces overall training time
+•	 Reduces GPU idle time while waiting for the predecessor or successor's GPU output
+
+=== p.161 ===
+142     Pipeline Input and Layer Split
+•	 Not much coding complexity to implement pipeline parallelism
+•	 Can be generally adapted to any kind of DNN model
+•	 Simple and easy to understand
+Disadvantages of pipeline parallelism
+In the preceding section, we discussed the advantages of pipeline parallelism. Now let's 
+look at the disadvantages of pipeline parallelism:
+•	 The CPU needs to send more instructions to GPUs. For example, if we break 1 input 
+batch into N micro-batches for pipeline parallelism, the CPU needs to send N-1 
+times more instructions to each GPU.
+•	 Although pipeline parallelism reduces the GPU idle time, there is still GPU idle 
+time. For example, in Figure 6.9, GPU3 still needs to wait for F11 and F21 to finish. 
+Also, during the F11 and F21 time slots, GPU3 remains idle.
+•	 Pipeline parallelism introduces more frequent GPU communications. For example, 
+in Figure 6.9, during forward propagation, GPU1 needed to send its outputs to 
+GPU2 three times (once for each input). However, in vanilla model parallelism 
+training, as shown in Figure 6.7, GPU1 just needed to send its outputs to GPU2 
+once (which includes all three inputs). More frequent small data transmission 
+introduces a high networking communication overhead. This is mainly because 
+small data chunks may not fully saturate the link bandwidth. 
+Next, we will discuss another methodology to improve system efficiency in model 
+parallelism training, which is called intra-layer parallelism.
+Layer split
+In this section, we will discuss another kind of approach to improve model parallelism 
+training efficiency called intra-layer model parallelism. Generally speaking, the data 
+structure for holding each layer's neurons can be represented as matrices. One common 
+function during NLP model training and serving is matrix multiplication. Therefore, we 
+can split a layer's matrix in some way to enable in-parallel execution.
+Let's discuss it with a simple example. Let's just focus on Layer 1 of any model. It takes 
+the training data as input, and after forward propagation, it generates some outputs to the 
+following layers. We can draw this Layer 1 as shown in Figure 6.11:
+
+=== p.162 ===
+Layer split     143
+Figure 6.11 – Weights matrix for Layer 1 of an NLP model
+As shown in Figure 6.11, we illustrate the data structure that represents Layer 1 of an NLP 
+model. Here, each column represents a neuron. Each weight within a column is a neuron 
+weight. Basically, in this setting, we have four neurons and each neuron has four weights 
+inside.
+Now, let's assume we have input with a batch size of 4, as shown in Figure 6.12:
+Figure 6.12 – Input data matrix with a batch size of 4
+
+=== p.163 ===
+144     Pipeline Input and Layer Split
+As shown in the preceding figure, we have an input data matrix of 4 x 4. Here, each row 
+is a single input data item. For NLP, you can regard each row as an embedded sentence. 
+Here, we have four input data items within this batch. Each data item has four values, 
+which can be regarded as four word embeddings within a sentence. 
+Here, the forward propagation can be regarded as a matrix multiplication between Layer 
+1's weight and input batch, which is defined as follows:
+Here, y means Layer 1's output to the next layer. 
+What intra-layer split really does is the following:
+1.	 We split the Layer 1 matrix along its columns. For example, we split Layer 1's 
+columns into two halves. Then, A can be written as A_01, A_23, as in in Figure 6.13. 
+Basically, each split layer maintains only two neurons of the original Layer 1.
+2.	 By splitting Layer 1 column-wise into two halves, we pass input X and calculate y 
+as follows:
+3.	 Then, Layer 1 passes [y_01, y_23] as the output to Layer 2. 
+By splitting the model layer in this way, we can partition the model not only for each layer 
+but also within each layer. The intra-layer split of Layer 1 can be done as shown in the 
+following figure:
+Figure 6.13 – Intra-layer split for layer 1 (column-wise split)
+𝑦𝑦 = 𝑋𝑋∗𝐴𝐴
+𝑦𝑦_01,𝑦𝑦_23 = [𝑋𝑋∗𝐴𝐴_01,𝑋𝑋∗𝐴𝐴_23] 
+
+=== p.164 ===
+Notes on intra-layer model parallelism     145
+The following layers can do the same thing as Layer 1. You can simply regard the X matrix 
+as the previous layer's output. In addition, if the previous layer is split by layer to match 
+the shape dimension of the matrix multiplication, you will need to split the current layer 
+along the row dimension.
+By doing this intra-layer split of the model, we can achieve model parallelism acting 
+without communication among the model partitions on each GPU. This is really 
+important since communications are always expensive, especially in latency-driven 
+application scenarios.
+Notes on intra-layer model parallelism
+Here, we will discuss some more details of intra-layer model parallelism. 
+Intra-layer model parallelism is a good way to split giant NLP models. This is because 
+it allows model partitioning within a layer and without introducing significant 
+communication overhead during forward and backward propagation. Basically, for one 
+split, it may only introduce one All-Reduce function in either forward or backward 
+propagation, which is acceptable.
+In addition, intra-layer model parallelism can also be easily adopted together with data 
+parallelism training. If we have a multi-machine, multi-GPU system, we can do intra-
+layer parallelism within a machine. This is because GPUs within a machine often have 
+high communication bandwidth. We can also do data parallelism training across different 
+machines.
+Finally, we generally believe intra-layer model parallelism is mostly applicable to NLP 
+models. In other words, for convolutional neural network (CNN) or reinforcement 
+learning (RL) models, there may be cases where intra-layer parallelism does not work.
+Summary
+In this chapter, we discussed ways to improve system efficiency in model 
+parallelism training.
+After reading through this chapter, you should understand why vanilla model parallelism 
+is very inefficient. You should also have learned two techniques to improve system 
+efficiency in model parallelism training. One is pipeline parallelism; the other is intra-
+layer split methods.
+In the next chapter, we will discuss how to implement a model parallelism training and 
+serving pipeline.
+
+=== p.165 ===
+
+=== p.166 ===
+7
+Implementing Model 
+Parallel Training and 
+Serving Workflows
+In this chapter, we will discuss how to implement a simple model parallelism pipeline. 
+As opposed to data parallelism, where each GPU holds a full copy of a model, in model 
+parallelism, we need to split a model properly among all GPUs in use. 
+Before diving into the details, we'll qualify our discussion with the following assumptions 
+about both hardware and workload:
+•	 We will use homogenous GPUs for the same model parallel training or serving job.
+•	 Each model training or serving task will occupy the whole hardware exclusively, 
+which means there will be no preemption or interruption during the running of our 
+model training or serving task.
+•	 For GPUs within a machine, they are connected with either PCIe, NVLink,
+ or NVSwitch.
+•	 For GPUs among different machines, they are connected with general Ethernet links 
+of 10 Gbps to 100 Gbps bandwidth.
+
+=== p.167 ===
+148     Implementing Model Parallel Training and Serving Workflows
+•	 For the model parallel training part, we will mainly focus on the fine-tuning stage 
+rather than the pre-training stage.
+•	 For each training batch, we will properly set a good batch size so that it will not 
+cause an out-of-memory error.
+•	 Each model may have different variations (for example, BERT has BERT base and 
+BERT large). We will choose the proper version of the model so that it will not cause 
+an out-of-memory issue during both the model fine-tuning and serving stages.
+This chapter focuses on implementation of model parallel training and serving. First, we 
+will illustrate the whole pipeline for model training and serving, which includes model 
+split and deploy, and training and serving workflows. Second, we will fine-tune a language 
+model. Third, we will discuss hyperparameters regarding model parallel training. Fourth, 
+we will launch some model parallel serving tasks for model testing and evaluations.
+In a nutshell, you will learn the following topics in this chapter:
+•	 Wrapping up the whole model parallelism pipeline
+•	 Fine-tuning transformers
+•	 Hyperparameter tuning in model parallelism
+•	 NLP model serving
+First, we will first wrap up the whole workflow of model parallel training and serving. 
+Then, we will discuss how to do transformer fine-tuning, hyperparameter tuning, and 
+NLP model serving.
+Technical requirements
+For implementation in the rest of the sections, we may illustrate this using the BERT or 
+GPT models. We will use the Stanford Question Answering Dataset (SquAD) 2.0 as our 
+dataset and PyTorch for illustration. The main library dependencies for our code are as 
+follows:
+•	 torch>=1.7.1
+•	 transformers>=4.10.3
+•	 cuda>=11.0
+•	 torchvision>=0.9.1
+•	 Nvidia driver >=450.119.03
+
+=== p.168 ===
+Wrapping up the whole model parallelism pipeline     149
+It is mandatory to have the correct versions of the preceding libraries installed before 
+moving ahead with this chapter.
+Wrapping up the whole model parallelism 
+pipeline
+In this section, we will discuss the components for implementing model parallelism. We 
+will first discuss how to implement a model parallel training pipeline and then how to 
+implement a model parallel serving pipeline. 
+A model parallel training overview
+Let's look at a simple example of model parallel training, as shown in the 
+following diagram:
+Figure 7.1 – Model parallel training on a three-layer deep neural network (DNN) model
+As shown in the preceding diagram, we have a three-layer DNN model, and we split each 
+layer onto one GPU. For example, we put Layer 1 on GPU1 and Layer 2 on GPU2.
+
+=== p.169 ===
+150     Implementing Model Parallel Training and Serving Workflows
+Forward propagation in model parallel training is shown on the left side of Figure 7.1. It 
+works as follows:
+1.	 After GPU1 consumes the input training batch, it will calculate the activation values 
+of Layer 1. 
+2.	 After GPU2 receives output from GPU1, GPU2 starts its own forward propagation, 
+which generates the local activation and output of Layer 2 to Layer 3.
+3.	 After GPU3 receives output from GPU2, GPU3 starts its own forward propagation 
+and generates prediction output.
+Backward propagation is shown on the right-hand side of Figure 7.1. It works as follows:
+1.	 After GPU3 generates the local gradients of Layer 3, it passes the gradient outputs 
+to GPU2.
+2.	 After GPU2 receives outputs from GPU3, GPU2 calculates its local gradients for 
+Layer 2 and generates gradient output to GPU1.
+3.	 After GPU1 receives outputs from GPU2, GPU 1 calculates its local gradients for 
+Layer 1.
+4.	 Then, we can use each layer's local gradients to update the corresponding model 
+parameters.
+The preceding steps define the whole model parallel training workflow, as shown 
+in Figure 7.1. 
+Implementing a model parallel training pipeline
+Now, let's look at how to implement such a model parallel training pipeline. 
+For ease of understanding, we will use a simple DNN model. The model structure is 
+defined in the following diagram:
+
+=== p.170 ===
+Wrapping up the whole model parallelism pipeline     151
+Figure 7.2 – Model parallel training for a real DNN model
+As shown in the preceding diagram, we split a DNN model into three GPUs, which look 
+similar to Figure 7.1. As shown in Figure 7.2, each GPU actually holds multiple sequential 
+layers rather than just one layer (as seen in Figure 7.1).
+More specifically, the DNN layer layout in Figure 7.2 is listed as follows:
+•	 GPU0 holds two conv2d layers and two dropout layers.
+•	 GPU1 holds one maxpool layer and one flatten layer.
+•	 GPU2 holds three fully connected (linear) layers.
+
+=== p.171 ===
+152     Implementing Model Parallel Training and Serving Workflows
+To implement the model defined in Figure 7.2, we use the corresponding PyTorch code:
+Figure 7.3 – PyTorch implementation for model splits
+As shown in the preceding screenshot, we implement our model split as follows:
+•	 We define seq1() as the layers we put on GPU0. 
+•	 We define seq2() as the linear layers we put on GPU2. 
+•	 In the forward() function, we define F.max_pool2d() and torch.
+flatten() as the layers we put on GPU1.
+
+=== p.172 ===
+Wrapping up the whole model parallelism pipeline     153
+In the forward() function, we also define the sequential order of the layers holding on 
+different GPUs, as follows:
+1.	 We pass the input data into GPU0 as the x.to('cuda:0') function.
+2.	 After the seq1() function, we pass the GPU0's output to GPU1, as follows: 
+x = F.max_pool2d(x,2).to('cuda:1')
+x = torch.flatten(x,1).to('cuda:1')
+3.	 Then, we pass GPU1's output to GPU2 as the x.to('cuda:2') function.
+So far, we have defined the forward propagation layer sequence and GPU allocations. 
+Then, PyTorch or TensorFlow can automatically generate the corresponding backward 
+propagation layer order. Thus, we do not need to specify the inverse order of layer 
+dependency during the backward propagation.
+Specifying communication protocol among GPUs
+Next, we also need to change the model train function so that it will know which GPU we 
+should pass in the training input and from which GPU we can get the prediction results.
+The code for specifying which GPU takes input data and which GPU generates the final 
+prediction results is as follows:
+# Model Parallel Training
+def train(args):
+... 
+    criterion = nn.CrossEntropyLoss()
+    optimizer = torch.optim.SGD(model.parameters(), lr = 1e-3)
+...
+    for epoch in range(args.epochs):
+        print(f"Epoch {epoch}")
+        for idx, (data, target) in enumerate(trainloader):
+            data = data.to('cuda:0')
+            optimizer.zero_grad()
+            output = model(data)
+            target = target.to(output.device)
+            loss = F.cross_entropy(output, target)
+            loss.backward()
+
+=== p.173 ===
+154     Implementing Model Parallel Training and Serving Workflows
+            optimizer.step()
+            print(f"batch {idx} training :: loss {loss.
+item()}")
+        print("Training Done!")
+    return model
+As shown in the preceding code segment, we implement our model parallel training 
+function with the following steps: 
+1.	 We first define the loss function as criterion = nn.CrossEntropyLoss(). 
+2.	 Then, we need to define our training optimizer as optimizer = torch.
+optim.SGD(model.parameters(), lr = 1e-3).
+3.	 Within our training loop, we move the data to GPU0 as data = data.
+to('cuda:0').
+4.	 Finally, we need to define the GPU that generates a prediction as target = 
+target.to(output.device). Here, output.device automatically tracks 
+that the GPU2 is the output device and passes the target to GPU2.
+With the preceding code pieces inside the train() function, we can now run the model 
+parallel training job using three GPUs (GPU0, GPU1, and GPU2).
+The running screenshots are shown as follows:
+
+=== p.174 ===
+Wrapping up the whole model parallelism pipeline     155
+Figure 7.4 – The first 40 training batches
+
+=== p.175 ===
+156     Implementing Model Parallel Training and Serving Workflows
+The preceding screenshot shows that we started the model parallel training successfully. 
+After training several iterations, we can see the loss value decrease to less than 0.5, which 
+is shown in the following screenshot: 
+Figure 7.5 – The last 18 training batches
+The preceding screenshot verifies that our implementation of model parallel training is 
+correct, and the model can be converged after training.
+Additionally, to verify whether this training job really uses three GPUs simultaneously, we 
+can open another terminal to monitor the GPU utilization using the watch nvidia-
+smi function. The following is a screenshot of the monitoring of nvidia-smi: 
+
+=== p.176 ===
+Wrapping up the whole model parallelism pipeline     157
+Figure 7.6 – Concurrent model training using three GPUs
+As shown in the preceding screenshot, we use three GPUs (0, 1, and 2) together to run the 
+same model parallel training job.
+Next, we will discuss how to implement model parallel serving. By splitting a model into 
+multiple GPUs, we coordinate all the GPUs in order to finish the model parallel serving 
+job.
+
+=== p.177 ===
+158     Implementing Model Parallel Training and Serving Workflows
+Model parallel serving
+In the previous section, we discussed how to use three GPUs together to conduct a 
+model parallel training job. Now, we will assume that the model is fully trained. We will 
+split this fully trained model into multiple GPUs for model parallel serving. In contrast 
+with the model parallel training shown in Figure 7.1, here, we draw the model parallel 
+serving diagram:
+Figure 7.7 – Model parallel serving in a three-GPU setting
+As shown in the preceding diagram, in contrast to the model parallel training shown in 
+Figure 7.1, there is no backward propagation in model parallel serving. As depicted in 
+Figure 7.7, given the input data batch, we pass it over different layers held by different 
+GPUs and only conduct forward propagation. After the forward propagation finishes, the 
+last layer on GPU3 will generate our prediction results.
+To implement model parallel serving, we still use the model we have used for model 
+parallel training. The model structure is defined in Figure 7.2 and Figure 7.7. On the code 
+side, we do not need to change anything in the model structure. The only thing we need to 
+change is the model serving function: 
+1.	 The code snippet for implementing model parallel serving is as follows:
+# Model Parallel Serving
+def test(args, model):
+
+=== p.178 ===
+Wrapping up the whole model parallelism pipeline     159
+...
+    model.eval()
+...
+    correct_total = 0
+...
+    with torch.no_grad():
+        for idx, (data, target) in enumerate(testloader):
+            output = model(data.to('cuda:0'))
+            predict = output.argmax(dim=1, 
+                      keepdim=True).to(output.device)
+            target = target.to(output.device)
+            correct = predict.eq(target.view_as(predict))
+                      .sum().item()
+            correct_total += correct
+            acc = correct_total/len(testloader.dataset)
+            print(f"Test Accuracy {acc}")
+    print("Test Done!")        
+...
+2.	 As shown in the preceding code snippet, we first need to set the model to the 
+serving stage, as follows:
+model.eval()
+3.	 Then, we will use the test loader to load test data into the fully trained model. Note 
+that since we split the model layer-wise, we need to make sure that the test data is 
+passing into GPU0 and not any other GPUs. We enforce it by doing the following:
+output = model(data.to('cuda:0'))
+Basically, we enforce the input data to be passed to GPU0 (that is, cuda:0).
+4.	 After that, we need to specify from which GPU we can get the model prediction 
+results. It is specified as follows:
+predict = output.argmax(dim=1, keepdim=True)
+          .to(output.device)
+Here, output.device guarantees that we can collect our prediction results on 
+GPU2 since it is the final output device (that is, the device that holds the last layer of 
+the model).
+
+=== p.179 ===
+160     Implementing Model Parallel Training and Serving Workflows
+5.	 Next, we need to pass the true label to the output device so that we can calculate the 
+accuracy by doing the following:
+Basically, the accuracy will count how many times our model prediction equals 
+the true label. Then, we use this count value divided by the total test data size to 
+calculate accuracy.
+6.	 Thus, we also need to make sure that the true label is passed into our GPU2. We 
+enforce it with the following code:
+target = target.to(output.device)
+After finishing all the things here, we now can conduct model parallel serving using our 
+previously trained model.
+When you start running model serving, you will see the following printout in 
+the terminal:
+Figure 7.8 – Test accuracy starts increasing
+As you can see, the test accuracy starts increasing because we have more and more correct 
+prediction results.
+Once the whole test finishes, you will see that the test accuracy reaches a reasonably good 
+number, as shown in the following screenshot:
+𝑎𝑎𝑎𝑎𝑎𝑎𝑎𝑎𝑎𝑎𝑎𝑎𝑎𝑎𝑎𝑎 = # 𝑜𝑜𝑜𝑜 (𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝𝑝== 𝑙𝑙𝑙𝑙𝑙𝑙𝑙𝑙𝑙𝑙)
+𝑡𝑡𝑡𝑡𝑡𝑡𝑡𝑡𝑡𝑡 𝑑𝑑𝑑𝑑𝑑𝑑𝑑𝑑 𝑠𝑠𝑠𝑠𝑠𝑠𝑠𝑠
+ 
+
+=== p.180 ===
+Wrapping up the whole model parallelism pipeline     161
+Figure 7.9 – The model test finishes
+As shown in the preceding screenshot, we achieve 88.79% model serving accuracy with 
+our model parallel serving pipeline.
+To verify whether we have used all the three GPUs together, we can do the same system 
+resource monitoring using nvidia-smi. The result is shown as follows:
+Figure 7.10 – Model parallel training using GPUs 0, 1, and 2
+
+=== p.181 ===
+162     Implementing Model Parallel Training and Serving Workflows
+As shown in the preceding screenshot, we have three GPUs working simultaneously on 
+the same model serving job. This verifies the correctness of our model parallel serving 
+implementation.
+In this section, we discussed how to implement a model parallel training pipeline and how 
+to implement a model parallel serving pipeline. 
+Next, we will discuss how to do fine-tuning on transformers.
+Fine-tuning transformers
+In this section, we will discuss how to conduct fine-tuning on pre-trained transformer 
+models. Here, we mainly focus on the BERT model, which is fully trained, and we will 
+work on the SQuAD 2.0 dataset.
+The whole code base for running custom training on the BERT model can be easily 
+found on the Hugging Face website (https://huggingface.co/transformers/
+custom_datasets.html#qa-squad). Our previous model parallelism 
+implementation can be directly applied to this code base to speed up model training and 
+serving.
+Here, we highlight the important steps in the workflow of fine-tuning BERT on SQuAD 
+2.0. The overview is shown in the following screenshot:
+Figure 7.11 – Fine-tuning the transformer on downstream tasks
+
+=== p.182 ===
+Hyperparameter tuning in model parallelism     163
+As shown in the preceding screenshot, the whole fine-tuning process involves three steps, 
+as follows:
+1.	 Tokenize the input string.
+2.	 Download the pre-trained base model.
+3.	 Then, use the tokenized input to do fine-tuning on the pre-trained model.
+By adopting these three steps, we can finish transformer fine-tuning on a custom dataset 
+such as SQuAD 2.0.
+Next, we will discuss the important hyperparameters during model parallel training.
+Hyperparameter tuning in model parallelism
+In this section, we will discuss some of the important hyperparameters required during 
+the model parallel training process, such as balancing the workload among GPUs and 
+enabling/disabling pipeline parallelism. 
+Balancing the workload among GPUs
+In most of the cases, we split the model layer-wise. Since we use homogenous GPUs, we 
+should try to balance the workload among all the GPUs we have. 
+GPU workload is not always linearly proportional to the number of layers held inside the 
+GPU. One way to balance the workload among GPUs is to look at its computation core 
+utilization. This computation utility value can be found in nvidia-smi. For example, the 
+following screenshot shows that GPU0 has a greater workload than GPU1 – Volatile 
+GPU-Util on GPU0 is 42%, whereas on GPU1, it is 20%:
+Figure 7.12 – GPUs are underutilized
+
+=== p.183 ===
+164     Implementing Model Parallel Training and Serving Workflows
+Thus, we need to move some of the layers originally assigned on GPU0 to GPU1. The 
+ideal case is that all the GPUs should have roughly the same GPU-Util percentage.
+Enabling/disabling pipeline parallelism
+Another important hyperparameter for model parallel training is pipeline parallelism, 
+which we discussed in Chapter 6, Pipeline Input and Layer Split. However, we need to 
+consider whether to use pipeline parallelism. 
+Experiments and studies can be found at https://pytorch.org/tutorials/
+intermediate/model_parallel_tutorial.html that show that incorporating 
+pipeline parallelism may not always improve system utilization. Thus, we should try to 
+both enable and disable pipeline parallelism, and then we can pick the one that has a 
+higher system utilization rate.
+Next, we will discuss NLP model serving.
+NLP model serving
+Now, we will discuss NLP model serving. We will assume that the model has been 
+successfully trained with your own custom data:
+1.	 First, we define our questions and answers, as follows:
+string1 = "Packt is a publisher"
+string2 = "Who is Packt ?"
+index_tokens = tokenizer.encode(string1, string2, add_
+special_tokens=True)
+Basically, we define a question-and-answer pair as string1 and string2 and 
+then tokenize both strings.
+2.	 Then, we convert the preceding tokens to torch tensors, as follows:
+tokens_tensors = torch.tensor([index_tokens])
+3.	 Then, we can conduct NLP model serving for question answering, as follows:
+with torch.no_grad():
+    out = model(tokens_tensors, 
+                token_type_ids = segments_tensors)
+
+=== p.184 ===
+Summary     165
+ans = tokenizer.decode(index_tokens
+           [torch.argmax(out.start_logits):
+           torch.argmax(out.end_logits)+1])
+print(ans)
+4.	 Then, we run the preceding code snippets; given our two input strings, we can get 
+ans as the following printout:
+publisher
+With the preceding steps, we now finish describing how to do NLP model serving. 
+Summary
+In this chapter, we mainly discussed how to implement a model parallel training and 
+serving pipeline. 
+After reading this chapter, you should be able to split a DNN model into multiple GPUs 
+and conduct model parallel training and serving. In addition, you should also know how 
+to do hyperparameter tuning for model parallel training jobs. Finally, you can easily test 
+your NLP model by running some model serving tasks.
+In the next chapter, we will discuss some advanced techniques to further boost the 
+performance of model parallel training and serving.
+
+=== p.185 ===
+
+=== p.186 ===
+8
+Achieving Higher 
+Throughput and 
+Lower Latency
+Generally speaking, model parallelism is less efficient than data parallelism. The main 
+reasons are twofold, as outlined here. 
+First, the sequential dependency among deep neural network (DNN) layers holding onto 
+different graphics processing units (GPUs) limits the performance. One GPU may not 
+start working until its predecessor finishes generating outputs. 
+Second, the limited GPU memory makes it impossible to train a large input batch in each 
+training iteration. Due to the large size of the model parameters, we can only train small 
+batches of data per training iteration. 
+
+=== p.187 ===
+168     Achieving Higher Throughput and Lower Latency
+Given the preceding two challenges, we try to improve throughput and latency 
+performance by adopting state-of-the-art (SOTA) techniques, such as freezing layers, 
+model distillations, and more. Before we dive into the details, we'll first illustrate the 
+assumptions for the materials of this chapter, as follows:
+•	 We assume there are no job preemptions or yields during our whole model training 
+and model serving sessions.
+•	 For model training, we focus on the fine-tuning stage of natural language 
+processing (NLP) models.
+•	 We assume disk storage is orders-of-magnitude (OOMs) larger than the on-device 
+memory size. 
+•	 We assume the central processing unit (CPU) memory is usually an OOM bigger 
+than the on-device memory size.
+•	 We assume that different layers of the models may converge to near-optimal points 
+at different training iterations.
+•	 We assume that the GPUs we use can do mixed-precision computation—for 
+example, the GPU can easily convert the tensors with FP32 to FP16 (where FP 
+stands for floating-point) or even INT8 data format (where INT stands for 
+integer).
+•	 We assume the use of homogeneous GPUs for each of our training jobs.
+•	 For the communication links, we limit ourselves to using Peripheral 
+Component Interconnect Express (PCIe), NVLink, or NVSwitch for 
+intra-machine communication, and Ethernet or InfiniBand (IB) for 
+cross-machine data communication.
+•	 The model we used can be easily pruned with some pre-defined 
+model-pruning policy.
+In this chapter, we mainly focus on the SOTA techniques for improving system efficiency 
+in model-parallel training and inference. More specifically, we will cover the following 
+topics in this chapter. 
+
+=== p.188 ===
+Technical requirements     169
+First, we will discuss a novel technique called layer freezing. Basically, we may delete the 
+intermediate results of some layers that are fully trained. Thus, we may have more space 
+for holding other layers' intermediate results. Second, GPU local memory size is usually 
+small. We want to explore using much larger storage space, such as CPU memory or disk, 
+to store some intermediate results during model training and inference. Third, we want to 
+shrink down the model size itself to thus allow us to feed in more training input per batch 
+for each training iteration. Finally, we will study how to reduce the bit representation of 
+each scalar in the deep learning (DL) model parameters.
+In a nutshell, you will cover the following topics in this chapter:
+•	 Freezing layers
+•	 Exploring memory and storage resources
+•	 Understanding model decomposition and distillation
+•	 Reducing bits in hardware
+Now, we will first look at how the layer-freezing technique works in real model-parallel 
+training. Then, we will explore ways to leverage other storage resources in the system, 
+reduce model size per GPU, and reduce bit representation for the model in succession.
+Technical requirements
+We assume the use of PyTorch as our by-default implementation platform. The main 
+library dependencies for our code are listed as follows:
+•	 torch >= 1.7.1
+•	 transformers >= 4.10.3
+•	 cuda >= 11.0
+•	 torchvision >= 0.9.1
+•	 NVIDIA driver >= 450.119.03
+It is mandatory to have the preceding libraries pre-installed with the correct versions.
+Freezing layers
+The first technique we introduce here is called layer freezing. At a high level, we have the 
+assumption that different layers of a model may converge at different stages of the training 
+process. Thus, we can freeze the layers that converge earlier. 
+
+=== p.189 ===
+170     Achieving Higher Throughput and Lower Latency
+Here, freezing refers to the following two operations:
+•	 We abandon the intermediate results on particular layers during forward 
+propagation. 
+•	 We may also avoid generating gradients during backward propagation.
+We illustrate this technique in the following diagram:
+Figure 8.1 – Simplified illustration of a three-layer language model
+As shown in the preceding diagram, we assume the input data has already been tokenized 
+and can be directly fed into the model for either model training or model serving stages. 
+We have a three-layer model. Each layer is an independent transformer layer, and each 
+single transformer layer is allocated on a separate GPU. 
+Now, let's discuss how to freeze fully trained layers during the model training. We'll first 
+describe how model freezing works during forward propagation. After that, we will cover 
+how to reduce computation costs by freezing layers during backward propagation.
+
+=== p.190 ===
+Freezing layers     171
+Freezing layers during forward propagation
+During regular forward propagation, we need to calculate intermediate results per layer, 
+such as activations/feature maps. Thus, for each layer, we need to do the following 
+two things:
+1.	 Calculate intermediate results for the current layer.
+2.	 Send out the layer output to the successive GPU.
+A detailed illustration of the preceding two steps is shown in the following diagram:
+Figure 8.2 – Generating activation and propagating layer outputs during forward propagation
+As shown in the preceding diagram, for each layer, we need to calculate its local 
+activations (activation 1 in layer 1) that need computation resources. In addition, we 
+need to hold the activations within each GPU's local memory, which also introduces 
+memory consumption. 
+Now, let's assume that after several training iterations, layer 1 first converged, and we want 
+to freeze layer 1. 
+
+=== p.191 ===
+172     Achieving Higher Throughput and Lower Latency
+The first thing we can do is to reduce the memory consumption for holding layer 1's 
+activations. As shown in Figure 8.3, after we generate the output for the next layer, we can 
+abandon the local activations for layer 1.
+The whole layer 1 freezing works in the following three steps:
+1.	 Generates activations during forward propagation (same as regular training)
+2.	 Generates layer output to layer 2 (same as regular training)
+3.	 Deletes local activations (new)
+Therefore, by freezing layer 1 during forward propagation, we can reduce the on-device 
+memory consumption by deleting the layer's local activations. It is shown as the shaded 
+box in the following diagram: 
+Figure 8.3 – Reducing memory consumption of the freezing layer 1
+As shown in the preceding diagram, we just add Step 3 (bottom-left corner) in order to 
+delete layer 1's local activations.
+
+=== p.192 ===
+Freezing layers     173
+In this section, we have discussed how to reduce GPU memory consumption by deleting 
+the activations on the freezing layers during model forward propagation. Next, we will 
+discuss how to reduce the computation cost of freezing layers during forward propagation.
+Reducing computation cost during forward 
+propagation
+Since we reduced memory consumption for the freezing layers, we can leverage the 
+memory we saved for data caching. Given that we train the model using the same input 
+dataset, each data item will be repeated, passing into the model during the training 
+session. Therefore, we can maintain a data cache, as shown in the following diagram:
+Figure 8.4 – Maintaining input/output (I/O) mapping cache inside GPU memory of the freezing layer
+As shown in the preceding diagram, suppose our training dataset consists of three 
+different training input data items. During the first round of training over the whole 
+dataset, we cache the input data identifier (ID) and its corresponding next-layer output 
+inside the GPU memory. 
+
+=== p.193 ===
+174     Achieving Higher Throughput and Lower Latency
+Next time the same training input data is fed into the GPU, we do not need to calculate its 
+corresponding output again. Instead, we can directly read the output from the mapping 
+cache we saved during the first training round. 
+For example, in Figure 8.4, if we see that training input 1 is fed into the GPU, we conduct 
+the following steps:
+1.	 We search over our mapping cache to see whether input 1 exists. 
+2.	 If it exists, we directly read its corresponding output from our cache.
+3.	 We directly send out the corresponding output without repeatedly calculating it 
+over and over again.
+If the training data is not maintained in our cache, we calculate its corresponding output, 
+then add the (input id, output) tuple into our cache.
+By following the preceding steps, we achieve these benefits:
+•	 Reduce the memory consumption for holding activations of the freezing layer inside 
+the GPU.
+•	 Avoid recomputation during forward propagation when encountering the same 
+input data during training.
+Next, we will discuss our optimization during the backward propagation of the 
+freezing layers.
+Freezing layers during backward propagation
+As we did in the preceding forward propagation section, here, we will first illustrate what 
+the steps are during regular backward propagation on the language model. A detailed 
+illustration is depicted here:
+
+=== p.194 ===
+Freezing layers     175
+Figure 8.5 – Regular backward propagation of NLP model fine-tuning
+As shown in the preceding diagram, during backward propagation of the NLP model at 
+the fine-tuning stage, we first need to calculate loss (at the top). 
+After that, we backpropagate the gradients from GPU3 to GPU2 to GPU1. Basically, for 
+each GPU, it conducts local gradient computation in the following three steps:
+1.	 Receives the gradients' input from the previous GPU
+2.	 Calculates local gradients using both the gradients' input of the previous GPU and 
+their local activation values
+3.	 Outputs the gradients to the next GPU
+Now, let's still assume the layer we can freeze is layer 1. Therefore, for the backward 
+propagation, we do not need to compute the gradients on GPU1 anymore, which saves 
+a lot of computation power. Computing gradients is usually more computationally 
+expensive than calculating activations during forward propagation.
+
+=== p.195 ===
+176     Achieving Higher Throughput and Lower Latency
+A detailed illustration of freezing layer 1 during backward propagation is provided here:
+Figure 8.6 – Operations of freezing layer (layer 1) during backward propagation
+As shown in the preceding diagram, we mentioned that we abandon the activation during 
+the forward propagation on layer 1. Thus, there is no activation layer 1 inside GPU1. 
+During the backward propagation, the freezing layer 1 on GPU1 works as follows:
+1.	 Receives the gradients' input from GPU2.
+2.	 After completely receiving gradients from GPU2, GPU1 signals to the job scheduler 
+that current backward propagation has been completed.
+With the preceding two steps, we skip the backward propagation on GPU1, which is 
+normally very computationally intensive. Furthermore, since we ignore the backward 
+propagation on GPU1, we also save time calculating gradients on GPU1. Thus, we shrink 
+down the overall training time per iteration.
+It is commonly believed that using layer-freezing techniques may hurt the model 
+performance regarding test accuracy. Thus, in the next section, we will explore 
+other techniques that can improve system efficiency during model-parallel training 
+and inference.
+
+=== p.196 ===
+Exploring memory and storage resources     177
+Exploring memory and storage resources
+In this section, we will discuss another way to improve system throughput during model-
+parallel training and inference.
+One big limitation for GPU-based DNN training is the on-device memory size. In this 
+section, we will extend the GPU training memory size by leveraging other storage within 
+the system, such as CPU memory, hard drive, and more.
+Before we jump into our techniques, let's see the interconnection between the CPU, GPU, 
+and disk, as shown in the following diagram:
+Figure 8.7 – System layout within a single machine
+As shown in the preceding diagram, with SOTA hardware machines such as NVIDIA 
+DGX-1 and DGX-2, the storage specifications are as follows:
+•	 The GPU memory is usually around 40 gigabytes (GB). 
+•	 The CPU memory (main memory) is around hundreds of GB (for example, 100 
+GB-200 GB). 
+•	 The disk storage is around tens of terabytes (TB).
+
+=== p.197 ===
+178     Achieving Higher Throughput and Lower Latency
+On the connection side, both the GPU and disk are connected with the CPU via a PCIe 
+bus, which can give you around 10-15 GB per second (GB/s) data transfer speed.
+As shown in Figure 8.7, both CPU memory and disk storage are much bigger than GPU 
+memory size. Therefore, if the GPU memory is not sufficient for maintaining some 
+intermediate results during DNN model training, we can move it to the CPU memory 
+or disk. When we need to use those data chunks, we can prefetch them back to GPU 
+memory from CPU memory or disk.
+We can follow two directions to leverage CPU memory and disk storage: save and load. 
+The first is to save data to CPU memory or disk, while the second is to load data back to 
+GPU memory. For saving data to CPU memory or disk, the data being saved can follow 
+the data pipeline shown in the following diagram: 
+Figure 8.8 – Saving data into CPU memory or disk storage
+
+=== p.198 ===
+Exploring memory and storage resources     179
+As shown in the preceding diagram, we can easily convert GPU/Compute Unified Device 
+Architecture (CUDA) tensors to CPU tensors by using a function call such as the data.
+to(cpu) function. If CPU memory is not enough, we can further move data from 
+CPU memory to disk with file write function calls such as write(data) to the 
+disk's filesystem.
+To sum up, to save more intermediate results on the GPU, we do the following operations:
+1.	 Move data from GPU memory to CPU memory by calling data.to(cpu).
+2.	 Synchronize on this data-move function call and wait for it to finish.
+3.	 If CPU memory is not big enough, let the CPU write data to disk storage by calling 
+file write function calls such as write(data).
+4.	 Synchronize on the file writing process and wait for it to finish.
+Similarly, once we want to read the external data back to GPU memory, we can carry out 
+the instructions shown in the following diagram. Basically, it is the inverse direction of 
+data transfer shown in Figure 8.8:
+Figure 8.9 – Loading data back to GPU memory from CPU memory or disk storage
+
+=== p.199 ===
+180     Achieving Higher Throughput and Lower Latency
+In a nutshell, to load data from disk/CPU memory to GPU memory, we need to carry out 
+the following operations:
+1.	 If data is on disk storage, we first let the CPU run file read functions such as 
+read(data) to load data from disk to CPU memory.
+2.	 Synchronize and wait for the data transfer from disk to CPU memory to finish.
+3.	 Then, start converting the data format from CPU to GPU and transfer data from 
+CPU memory to GPU memory.
+4.	 Synchronize and wait for the data transfer from CPU to GPU memory to finish.
+With the preceding data transfer scheme shown in both Figure 8.8 and Figure 8.9, we can 
+further extend the GPU memory size to the CPU memory size or even the disk size.
+In addition, to further speed up this data transfer process, we can adopt some techniques 
+that were used in traditional operating systems, such as data prefetching. Thus, before 
+the GPU really wants to use the data, it tries to prefetch the data. Then, the GPU can do 
+computation over the data when needed without waiting for the data transfer time.
+Next, we will discuss a third optimization scheme that tries to split the giant model into 
+small pieces without communication in between.
+Understanding model decomposition 
+and distillation
+The third technique we introduce here is called model decomposition and distillation. 
+At a high level, model decomposition tries to split the giant model into small subnets and 
+thus minimize the communication among those subnets. 
+For each DNN, we will further reduce its size by performing model pruning, which is also 
+called model distillation.
+Now, we will talk about each technique in detail.
+Model decomposition
+One SOTA approach for model decomposition is sensAI, which can almost eliminate 
+communication among the subnets split from the giant base model. Basically, we assume 
+we have a fully trained model.
+
+=== p.200 ===
+Understanding model decomposition and distillation     181
+For the ease of illustration, we assume the DNN base model here is just a convolutional 
+neural network (CNN) and the fully trained base model is used for image classification 
+between cats and dogs.
+The following diagram depicts how we split this model into disconnected subnets:
+Figure 8.10 – Model decomposition is used to remove communication
+As shown in the preceding diagram, we split the base model into two subnets, given that 
+the base model (at the top of Figure 8.10) can classify both cat and dog images. After the 
+model split, each of the subnets (at the bottom of Figure 8.10) can only classify either cat 
+or dog images. 
+Therefore, by doing this divide-and-conquer model split, there is zero communication 
+needed among all these subnets during both model training and model serving stages. 
+The attribute of zero communication is really important because, in traditional model 
+parallelism, a lot of time is wasted due to cross-GPU communication. Eliminating 
+communication among all the model partitions in model parallelism can significantly 
+improve both model-parallel training and serving speed.
+
+=== p.201 ===
+182     Achieving Higher Throughput and Lower Latency
+In order to achieve this zero-communication version of model parallelism, we need to 
+follow the next steps, which are also depicted in Figure 8.11:
+1.	 We assume we have a fully trained base model.
+2.	 We pass in the training data per one class (dog) into the fully trained base model, 
+then collect the neurons that are fired up.
+3.	 We pull out those fired neurons and form a smaller subnet for this particular 
+class (dog).
+Let's take a look at the diagram now:
+Figure 8.11 – Illustration of model decomposition
+As shown in the preceding diagram, by following the preceding steps, we can split the 
+base model into two separate cat and dog subnets. Thus, the zero-communication model 
+split finishes.
+
+=== p.202 ===
+Understanding model decomposition and distillation     183
+Model distillation
+Model distillation is orthogonal to the model decomposition scheme we mentioned 
+earlier. In general, given any model, model distillation tries to prune redundant neurons 
+from the model. Thus, by adopting model distillation, we can further shrink down the 
+model sizes.
+A simple illustration is shown here:
+Figure 8.12 – Model distillation via pruning
+As shown in Figure 8.12, we define some model-pruning criteria. Then, we determine 
+whether to prune the neuron or not based on these pre-defined pruning criteria. 
+After the pruning step, we can get a much smaller model while maintaining the 
+same functionality.
+
+=== p.203 ===
+184     Achieving Higher Throughput and Lower Latency
+Reducing bits in hardware
+A recent study shows that using fewer bits to represent model weights will not introduce 
+significant model test accuracy. Given this observation, we can use fewer bits to represent 
+each weight value inside a DNN model. A simple example is shown here: 
+Figure 8.13 – Reducing bit representation per model weight
+As shown in Figure 8.13, we can reduce the bit representation from FP32 to FP16. We can 
+further reduce the bits by moving from FP16 to INT8.
+Summary
+In this chapter, we mainly discussed how to improve system efficiency in model-parallel 
+training and serving.
+After reading this chapter, you should be able to freeze some layers during model-parallel 
+training. In addition, you can also use CPU memory or disk as the GPU's external 
+data storage. Furthermore, you should have also mastered techniques such as model 
+decomposition, model distillation, and reduced bit representation.
+In the next chapter, we will discuss advanced techniques such as combining data 
+parallelism and model parallelism. 
+
+=== p.204 ===
+Section 3 – 
+Advanced 
+Parallelism 
+Paradigms
+In this section, we will learn state-of-the-art techniques on top of traditional data and 
+model parallelism approaches. First, we will understand the concept of hybrid data-model 
+parallelism. Second, we will discuss federated learning and edge device learning. Third, 
+we will discuss elastic and in-parallel model training/inference in multitenant clusters or 
+cloud environments. Finally, we will look at some more advanced techniques for further 
+accelerating in-parallel model training and serving. 
+This section comprises the following chapters:
+•	 Chapter 9, A Hybrid of Data and Model Parallelism
+•	 Chapter 10, Federated Learning and Edge Devices
+•	 Chapter 11, Elastic Model Training and Serving
+•	 Chapter 12, Advanced Techniques for Further Speed-Ups
+
+=== p.205 ===
+
+=== p.206 ===
+9
+A Hybrid of Data and 
+Model Parallelism
+In general, we have two different parallelism schemes—data parallelism and model 
+parallelism. Each of them has advantages and disadvantages. In this chapter, we will try to 
+leverage both data parallelism and model parallelism together. We call it a hybrid of data 
+parallelism and model parallelism.
+Before we discuss this further, we want to list our assumptions, as follows:
+•	 Even though the advanced graphics processing unit (GPU) from NVIDIA now 
+supports multi-tenancy, we still assume that one job occupies the whole GPU.
+•	 When our training or serving job starts running, we do not allow job preemption or 
+system interruption. 
+•	 We assume the use of homogenous GPUs for a single job.
+•	 We assume the interconnects between GPUs within a machine are NVLink 
+or NVSwitch.
+•	 We assume the links among different machines use traditional Ethernet 
+or InfiniBand (IB).
+•	 We assume intra-machine communication bandwidth is higher compared to 
+inter-machine communication bandwidth.
+
+=== p.207 ===
+188     A Hybrid of Data and Model Parallelism
+•	 We assume we have enough GPUs for running a deep neural network (DNN) 
+model training or model serving job.
+•	 Our approach can be generally applied to other hardware accelerators such as 
+tensor processing units (TPUs) and field-programmable gate arrays 
+(FPGAs). However, we limit our discussion to GPU-based DNN training or 
+serving workloads.
+In this chapter, we mainly focus on two state-of-the-art (SOTA) techniques that use both 
+data parallelism and model parallelism. For this hybrid parallelism scheme, we'll do a case 
+study on two specific systems: Megatron-LM from NVIDIA and Mesh-TensorFlow from 
+Google. Both are widely used in industry and academia.
+First, we will discuss the techniques used in Megatron-LM and how it achieves hybrid 
+data parallelism and model parallelism. Second, we will briefly discuss how to use 
+Megatron-LM. For more details on using Megatron-LM, we will list the official website 
+of their user manuals. Third, we will discuss the core ideas of Mesh-TensorFlow and how 
+it leverages both data and model parallelism. Fourth, we will also briefly mention how to 
+use Mesh-TensorFlow and attach useful links to Mesh-TensorFlow's official user manuals. 
+Finally, we will discuss the pros and cons of using both systems.
+In a nutshell, you will cover the following topics in this chapter:
+•	 Case study of Megatron-LM
+•	 Implementation of Megatron-LM
+•	 Case study of Mesh-TensorFlow
+•	 Implementation of Mesh-TensorFlow
+•	 Pros and cons of Megatron-LM and Mesh-TensorFlow
+Now, we will first look at how Megatron-LM works in general, then we will talk about how 
+to use Megatron-LM for DNN training. After that, we will discuss Mesh-TensorFlow and 
+summarize the chapter.
+
+=== p.208 ===
+Technical requirements     189
+Technical requirements
+We assume the use of both PyTorch and TensorFlow for our implementation platform. 
+The main library dependencies for our code are listed as follows:
+•	 torch >= 1.7.1
+•	 tensorflow >= 2.6
+•	 mesh-tensorflow >= 0.0.5
+•	 pip > 19.0 (Ubuntu)
+•	 pip > 20.3 (macOS)
+•	 numpy >= 1.19.0
+•	 python >= 3.7
+•	 ubuntu >= 16.04
+•	 transformers >= 4.10.3
+•	 cuda >= 11.0
+•	 torchvision >= 0.10.0
+•	 NVIDIA driver >= 450.119.03
+It is mandatory to have the preceding libraries pre-installed with the correct versions.
+Case study of Megatron-LM
+Megatron-LM is a large-scale DNN training system developed at NVIDIA. It uses data 
+parallelism and model parallelism together. 
+Let's first talk about how Megatron-LM splits models using model parallelism. Then, we 
+will discuss how it is extended to use data parallelism as well.
+Layer split for model parallelism
+We will first illustrate how Megatron-LM uses model parallelism within a multi-GPU 
+machine. Let's focus on a simple matrix multiplication case.
+
+=== p.209 ===
+190     A Hybrid of Data and Model Parallelism
+General Matrix Multiply (GEMM) is widely used in the DNN layers of language models.
+Suppose we have matrix A, as shown in the following diagram:
+Figure 9.1 – Weight matrix of a layer in a language model
+As shown in the preceding diagram, for one particular layer of a language model, we have 
+a weight matrix. We call the weight matrix A. A is a 4x4 weight matrix.
+Now, let's assume we have some input data for this DNN layer. We call the input data X. 
+Therefore, what we want to do is X*A, which is shown in the following diagram:
+
+=== p.210 ===
+Case study of Megatron-LM     191
+Figure 9.2 – Matrix multiplication between weights and input (X*A)
+As shown in Figure 9.2, given input X and weight matrix A, we want to output X*A.
+Now, let's assume the X matrix is in the following format: 
+Figure 9.3 – Input matrix X
+
+=== p.211 ===
+192     A Hybrid of Data and Model Parallelism
+As shown in Figure 9.3, we assume we have input matrix X in the shape of 4x4. Note that 
+in a real-world application, the X matrix shape does not need to match the shape of an A 
+matrix. This layer-input split method can be directly applied to cases with which matrix A 
+and X shapes do not match.
+After we calculate X*A, we want to apply some non-linear function on top of this result. 
+Basically, the final output we want is y, as follows: 
+We'll now illustrate how Megatron-LM splits both input matrix X and weight matrix A 
+separately.
+Row-wise trial-and-error approach
+Let's try a trial-and-error approach. Let's first try to split both input matrix X and weight 
+matrix A.
+First, we split weight matrix A along its rows, as shown in the following diagram:
+Figure 9.4 – Row-wise split of weight matrix A
+𝑦𝑦 = 𝑅𝑅𝑅𝑅𝑅𝑅𝑅𝑅(𝑋𝑋∗𝐴𝐴)
+
+=== p.212 ===
+Case study of Megatron-LM     193
+As shown in the preceding diagram, we split weight matrix A along its rows—that is, 
+between row [1] and row [2]. So, matrix A is split into two parts, as follows:
+•	 A[0] contains row [0,1].
+•	 A[1] contains row [2,3].
+Next, let's try to split input matrix X along its columns. 
+Basically, given input matrix X, we want to group the first half of the columns together and 
+then the second half of the columns together, as shown in the following diagram:
+Figure 9.5 – Input matrix X split along columns
+As shown in the preceding diagram, we split input matrix X into two parts along its 
+columns, as follows:
+•	 X[0] contains column [0][1].
+•	 X[1] contains column [2][3].
+After we split both input matrix X and weight matrix A, we can now do the matrix 
+multiplication among these split pieces in parallel.
+First, we will calculate the first part as follows:
+𝑋𝑋[0] ∗𝐴𝐴[0]
+
+=== p.213 ===
+194     A Hybrid of Data and Model Parallelism
+The following diagram shows which parts of X and A are paired together:
+Figure 9.6 – Matrix multiplication of X[0] and A[0]
+The matrix multiplication of the first half of X and the first half of A is depicted in the 
+preceding diagram. Basically, we multiply each column of matrix A[0] with each row of 
+matrix X[0].
+The multiplication between the first column of A[0] and the first row of X[0] is denoted 
+with gray boxes in Figure 9.6.
+Similarly, we can conduct the same matrix multiplication on A[1] and X[1], as follows:
+This detailed operation is depicted here:
+𝑋𝑋[1] ∗𝐴𝐴[1]
+
+=== p.214 ===
+Case study of Megatron-LM     195
+Figure 9.7 – Second-half GEMM between X[1] and A[1]
+As shown in Figure 9.7, we conduct similar matrix multiplication on the second half of 
+both input matrix X[1] and weight matrix A[1]. 
+The first matrix multiplication operation is shown as gray boxes in Figure 9.7. It shows the 
+matrix multiplication of the first row in X[1] and the first column in A[1].
+So far, it seems OK to split the matrix multiplication in the preceding way. However, 
+as we mentioned, we may want to apply some non-linear function on top of matrix 
+multiplication results, as follows:
+Now, we may have some problems given our split implementation because, after our 
+matrix split, we have the following result:
+We also have this result:
+𝑦𝑦 = 𝑅𝑅𝑅𝑅𝑅𝑅𝑅𝑅(𝑋𝑋𝑋𝑋)
+𝑋𝑋[0] ∗𝐴𝐴[0]
+𝑋𝑋[1] ∗𝐴𝐴[1]
+
+=== p.215 ===
+196     A Hybrid of Data and Model Parallelism
+However, if we want to apply the ReLU non-linear function on top of these matrix 
+multiplication results, we get the following:
+Given the definition of the non-linear function, we can conclude the following outcome:
+Therefore, our trial-and-error approach illustrated previously may not work if we have 
+a non-linear function in the end. Thus, we may want to find some other matrix-split 
+scheme.
+Column-wise trial-and-error approach
+For the second trial-and-error approach, we try to split the weight matrix along its column 
+dimension, as shown here:
+Figure 9.8 – Split weight matrix along its columns
+𝑦𝑦′ = 𝑅𝑅𝑅𝑅𝑅𝑅𝑅𝑅(𝑋𝑋[0] ∗𝐴𝐴[0]) + 𝑅𝑅𝑅𝑅𝑅𝑅𝑅𝑅(𝑋𝑋[1] ∗𝐴𝐴[1])
+𝑦𝑦! = 𝑦𝑦′
+
+=== p.216 ===
+Case study of Megatron-LM     197
+As shown in the preceding diagram, we try to split weight matrix A along its columns 
+rather than its rows. After the split, we can get the following:
+•	 A'[0] contains column [0] and column [1].
+•	 A'[1] contains column [2] and column [3].
+In this approach, we do not split the input X matrix because if we allocate A'[0] and A'[1] 
+on two different GPUs, we can share the X matrix by duplicating it on both GPUs.
+Now, we will illustrate how to do matrix multiplication in this setting. We will perform the 
+following actions:
+•	 Split weight matrix A in the column dimension.
+•	 Do not split input matrix X.
+The first half of the matrix multiplication is shown here:
+We highlight the computation as darker boxes here:
+Figure 9.9 – Matrix multiplication of X and A'[0]
+𝑋𝑋∗𝐴𝐴′[0]
+
+=== p.217 ===
+198     A Hybrid of Data and Model Parallelism
+As shown in the preceding diagram, we can directly apply matrix multiplication on X and 
+A'[0]. The first matrix multiplication pair is shown as gray boxes in Figure 9.9. Basically, 
+we will multiply matrices of row 0 of X and column 0 of A'[0].
+Similarly, we can apply another matrix multiplication on the second half of A as A'[1]. 
+Given A'[1], we want to do the following:
+This operation is depicted in the following diagram:
+Figure 9.10 – Matrix multiplication of X and A'[1]
+As shown in the preceding diagram, we can calculate the second half-matrix 
+multiplication between X and A'[1].
+We get two partially multiplied results. Here's the first one: 
+And here's the second one:
+Now, let's discuss how to add the ReLU non-linear function on top.
+𝑋𝑋∗𝐴𝐴′[1]
+𝑋𝑋∗𝐴𝐴′[0]
+𝑋𝑋∗𝐴𝐴′[1]
+
+=== p.218 ===
+Case study of Megatron-LM     199
+Here, we apply the ReLU function on top of the preceding matrix multiplication results 
+and get the following result:
+The original output value we want is this:
+Now, you can see the following:
+Thus, this layer-weight split works.
+Basically, this is what Megatron-LM does for intra-layer model splitting. For gradient 
+calculations and some batch normalization (batch norm) calculations, Megatron-LM 
+will inject an additional identity matrix or an AllReduce function to guarantee that this 
+layer split has the exact same functionality as the non-split version of DNN training.
+Therefore, Megatron-LM can split the model into two dimensions, as follows:
+•	 The first dimension is a layer-wise split. 
+•	 The second dimension is a weight-matrix split within a layer. 
+A more detailed model split is shown in the following diagram:
+Figure 9.11 – Simplified model split in Megatron-LM
+𝑦𝑦′′ = 𝑅𝑅𝑅𝑅𝑅𝑅𝑅𝑅(𝑋𝑋∗𝐴𝐴′[0],𝑋𝑋∗𝐴𝐴′[1])
+= [𝑅𝑅𝑅𝑅𝑅𝑅𝑅𝑅(𝑋𝑋∗𝐴𝐴′[0]), 𝑅𝑅𝑅𝑅𝑅𝑅𝑅𝑅(𝑋𝑋∗𝐴𝐴′[1])]
+𝑦𝑦 = 𝑅𝑅𝑅𝑅𝑅𝑅𝑅𝑅(𝑋𝑋∗𝐴𝐴)
+𝑦𝑦 = 𝑦𝑦′′
+
+=== p.219 ===
+200     A Hybrid of Data and Model Parallelism
+As shown in the preceding diagram, we assume we have a two-layer language model. 
+Given two model split dimensions in Megatron-LM, we can split this two-layer model into 
+four GPUs. The model split is outlined as follows:
+•	 GPU0 contains the first half of layer 1 as Layer 1[0].
+•	 GPU1 contains the second half of layer 1 as Layer 1[1].
+•	 GPU2 contains the first half of layer 2 as Layer 2[0].
+•	 GPU3 contains the second half of layer 2 as Layer 2[1].
+Therefore, by achieving an intra-layer split and an inter-layer split, Megatron-LM can split 
+a single model into multiple GPUs in a very efficient way.
+Next, we will discuss how to add data parallelism on top of Megatron-LM's model 
+parallelism.
+Cross-machine for data parallelism
+At a high level, Megatron-LM combines data parallelism with model parallelism in a 
+hierarchy. This process works on two levels, as follows: 
+•	 For multiple GPUs within a machine, Megatron conducts model parallelism as 
+shown in Figure 9.11.
+•	 For cross-machine cases, Megatron-LM uses data parallelism to enable concurrent 
+training on different input batches.
+Since model parallelism within a machine is depicted in Figure 9.11, we'll just focus on 
+how to do cross-machine data parallelism in Megatron-LM.
+Megatron-LM's hybrid data model parallelism is shown in the following diagram:
+
+=== p.220 ===
+Implementation of Megatron-LM     201
+Figure 9.12 – Megatron-LM's hybrid data model parallelism
+As shown in the preceding diagram, Megatron-LM achieves data parallelism in cross-
+machine cases. Here, suppose we have two four-GPU machines. Thus, Megatron-LM 
+conducts model-parallel training on the four GPUs within the two machines and then 
+conducts data parallel training between the two machines.
+By building this training hierarchy, Megatron-LM can achieve both data parallelism and 
+model parallelism simultaneously.
+Implementation of Megatron-LM
+In this section, we will briefly discuss how to use Megatron-LM. For more details, you can 
+read the official user manual of Megatron-LM here: https://github.com/NVIDIA/
+Megatron-LM. Here are the steps we need to follow:
+1.	 To use Megatron-LM, we first need to install some pre-trained checkpoints, as 
+follows:
+# Download checkpoints
+# Terminal
+wget --content-disposition \
+    models/nvidia/megatron_lm_345m/ \
+    versions/ \
+
+=== p.221 ===
+202     A Hybrid of Data and Model Parallelism
+    v0.1/zip \
+    -0 \
+    megatron_lm_345m_v0.1.zip
+2.	 After that, you can use megatron-lm to preprocess the data, as follows:
+# pre-process data
+python3 preprocess_data.py \
+        --input xxx.json \
+        --output-prefix my-model \
+        --vocab bert-vercab.txt \
+        --dataset-impl mmap \
+        --split-sentences
+3.	 Then, you can do the pre-training, as follows:
+# Bert pre-training
+Checkpoint_path = checkpoint/bert_model
+Vocab = bert-vocab.txt
+Data_path = bert-text-sentence
+Bert_args = --num_layer = 12 \
+         --hidden_size = 512 \
+         --lr = 0.01 \
+         --epoch = 1000000 \
+         --lr-decay = 990000 \
+         --seq-length = 256 \
+         --split 50,50,2 \
+         -- min-lr = 0.00001 \
+         --fp32
+...
+output_args= --log-interval 100 \
+          --eval-iter 50 \
+          --save-interval 300 
+...
+
+=== p.222 ===
+Case study of Mesh-TensorFlow     203
+python3 pretrain_bert.py \
+      $Bert_args \
+      $output_args \
+      --save_path $checkpoint_path
+...
+By applying the preceding setup and running the pretrain_bert.py file, we can start 
+using Megatron-LM for model training of Bidirectional Encoder Representations from 
+Transformers (BERT). For more details, you can read their user manual by going to the 
+link posted at the beginning of this section.
+Case study of Mesh-TensorFlow
+We discussed Megatron-LM in detail due to its popularity. Now, we will briefly discuss 
+Mesh-TensorFlow in this section.
+This approach is quite easy to understand. Basically, Mesh-TensorFlow combines data 
+and model parallelism by allowing users to configure two dimensions—that is, batch and 
+model dimensions—as shown in the following diagram:
+Figure 9.13 – Mesh-TensorFlow's two-dimensional (2D) parallelism
+
+=== p.223 ===
+204     A Hybrid of Data and Model Parallelism
+As shown in the preceding diagram, mesh-tensorflow allows users to set parallelism 
+levels in two dimensions, as follows:
+•	 Batch dimension: How many concurrent batches to train (data parallelism)
+•	 Model dimension: How many splits over the model (model parallelism)
+As shown in Figure 9.13, let's assume the user sets both batch dimension as 2 and model 
+dimension as 2. This means that we use two GPUs to do model-parallel training, and we 
+have two groups of this two-GPU model parallelism. Among these two groups, we do data 
+parallel training.
+Since Megatron-LM is a more popular solution, we just briefly discussed mesh-
+tensorflow here. Next, we will also talk about implementation using mesh-
+tensorflow.
+Implementation of Mesh-TensorFlow
+A detailed user manual for mesh-tensorflow can be found here: https://github.
+com/tensorflow/mesh.
+To use mesh-tensorflow, you first need to install it, as follows:
+# installation
+#first step
+pip3 install tensorflow
+# GPU support
+pip3 install tensorflow-gpu
+#second step
+pip3 install mesh-tensorflow
+        
+After that, you can use mesh-tensorflow directly for distributed tensor operations.
+Pros and cons of Megatron-LM and 
+Mesh-TensorFlow
+Now, we will briefly discuss the pros and cons of Megatron-LM and Mesh-TensorFlow.
+In general, Mesh-TensorFlow is built on top of TensorFlow, which is not very popular 
+when compared with PyTorch-based solutions. The most important thing is that 
+TensorFlow code is more complicated to write when compared with PyTorch. 
+
+=== p.224 ===
+Summary     205
+From a research standpoint, Mesh-TensorFlow does not involve significant research when 
+compared with Megatron-LM.
+Therefore, in a nutshell, we suggest that you use Megatron-LM.
+Summary
+In this chapter, we discussed advanced techniques on a hybrid of data parallelism and 
+model parallelism. Next, we did a case study of Megatron-LM and its implementation, 
+followed by a case study of Mesh-TensorFlow and its implementation. We ended the 
+chapter by learning about the pros and cons of the two systems.
+After reading this chapter, you should understand how Megatron-LM achieves both 
+model parallelism and data parallelism simultaneously. You should be able to use 
+Megatron-LM to launch your own DNN model training job. In addition, you should be 
+familiar with the high-level idea of Mesh-TensorFlow and how to use it for model training 
+as well.
+In the next chapter, we will discuss federated learning.
+
+=== p.225 ===
+
+=== p.226 ===
+10
+Federated Learning 
+and Edge Devices
+When discussing DNN training, we mainly focus on using high-performance computers 
+with accelerators such as GPUs or traditional data centers. Federated learning takes a 
+different approach, trying to train models on edge devices, which usually have much less 
+computation power compared with GPUs.
+Before we discuss anything further, we want to list our assumptions:
+•	 We assume the computation power of mobile chips is much less than traditional 
+hardware accelerators such as GPUs/TPUs.
+•	 We assume mobile devices often have a limited computation budget due to the 
+limited battery power.
+•	 We assume the model training/serving platform for a mobile device will be different 
+from the model training/serving platform for data centers.
+•	 We assume users are not willing to directly share their local personal data with the 
+service provider.
+
+=== p.227 ===
+208     Federated Learning and Edge Devices
+•	 We assume the communication bandwidth between mobile devices and the service 
+provider is limited.
+•	 We assume there may be high latency or data loss during the communication 
+between servers and mobile devices.
+•	 We assume a mobile device may shut down due to a power outage.
+•	 We assume the DNN training/serving platform can run successfully without any 
+system capability issues.
+•	 During DNN training, we assume the user may have false-positive and false-
+negative samples.
+In this chapter, we discuss a new distributed DNN training and serving paradigm, which 
+is called federated learning. At a high level, federated learning refers to using millions of 
+mobile phones to collectively train and revise a DNN model in a fully distributed manner.
+First, we will discuss the basic concepts of federated learning and its application scenarios. 
+Second, we will illustrate how it works by conducting a case study over the TensorFlow 
+Federated platform. Third, we will introduce how edge devices conduct tiny model 
+training and serving with TinyML. Finally, we will conduct a case study over TensorFlow 
+Lite, which is used for DNN model deployment on mobile devices and even simpler 
+internet of things (IOT) devices. 
+After going through this chapter, you will understand how federated learning works, and 
+how it is different from our traditional DNN training/serving platform on data centers/
+GPUs. In addition, you will learn how to use TensorFlow Federated and TensorFlow Lite 
+to train and deploy your tiny DNN models on your mobile phones or IoT devices.
+In a nutshell, you will learn about the following topics going through this chapter:
+•	 Sharing knowledge without sharing data
+•	 Case study: TensorFlow Federated
+•	 Running edge devices with TinyML
+•	 Case study: TensorFlow Lite
+
+=== p.228 ===
+Technical requirements     209
+Technical requirements
+We'll use TensorFlow and its relevant platforms for our implementation platform. The 
+main library dependencies for our code are illustrated as follows:
+•	 tensorflow>=2.6
+•	 pip >19.0 
+•	 numpy>=1.19.0
+•	 python>=3.7
+•	 ubuntu>=16.04
+•	 cuda>=11.0
+•	 torchvision>=0.10.0
+•	 Nvidia driver >=450.119.03
+It is mandatory to have the correct versions of the preceding libraries installed.
+Sharing knowledge without sharing data
+In this section, we will discuss the basic concepts of federated learning. For traditional 
+distributed DNN training, each user/node can get global access to the whole training 
+dataset. However, in federated learning, each user/node does not get global access to 
+the whole training dataset. More specifically, federated learning enables distributed and 
+collaborative training without sharing the input data.
+We will first recap the traditional data parallel training. We will then discuss the main 
+difference between traditional data parallel training and federated learning.

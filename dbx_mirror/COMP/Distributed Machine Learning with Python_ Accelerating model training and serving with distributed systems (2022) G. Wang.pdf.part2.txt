@@ -1,0 +1,1615 @@
+
+=== p.75 ===
+56     Building a Data Parallel Training and Serving Pipeline
+Furthermore, you can also specify the devices you want to use by specifying another 
+argument as device_ids. For example, if you just want to use two GPUs inside your 
+machine, you can pass in the parameters like so:
+model = torch.nn.DataParallel(model, device_ids=[0,1])
+Here, you just use two GPUs (GPU0 and GPU1) for this data parallel training job.
+Important Note
+In terms of single-machine multiple-GPUs, we can launch just one process with 
+multi-threading. Each thread is responsible for running local training tasks on 
+a single GPU.
+As we described previously, the implementation of nn.DataParallel() involves a lot 
+of all-to-one and one-to-all communications, which makes the default root node become 
+the communication bottleneck. Thus, we should adopt a scheme that evenly distributes 
+the workloads and network communications.
+In addition, the PyTorch user manual suggests that due to the global interpreter lock 
+(GIL) issue inherit from Python, multi-processing can be a better option for launching 
+data parallel training jobs. 
+Next, we will illustrate how to implement data parallel training with multi-processing. 
+Multi-machine multi-GPU
+In this section, we will discuss multi-process implementations for multiple machines 
+cases. The machines we will use have the same number of GPUs, though this is not 
+necessary. Before we jump into the implementation, we need to define some concepts for 
+multi-machine cases:
+•	 rank: A unique sequence number for all the GPUs in all the machines
+•	 local_rank: A sequence number for the GPUs within a machine
+•	 world_size: A count of all the GPUs in all the machines, which is just the total 
+number of GPUs among all the machines
+A simple example is illustrated in the following diagram. Here, we have two machines, 
+each with two GPUs. local_rank for two GPUs within each machine can be 0 or 1. 
+Rank numbers are unique per GPU among all the machines. In the following diagram, the 
+rank number ranges from 0 to 3. Since there are four GPUs in total, world_size is 4:
+
+=== p.76 ===
+Single-machine multi-GPUs and multi-machine multi-GPUs     57
+Figure 3.6 – Illustration of local rank, rank, and world_size in distributed data parallel training
+Instead of using nn.DataParallel() here, we use nn.parallel.
+DistributedDataParallel():
+from torch.nn.parallel import DistributedDataParallel as DDP
+We also need to import other relevant libraries for distributed data parallel training, as 
+shown in the following snippet:
+import torch.distributed as dist
+import torch.distributed.autograd as dist_autograd
+from torchvision import datasets, transforms
+from torch import optim
+from torch.distributed.optim import DistributedOptimizer
+from torch.nn.parallel import DistributedDataParallel as DDP
+from torch.utils.data.distributed import DistributedSampler as 
+DDP_sampler
+Finally, we must import torch's multi-processing library, as follows:
+import torch.multiprocessing as mp
+
+=== p.77 ===
+58     Building a Data Parallel Training and Serving Pipeline
+In multi-processing mode, we need to define several system setups, as follows:
+1.	 We need to set up the network environments for the master node:
+import os
+def net_setup():
+  os.environ['MASTER_ADDR'] = '172.31.26.15'
+  os.environ['MASTER_PORT'] = '12345'
+As shown here, we need to set up the master node's IP address and port number.
+2.	 We must also parse some important parameters from the user, as follows:
+def main():
+...
+    parser = argparse.ArgumentParser(description = 
+'distributed data parallel training')
+    parser.add_argument('-m', '--machines', default=2, 
+type=int, help='number of machines')
+    parser.add_argument('-g', '--gpus', default = 4, 
+type=int, help='number of GPUs in a machine')
+    parser.add_argument('-id', '--mid', default = 0, 
+type=int, help='machine id number')
+    parser.add_argument('-e', '--epochs', default = 2, 
+type = int, help='number of epochs')
+Here, we need to parse the number of machines in this data parallel training job 
+(that is, '--machines'), the number of GPUs within each machine (that is, 
+'--gpus'), the current machine ID (that is, '--mid'), and the number of epochs 
+for the training process (that is, '--epochs').
+3.	 We must use PyTorch multi-processing to spawn processes:
+mp.spawn(train, nprocs=args.gpus, args=(args,), 
+join=True)
+This launches multiple processes where each process is responsible for training tasks 
+on a single GPU.
+
+=== p.78 ===
+Single-machine multi-GPUs and multi-machine multi-GPUs     59
+After performing these steps, we need to define our distributed training function. Here, 
+we will only highlight the new functions that have been introduced in this multi-process 
+data parallel training process:
+•	 Set torch_seed while calculating global_rank and world_size:
+def train(local_rank, args):
+    torch.manual_seed(123)
+    world_size = args.machines * args.gpus
+    rank = args.mid * args.gpus + local_rank
+We can define the training function with the following key components:
+	 manual_seed is used to guarantee that we initialize the same model weights 
+among all the worker nodes we have.
+	 world_size is defined as the multiplication of the number of machines and the 
+number of GPUs within a machine.
+	 rank is calculated as the global rank number for a specific GPU. 
+•	 Initialize the process group with the communication backend:
+dist.init_process_group('nccl', 
+           rank =rank, 
+           world_size = world_size,
+                       timeout=datetime.
+timedelta(seconds=60))
+Here, we use NCCL as our communication backend, though you may wish to 
+choose other communication backends (for example, 'gloo'), such as the ones we 
+introduced in Chapter 1, Splitting Input Data.
+•	 Add sampler to data_loader:
+local_train_loader = \
+torch.utils.data.DataLoader(datasets.MNIST('./mnist_
+data',
+             download=True, 
+          train=True,
+                    transform = ...
+                           shuffle = False,
+                           sampler = local_train_sampler)
+
+=== p.79 ===
+60     Building a Data Parallel Training and Serving Pipeline
+As we can see, we are passing DataLoader in with the dataset and our pre-defined 
+local_train_sampler(). The local_train_sampler() function is 
+introduced in the input data partition section.
+•	 Wrap the model with DistributedDataParallel()
+model = DDP(model, 
+     device_ids=[local_rank])
+Here, we wrap our model in DDP (that is, DistributedDataParallel) mode 
+and each GPU's local_rank number.
+With all these setups added to our train() function, we can train the model, similar 
+to what we did for single-node training. The core piece of code for this training process is 
+as follows:
+for epoch in range(args.epochs):
+     print(f"Epoch {epoch}")
+     for idx, (data, target) in enumerate(local_train_loader):
+            data = data.cuda()
+            target = target.cuda()
+            output = model(data)
+            loss = F.cross_entropy(output, target)
+            loss.backward()
+            optimizer.step()
+With that, we have finished implementing multi-processing data parallel training in multi-
+machine, multi-GPU settings. 
+To launch this distributed training job correctly, open a terminal on each machine and 
+type in the following commands:
+•	 For the master machine with an IP of 172.31.26.15, use the following 
+command:
+ubuntu@172-31-26-15$ python main.py --mid=0
+•	 For the other machine with an IP of 172.31.26.16, use the following command:
+ubuntu@172-31-26-16$ python main.py --mid=1
+You can add additional machines to this data parallel training workload by setting --mid 
+to additional numbers. 
+
+=== p.80 ===
+Single-machine multi-GPUs and multi-machine multi-GPUs     61
+Here, we used two machines each with four GPUs. When you successfully run the 
+preceding scripts, you will see concurrent training on each machine, as follows:
+ubuntu@172-31-26-16$ python main.py --mid=0
+Epoch 0
+Epoch 0
+Epoch 0
+Epoch 0
+batch 0 training :: loss 2.3160948753356934
+batch 0 training :: loss 2.3030762672424316
+batch 0 training :: loss 2.3058559894561768
+batch 0 training :: loss 2.3034820556640625
+batch 1 training :: loss 2.3026175498962402
+batch 1 training :: loss 2.313504695892334
+batch 1 training :: loss 2.306662082672119
+batch 1 training :: loss 2.311518907546997
+...
+batch 56 training :: loss 0.359452486038208
+batch 56 training :: loss 0.3805597722530365
+batch 56 training :: loss 0.2707654535770416
+batch 56 training :: loss 0.4161689281463623
+batch 57 training :: loss 0.22238844633102417
+batch 57 training :: loss 0.38648080825805664
+batch 57 training :: loss 0.305296391248703
+batch 57 training :: loss 0.3957134783267975
+batch 58 training :: loss 0.3631390929222107
+Training Done!
+batch 58 training :: loss 0.38556599617004395
+batch 58 training :: loss 0.45669931173324585
+Training Done!
+Training Done!
+batch 58 training :: loss 0.20888786017894745
+Training Done!
+
+=== p.81 ===
+62     Building a Data Parallel Training and Serving Pipeline
+As we can see, we have four GPUs concurrently training on the same machines. Given 
+that we have eight GPUs in total (two machines), with batch sizes of 128, each GPU only 
+needs to train ~58 mini-batches of training data for 1 epoch of training. This is around 1/8 
+the number of batches in single-node training mode. 
+In addition, since we use multi-processing for concurrent model training on multiple 
+machines, as shown in Figure 3.7 and Figure 3.8, both machines are running four different 
+processes, each on one GPU.
+For example, on the master machine (Figure 3.7), we launch processes 40074 to 40077 
+on four different GPUs. On the other four-GPU machine (Figure 3.8), we have processes 
+27914-27917 on the other four GPUs. 
+Compared to DataParallel() in PyTorch, DistributedDataParallel() has 
+better load balancing among all the workers. As shown in Figure 3.7 and Figure 3.8, all the 
+GPUs have similar memory footprints and computation core utilizations. This indicates 
+that the workload is evenly distributed among all the workers. Thus, all the GPUs can 
+finish their training job at roughly the same time, which means there are no stragglers in 
+the whole parallel system:
+Figure 3.7 – The running status of the master machine
+
+=== p.82 ===
+Single-machine multi-GPUs and multi-machine multi-GPUs     63
+As shown in Figure 3.7 and Figure 3.8, all the GPUs have computation core utilities of 
+around 20-30%, and their memory consumption is around 1,800 MB each. 
+In comparison, as shown in Figure 3.3 and Figure 3.4, for DataParallel() with a single 
+process, GPU 0 (Worker 1) has more of a computation workload. The extra workload 
+includes gradient aggregation and input data distribution, and so on. So, this makes GPU 
+0 (Worker 1) the bottleneck and straggler in this data parallel training job:
+Figure 3.8 – The running status of the other worker machine
+Therefore, for a data parallel training job, it is better to use the multi-process 
+DistributedDataParallel() than the single-process DataParallel(). The 
+main reason for this is twofold:
+•	 DistributedDataParallel() has better load balancing than 
+DataParallel().
+•	 DistributedDataParallel() has less one-to-all and all-to-one 
+communications than DataParallel(). Thus, it mitigates the communication 
+bottleneck issue in DataParallel().
+In the next section, we will discuss how to add fault tolerance to data parallelism pipelines.
+
+=== p.83 ===
+64     Building a Data Parallel Training and Serving Pipeline
+Checkpointing and fault tolerance
+Previously, we discussed two different implementations of data parallel training, namely 
+DistributedDataParallel() and DataParallel(). 
+One thing we are missing here is fault tolerance, which is important in 
+distributed systems.
+Since DistributedDataParallel() is better than DataParallel(), we will 
+illustrate our checkpointing implementation in DistributedDataParallel() 
+setting. In this setting, each process is responsible for checkpointing a model from 
+one GPU.
+Model checkpointing
+First, we will discuss how we can achieve in-parallel model saving, also known as 
+model checkpointing. 
+The checkpointing function in the multi-processing setting is defined as follows:
+def checkpointing(rank, epoch, net, optimizer, loss):
+  path = f"model{rank}.pt"
+  torch.save({
+        'epoch':epoch,
+        'model_state':net.state_dict(),
+        'loss': loss,
+        'optim_state': optimizer.state_dict(),
+        }, path)
+  print(f"Checkpointing model {rank} done.")
+For each process, we use its global ranking number to create the model saving path 
+(that is, f"model{rank}.pt"). Using the global ranking number in the path name 
+guarantees that two processes can't be saved to the same path address.
+Once the path has been created, we save the loss, epoch number, model, and optimizer 
+parameters using torch.save() to the path we defined.
+After each training iteration, we can save a model checkpoint for fault tolerance.
+
+=== p.84 ===
+Checkpointing and fault tolerance     65
+Load model checkpoints
+When some machines go down, we need to load the models that were previously 
+checkpointed. We can define our multi-process checkpoint loading function as follows:
+def load_checkpoint(rank, machines):
+  path = f"model{rank}.pt"
+  checkpoint = torch.load(path)
+  model = torch.nn.DataParallel(MyNet(), 
+                        device_ids=[rank%machines])
+  optimizer = torch.optim.SGD(model.parameters(), 
+           lr = 5e-4)
+  ...
+  epoch = checkpoint['epoch']
+  loss = checkpoint['loss']
+  model.load_state_dict(checkpoint['model_state'])
+  optimizer.load_state_dict(checkpoint['optim_state'])
+      return model, optimizer, epoch, loss
+We allow each process to load its own saved model using the same path naming rule (that 
+is, path = f"model{rank}.pt" ) as the checkpointing() function.
+Then, we load epoch number, loss, model weights, and the optimizer one by one via the 
+checkpoint we loaded.
+Note that, in the DistributedDataParallel() setting, our model is wrapped 
+with DDP(), which keeps the model as a PyTorch module. To successfully load the 
+model parameters, we need to define our model in the PyTorch module by wrapping it 
+as torch.nn.DataParallel(MyNet(), device_ids=[rank%machines]). 
+Note that we also need to assign the loaded model into the correct device_id, which is 
+calculated as rank%machines here.
+After defining both the save and load functions for multi-processing checkpointing, we 
+can insert them into our training function. Then, we can launch a multi-processing data 
+parallel training job, as shown in the following terminal output.
+On the master machine, it prints the following:
+...
+batch 58 training :: loss 0.5455576777458191
+batch 58 training :: loss 0.7072545886039734
+batch 58 training :: loss 0.953201174736023
+
+=== p.85 ===
+66     Building a Data Parallel Training and Serving Pipeline
+batch 58 training :: loss 0.512895941734314
+Checkpointing model 2 done.
+Training Done!
+Load checkpoint 2
+Checkpointing model 1 done.
+Training Done!
+Load checkpoint 1
+Checkpointing model 0 done.
+Checkpointing model 3 done.
+Training Done!
+Load checkpoint 0
+Training Done!
+Load checkpoint 3
+Checkpoint loading done!
+Checkpoint loading done!
+Checkpoint loading done!
+Checkpoint loading done!
+On the other four-GPU worker machine, it concurrently outputs similar results, as 
+follows:
+...
+batch 58 training :: loss 0.7266647815704346
+batch 58 training :: loss 0.5634446144104004
+batch 58 training :: loss 0.5879226922988892
+batch 58 training :: loss 0.5659951567649841
+Checkpointing model 6 done.
+Training Done!
+Load checkpoint 6
+Checkpointing model 7 done.
+Training Done!
+Load checkpoint 7
+Checkpointing model 5 done.
+Training Done!
+Load checkpoint 5
+Checkpoint loading done!
+Checkpoint loading done!
+
+=== p.86 ===
+Model evaluation and hyperparameter tuning     67
+Checkpoint loading done!
+Checkpointing model 4 done.
+Training Done!
+Load checkpoint 4
+Checkpoint loading done!
+As you can see, the master machine will save and load models 0 to 3. The other four-
+GPU worker will save and load models 4 to7. This tells us that all our in-parallel saved 
+checkpoints can be distinguished from each other using the global ranking number.
+The preceding output suggests that we can successfully save and load our model 
+checkpoints in a multi-processing setting. 
+Adding this checkpointing feature guarantees that we can achieve fault tolerance in 
+distributed training environments.
+Model evaluation and hyperparameter tuning
+After each epoch of our data parallel model training, we need to evaluate whether 
+the training progress is good or not. We use these evaluation results to conduct 
+hyperparameter tuning, such as the learning rate and batch size per GPU.
+Note that the validation set for hyper parameter tuning is from the training set, not the 
+test set, so we split the total training data with a 5:1 ratio. 5/6 of the total training data 
+is for model training, while 1/6 of the total data is for model validation. This can be 
+implemented as follows:
+train_all_set = datasets.MNIST('./mnist_data', 
+      download=True, train=True,
+               transform =  transforms.Compose([
+          transforms.ToTensor(),
+               transforms.Normalize((0.1307,),
+                (0.3081,))]))
+train_set, val_set = torch.utils.data.random_split(
+            train_all_set,
+                    [50000, 10000])
+
+=== p.87 ===
+68     Building a Data Parallel Training and Serving Pipeline
+Here, we define the whole training set as train_all_set. 
+Then, we split the whole training set into train_set and val_set via torch.
+utils.data.random_split() with a ratio of 5:1.
+After getting our val_set, we must define our validation function, as follows:
+def validation(model, val_set):
+    model.eval()
+    val_loader = torch.utils.data.DataLoader(val_set,
+               batch_size=128)
+    correct_total = 0
+    with torch.no_grad():
+        for idx, (data, target) in enumerate(val_loader):
+            output = model(data)
+            predict = output.argmax(dim=1,
+                       keepdim=True).cuda()
+            target = target.cuda()
+            correct =\
+          predict.eq(target.view_as(predict)).sum().item()
+            correct_total += correct
+        acc = correct_total/len(val_loader.dataset)
+    print(f"Validation Accuracy {acc}") 
+We carried out the following steps in the preceding code:
+1.	 First, we used the model.eval() flag to turn this model into evaluation mode. 
+2.	 The torch.no_grad() function guarantees that we will not need to generate 
+gradients for the model update.
+3.	 We calculate the corresponding validation accuracy by conducting a forward pass of 
+the validation data on the model weights. 
+4.	 We insert this validation function into the training function. After each epoch of 
+training, we need to test the validation accuracy to see if the model is making good 
+training progress and adjust the hyperparameters accordingly. 
+
+=== p.88 ===
+Model evaluation and hyperparameter tuning     69
+In multi-processing training mode, you will see the following validation evaluation results 
+after each epoch of training:
+...
+batch 58 training :: loss 1.040719985961914
+batch 58 training :: loss 1.1270662546157837
+batch 58 training :: loss 1.5198094844818115
+batch 58 training :: loss 1.0102834701538086
+Checkpointing model 1 done.
+Checkpointing model 2 done.
+Checkpointing model 0 done.
+Checkpointing model 3 done.
+Validation Accuracy 0.671
+Training Done!
+Load checkpoint 0
+Validation Accuracy 0.6754
+Training Done!
+Load checkpoint 2
+Checkpoint loading done!
+Checkpoint loading done!
+Validation Accuracy 0.6663
+Training Done!
+Load checkpoint 1
+Checkpoint loading done!
+Validation Accuracy 0.6698
+Training Done!
+Load checkpoint 3
+Checkpoint loading done!
+With the validation accuracy done after each training iteration; we can use these values 
+to conduct hyperparameter tuning for our data parallel training job. For example, if the 
+validation accuracy grows too slowly, we may change the learning rate to a larger value or 
+enlarge the batch size of each GPU.
+
+=== p.89 ===
+70     Building a Data Parallel Training and Serving Pipeline
+Note that if we have massive computational power, we can try different hyperparameters 
+simultaneously, as shown in the following diagram:
+Figure 3.9 – Concurrent hyperparameter tuning using massive accelerators
+With a large number of GPUs, we can conduct concurrent hyperparameter tuning on 
+different groups of accelerators. 
+For example, in the preceding diagram, given that we have two hyperparameter options 
+(option 1 and option 2), we can run a data parallel training job using GPUs 1 to 4 with 
+hyperparameter option 1. Simultaneously, we can run another data parallel training job on 
+GPUs 5 to 8 using hyperparameter option 2. 
+After several training iterations, based on the validation accuracy we calculated in the 
+previous section, we can keep the data parallel training job with the good hyperparameter 
+option. Here, good means that it has higher validation accuracy. On the other hand, we 
+can shut down the data parallel training job with the bad hyperparameter option and try 
+using a new hyperparameter setting on this group of accelerators.
+
+=== p.90 ===
+Model serving in data parallelism     71
+Model serving in data parallelism
+So far, we have discussed the whole training pipeline via data parallelism. We will now 
+illustrate the implementation details of data parallel serving.
+First, we need to define our test dataset:
+test_set = datasets.MNIST('./mnist_data', download=True, 
+train=False,
+      transform =
+       transforms.Compose([transforms.ToTensor(),
+              transforms.Normalize((0.1307,),(0.3081,))]))
+Next, we need to load the trained models into our GPUs using the load_
+checkpoint() function, which we defined previously. 
+Then, we need to define our in-parallel model test function, as follows:
+def test(local_rank, args):
+    world_size = args.machines*args.gpus
+    rank = args.mid * args.gpus + local_rank
+    ...
+    torch.cuda.set_device(local_rank)
+    ...
+    model, optimizer, epoch, loss = load_checkpoint(rank,
+                 args.machines)
+    ...
+    local_test_sampler = DDP_sampler(test_set, rank = rank, 
+num_replicas = world_size)
+    ...
+    model.eval()
+    local_test_loader = torch.utils.data.DataLoader(\
+test_set,
+                                          batch_size=128
+                                        shuffle = False,
+           sampler = local_test_sampler)
+    correct_total = 0
+    with torch.no_grad():
+    ...
+        acc = correct_total/len(local_test_loader.dataset)
+
+=== p.91 ===
+72     Building a Data Parallel Training and Serving Pipeline
+        print(f"GPU {rank}, Test Accuracy {acc}")
+        print("Test Done!")
+        dist.destroy_process_group()
+In the preceding in-parallel test/serving function, the following steps were conducted:
+1.	 Each model checkpoint was loaded into one particular GPU.
+2.	 The sample test data was passed to different GPUs.
+3.	 The test accuracy was calculated concurrently among all the GPUs.
+Now that we have our in-parallel test function definition, we can use it for data parallel 
+model inference in a multi-machine with multi-GPU settings. The following screenshot 
+shows a data parallel inference job running on two machines, each with four GPUs:
+Figure 3.10 – In-parallel model serving in a multi-machine with multi-GPU settings
+It is worth mentioning that checkpoint loading is not always in the same order. As shown 
+in the preceding screenshot, model loading is done in a random order for both the 
+left-hand side and right-hand side machines. For example, on the right of the preceding 
+screenshot, the model loading order is 6, 5, 7, 4. This random order model loading is due 
+to concurrency and will not have any impact on the in-parallel model inference job.
+
+=== p.92 ===
+Summary     73
+Summary
+In this chapter, we discussed how to implement a model training and serving pipeline 
+using the data parallelism paradigm. 
+First, we illustrated the whole data parallel training pipeline and defined the key functions 
+in each step. Then, we showed the implementation of data parallel training in both 
+single-machine multi-GPUs and multi-machine multi-GPUs. We concluded that this 
+multi-process implementation is better than a single process with multi-threading. Then, 
+we discussed adding the fault tolerance feature to a data parallel training job. After that, 
+we showed you how to conduct in-parallel model evaluation and hyperparameter tuning. 
+Finally, we demonstrated how to implement data parallel model serving.
+In the next chapter, we will discuss the bottlenecks in the current solutions for data 
+parallelism. We will also provide solutions that can mitigate these bottleneck issues and 
+boost end-to-end performance.
+
+=== p.93 ===
+
+=== p.94 ===
+4
+Bottlenecks and 
+Solutions
+Using the code we designed in Chapter 3, Building a Data Parallel Training and Serving 
+Pipeline, we can build data parallel training and serving pipelines using either the 
+parameter server or the All-Reduce paradigm. Similar to what we did in Chapter 3, 
+Building a Data Parallel Training and Serving Pipeline, in this chapter, we will focus 
+on the more widely used All-Reduce paradigm.
+In this chapter, we will discuss the shortcomings in the current data parallel training 
+and serving pipelines. For practical system bottleneck discussions, we will make the 
+following assumptions:
+•	 We use homogenous accelerators for all our model training nodes.
+•	 Compared to CPU memory (that is, main memory), the on-device memory for each 
+accelerator is limited.
+•	 In multi-GPU, multi-machine cases, the cross-machine network bandwidth is 
+significantly lower than the communication bandwidth among GPUs within 
+a single machine.
+•	 The training job is exclusively running on the machines. This means that the CPU 
+computation cores and CPU memory are likely to be idle when performing model 
+training on the GPUs of the machines. 
+
+=== p.95 ===
+76     Bottlenecks and Solutions
+•	 For a single machine, copying data between the host CPU and GPU is slower than 
+transferring data among GPUs. 
+•	 For accelerators such as GPUs, the GPU memory is rarer than the GPU 
+computation cores. Therefore, we may tend to trade computation resources for 
+a smaller on-device memory footprint.
+With the preceding assumptions in mind, we will talk about the bottlenecks of 
+data parallel training in two dimensions: on-device memory and communication 
+network. First, we will discuss the communication bottleneck issue in the 
+data parallel training process. This communication bottleneck is more pronounced in 
+cross-machine cases. Then, we will describe the state-of-the-art solutions for mitigating 
+these communication bottlenecks. After that, we will analyze the memory wall issue in 
+data parallel training. Finally, we will provide some classic solutions that can help mitigate 
+this on-device memory limitation. 
+In a nutshell, the following topics will be covered in this chapter:
+•	 Communication bottlenecks in data parallel training
+•	 Leveraging idle links and host resources 
+•	 On-device memory bottlenecks
+•	 Recomputation and quantization
+Communication bottlenecks in data parallel 
+training
+As we mentioned in Chapter 2, Parameter Server and All-Reduce, and Chapter 3, Building 
+a Data Parallel Training and Serving Pipeline, we need to conduct a communication-heavy 
+step, namely model synchronization, after each training iteration.
+In this section, we will conduct the theoretical analysis for the total traffic needs that are 
+to be transferred over the network. Then, we will identify network inefficiency in widely 
+used communication protocols such as NCCL and Gloo.
+Analyzing the communication workloads
+Let's dive into this communication-heavy step a little deeper. The model synchronization 
+step is performed for the following purposes:
+•	 Aggregating all the gradients that have been generated from all the workers
+•	 Updating the model weights of all the workers
+
+=== p.96 ===
+Communication bottlenecks in data parallel training     77
+Some notations that will be used in this section are as follows:
+•	 g_i: The local gradients that are generated from a single worker
+•	 G: The globally synchronized gradients
+•	 W: The number of parameters for the model weights
+•	 N: The total number of workers
+•	 BW_node: The cross-machine communication bandwidth
+•	 BW_gpu: The pairwise GPU communication bandwidth within a single machine
+Now, let's dive into the details of communication workloads in the parameter server and 
+All-Reduce architectures. 
+Parameter server architecture
+For the parameter server architecture, we will simplify our analysis by regarding all 
+the sharded parameter servers as a whole unit. Therefore, we will only calculate the 
+communication traffic between the parameter servers and all the worker nodes.
+For Step 1 of aggregating gradients from all the workers, we have a unidirectional traffic 
+flow from the workers to the parameter servers, as shown in the following diagram:
+Figure 4.1 – Gradients aggregation in the parameter server architecture
+The total amount of data that needs to be transferred here is as follows:
+
+=== p.97 ===
+78     Bottlenecks and Solutions
+Note that all the workers have the same number of gradients to transfer, which means 
+the following:
+Thus, we simplify our notation for Step 1 communication traffic as follows:
+Let's assume that each machine only has one GPU, so the cross-machine bandwidth is 
+BW_node. We assume that we have M parameter servers for load balancing, where M<=N. 
+Therefore, the total time for transferring data in Step 1 communication (that is, t1) is 
+as follows:
+After Step 1 communication, the parameter workers will aggregate all the gradients from 
+all the workers together, which is illustrated as follows:
+After this gradient aggregation, the parameter servers will update the model weights 
+locally on each server. Then, we have our second communication step, which is updating 
+the model weights on the worker nodes.
+Step 2 of the communication process also concerns unidirectional network traffic from the 
+parameter servers to all the workers, as shown in the following diagram:
+Figure 4.2 – Model updates in the parameter server architecture
+
+=== p.98 ===
+Communication bottlenecks in data parallel training     79
+As we can see, all the workers pull the model weights from the parameter servers 
+simultaneously. Each worker needs to pull the amount of data traffic equal to W, 
+which is the total number of weights in the model.
+Therefore, the total amount of data traffic in Step 2 is as follows:
+Usually, the data size of the weights (that is, W) and the data size of the gradients (for 
+example, g_i) are similar. However, the total amount of weights is often slightly larger 
+than the total number of gradients, since some model layers do not generate gradients 
+during backward propagation.
+We also make a similar assumption as Step 1 of communication. We assume that there are 
+M parameter servers (M<=N) and that each worker has a single GPU. Thus, the total time 
+to transfer the data in our second step (that is, t2) is as follows:
+In summary, the total time to complete model synchronization in the parameter server 
+architecture is as follows:
+Key Points to Remember 
+The time consumption of model synchronization in the parameter server 
+architecture is as follows:
+Step 1 involves aggregating the gradient time (t1):
+Step 2 involves updating the model time (t2):
+So, the total time for model synchronization is as follows:
+Note that here, t1 and t2 cannot be overlapped, which means that all the GPUs need 
+to wait for t1+t2 time; the model synchronization time cannot be shrunk down to less 
+than t1+t2. 
+
+=== p.99 ===
+80     Bottlenecks and Solutions
+This model synchronization overhead is added to each training iteration. As reported 
+by state-of-the-art research literature, the time cost for model synchronization can be 
+up to 50% of the end-to-end DNN training time if we scale out to more than 50 GPUs. 
+Therefore, this communication overhead is huge and makes GPU computation cores idle 
+for 50% of the total training time.
+The All-Reduce architecture
+Now, let's discuss the communication overhead in the All-Reduce architecture. In the 
+All-Reduce architecture, all the nodes are workers. The gradient synchronization happens 
+among all the workers. In this section, we will discuss the Ring All-Reduce protocol. For 
+more details, please refer to Chapter 2, Parameter Server and All-Reduce. To simplify the 
+case, we will limit our discussion to a single-machine, multi-GPU case. It is equivalent to 
+a multi-machine, single-GPU case (the only difference is changing BW_gpu to BW_node). 
+It can easily extend to a multi-machine, multi-GPU case.
+Let's look at a simple case, as shown in the following diagram, where we have three GPUs 
+connected in a ring topology. Each link has a bidirectional communication bandwidth 
+of BW_gpu:
+Figure 4.3 – Network topology in a simple All-Reduce architecture
+The All-Reduce architecture requires two steps of communication to finish model 
+synchronization, as follows:
+1.	 Reduce from a root node and get the aggregated gradients back to the root node.
+2.	 Broadcast the aggregated gradients.
+
+=== p.100 ===
+Communication bottlenecks in data parallel training     81
+Let's discuss these communication steps one by one. 
+For the time consumption of the first step, given N workers, we need to forward the data 
+size of g_i N times. Similar to the previous parameter server analysis, we also assume 
+the following: 
+Then, we abstract all the g_i data sizes so that they're g. Next, we will talk about Step-1 
+Reduce, as shown in the following diagram:
+Figure 4.4 - Step-1 Reduce in the All-Reduce architecture
+Let's illustrate the preceding conclusion of N times forwarding in our three-GPU example. 
+As shown in the preceding diagram, Step-1 Reduce works as follows:
+1.	 GPU 1 sends its local gradient, g_1, to GPU 2 (forward_1).
+2.	 GPU 2 aggregates its local gradient, g_2, with GPU 1's g_1, then sends g_1+g_2 to 
+GPU 3 (forward_2).
+3.	 GPU 3 aggregates its local gradient, g_3, with g_1+g_2, then sends g_1+g_2+g_3 to 
+GPU 1 (forward_3).
+
+=== p.101 ===
+82     Bottlenecks and Solutions
+For N GPUs, it still follows the preceding workflow as the Step-1 Reduce process. Thus, 
+given N GPUs in use, we need to conduct N-times forwarding. The time for this N-times 
+forwarding is as follows:
+Let's discuss the second step of the broadcast in the following simple three-GPU setting 
+format, as shown in Figure 4.5. It works as follows:
+1.	 GPU 1 forwards g_1 + g_2 + g_3 to GPU 2 (forward_1).
+2.	 GPU 2 forwards g_1 + g_2 + g_3 to GPU 3 (forward_2).
+Therefore, for the second step of the broadcast, given N GPUs in use, we need to do N-1-
+times forwarding of the aggregated gradients. The time for this N-1-times forwarding is 
+as follows:
+To summarize, in the All-Reduce architecture, the total time for model synchronization 
+among N nodes is as follows:
+Key Points to Remember 
+The time consumption of model synchronization in the All-Reduce 
+architecture is as follows:
+Step 1 involves aggregating the gradient time (t1):
+Step 2 involves updating the model time (t2):
+So, the total time for model synchronization is as follows:
+
+=== p.102 ===
+Communication bottlenecks in data parallel training     83
+Let's highlight the time consumptions of our two-step All-Reduce architecture:
+Figure 4.5 – Step-2 broadcast in the All-Reduce architecture
+Note that in the Step-1 Reduce process, the gradient aggregation (for example, GPU 2 
+calculating g_1+g_2) on each GPU also takes time. Since the GPU has huge computational 
+power, the time for gradient aggregation is often negligible.
+Similar to the parameter server architecture, the model synchronization in the All-Reduce 
+paradigm also happens after each training iteration. The model synchronization in the 
+All-Reduce paradigm also introduces a huge communication overhead. State-of-the-
+art literature reports similar model synchronization overhead to the parameter server 
+architecture, which is up to 50% of the end-to-end deep neural network (DNN) training 
+time. This overhead can be amplified if multiple GPUs/nodes share the same physical link 
+(for example, multiple GPUs share the same PCI-e bus for model synchronization within 
+a machine) due to network congestion. 
+The inefficiency of state-of-the-art communication 
+schemes
+Now, let's talk about the inefficiency that's caused by widely used model synchronization 
+schemes such as NVIDIA Collective Communication Library (NCCL) from NVIDIA 
+and Gloo from Facebook. The most popular solution is NCCL, which is the default 
+communication scheme in PyTorch. Therefore, we will mainly discuss the inefficiency 
+in the NCCL protocol, namely Ring All-Reduce.
+
+=== p.103 ===
+84     Bottlenecks and Solutions
+Let's make the previously discussed three-GPU example a little bit more complicated. Let's 
+assume that we have four GPUs that are fully connected, which is very common in state-
+of-the-art hardware such as NVIDIA DGX-1 and Google TPUs. The network topology 
+for this four-GPU setting is as follows:
+Figure 4.6 – GPU fully connected topology
+As shown in the preceding diagram, fully connected means that each GPU has an 
+independent direct link to each of the other GPUs. For example, GPU 1 has three links. 
+Each link independently connects GPU 1 to GPU 2, GPU 3, and GPU 4.
+In this four-GPU fully connected setting, if we adopt the Ring All-Reduce scheme, as 
+shown in the following diagram, it will only use the border links (blue links) and make 
+the cross-bar links in the middle (red links) unused:
+Figure 4.7 – Ring All-Reduce underutilizes two red links in the middle
+
+=== p.104 ===
+Leveraging idle links and host resources     85
+The reason for the two links in the middle being unused is that these two red links cannot 
+form a new ring topology. The primary assumption of Ring All-Reduce is to first form a 
+network topology into rings. If some links cannot form a ring, Ring All-Reduce simply 
+abandons them. 
+For scarce resources such as communication links, this no-ring-no-use policy is very 
+inefficient. It makes the model's synchronization performance even worse since we 
+directly waste some communication link bandwidth.
+Next, we will discuss techniques that achieve higher link utilization. 
+Leveraging idle links and host resources
+In the previous section, we discussed how the communication bottleneck of model 
+synchronization may cause up to 50% of the end-to-end DNN training time. In 
+addition, the widely used NCCL Ring All-Reduce directly abandons some of the scarce 
+communication links if they cannot form a ring.
+In this section, we will discuss how we can fully leverage all the communication links 
+within a data parallel training environment. Then, we will discuss how to extend it to 
+using idle links on the host (that is, CPU) side.
+Tree All-Reduce
+Let's continue using the previous four-GPU fully connected example. As we discussed in 
+the previous section (and as shown in Figure 4.7), the two links in the middle are unused, 
+which is a waste of scarce communication resources.
+Now, let's introduce a new All-Reduce protocol, which is called Tree All-Reduce. It also 
+works in two steps:
+1.	 First, it sends a portion of the gradients to other nodes.
+2.	 Then, it locally aggregates the received gradients before broadcasting the aggregated 
+gradients to all the other nodes. 
+
+=== p.105 ===
+86     Bottlenecks and Solutions
+This may sound a little bit complicated. Let's continue using the four-GPU example for 
+illustration purposes. As shown in the following diagram, first, we partition the gradients 
+on each node into four chunks – a_i, b_i, c_i, d_i – where i ranges from 1 to 4: 
+Figure 4.8 – Step-1 communication in Tree All-Reduce for the fully connected setting
+During the first step of Tree All-Reduce, the following four things happen concurrently:
+•	 GPU 1 sends b1 to GPU 2, sends c1 to GPU 3, and sends d1 to GPU 4.
+•	 GPU 2 sends a2 to GPU 1, sends c2 to GPU 3, and sends d2 to GPU 4.
+•	 GPU 3 sends a3 to GPU 1, sends b3 to GPU 2, and sends d3 to GPU 4.
+•	 GPU 4 sends a4 to GPU 1, sends b4 to GPU 2, and sends c4 to GPU 3.
+To make the preceding diagram less complicated, we only highlighted the data that's sent 
+from GPU 1 to all the other GPUs. In practice, four GPUs send separate data chunks to 
+the corresponding GPUs concurrently.
+After Step 1 of communication, the data on each GPU is listed as follows:
+•	 GPU 1: a1-4, b1, c1, d1
+•	 GPU 2: a2, b1-4, c2, d2
+•	 GPU 3: a3, b3, c1-4, d3
+•	 GPU 4: a4, b4, c4, d1-4
+
+=== p.106 ===
+Leveraging idle links and host resources     87
+Then, each GPU will do partial gradient aggregation, as follows:
+•	 GPU 1: A = a1+a2+a3+a4
+•	 GPU 2: B = b1+b2+b3+b4
+•	 GPU 3: C = c1+c2+c3+c4
+•	 GPU 4: D = d1+d2+d3+d4
+After this data aggregation is completed, each GPU will broadcast its aggregated gradients 
+to all the other GPUs, as shown in the following diagram:
+Figure 4.9 – Step-2 communication in Tree All-Reduce for the fully connected setting
+As shown in the preceding diagram, Step 2 of communication conducts the following data 
+transfer simultaneously:
+•	 GPU 1: Broadcast A to GPU 2, 3, 4
+•	 GPU 2: Broadcast B to GPU 1, 3, 4
+•	 GPU 3: Broadcast C to GPU 1, 2, 4
+•	 GPU 4: Broadcast D to GPU 1, 2, 3
+
+=== p.107 ===
+88     Bottlenecks and Solutions
+After Step 2 of communication, the model synchronization completes, where each GPU 
+gets all the aggregated gradients of A, B, C, and D, as shown in the following diagram:
+Figure 4.10 – The results of Tree All-Reduce in the fully connected setting
+Here, we discussed how Tree All-Reduce works in fully connected settings. Now, let's look 
+at another practical case where GPUs have a different number of communication links.
+As shown in the following diagram, this is a four-GPU setting inside an NVIDIA DGX-1 
+machine:
+Figure 4.11 – Network topology among four GPUs inside a DGX-1 machine
+
+=== p.108 ===
+Leveraging idle links and host resources     89
+As shown in the preceding diagram, different GPUs have a different number of links 
+connected to other GPUs. For example, GPU 1 has five links in total, whereas GPU 4 has 
+four links in total. We assume each link has the same bandwidth as BW_gpu. 
+In this asymmetric network topology setting, what Ring All-Reduce does is create two 
+rings, which are denoted as blue and yellow rings (with narrower double-arrow lines) in 
+the following diagram. Then, Ring All-Reduce splits each GPU's gradients in half. They 
+simultaneously communicate the first half of the gradients over one ring and the second 
+half over the other ring: 
+Figure 4.12 – Ring All-Reduce passing the gradients over the blue and yellow rings (the red link remains 
+unused)
+More specifically, it works as follows:
+•	 The first half of the gradient passes through the ring: GPU 1<->GPU 2<->GPU 
+3<->GPU 4<->GPU 1 (blue).
+•	 The second half of the gradient passes through the ring: GPU 1<->GPU 4<->GPU 
+2<->GPU 3<->GPU 1 (yellow).
+However, as shown in the preceding diagram, one link remains unused, which is denoted 
+by the red (thicker) arrow line. This also indicates that the ring-based solution often 
+underutilizes hardware links. For each GPU, it takes t_ring time to finish one round of 
+data forward, where t_ring is defined as follows:
+
+=== p.109 ===
+90     Bottlenecks and Solutions
+The reason for having a 2 in the denominator is that we have two rings for the concurrent 
+data transfer process. 
+On the contrary, Tree All-Reduce can fully utilize all the links in this four-GPU setting, 
+as shown in the following diagram:
+Figure 4.13 – Tree All-Reduce passing the gradients over three trees (no links are wasted)
+As shown in the previous diagram, Tree All-Reduce packs three trees together within this 
+network topology. Since we have three concurrent data transfer channels, the time for one 
+round of data forwarding on each GPU is as follows:
+Here, t_tree is smaller than t_ring, since we have 3 in the denominator, which is bigger 
+than 2 in the ring case. This simple comparison shows why Tree All-Reduce can achieve 
+faster model synchronization than Ring All-Reduce. 
+Compared to the tree-based solution we discussed in Figures 4.8 to 4.10, Tree All-Reduce 
+is slightly different from the previous fully connected setting. At a high level, it still works 
+in two steps:
+1.	 First, we must pick a root node, where we reduce toward the root node.
+2.	 After aggregating all the gradients, the root node broadcasts its aggregated gradients 
+in the reverse direction of Step 1.
+
+=== p.110 ===
+Leveraging idle links and host resources     91
+Let's look at one tree, which is depicted by the yellow links (the lightest color links) in the 
+preceding diagram. Since we have three trees here, each tree is responsible for 1/3 of the 
+total gradient communication. We pick the root node as GPU 1. It works as follows:
+Step 1 – Reduce:
+1.	 GPU 4 sends its 1/3 g_4 to GPU2.
+2.	 GPU 2 aggregates 1/3 of the gradient as 1/3(g_2 + g_4), then passes it to GPU 3.
+3.	 GPU 3 aggregates 1/3 of the gradient as 1/3(g_2 + g_3 + g_4), then passes it 
+to GPU 1.
+4.	 GPU 1 finishes aggregating all the 1/3 total gradients (g_1 + g_2 + g_3 + g_4) 
+as 1/3G.
+Step 2 – Broadcast:
+1.	 GPU 1 sends 1/3G to GPU 3
+2.	 GPU 3 forwards 1/3G to GPU 2
+3.	 GPU 2 forwards 1/3G to GPU 4
+After these two steps, the Tree All-Reduce on the yellow links is complete. The other two 
+trees work similarly but on different root nodes. 
+Key Points to Remember 
+The following points explain how Tree All-Reduce is better than Ring 
+All-Reduce:
+(1) Given an arbitrary network topology, the tree-based solution can create 
+more concurrent data transfer channels than the ring-based solution. 
+Therefore, the tree-based solution is faster.
+(2) The tree-based solution can leverage more network links than the ring-
+based solution. Therefore, the tree-based solution is more efficient. 
+Hybrid data transfer over PCIe and NVLink
+So far, we have only discussed using homogenous links for model synchronization. Here, 
+homogenous links refer to links that have the same network bandwidth. In reality, we have 
+multiple kinds of links with different network bandwidths. These are called heterogeneous 
+network environments. 
+
+=== p.111 ===
+92     Bottlenecks and Solutions
+One simple example is an NVIDIA DGX-1 machine. Among the GPUs, we have two 
+different kinds of interconnects, as follows:
+•	 PCIe bus: A shared link, where the bandwidth is 10 GB/s
+•	 NVLink: GPU-exclusive, where the bandwidth is 20-25 GB/s
+In a four-GPU setting, the NVlink topology is what was shown in Figure 4.11. Let's depict 
+the PCI-e network topology in this four-GPU setting too, as shown here:
+Figure 4.14 – Simplified PCI-e topology in the four-GPU setting
+For simplicity, in the preceding diagram, we ignore the PCIe switches and I/O hubs 
+between the GPUs and the CPU. At a high level, the PCIe hierarchy naturally forms a tree 
+structure. Thus, we can directly apply our Tree All-Reduce over the PCIe bus. Therefore, 
+we can use the host idle communication links for our concurrent model synchronization.
+In this four-GPU setting, besides the three NVLink trees we created in Figure 4.13, here, 
+we are using the PCIe bus to create the fourth tree for All-Reduce. However, since they 
+have different network bandwidths, we need to balance the data transfer between NVLink 
+and PCIe so that they can finish their communication at roughly the same time. 
+To simplify this load balancing problem, let's assume we have two trees – one PCIe tree 
+and one NVLink tree. We can do network load balancing as follows:
+•	 Calculate the BW ratio: R = BW_NVLink / BW_PCIe.
+•	 Split the total data into 1+R chunks.
+
+=== p.112 ===
+On-device memory bottlenecks     93
+•	 Concurrently transfer the data over PCIe and NVLink. The data size of PCIe should 
+be 1/(1+R) of the total data, while the data size on NVLink should be R/(1+R) of the 
+total data.
+By performing the previous three steps, we can enable model synchronization by using 
+heterogeneous hardware links together.
+Next, we will discuss another data parallel training bottleneck that is limited to 
+on-device memory.
+On-device memory bottlenecks
+Nowadays, CPU memory is often tens or hundreds of gigabytes in size. Compared to this 
+huge host of memory, the GPU memory size is often quite limited. The following table 
+shows the commonly used GPU memory sizes:
+Figure 4.15 – Different GPU and on-device memory sizes
+As shown in the preceding table, even with state-of-the-art GPUs such as the A100, the 
+memory size is only 40 GB. More popular GPU choices, such as the NVIDIA 2080 or K80, 
+only have a GPU memory size of around 10 GB.
+When conducting DNN training, those generated intermediate results (for example, 
+feature maps) are often orders of magnitude bigger than the original input data. Thus, it 
+makes the GPU memory limitation more pronounced.
+There are mainly two ways to reduce the memory footprint on the accelerators: 
+recomputation and quantization. Let's take a look.
+
+=== p.113 ===
+94     Bottlenecks and Solutions
+Recomputation and quantization
+To reduce the memory footprint during DNN training, we have two main kinds of 
+methodology – recomputation and quantization.
+Recomputation refers to the process where, if some tensors are not used for a certain 
+period, we can delete the tensors and then recompute the result once we need it later.
+At a high level, quantization means that we use fewer physical bits to represent a 
+single value. For example, if a normal integer value consumes 4 bytes, by conducting 
+quantization over this integer value, we use 2 bytes or even fewer bits to represent 
+the same value. Quantization is lossy optimization, which means it may lose some 
+information while shrinking the bits so that they represent the weights/gradients.
+A comparison between these two approaches is illustrated in the following table:
+Figure 4.16 – A comparison of the two methods for reducing memory footprints
+Recomputation is performed to reproduce the previous results when needed. Thus, it is 
+a lossless computation process. As we mentioned previously, most quantization methods 
+are lossy methods. Both recomputation and quantization can reduce the on-device 
+memory footprint. In addition, compared to recomputation, the computation overhead in 
+quantization is usually much smaller. This is mainly because quantization does not need to 
+go over the computation with DNN layers, which is a computationally heavy workload. 
+Next, we will cover common techniques that are used in recomputation. Then, we will 
+discuss popular quantization schemes.
+
+=== p.114 ===
+Recomputation and quantization     95
+Recomputation
+Let's assume we have a three-layer DNN, as shown in the following diagram:
+Figure 4.17 – A simple three-layer DNN for recomputation
+As we can see, we have a three-layer DNN (layers 1, 2, and 3). Therefore, during forward 
+propagation, we pass training data into the DNN. It will calculate the prediction value. 
+Then, we will calculate the loss as the difference between the predicted values and the 
+target values.
+The intermediate results that we need to keep inside forward propagation are shown in 
+the following diagram. The Activation (blue) boxes shown on the left-hand side are for 
+forward propagation. For example, Activation 1 is the intermediate result when we forward 
+propagate training input over layer 1:
+Figure 4.18 – Forward and backward propagation for one training iteration
+
+=== p.115 ===
+96     Bottlenecks and Solutions
+Backward propagation, labeled as Gradients (orange boxes), are shown on the right-hand 
+side in the preceding diagram. After we calculate the loss for the current training batch, 
+we must calculate the gradients on the last layer of the neuron net (that is, Gradients 3 
+in the preceding diagram). To calculate Gradients 3, we need both the output of the loss 
+function and the previously stored activation values (that is, Activation 3 in the preceding 
+diagram).
+After we calculate Gradients 3, we can free the memory that stores Activation 3. 
+Similarly, to calculate Gradients 2, we need both Activation 2 and the output of 
+Gradients 3. After generating Gradients 2, we can release the memory that stores 
+Activation 2, and so on. 
+Based on the preceding analysis, we can see that Activation 1 is not being used until we 
+calculate Gradients 1, which is the last step of backward propagation. With this insight, 
+for Activation 1, our recomputation method works as follows:
+1.	 After generating the output of Activation 1, we can simply delete it and free the 
+memory. 
+2.	 During the backward propagation of generating Gradients 2, we can recompute 
+Activation 1 one more time and store it in memory. 
+3.	 Finally, we use both Activation 1 and the output of Gradients 2 to calculate 
+Gradients 1.
+Let's go through the preceding three steps using our previous three-layer DNN example. 
+As shown in the following diagram, by default, A1 (that is, Activation 1) will stay in GPU 
+memory for a long time. A3 (that is, Activation 3) stays for the minimum amount of time, 
+which is the most efficient one regarding memory consumption. The duration of A2 (that 
+is, Activation 2) is in the middle of A1 and A3:
+Figure 4.19 – Duration of memory usage for both the activations and gradients
+Now, we want to free the memory that's used for storing A1. As shown in the following 
+diagram, after we generate the output of A1 and start computing A2, we free the memory 
+that's used for storing A1.
+
+=== p.116 ===
+Recomputation and quantization     97
+During backward propagation, when we generate G2 (that is, Gradients 2), at the 
+same time, we recalculate A1 using layer 1 and the input data batch. Then, we use the 
+recomputed A1 and G2 values to generate G1 (that is, Gradients 1):
+Figure 4.20 – Conducting recomputation on A1 (Activation 1)
+By conducting recomputation on A1, we can save the memory size of A1 for the amount 
+of time shown as a double-arrow line in the preceding diagram.
+A similar thing can also be applied to A2, as shown in the following diagram. 
+Therefore, by conducting recomputation on this simple three-layer DNN, the amount of 
+GPU memory we can save is as follows:
+•	 Size of A1 for the same amount of time as t1 in the following diagram
+•	 Size of A2 for the same amount of time as t2 in the following diagram
+Note that our example is a very shallow neural network (it only has three layers), so the 
+performance gain can be more significant if we have very deep neural networks (for 
+example, a DNN with hundreds of layers):
+Figure 4.21 – Recomputation on both A1 and A2 (Activation 1 and Activation 2)
+
+=== p.117 ===
+98     Bottlenecks and Solutions
+So far, we have discussed how to leverage the recomputation method to reduce the 
+memory footprint during DNN training. The overhead that was introduced here was on 
+the computation resources. Basically, for each layer of the neural network, we may need 
+to recompute its activation twice (rather than once) on every training iteration.
+Key Points to Remember 
+The following are important notes on recomputation:
+Advantage: Reduces on-device memory footprint
+Disadvantage: Increases computation overhead (calculate ~2x forward 
+propagation)
+Next, we will discuss another method for reducing memory footprints. It does not 
+introduce as much computation overhead as recomputation does. 
+Quantization
+Quantization is another common way to reduce memory consumption on the 
+accelerators. The basic idea is pretty simple: use fewer bits to represent the same value.
+Right now, a standard representation of an integer needs 4 bytes (32 bits). However, as 
+shown in the following diagram, if you only have integer values of either 0 or 3, you can 
+just use 1 bit to represent it. As shown at the top of the following diagram, 0 means 0 and 
+1 means 3:
+Figure 4.22 – A simple quantization method for representing a value between 0 and 3
+If we have four discrete values between 0 and 3 (that is, 0, 1, 2, and 3), we need to use 2 
+bits to represent each of the four values. As shown at the bottom of the preceding diagram, 
+00 means 0, 01 means 1, 10 means 2, and 11 means 3.
+A popular library that's used for model tensor quantization is Automatic Mixed Precision 
+(AMP), from NVIDIA. To use it, you must simply wrap your optimizer with the function 
+they provide. 
+
+=== p.118 ===
+Summary     99
+Take TensorFlow as an example. You can just change the optimizer by using the 
+following code:
+optimizer = tf.keras.optimizers.SGD()
+opt = tf.train.experimental.enable_mixed_precision_graph_
+rewrite(optimizer)
+By adding this mixed_precision wrap function on top of your optimizer, NVIDIA 
+will automatically perform quantization on the DNN tensors. 
+At a high level, what NVIDIA AMP does is use a half-precision data format (FP16) to 
+represent single-precision values (TF32). 
+One thing worth mentioning is that FP16 is not used to represent all TF32 values. Based 
+on the scale and granularity of the values, NVIDIA will automatically determine whether 
+to keep the value in TF32 format or shrink it down to FP16 format.
+The downside of the quantization method is that it is a lossy data transformation 
+method, which means it loses some information from the original values. For example, 
+with quantization, we may treat both 1 and 1.01 as 1. Therefore, for 1.01, we lost the 
+information of 0.01.
+Most of the time, performing quantization, will not cause severe problems in that the 
+model won't converge. However, it is reported that quantization can cause DNN model 
+training to converge to a worse local minimum compared to using a full-precision value 
+representation.
+Summary
+In this chapter, we discussed two major bottlenecks in the data parallel training process – 
+communication and on-device memory.
+Communication becomes a bottleneck during model synchronization. To make things 
+even worse, the Ring All-Reduce solution also wastes some network links that cannot form 
+a ring. Thus, we propose a tree-based All-Reduce solution, which is more efficient and can 
+achieve faster model synchronization than ring-based solutions.
+To mitigate the issue of memory, we discussed two major methods – recomputation 
+and quantization. 
+In the next chapter, we will explore model parallelism, which is another kind of popular 
+paradigm for in-parallel model training and inference. Instead of splitting the input data, 
+model parallelism partitions the model itself.
+
+=== p.119 ===
+
+=== p.120 ===
+Section 2 – 
+Model Parallelism
+In this section, you will learn about vanilla mode parallelism and pipeline parallelism. You 
+will also implement model-parallel training and an inference pipeline, and learn some 
+further optimization schemes.
+This section comprises the following chapters:
+•	 Chapter 5, Splitting the Model
+•	 Chapter 6, Pipeline Input and Layer Split
+•	 Chapter 7, Implementing Model Parallel Training and Serving Workflows
+•	 Chapter 8, Achieving Higher Throughput and Lower Latency
+
+=== p.121 ===
+
+=== p.122 ===
+5
+Splitting the Model
+In this chapter, we will discuss how to train giant models with model parallelism. 
+Giant models refers to models that are too large to fit into a single GPU's memory. 
+Some examples of giant models include Bidirectional Encoder Representations from 
+Transformers (BERT), Generative Pre-Trainer Transformer (GPT): GPT-2 and GPT-3. 
+In contrast to data parallel workloads, model parallelism is often adopted for language 
+models. Language models are a specific type of deep learning model that works in 
+the Natural Language Processing (NLP) domain. Here, the input data is usually text 
+sequences. The model outputs predictions for tasks such as question answering and next 
+sentence prediction. 
+NLP model training is often segregated into two different types, pre-training and fine-
+tuning. Pre-training means training the whole giant model from scratch, which may need 
+a huge amount of data and plenty of training epochs. Fine-tuning uses pre-trained models 
+as the base model. We can then fine-tune the base model on some specific downstream 
+tasks. Thus, fine-tuning usually takes much less time to train than pre-training. Also, 
+a fine-tuning dataset is much smaller compared to a pre-training dataset. 
+Some general assumptions for this chapter are listed as follows:
+•	 For each NLP training job, we usually focus on the fine-tuning process and not the 
+pre-training process.
+•	 For the fine-tuning process, we use a much smaller training dataset than the 
+training data used in the pre-training process.
+
+=== p.123 ===
+104     Splitting the Model
+•	 We assume each job ran exclusively on a set of GPUs or other accelerators.
+•	 We assume a model has enough layers to split across multiple GPUs.
+•	 We assume we always have a pre-trained model available for fine-tuning.
+In this chapter, we will first explain why model parallelism is important by pointing 
+out that single-node training for giant models can cause out-of-memory errors on 
+accelerators. Second, we will briefly discuss several representative NLP models, given that 
+people may not be familiar with these giant models if they have never tried model-parallel 
+training. Third, we will discuss two separate training stages of using pre-trained giant 
+models. Finally, we will explore some state-of-the-art hardware for training these giant 
+models.
+In summary, you will learn the following topics in this chapter:
+•	 Single-node training error – out of memory
+•	 ELMo, BERT, and GPT
+•	 Pre-training and fine-tuning
+•	 State-of-the-art hardware
+Technical requirements
+For the implementation in the rest of the sections, we may illustrate it in BERT or GPT 
+models. We will use the Stanford Question Answering Dataset (SQuAD 2.0) as our 
+dataset. We will also use PyTorch for illustration. The main library dependencies for our 
+code are as follows:
+•	 torch>=1.7.1
+•	 transformers>=4.10.3
+•	 cuda>=11.0
+•	 NVIDIA driver>=450.119.03
+It is mandatory to have the preceding libraries pre-installed with their correct versions.
+Dataset Citation
+SQuAD: 100,000+ Questions for Machine Comprehension of Text, Pranav 
+Rajpurkar, Jian Zhang, Konstantin Lopyrev, and Percy Liang, arXiv preprint 
+arXiv:1606.05250 (2016): https://rajpurkar.github.io/SQuAD-
+explorer/.
+
+=== p.124 ===
+Single-node training error – out of memory     105
+Single-node training error – out of memory
+Giant NLP models, such as BERT, are often hard to train using a single GPU (that is, 
+single-node). The main reason is due to the limited on-device memory size. 
+Here, we will first fine-tune the BERT model using a single GPU. The dataset we will use is 
+SQuAD 2.0. It often throws an Out-of-Memory (OOM) error due to the giant model size 
+and huge intermediate results size. 
+Second, we will use a state-of-the-art GPU and try our best to pack the relatively small 
+BERT-base model inside a single GPU. Then, we will carefully adjust the batch size to 
+avoid an OOM error.
+Fine-tuning BERT on a single GPU
+The first thing we need to do is to install the transformers library on our machine. 
+Here, we use the transformers library provided by Hugging Face. The following 
+command is how we install it on an Ubuntu machine using PyTorch:
+$ pip install transformers
+Please make sure you are installing the correct transformers version (>=4.10.3) by 
+double-checking, as follows:
+Figure 5.1 – Checking the transformers version
+Then, we can start using the pre-trained model for our fine-tuning tasks.
+
+=== p.125 ===
+106     Splitting the Model
+We will illustrate how to implement the training process in the later sections. Now, 
+assuming we have successfully started the training job, it prints out the following error 
+messages:
+Figure 5.2 – Error messages
+The preceding error messages indicate that the training job has run OOM on the GPUs. 
+It indicates that a single GPU is not enough for holding a giant model and gives some 
+intermediate results from the inputs.
+
+=== p.126 ===
+Single-node training error – out of memory     107
+A Single GPU Training Giant NLP Models
+Using a single GPU to train a giant NLP model will cause an OOM error. The 
+main reason for this is that the model parameter size is too large. Consequently, 
+the intermediate results generated from the input are also very large.
+Given this OOM error, it is natural to think about splitting the model and spreading the 
+model partitions across different GPUs. This is what we call model parallelism.
+Model Parallelism
+Model parallelism works by taking the following two steps:
+1. Splitting the model weights into a disjoint subset
+2. Spreading each model partition onto a single accelerator
+Before we dive into model parallelism, we will first try to use one state-of-the-art GPU, 
+NVIDIA V100, to pack a relatively small BERT model into a single GPU. We will discuss 
+the pros and cons of doing this in the following section.
+Trying to pack a giant model inside one state-of-the-
+art GPU
+Here, we will try to use a state-of-the-art GPU, which is NVIDIA V100. The following 
+figure shows the technical specifications of a V100 GPU:
+Figure 5.3 – Technical specifications of a V100 GPU
+
+=== p.127 ===
+108     Splitting the Model
+As shown in the preceding figure, a V100 GPU has 16160MiB (~16 GB) of on-device 
+memory. The peak power consumption can be 300W. This is one of the GPUs that has the 
+largest on-device memory size.
+Now, let's try to pack a BERT-base model into this single V100 GPU.
+Before the training starts, we need to preprocess the input data, which is as follows:
+Figure 5.4 – Preprocessing the input data
+After we generate the training samples, we launch our training job.
+To fit into a single GPU's memory, here we use a very small batch size of four. The 
+following is the system information on fine-tuning BERT with the SQuAD 2.0 dataset:
+Figure 5.5 – System information on fine-tuning BERT with the SQuAD 2.0 dataset
+As shown in the preceding figure, with a batch size of four, the BERT-based model can be 
+trained inside a single V100 GPU. However, when you look at the computation core utility 
+rate (that is, Volatile GPU-Util in the preceding figure), it is just around 83%. This means 
+around 17% of computation cores are wasted. 
+Note that this volatile GPU-Util rate is a coarse metric, which means that the real GPU 
+core usage is usually even lower than the number that is shown here.
+
+=== p.128 ===
+Single-node training error – out of memory     109
+We will also test another extreme case with a batch size of one. The following is the GPU 
+utility status:
+Figure 5.6 – Testing with the batch size as one – GPU utility status
+As shown in the preceding figure, the GPU utility in this case is just 65%, which means 
+almost half of the GPU core is wasted during training. One thing worth mentioning is that 
+the training time can be insanely long if we just use a tiny batch size such as one or four.
+Another thing is, right now, we only test relatively small models as BERT-base. With some 
+other bigger models, such as BERT-large, GPT-3 is not possible to fit into a single GPU's 
+memory.
+To sum up, single-node training often causes an OOM error when training giant NLP 
+models. 
+Even in some extreme cases, we can pack a relatively small NLP model inside a single 
+GPU. However, it may not be practical due to the following reasons:
+•	 Local training batch size is too small; thus the overall training time will be 
+insanely long.
+•	 A small batch size also leads to the wastage of computation cores.
+Next, we will discuss common NLP models used nowadays. 
+
+=== p.129 ===
+110     Splitting the Model
+ELMo, BERT, and GPT
+In this section, we will explain several classic NLP models used nowadays, namely ELMo, 
+BERT, and GPT. 
+Before we dive into these complicated model structures, we will first illustrate the basic 
+concept of a Recurrent Neural Network (RNN) and how it works. Then, we will move on 
+to the transformers. This section will cover the following topics:
+•	 Basic concepts
+•	 RNN
+•	 ELMo
+•	 BERT
+•	 GPT
+We will start with introducing RNNs.
+Basic concepts
+Here, we will dive into the world of RNNs. At a high-level, different from CNNs, an 
+RNN usually needs to maintain the states from previous input. It is just like memory for 
+human beings. 
+We will illustrate what we mean with the following examples:
+Figure 5.7 – One-to-one problems
+
+=== p.130 ===
+ELMo, BERT, and GPT     111
+As shown in the preceding figure, one-to-one is a typical problem format in the computer 
+vision domain. Basically, assuming we have a CNN model, we input an image as Input 1, 
+as shown in Figure 5.7. The CNN model will output a prediction value (for example, an 
+image label) as Output 1 in Figure 5.7. This is what we call one-to-one problems.
+Next, we will discuss one-to-many problems, as illustrated in Figure 5.8:
+Figure 5.8 – One-to-many problems
+What's shown in the preceding figure is another typical task, called a one-to-many 
+problem. It is one of several common tasks for an NLP model, for example, image 
+captioning. We can input an image and the model produces the output as a sentence 
+describing what is inside the image.
+It is worth mentioning that models 1, 2, and 3 are the same models as in Figure 5.8. The 
+only difference is that Model 2 received some states information from Model 1, and 
+Model 3 received some states memory from Model 2. 
+
+=== p.131 ===
+112     Splitting the Model
+Next, we will discuss many-to-one problems, as shown in the following figure:
+Figure 5.9 – Many-to-one problems
+There is another kind of workload that requires an RNN-based model. It is called a many-
+to-one problem. 
+Basically, we are given a sequence of inputs (for example, a sentence with multiple words). 
+After processing each word in a sequential order, we output one value. One example of 
+a many-to-one problem would be sentiment classification. For example, after reading 
+a sentence from a customer review, the model predicts whether it is a positive comment or 
+a negative one. 
+Next is a many-to-many problem. We have two sub-categories in this setting, which are 
+shown in Figure 5.10 and Figure 5.11 respectively: 
+Figure 5.10 – Many-to-many problems (no delay)
+
+=== p.132 ===
+ELMo, BERT, and GPT     113
+The first type of many-to-many problem is the no-delay version. This means that, after 
+getting one input, the model will immediately predict one output. As shown in the 
+preceding figure, there is no delay between Input 1 and Output 1, or Input 2 and 
+Output 2.
+A common application is video classification and motion capturing. Basically, for each 
+frame of the input image, we need to tag the objects in the picture and monitor their 
+movements.
+Next, we will discuss another many-to-many problem with delay, as shown in the 
+following figure:
+Figure 5.11 – Many-to-many problems (with delay)
+As shown in the preceding figure, the second version of a many-to-many problem is 
+having a delay between the input and output. As shown in the preceding figure, Output 
+1 will not be generated until we pass in Input 2. This is the reason we call it a many-to-
+many problem with delay.
+One typical example of this is machine translation. Basically, once we get the first word of 
+a sentence from language A, we wait and collect more words from the input sentence, 
+and then we provide the output as the translation of the sentence from language A to 
+language B.
+
+=== p.133 ===
+114     Splitting the Model
+RNN
+Apart from the one-to-one problem defined in the preceding section, all other problems 
+have some dependency on previous states. For example, in Figure 5.11, in order to get 
+Model 2 weights, we need Model 1 to memorize some information from Input 1 and pass 
+this information to Model 2. 
+Although Model 1 and Model 2 are the same models, they maintain different intermediate 
+states. For example, in Figure 5.11, Model 2's state maintains information from both 
+Model 1 and Input 2.
+To pass state information within the same model, we define some recurrent links on the 
+model. A model with a recurrent link is called an RNN, shown in the following figure:
+Figure 5.12 – RNN structure
+As shown in the preceding figure, the main difference between an RNN and other models 
+such as a CNN is that an RNN has a recurrent link within the model itself.
+This recurrent link is used for maintaining input-related states inside the model. For 
+example, when the model receives the second input, it can use both the first input's states 
+and the second input to predict the output.
+
+=== p.134 ===
+ELMo, BERT, and GPT     115
+An unrolled version of an RNN is shown in the following figure. Here, we unroll the RNN 
+in the time dimension:
+Figure 5.13 – Unrolled RNN structure over time
+As shown in the preceding figure, at the first time slot, after the model processes input 1 
+(that is, x1), it will generate output 1 (that is, y1). At the same time, it will maintain some 
+hidden states (for example, h1 stands for hidden state at time 1).
+At the second time slot, the model will receive input 2. Here, the model will do two things, 
+as follows:
+1.	 Calculate the new hidden state, as follows:
+Here, Wh is the model's weight for memorizing hidden information such as h1, h2 
+... ht. Wx is the weight matrix for current input, such as x2, x3, ... xt. For most DNN 
+models, we also need to add bias at the very end of the calculation.
+Basically, to calculate the new hidden state h2, we need to aggregate the previous 
+hidden state and current input data.
+ℎ2 = 𝑊𝑊ℎ ∗ ℎ1 + 𝑊𝑊𝑊𝑊 ∗ 𝑥𝑥2 + 𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏
+
+=== p.135 ===
+116     Splitting the Model
+2.	 Use the new hidden state h2 and x2 to generate the output y2, as follows:
+To calculate the output at time slot 2 (that is, y2 in Figure 5.13), we need to use the 
+updated hidden state h2 and weight matrix for output (that is, Wy). Similarly, we 
+add the bias item at the end of this equation.
+With the preceding two equations, at any given time i we can do the following:
+1.	 Update the hidden state h[i] with the previous hidden state h[i-1] and current 
+input x[i]. 
+2.	 Then, use the updated h[i] to generate the current output y[i].
+These are the key concepts regarding the simplest NLP model, which is an RNN. In a real-
+world application, we usually stack an RNN as shown in the following figure:
+Figure 5.14 – Stacked RNN (deep RNN)
+𝑦𝑦2 = 𝑊𝑊𝑊𝑊∗ℎ2 + 𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏
+
+=== p.136 ===
+ELMo, BERT, and GPT     117
+In the preceding figure, we illustrate a simplified stacked RNN that stacks two RNNs 
+together. 
+You may regard Layer 1 as the RNN we described in Figure 5.13. On top of that, we stack 
+another RNN called Layer 2. 
+Basically, for one particular layer of the stacked RNN, the following applies:
+•	 It takes the previous RNN layer's output as its own input.
+•	 After generating its own output, it passes the output to its successive RNN layer as 
+the input.
+It is common that a stacked RNN has a better test accuracy compared with a single-layer 
+RNN. Thus, for a real-world application, a stacked RNN is often a better choice.
+ELMo
+ELMo is a special kind of RNN. It is based on Long Short-Term Memory (LSTM). 
+LSTM can be regarded as a complicated version of the RNN we mentioned in the previous 
+section. Basically, each LSTM cell has a multiple-gating system for maintaining both long-
+term and short-term memory of the data. 
+In a traditional RNN, the hidden state is always propagated in the same order as the input 
+sequence. In the following figure, for Layer 1, the hidden state is passed as h1_1 and then 
+h1_2, which is the same order as inputs x1 and x2:
+Figure 5.15 – Forward part of the ELMo model
+
+=== p.137 ===
+118     Splitting the Model
+In contrast to a traditional RNN model, ELMo actually maintains another model that 
+backward-propagates hidden states, as seen in the following figure:
+Figure 5.16 – Backward part of the ELMo model
+As shown in the preceding figure, ELMo maintains one additional model that backward-
+propagates the hidden states information. For example, for Layer 1, the hidden state is 
+propagated from hb1_2 to hb1_1, which is the inverse order of x1, x2, and x3.
+Since ELMo maintains two model parts, one forward-propagates the hidden states and 
+the other backward-propagates the hidden states. Thus, for each input, for a layer, we may 
+have two different hidden states. 
+For example, in Figure 5.15 and Figure 5.16, for x2 Layer 1 has a forward hidden state 
+as h1_1 and a backward hidden state as hb1_2. ELMo will use both hidden states to 
+represent x2.
+Therefore, in ELMo, for a particular input, we have two groups of hidden states, one a 
+group of forward hidden states and the other a group of backward hidden states. This 
+decent feature guarantees that ELMo can learn the input relationship in both forward and 
+backward directions. This richer information contributes to the higher test accuracy of 
+ELMo when comparing with forward-only RNN models.
+We have just discussed all the classical models using an RNN. Next, we will discuss 
+transformer-based models, such as BERT and GPT-2/3.
+
+=== p.138 ===
+ELMo, BERT, and GPT     119
+BERT
+The BERT model was invented by Google. The base component of the BERT model is the 
+transformer.
+A transformer adopts a similar idea to ELMo's bidirectional training. However, 
+a transformer extends it one step further by adopting self-attention. A simplified 
+self-attention unit is shown in the following figure:
+Figure 5.17 – Simplified self-attention
+We use the same example as Figure 5.12. Let's assume we have a single-layer model, 
+and we want to calculate the output o1 given the input x1. In a self-attention scheme, it 
+removes the direct hidden state, passing links as h1_1 or hb1_1 as we saw in Figure 5.15 
+and Figure 5.16 respectively. Instead, self-attention uses all the memory information from 
+all the input tokens (for example, x1, x2, and x3 in Figure 5.17) together. 
+For example, in order to calculate o1 in Figure 5.17, self-attention defines the correlation 
+of x1 with all input tokens (that is, x1, x2, and x3). It works in two steps:
+1.	 We regard the correlation as a weight matrix, such as w1, w2, and w3 in Figure 5.17. 
+2.	 Then, we use both correlation matrices and some values generated from each input 
+(that is, v1, v2, and v3) together to calculate output o1. 
+
+=== p.139 ===
+120     Splitting the Model
+The formal definition for calculating o1 is as follows:
+For other output such as o2 and o3, it follows the preceding equation as well.
+At a high level, the main difference between a bidirectional RNN and self-attention is as 
+follows:
+•	 In a bidirectional RNN (such as ELMo), the hidden state for one input token only 
+depends on its previous or successive input states. 
+•	 In self-attention, the intermediate representation of one input token depends on all 
+the input tokens together.
+In reality, a transformer uses multi-head attention, which is to calculate multiple attention 
+output values for each input. 
+For example, for the o1 case mentioned previously, multi-head attention will calculate 
+o1_1, o1_2, and so on. Each o1_i has different correlation matrices such as w1_i, w2_i, 
+w3_i, and so on.
+BERT borrows the bidirectional transformer concepts and stacks multiple layers of 
+bidirectional transformers together, as shown in the following figure:
+Figure 5.18 – A simplified BERT model
+𝑜𝑜1 = 𝑤𝑤1 ∗𝑣𝑣1 + 𝑤𝑤2 ∗𝑣𝑣2 + 𝑤𝑤3 ∗𝑣𝑣3
+
+=== p.140 ===
+ELMo, BERT, and GPT     121
+The preceding figure shows a simplified BERT model illustration. We stack two 
+bidirectional transformer layers. Here, a bidirectional transformer refers to the attention 
+values for each input that not only depend on all its previous input tokens but also its 
+successive input tokens.
+Next, we will discuss GPT, a slightly different transformer-based NLP model. 
+GPT
+A GPT model was developed by OpenAI, which is also a transformer-based NLP model. 
+Currently, the most popular types of GPT models are GPT-2 and GPT-3. Both GPT-2 
+and GPT-3 are giant models. The commonly used model versions are not able to fit into a 
+single GPU's memory. 
+Compared with BERT, GPT models adopt a slightly different transformer as the base 
+components. A simplified structure for a GPT model is shown here:
+Figure 5.19 – A simplified GPT model
+As shown in the preceding figure, the transformer layer here is slightly different than the 
+one in Figure 5.18.
+Here, each input's attention value only depends on its previous input tokens and is not 
+related to its successive input tokens. Thus, we call it a one-directional transformer or 
+forward-only transformer, while we call the BERT-version transformer shown in Figure 
+5.18 a bidirectional transformer.
+
+=== p.141 ===
+122     Splitting the Model
+Next, we will discuss two types of NLP model training.
+Pre-training and fine-tuning
+There are two stages in NLP models that can be described as training. One is pre-training 
+and the other is fine-tuning. In this section, we will discuss the main difference between 
+these two concepts.
+Pre-training is where we train a giant NLP model from scratch. In pre-training, we need 
+to have a huge training dataset (for example, all the Wikipedia pages). It works as follows:
+1.	 We initialize the model weights.
+2.	 We partition the giant model into hundreds or thousands of GPUs via model 
+parallelism.
+3.	 We feed the huge training dataset into the model-parallel training pipeline and train 
+for several weeks or months.
+4.	 Once the model is converged to a good local minimum, we stop the training and 
+call the model a pre-trained model.
+By following the preceding steps, we can get a pre-trained NLP model.
+Note that the pre-training process often takes huge amounts of computational resources 
+and time. As of now, only big companies such as Google and Microsoft have the resources 
+to pre-train a model. Pre-training is rarely seen in academia. 
+Fine-tuning is to slightly adjust the pre-trained model with different downstream tasks. 
+For example, a BERT model is pre-trained for tasks such as the following:
+•	 Masked language modeling 
+•	 Next sentence prediction
+However, you can also use BERT for other tasks, such as the following:
+•	 Question answering
+•	 Sequence classification
+You need to fine-tune the pre-trained BERT model for these new downstream tasks.
+Suppose you train the pre-trained BERT model for question answering. You need to fine-
+tune the pre-trained BERT model on a much smaller question-answering dataset, such as 
+SQuAD 2.0.
+
+=== p.142 ===
+State-of-the-art hardware     123
+One thing worth mentioning is that, compared to pre-training, the fine-tuning process 
+often takes much less computational resources and costs less training time. In addition, 
+fine-tuning is often training the pre-trained model on some small datasets.
+Pre-Training versus Fine-Tuning
+Pre-training is when you train a model from scratch.
+Fine-tuning is when you adjust the pre-trained model weights with new 
+downstream tasks.
+Since most of the NLP models are giant, we often use the best GPUs to train these models 
+concurrently. Next, we will discuss state-of-the-art hardware. We will mainly focus on 
+discussing the GPUs from NVIDIA.
+State-of-the-art hardware
+Due to the huge computation power needed for training giant NLP models, we usually 
+use a state-of-the-art hardware accelerator to do the NLP model training. In the following 
+sections, we will look into some of the best GPUs and hardware links from NVIDIA.
+P100, V100, and DGX-1
+Tesla P100 GPU and Volta V100 GPU are the best GPUs launched by NVIDIA. Each 
+P100/V100 GPU has the following:
+•	 5–8 teraflops of double-precision computation power
+•	 16 GB on-device memory
+•	 700 GB/s high bandwidth memory I/O
+•	 NVLink-optimized
+As per the specification listed in the preceding list, each P100/V100 GPU has a huge 
+amount of computation power. There is an even more powerful machine that includes 
+eight P100/V100 GPUs inside a single box. The eight-P100/V100-GPU box is called 
+DGX-1.
+DGX-1 is designed for high-performance computation. When embedding eight P100/
+V100 GPUs inside a single box, the cross-GPU network bandwidth becomes the main 
+bottleneck during in-parallel model training. 
+Therefore, DGX-1 introduces a new hardware link called NVLink.
+
+=== p.143 ===
+124     Splitting the Model
+NVLink
+NVLink is a GPU-exclusive, point-to-point communication link among GPUs inside one 
+DGX-1 box. 
+NVLink can be regarded as a much faster PCIe bus but only connects with GPUs. PCIe 3.0 
+communication bandwidth is around 10 GB/s. Compared with PCIe, each NVLink can 
+provide around 20–25 GB/s of communication bandwidth among GPUs.
+In addition, for the P100 version, the NVLink among the GPUs within a DGX-1 machine 
+forms a special hyper-cube topology, which is shown in Figure 5.20.
+As shown in Figure 5.20, we have two different four-GPU islands. G0–G3 forms one island 
+and G4–G7 forms another island. The hyper-cube topology has the following attributes:
+•	 Within one island, the four GPUs are fully connected.
+•	 Between two islands, only counterpart GPUs are connected (for example, G0–G4 
+and G2–G6).
+The following figure shows the hyper-cube topology:
+Figure 5.20 – Hyper-cube NVLink topology inside a DGX-1 machine
+
+=== p.144 ===
+Summary     125
+For DGX-1 with eight V100 GPUs, the NVLink topology looks similar to the preceding 
+figure. More specifically, besides the hyper-cube topology in Figure 5.20, DGX-1 
+(with V100) adds an additional NVLink ring that connects G0, G3, G2, G6, G7, G4, 
+G5, and G1.
+A100 and DGX-2
+Currently, the best GPU from NVIDIA is called A100. The following are some of the main 
+specifications of A100:
+•	 10 teraflops of double-precision computation power
+•	 40 GB on-device memory
+•	 1,500 GB/s memory bandwidth
+•	 NVSwitch-optimized
+The DGX-2 machine packs 16 A100 GPUs inside a single box. These 16 A100s are 
+connected by NVSwitch.
+NVSwitch
+NVSwitch is the new generation of cross-GPU communication channels. It can be 
+regarded as a switch in computer networks that enables point-to-point communication 
+bandwidth of 150 GB/s unidirectionally and 300 GB/s bidirectionally among GPUs.
+Summary
+In this chapter, we mainly discussed NLP models and state-of-the-art hardware 
+accelerators. After reading this chapter, you now understand why NLP models are usually 
+not suitable to be trained on a single GPU. You also now know basic concepts such as the 
+structure of an RNN model, a stacked RNN model, ELMo, BERT, and GPT.
+Regarding hardware, you now know about several state-of-the-art GPUs from NVIDIA 
+and the high-bandwidth links in between.
+In the next chapter, we will cover the details of model parallelism and some techniques to 
+improve system efficiency. 
+
+=== p.145 ===
+
+=== p.146 ===
+6
+Pipeline Input and 
+Layer Split
+In this chapter, we will continue our discussion about model parallelism. Compared to 
+data parallelism, model parallelism training often takes more GPUs/accelerators. Thus, 
+system efficiency plays an important role during model parallelism training and inference. 
+We limit our discussion with the following assumptions:
+•	 We assume the input data batches are the same size.
+•	 In multi-layer perceptrons (MLPs), we assume they can be calculated with general 
+matrix multiply (GEMM) functions.
+•	 For each NLP job, we run it exclusively over a set of accelerators (for example, 
+GPUs). This means there is no interference from other jobs.
+•	 For each NLP job, we use the same type of accelerator (for example, GPUs).
+•	 GPUs within a machine are connected with homogeneous links (for example, 
+NVLink or PCIe).
+•	 For cross-machine communication, the machines are also connected with 
+homogeneous links (for example, an Ethernet cable).
+•	 For model parallelism training, we are focusing on fine-tuning. Thus, we assume we 
+have a pre-trained NLP model.

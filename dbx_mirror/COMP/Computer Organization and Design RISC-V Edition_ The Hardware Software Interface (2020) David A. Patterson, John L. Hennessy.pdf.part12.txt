@@ -1,0 +1,2125 @@
+
+=== p.432 ===
+	
+4.9  Control Hazards	
+331
+Ideally, the accuracy of the predictor would match the taken branch frequency 
+for these highly regular branches. To remedy this weakness, we can use more 
+prediction bits. In a 2-bit scheme, a prediction must be wrong twice before it is 
+changed. Figure 4.65 shows the finite-state machine for a 2-bit prediction scheme.
+A branch prediction buffer can be implemented as a small, special buffer accessed 
+with the instruction address during the IF pipe stage. If the instruction is predicted 
+as taken, fetching begins from the target as soon as the PC is known; as mentioned 
+on page 308, it can be as early as the ID stage. Otherwise, sequential fetching and 
+executing continue. If the prediction turns out to be wrong, the prediction bits are 
+changed shows Figure 4.65.
+Elaboration:  A branch predictor tells us whether a conditional branch is taken, 
+but still requires the calculation of the branch target. In the five-stage pipeline, this 
+calculation takes one cycle, meaning that taken branches will have a one-cycle penalty. 
+One approach is to use a cache to hold the destination program counter or destination 
+instruction using a branch target buffer.
+The 2-bit dynamic prediction scheme uses only information about a particular 
+branch. Researchers noticed that using information about both a local branch 
+and the global behavior of recently executed branches together yields greater 
+prediction accuracy for the same number of prediction bits. Such predictors are 
+called correlating predictors. A typical correlating predictor might have two 2-bit 
+predictors for each branch, with the choice between predictors made based on 
+whether the last executed branch was taken or not taken. Thus, the global branch 
+behavior can be thought of as adding additional index bits for the prediction 
+lookup.
+Another approach to branch prediction is the use of tournament predictors. A 
+tournament branch predictor uses multiple predictors, tracking, for each branch, 
+which predictor yields the best results. A typical tournament predictor might 
+contain two predictions for each branch index: one based on local information and 
+one based on global branch behavior. A selector would choose which predictor 
+to use for any given prediction. The selector can operate similarly to a 1- or 2-bit 
+predictor, favoring whichever of the two predictors has been more accurate. Some 
+recent microprocessors use such ensemble predictors.
+Elaboration:  One way to reduce the number of conditional branches is to add conditional 
+move instructions. Instead of changing the PC with a conditional branch, the instruction 
+conditionally changes the destination register of the move. For example, the ARMv8 
+instruction set architecture has a conditional select instruction called CSEL. It specifies a 
+destination register, two source registers, and a condition. The destination register gets a 
+value of the first operand if the condition is true and the second operand otherwise. Thus, 
+CSEL X8, X11, X4, NE copies the contents of register 11 into register 8 if the condition 
+codes say the result of the operation was not equal zero or a copy of register 4 into register 
+11 if it was zero. Hence, programs using the ARMv8 instruction set could have fewer 
+conditional branches than programs written in RISC-V.
+branch target buffer  
+A structure that caches 
+the destination PC or 
+destination instruction 
+for a branch. It is usually 
+organized as a cache with 
+tags, making it more 
+costly than a simple 
+prediction buffer.
+correlating predictor  
+A branch predictor that 
+combines local behavior 
+of a particular branch 
+and global information 
+about the behavior of 
+some recent number of 
+executed branches.
+tournament branch 
+predictor  A branch 
+predictor with multiple 
+predictions for each 
+branch and a selection 
+mechanism that chooses 
+which predictor to enable 
+for a given branch.
+
+=== p.433 ===
+332	
+Chapter 4  The Processor
+FIGURE 4.65  The states in a 2-bit prediction scheme. By using 2 bits rather than 1, a branch that 
+strongly favors taken or not taken—as many branches do—will be mispredicted only once. The 2 bits are used 
+to encode the four states in the system. The 2-bit scheme is a general instance of a counter-based predictor, 
+which is incremented when the prediction is accurate and decremented otherwise, and uses the mid-point of 
+its range as the division between taken and not taken.
+Predict taken
+Not taken
+Not taken
+Not taken
+Not taken
+Taken
+Taken
+Taken
+Taken
+Predict not taken
+Predict not taken
+Predict taken
+Pipeline Summary
+We started in the laundry room, showing principles of pipelining in an everyday 
+setting. Using that analogy as a guide, we explained instruction pipelining 
+step-by-step, starting with the single-cycle datapath and then adding pipeline 
+registers, forwarding paths, data hazard detection, branch prediction, and flushing 
+instructions on mispredicted branches or load-use data hazards. Figure 4.66 shows 
+the final evolved datapath and control. We now are ready for yet another control 
+hazard: the sticky issue of exceptions.
+Consider three branch prediction schemes: predict not taken, predict taken, and 
+dynamic prediction. Assume that they all have zero penalty when they predict 
+correctly and two cycles when they are wrong. Assume that the average predict 
+accuracy of the dynamic predictor is 90%. Which predictor is the best choice for 
+the following branches?
+1.	 A conditional branch that is taken with 5% frequency
+2.	 A conditional branch that is taken with 95% frequency
+3.	 A conditional branch that is taken with 70% frequency
+Check 
+Yourself
+
+=== p.434 ===
+	
+4.10  Exceptions	
+333
+	4.10	
+Exceptions
+Control is the most challenging aspect of processor design: it is both the hardest 
+part to get right and the toughest part to make fast. One of the demanding tasks of 
+control is implementing exceptions and interrupts—events other than branches 
+that change the normal flow of instruction execution. They were initially created to 
+handle unexpected events from within the processor, like an undefined instruction. 
+The same basic mechanism was extended for I/O devices to communicate with the 
+processor, as we will see in Chapter 5.
+Many architectures and authors do not distinguish between interrupts and 
+exceptions, often using either name to refer to both types of events. For example, 
+the Intel x86 uses interrupt. We use the term exception to refer to any unexpected 
+change in control flow without distinguishing whether the cause is internal or 
+external; we use the term interrupt only when the event is externally caused. Here 
+are examples showing whether the situation is internally generated by the processor 
+or externally generated and the name that RISC-V uses:
+exception  Also 
+called interrupt. An 
+unscheduled event 
+that disrupts program 
+execution; used to detect 
+undefined instructions.
+interrupt  An exception 
+that comes from outside 
+of the processor. (Some 
+architectures use the term 
+interrupt for all exceptions.)
+FIGURE 4.66  The final datapath and control for this chapter. Note that this is a stylized figure rather than a detailed datapath, so 
+it’s missing the ALUsrc Mux from Figure 4.55 and the multiplexor controls from Figure 4.53.
+Control
+Hazard
+detection
+unit
++
+4
+PC
+Instruction
+memory
+Imm
+Gen
+Registers
+=
++
+Fowarding
+unit
+ALU
+ID/EX
+MEM/WB
+EX/MEM
+WB
+M
+EX
+IF.Flush
+IF/ID
+Data
+memory
+WB
+WB
+M
+0
+To make a computer 
+with automatic 
+program-interruption 
+facilities behave 
+[sequentially] was 
+not an easy matter, 
+because the number of 
+instructions in various 
+stages of processing 
+when an interrupt signal 
+occurs may be large.
+Fred Brooks, Jr., Planning 
+a Computer System: 
+Project Stretch, 1962
+
+=== p.435 ===
+334	
+Chapter 4  The Processor
+Type of event
+From where?
+RISC-V terminology
+System reset
+External
+Exception
+I/O device request
+External
+Interrupt
+Invoke the operating system from user program
+Internal
+Exception
+Using an undefined instruction
+Internal
+Exception
+Hardware malfunctions
+Either
+Either
+Many of the requirements to support exceptions come from the specific 
+situation that causes an exception to occur. Accordingly, we will return to this 
+topic in Chapter 5, when we will better understand the motivation for additional 
+capabilities in the exception mechanism. In this section, we deal with the control 
+implementation for detecting types of exceptions that arise from the portions of 
+the instruction set and implementation that we have already discussed.
+Detecting exceptional conditions and taking the appropriate action is often on the 
+critical timing path of a processor, which determines the clock cycle time and thus 
+performance. Without proper attention to exceptions during design of the control 
+unit, attempts to add exceptions to an intricate implementation can significantly 
+reduce performance, as well as complicate the task of getting the design correct.
+How Exceptions are Handled in the RISC-V Architecture
+The only types of exceptions that our current implementation can generate are 
+execution of an undefined instruction or a hardware malfunction. We’ll assume 
+a hardware malfunction occurs during the instruction add x11, x12, x11 as 
+the example exception in the next few pages. The basic action that the processor 
+must perform when an exception occurs is to save the address of the unfortunate 
+instruction in the supervisor exception cause register (SEPC) and then transfer 
+control to the operating system at some specified address.
+The operating system can then take the appropriate action, which may involve 
+providing some service to the user program, taking some predefined action in 
+response to a malfunction, or stopping the execution of the program and reporting 
+an error. After performing whatever action is required because of the exception, 
+the operating system can terminate the program or may continue its execution, 
+using the SEPC to determine where to restart the execution of the program. In 
+Chapter 5, we will look more closely at the issue of restarting the execution.
+For the operating system to handle the exception, it must know the reason for the 
+exception, in addition to the instruction that caused it. There are two main methods 
+used to communicate the reason for an exception. The method used in the RISC-V 
+architecture is to include a register (called the Supervisor Exception Cause Register or 
+SCAUSE), which holds a field that indicates the reason for the exception.
+A second method is to use vectored interrupts. In a vectored interrupt, the 
+address to which control is transferred is determined by the cause of the exception, 
+possibly added to a base register that points to memory range for vectored 
+interrupts. For example, we might define the following exception vector addresses 
+to accommodate these exception types:
+vectored interrupt  An 
+interrupt for which 
+the address to which 
+control is transferred is 
+determined by the cause 
+of the exception.
+
+=== p.436 ===
+	
+4.10  Exceptions	
+335
+Exception type
+Exception vector address to be added  
+to a Vector Table Base Register
+Undefined instruction
+00 0100 0000two
+System Error (hardware malfunction)
+01 1000 0000two
+The operating system knows the reason for the exception by the address at which it 
+is initiated. When the exception is not vectored, as in RISC-V, a single entry point for all 
+exceptions can be used, and the operating system decodes the status register to find the 
+cause. For architectures with vectored exceptions, the addresses might be separated by, 
+say, 32 bytes or eight instructions, and the operating system must record the reason for 
+the exception and may perform some limited processing in this sequence.
+We can perform the processing required for exceptions by adding a few extra 
+registers and control signals to our basic implementation and by slightly extending 
+control. Let’s assume that we are implementing the exception system with the single 
+interrupt entry point being the address 0000 0000 1C09 0000hex. (Implementing 
+vectored exceptions is no more difficult.) We will need to add two additional 
+registers to our current RISC-V implementation:
+■ SEPC: A 64-bit register used to hold the address of the affected instruction. 
+(Such a register is needed even when exceptions are vectored.)
+■ SCAUSE: A register used to record the cause of the exception. In the RISC-V 
+architecture, this register is 64 bits, although most bits are currently unused. 
+Assume there is a field that encodes the two possible exception sources 
+mentioned above, with 2 representing an undefined instruction and 12 
+representing hardware malfunction.
+Exceptions in a Pipelined Implementation
+A pipelined implementation treats exceptions as another form of control hazard. 
+For example, suppose there is a hardware malfunction in an add instruction. Just as 
+we did for the taken branch in the previous section, we must flush the instructions 
+that follow the add instruction from the pipeline and begin fetching instructions 
+from the new address. We will use the same mechanism we used for taken branches, 
+but this time the exception causes the deasserting of control lines.
+When we dealt with branch misprediction, we saw how to flush the instruction 
+in the IF stage by turning it into a nop. To flush instructions in the ID stage, we 
+use the multiplexor already in the ID stage that zeros control signals for stalls. A 
+new control signal, called ID.Flush, is ORed with the stall signal from the hazard 
+detection unit to flush during ID. To flush the instruction in the EX phase, we use 
+a new signal called EX.Flush to cause new multiplexors to zero the control lines. 
+To start fetching instructions from location 0000 0000 1C09 0000hex, which we are 
+using as the RISC-V exception address, we simply add an additional input to the 
+PC multiplexor that sends 0000 0000 1C09 0000hex to the PC. Figure 4.67 shows 
+these changes.
+
+=== p.437 ===
+336	
+Chapter 4  The Processor
+This example points out a problem with exceptions: if we do not stop execution 
+in the middle of the instruction, the programmer will not be able to see the original 
+value of register x1 because it will be clobbered as the destination register of the 
+add instruction. If we assume the exception is detected during the EX stage, we 
+can use the EX.Flush signal to prevent the instruction in the EX stage from writing 
+its result in the WB stage. Many exceptions require that we eventually complete 
+the instruction that caused the exception as if it executed normally. The easiest 
+way to do this is to flush the instruction and restart it from the beginning after the 
+exception is handled.
+The final step is to save the address of the offending instruction in the supervisor 
+exception program counter (SEPC). Figure 4.67 shows a stylized version of the 
+datapath, including the branch hardware and necessary accommodations to handle 
+exceptions.
+Exception in a Pipelined Computer
+Given this instruction sequence,
+40hex 
+sub	
+x11, x2, x4
+44hex 
+and	
+x12, x2, x5
+48hex 
+or	
+x13, x2, x6
+4Chex 
+add	
+x1,	 x2, x1
+50hex 
+sub	
+x15, x6, x7
+54hex 
+lw	
+x16, 100(x7)
+. . .
+assume the instructions to be invoked on an exception begin like this:
+1C090000hex 
+sw   
+x26, 1000(x10)
+1C090004hex 
+sw   
+x27, 1008(x10)
+. . .
+Show what happens in the pipeline if a hardware malfunction exception 
+occurs in the add instruction.
+Figure 4.68 shows the events, starting with the add instruction in the EX stage. 
+Assume the hardware malfunction is detected during that phase, and 0000 
+0000 1C09 0000hex is forced into the PC. Clock cycle 7 shows that the add and 
+following instructions are flushed, and the first instruction of the exception-
+handling code is fetched. Note that the address of the add instruction is saved: 
+4Chex.
+EXAMPLE
+ANSWER
+
+=== p.438 ===
+	
+4.10  Exceptions	
+337
+We mentioned several examples of exceptions on page 333, and we will see 
+others in Chapter 5. With five instructions active in any clock cycle, the challenge 
+is to associate an exception with the appropriate instruction. Moreover, multiple 
+exceptions can occur simultaneously in a single clock cycle. The solution is to 
+prioritize the exceptions so that it is easy to determine which is serviced first. 
+In RISC-V implementations, the hardware sorts exceptions so that the earliest 
+instruction is interrupted.
+I/O device requests and hardware malfunctions are not associated with a specific 
+instruction, so the implementation has some flexibility as to when to interrupt the 
+pipeline. Hence, the mechanism used for other exceptions works just fine.
+The SEPC register captures the address of the interrupted instructions, and the 
+SCAUSE register records the highest priority exception in a clock cycle if more 
+than one exception occurs.
+FIGURE 4.67  The datapath with controls to handle exceptions. The key additions include a new input with the value 0000 0000 
+1C09 0000hex in the multiplexor that supplies the new PC value; an SCAUSE register to record the cause of the exception; and an SEPC register 
+to save the address of the instruction that caused the exception. The 0000 0000 1C09 0000hex input to the multiplexor is the initial address to 
+begin fetching instructions in the event of an exception.
+0
+0
+0
+M
+WB
+WB
+Data
+memory
+Instruction
+memory
+ALU
+=
+ID/EX
+EX/MEM
+SCAUSE
+SEPC
+MEM/WB
+Forwarding
+unit
+PC
+Control
+EX
+M
+WB
+IF/ID
+M
+u
+x
+Hazard
+detection
+unit
+IF.Flush
+ID.Flush
+EX.Flush
+4
+Imm
+Gen
+1C090000
+Registers
++
++
+
+=== p.439 ===
+338	
+Chapter 4  The Processor
+FIGURE 4.68  The result of an exception due to hardware malfunction in the add instruction. The exception is detected 
+during the EX stage of clock 6, saving the address of the add instruction in the SEPC register (4Chex). It causes all the Flush signals to be 
+set near the end of this clock cycle, deasserting control values (setting them to 0) for the add. Clock cycle 7 shows the instructions converted 
+to bubbles in the pipeline plus the fetching of the first instruction of the exception routine—sw x26, 1000(x0)—from instruction location 
+0000 0000 1C09 0000hex. Note that the and and or instructions, which are prior to the add, still complete.
+
+=== p.440 ===
+	
+4.10  Exceptions	
+339
+Elaboration:  The difficulty of always associating the proper exception with the correct 
+instruction in pipelined computers has led some computer designers to relax this 
+requirement in noncritical cases. Such processors are said to have imprecise interrupts 
+or imprecise exceptions. In the example above, PC would normally have 58hex at the start 
+of the clock cycle after the exception is detected, even though the offending instruction 
+is at address 4Chex. A processor with imprecise exceptions might put 58hex into SEPC and 
+leave it up to the operating system to determine which instruction caused the problem. 
+RISC-V and the vast majority of computers today support precise interrupts or precise 
+exceptions. One reason is designers of a deeper pipeline processor might be tempted 
+to record a different value in SEPC, which would create headaches for the OS. To prevent 
+them, the deeper pipeline would likely be required to record the same PC that would 
+have been recorded in the five-stage pipeline. It is simpler for everyone to just record 
+the PC of the faulting instruction instead. (Another reason is to support virtual memory, 
+which we shall see in Chapter 5.)
+Elaboration:  We 
+show 
+that 
+RISC-V 
+uses 
+the 
+exception 
+entry 
+address 
+0000 0000 1C09 0000hex, which is chosen somewhat arbitrarily. Many RISC-V computers 
+store the exception entry address in a special register named Supervisor Trap Vector 
+(STVEC), which the OS can load with a value of its choosing.
+precise interrupt  Also 
+called precise exception. 
+An interrupt or exception 
+that is always associated 
+with the correct 
+instruction in pipelined 
+computers.
+The hardware and the operating system must work in conjunction so that exceptions 
+behave as you would expect. The hardware contract is normally to stop the offending 
+instruction in midstream, let all prior instructions complete, flush all following 
+instructions, set a register to show the cause of the exception, save the address of 
+the offending instruction, and then branch to a prearranged address. The operating 
+system contract is to look at the cause of the exception and act appropriately. For 
+an undefined instruction or hardware failure, the operating system normally kills 
+the program and returns an indicator of the reason. For an I/O device request or an 
+operating system service call, the operating system saves the state of the program, 
+performs the desired task, and, at some point in the future, restores the program 
+to continue execution. In the case of I/O device requests, we may often choose to 
+run another task before resuming the task that requested the I/O, since that task 
+may often not be able to proceed until the I/O is complete. Exceptions are why the 
+ability to save and restore the state of any task is critical. One of the most important 
+and frequent uses of exceptions is handling page faults; Chapter 5 describes these 
+exceptions and their handling in more detail.
+Hardware/
+Software 
+Interface
+Which exception should be recognized first in this sequence?
+1.	 xxx x11, x12, x11   
+// undefined instruction
+2.	 sub x11, x12, x11    // hardware error
+Check 
+Yourself
+imprecise 
+interrupt  Also called 
+imprecise exception. 
+Interrupts or exceptions 
+in pipelined computers 
+that are not associated 
+with the exact instruction 
+that was the cause of the 
+interrupt or exception.
+
+=== p.441 ===
+340	
+Chapter 4  The Processor
+	4.11	
+Parallelism via Instructions
+Be forewarned: this section is a brief overview of fascinating but complex topics. 
+If you want to learn more details, you should consult our more advanced book, 
+Computer Architecture: A Quantitative Approach, sixth edition, where the material 
+covered in these 13 pages is expanded to almost 200 pages (including appendices)!
+Pipelining exploits the potential parallelism among instructions. This 
+parallelism is called, naturally enough, instruction-level parallelism (ILP). There 
+are two primary methods for increasing the potential amount of instruction-
+level parallelism. The first is increasing the depth of the pipeline to overlap more 
+instructions. Using our laundry analogy and assuming that the washer cycle was 
+longer than the others were, we could divide our washer into three machines that 
+perform the wash, rinse, and spin steps of a traditional washer. We would then 
+move from a four-stage to a six-stage pipeline. To get the full speed-up, we need to 
+rebalance the remaining steps so they have the same duration, in processors or in 
+laundry. The amount of parallelism being exploited is higher, since there are more 
+operations being overlapped. Performance is potentially greater since the clock 
+cycle can be shorter.
+Another approach is to replicate the internal components of the computer so 
+that it can launch multiple instructions in every pipeline stage. The general name 
+for this technique is multiple issue. A multiple-issue laundry would replace our 
+household washer and dryer with, say, three washers and three dryers. You would 
+also have to recruit more assistants to fold and put away three times as much 
+laundry in the same amount of time. The downside is the extra work to keep all the 
+machines busy and transferring the loads to the next pipeline stage.
+Launching multiple instructions per stage allows the instruction execution rate to 
+exceed the clock rate or, stated alternatively, the CPI to be less than 1. As mentioned in 
+Chapter 1, it is sometimes useful to flip the metric and use IPC, or instructions per clock 
+cycle. Hence, a 3-GHz four-way multiple-issue microprocessor can execute a peak rate 
+of 12 billion instructions per second and have a best-case CPI of 0.33, or an IPC of 3. 
+Assuming a five-stage pipeline, such a processor would have up to 20 instructions in 
+execution at any given time. Today’s high-end microprocessors attempt to issue from 
+three to six instructions in every clock cycle. Even moderate designs will aim at a peak 
+IPC of 2. There are typically, however, many constraints on what types of instructions 
+may be executed simultaneously, and what happens when dependences arise.
+There are two main ways to implement a multiple-issue processor, with the 
+major difference being the division of work between the compiler and the hardware. 
+Because the division of work dictates whether decisions are being made statically 
+(that is, at compile time) or dynamically (that is, during execution), the approaches 
+are sometimes called static multiple issue and dynamic multiple issue. As we will 
+see, both approaches have other, more commonly used names, which may be less 
+precise or more restrictive.
+instruction-level 
+parallelism  The 
+parallelism among 
+instructions.
+multiple issue  A 
+scheme whereby multiple 
+instructions are launched 
+in one clock cycle.
+static multiple issue  An 
+approach to implementing 
+a multiple-issue processor 
+where many decisions 
+are made by the compiler 
+before execution.
+dynamic multiple 
+issue  An approach to 
+implementing a multiple-
+issue processor where 
+many decisions are made 
+during execution by the 
+processor.
+
+=== p.442 ===
+	
+4.11  Parallelism via Instructions	
+341
+Two primary and distinct responsibilities must be dealt with in a multiple-issue 
+pipeline:
+1.	 Packaging instructions into issue slots: how does the processor determine 
+how many instructions and which instructions can be issued in a given 
+clock cycle? In most static issue processors, this process is at least partially 
+handled by the compiler; in dynamic issue designs, it is normally dealt with 
+at runtime by the processor, although the compiler will often have already 
+tried to help improve the issue rate by placing the instructions in a beneficial 
+order.
+2.	 Dealing with data and control hazards: in static issue processors, the compiler 
+handles some or all the consequences of data and control hazards statically. 
+In contrast, most dynamic issue processors attempt to alleviate at least some 
+classes of hazards using hardware techniques operating at execution time.
+Although we describe these as distinct approaches, in reality, one approach 
+often borrows techniques from the other, and neither approach can claim to be 
+perfectly pure.
+The Concept of Speculation
+One of the most important methods for finding and exploiting more ILP is 
+speculation. Based on the great idea of prediction, speculation is an approach 
+that allows the compiler or the processor to “guess” about the properties of an 
+instruction, to enable execution to begin for other instructions that may depend 
+on the speculated instruction. For example, we might speculate on the outcome 
+of a branch, so that instructions after the branch could be executed earlier. 
+Another example is that we might speculate that a store that precedes a load 
+does not refer to the same address, which would allow the load to be executed 
+before the store. The difficulty with speculation is that it may be wrong. So, 
+any speculation mechanism must include both a method to check if the guess 
+was right and a method to unroll or back out the effects of the instructions that 
+were executed speculatively. The implementation of this back-out capability 
+adds complexity.
+Speculation may be done in the compiler or by the hardware. For example, the 
+compiler can use speculation to reorder instructions, moving an instruction across 
+a branch or a load across a store. The processor hardware can perform the same 
+transformation at runtime using techniques we discuss later in this section.
+The recovery mechanisms used for incorrect speculation are rather different. 
+In the case of speculation in software, the compiler usually inserts additional 
+instructions that check the accuracy of the speculation and provide a fix-up 
+routine to use when the speculation is wrong. In hardware speculation, the 
+processor usually buffers the speculative results until it knows they are no longer 
+speculative. If the speculation is correct, the instructions are completed by 
+issue slots  The positions 
+from which instructions 
+could issue in a given 
+clock cycle; by analogy, 
+these correspond to 
+positions at the starting 
+blocks for a sprint.
+speculation  An 
+approach whereby the 
+compiler or processor 
+guesses the outcome of an 
+instruction to remove it as 
+a dependence in executing 
+other instructions.
+
+=== p.443 ===
+342	
+Chapter 4  The Processor
+allowing the contents of the buffers to be written to the registers or memory. If 
+the speculation is incorrect, the hardware flushes the buffers and re-executes the 
+correct instruction sequence. Misspeculation typically requires the pipeline to be 
+flushed, or at least stalled, and thus further reduces performance.
+Speculation introduces one other possible problem: speculating on certain 
+instructions may introduce exceptions that were formerly not present. For 
+example, suppose a load instruction is moved in a speculative manner, but the 
+address it uses is not within bounds when the speculation is incorrect. The 
+result would be that an exception that should not have occurred would occur. 
+The problem is complicated by the fact that if the load instruction were not 
+speculative, then the exception must occur! In compiler-based speculation, 
+such problems are avoided by adding special speculation support that allows 
+such exceptions to be ignored until it is clear that they really should occur. In 
+hardware-based speculation, exceptions are simply buffered until it is clear 
+that the instruction causing them is no longer speculative and is ready to 
+complete; at that point, the exception is raised, and normal exception handling 
+proceeds.
+Since speculation can improve performance when done properly and decrease 
+performance when done carelessly, significant effort goes into deciding when it 
+is appropriate to speculate. Later in this section, we will examine both static and 
+dynamic techniques for speculation.
+Static Multiple Issue
+Static multiple-issue processors all use the compiler to assist with packaging 
+instructions and handling hazards. In a static issue processor, you can think of the 
+set of instructions issued in a given clock cycle, which is called an issue packet, as 
+one large instruction with multiple operations. This view is more than an analogy. 
+Since a static multiple-issue processor usually restricts what mix of instructions can 
+be initiated in a given clock cycle, it is useful to think of the issue packet as a single 
+instruction allowing several operations in certain predefined fields. This view led to 
+the original name for this approach: Very Long Instruction Word (VLIW).
+Most static issue processors also rely on the compiler to take on some 
+responsibility for handling data and control hazards. The compiler’s responsibilities 
+may include static branch prediction and code scheduling to reduce or prevent all 
+hazards. Let’s look at a simple static issue version of an RISC-V processor, before we 
+describe the use of these techniques in more aggressive processors.
+An Example: Static Multiple Issue with the RISC-V ISA
+To give a flavor of static multiple issue, we consider a simple two-issue RISC-V 
+processor, where one of the instructions can be an integer ALU operation or 
+branch and the other can be a load or store. Such a design is like that used in 
+some embedded processors. Issuing two instructions per cycle will require fetching 
+and decoding 64 bits of instructions. In many static multiple-issue processors, and 
+issue packet  The set 
+of instructions that 
+issues together in one 
+clock cycle; the packet 
+may be determined 
+statically by the compiler 
+or dynamically by the 
+processor.
+Very Long Instruction 
+Word (VLIW)  A 
+style of instruction set 
+architecture that launches 
+many operations that are 
+defined to be independent 
+in a single-wide 
+instruction, typically with 
+many separate opcode 
+fields.
+
+=== p.444 ===
+	
+4.11  Parallelism via Instructions	
+343
+essentially all VLIW processors, the layout of simultaneously issuing instructions 
+is restricted to simplify the decoding and instruction issue. Hence, we will require 
+that the instructions be paired and aligned on a 64-bit boundary, with the ALU 
+or branch portion appearing first. Furthermore, if one instruction of the pair 
+cannot be used, we require that it be replaced with a nop. Thus, the instructions 
+always issue in pairs, possibly with a nop in one slot. Figure 4.69 shows how the 
+instructions look as they go into the pipeline in pairs.
+Static multiple-issue processors vary in how they deal with potential data 
+and control hazards. In some designs, the compiler takes full responsibility for 
+removing all hazards, scheduling the code, and inserting no-ops so that the 
+code executes without any need for hazard detection or hardware-generated 
+stalls. In others, the hardware detects data hazards and generates stalls between 
+two issue packets, while requiring that the compiler avoid all dependences 
+within an instruction packet. Even so, a hazard generally forces the entire issue 
+packet containing the dependent instruction to stall. Whether the software 
+must handle all hazards or only try to reduce the fraction of hazards between 
+separate issue packets, the appearance of having a large single instruction with 
+multiple operations is reinforced. We will assume the second approach for this 
+example.
+To issue an ALU and a data transfer operation in parallel, the first need for 
+additional hardware—beyond the usual hazard detection and stall logic—is extra 
+ports in the register file (see Figure 4.70). In one clock cycle, we may need to read 
+two registers for the ALU operation and two more for a store, and also one write 
+port for an ALU operation and one write port for a load. Since the ALU is tied 
+up for the ALU operation, we also need a separate adder to calculate the effective 
+FIGURE 4.69  Static two-issue pipeline in operation. The ALU and data transfer instructions 
+are issued at the same time. Here we have assumed the same five-stage structure as used for the single-issue 
+pipeline. Although this is not strictly necessary, it does have some advantages. In particular, keeping the 
+register writes at the end of the pipeline simplifies the handling of exceptions and the maintenance of a 
+precise exception model, which become more difficult in multiple-issue processors.
+
+=== p.445 ===
+344	
+Chapter 4  The Processor
+address for data transfers. Without these extra resources, our two-issue pipeline 
+would be hindered by structural hazards.
+Clearly, this two-issue processor can improve performance by up to a 
+factor of two! Doing so, however, requires that twice as many instructions 
+be overlapped in execution, and this additional overlap increases the relative 
+performance loss from data and control hazards. For example, in our simple 
+five-stage pipeline, loads have a use latency of one clock cycle, which prevents 
+one instruction from using the result without stalling. In the two-issue, five-
+stage pipeline the result of a load instruction cannot be used on the next clock 
+cycle. This means that the next two instructions cannot use the load result 
+without stalling. Furthermore, ALU instructions that had no use latency in the 
+simple five-stage pipeline now have a one-instruction use latency, since the 
+results cannot be used in the paired load or store. To effectively exploit the 
+parallelism available in a multiple-issue processor, more ambitious compiler or 
+hardware scheduling techniques are needed, and static multiple issue requires 
+that the compiler take on this role.
+use latency  Number 
+of clock cycles between 
+a load instruction and 
+an instruction that can 
+use the result of the 
+load without stalling the 
+pipeline.
+FIGURE 4.70  A static two-issue datapath. The additions needed for double issue are highlighted: another 32 bits from instruction 
+memory, two more read ports and one more write port on the register file, and another ALU. Assume the bottom ALU handles address 
+calculations for data transfers and the top ALU handles everything else.
+Data
+memory
+Instruction
+memory
+ALU
+ALU
+PC
++
++
+Imm
+Gen
+Registers
+4
+1C090000
+Write
+data
+Address
+Imm
+Gen
+
+=== p.446 ===
+	
+4.11  Parallelism via Instructions	
+345
+EXAMPLE
+ANSWER
+Simple Multiple-Issue Code Scheduling
+How would this loop be scheduled on a static two-issue pipeline for RISC-V?
+Loop: lw	
+x31, 0(x20)	
+// x31=array element
+      add	
+x31, x31, x21	 // add scalar in x21
+      sw	
+x31, 0(x20)	
+// store result
+      addi	 x20, x20, -4	
+// decrement pointer
+      blt	
+x22, x20, Loop	 // compare to loop limit,
+// branch if x20 > x22
+Reorder the instructions to avoid as many pipeline stalls as possible. Assume 
+branches are predicted, so that control hazards are handled by the hardware.
+The first three instructions have data dependences, as do the next two. Figure 
+4.71 shows the best schedule for these instructions. Notice that just one pair 
+of instructions has both issue slots used. It takes five clocks per loop iteration; 
+at four clocks to execute five instructions, we get the disappointing CPI of 0.8 
+versus the best case of 0.5, or an IPC of 1.25 versus 2.0. Notice that in computing 
+CPI or IPC, we do not count any nops executed as useful instructions. Doing 
+so would improve CPI, but not performance!
+An important compiler technique to get more performance from loops is loop 
+unrolling, where multiple copies of the loop body are made. After unrolling, there 
+is more ILP available by overlapping instructions from different iterations.
+loop unrolling  A 
+technique to get more 
+performance from loops 
+that access arrays, in 
+which multiple copies of 
+the loop body are made 
+and instructions from 
+different iterations are 
+scheduled together.
+FIGURE 4.71  The scheduled code as it would look on a two-issue RISC-V pipeline. The 
+empty slots are no-ops. Note that since we moved the addi before the sw, we had to adjust sw’s offset by 4.
+
+=== p.447 ===
+346	
+Chapter 4  The Processor
+Loop Unrolling for Multiple-Issue Pipelines
+See how well loop unrolling and scheduling work in the example above. For 
+simplicity, assume that the loop index is a multiple of four.
+To significantly reduce the delays in the loop, we need to make four copies of 
+the loop body. After unrolling and eliminating the unnecessary loop overhead 
+instructions, the loop will contain four copies each of lw, add, and sw, plus 
+one addi, and one blt. Figure 4.85 shows the unrolled and scheduled code.
+During the unrolling process, the compiler introduced additional registers 
+(x28, x29, x30). The goal of this process, called register renaming, is to 
+eliminate dependences that are not true data dependences, but could either 
+lead to potential hazards or prevent the compiler from flexibly scheduling the 
+code. Consider how the unrolled code would look using only x31. There would 
+be repeated instances of lw x31, 0(x20), add x31, x31, x21 followed by sw 
+x31, 8(x20), but these sequences, despite using x31, are actually completely 
+independent—no data values flow between one set of these instructions and the 
+next set. This case is what is called an antidependence or name dependence, 
+which is an ordering forced purely by the reuse of a name, rather than a real 
+data dependence that is also called a true dependence.
+Renaming the registers during the unrolling process allows the compiler to 
+move these independent instructions subsequently to better schedule the code. 
+The renaming process eliminates the name dependences, while preserving the 
+true dependences.
+register renaming  The 
+renaming of registers 
+by the compiler or 
+hardware to remove 
+antidependences.
+antidependence 
+Also called name 
+dependence  An 
+ordering forced by the 
+reuse of a name, typically 
+a register, rather than by 
+a true dependence that 
+carries a value between 
+two instructions.
+EXAMPLE
+ANSWER
+FIGURE 4.72  The unrolled and scheduled code of Figure 4.71 as it would look on a static 
+two-issue RISC-V pipeline. The empty slots are no-ops. Since the first instruction in the loop decrements 
+x20 by 16, the addresses loaded are the original value of x20, then that address minus 4, minus 8, and 
+minus 12.
+
+=== p.448 ===
+	
+4.11  Parallelism via Instructions	
+347
+Notice now that 12 of the 14 instructions in the loop execute as pairs. It takes 
+eight clocks for four loop iterations, which yields an IPC of 14/8 = 1.75. Loop 
+unrolling and scheduling more than doubled performance—8 versus 20 clock 
+cycles for 4 iterations—partly from reducing the loop control instructions and 
+partly from dual issue execution. The cost of this performance improvement is 
+using four temporary registers rather than one, as well as more than doubling 
+the code size.
+Dynamic Multiple-Issue Processors
+Dynamic multiple-issue processors are also known as superscalar processors, or 
+simply superscalars. In the simplest superscalar processors, instructions issue in 
+order, and the processor decides whether zero, one, or more instructions can issue 
+in a given clock cycle. Obviously, achieving good performance on such a processor 
+still requires the compiler to try to schedule instructions to move dependences 
+apart and thereby improve the instruction issue rate. Even with such compiler 
+scheduling, there is an important difference between this simple superscalar 
+and a VLIW processor: the code, whether scheduled or not, is guaranteed by 
+the hardware to execute correctly. Furthermore, compiled code will always run 
+correctly independent of the issue rate or pipeline structure of the processor. In 
+some VLIW designs, this has not been the case, and recompilation was required 
+when moving across different processor models; in other static issue processors, 
+code would run correctly across different implementations, but often so poorly as 
+to make compilation effectively required.
+Many superscalars extend the basic framework of dynamic issue decisions to 
+include dynamic pipeline scheduling. Dynamic pipeline scheduling chooses 
+which instructions to execute in a given clock cycle while trying to avoid hazards 
+and stalls. Let’s start with a simple example of avoiding a data hazard. Consider the 
+following code sequence:
+lw	
+x31, 0(x21)
+add	
+x1,	 x31, x2
+sub	
+x23, x23, x3
+andi	 x5,	 x23, 20
+Even though the sub instruction is ready to execute, it must wait for the lw 
+and add to complete first, which might take many clock cycles if memory is slow. 
+(Chapter 5 explains cache misses, the reason that memory accesses are sometimes 
+very slow.) Dynamic pipeline scheduling allows such hazards to be avoided either 
+fully or partially.
+Dynamic Pipeline Scheduling
+Dynamic pipeline scheduling chooses which instructions to execute next, possibly 
+reordering them to avoid stalls. In such processors, the pipeline is divided into 
+three major units: an instruction fetch and issue unit, multiple functional units 
+superscalar  An 
+advanced pipelining 
+technique that enables the 
+processor to execute more 
+than one instruction per 
+clock cycle by selecting 
+them during execution.
+dynamic pipeline 
+scheduling  Hardware 
+support for reordering 
+the order of instruction 
+execution to avoid stalls.
+
+=== p.449 ===
+348	
+Chapter 4  The Processor
+(a dozen or more in high-end designs in 2020), and a commit unit. Figure 4. 86 
+shows the model. The first unit fetches instructions, decodes them, and sends each 
+instruction to a corresponding functional unit for execution. Each functional 
+unit has buffers, called reservation stations, which hold the operands and the 
+operation. (In the next section, we will discuss an alternative to reservation stations 
+used by many recent processors.) As soon as the buffer contains all its operands 
+and the functional unit is ready to execute, the result is calculated. When the result 
+is completed, it is sent to any reservation stations waiting for this particular result 
+as well as to the commit unit, which buffers the result until it is safe to put the 
+result into the register file or, for a store, into memory. The buffer in the commit 
+unit, often called the reorder buffer, is also used to supply operands, in much the 
+same way as forwarding logic does in a statically scheduled pipeline. Once a result 
+is committed to the register file, it can be fetched directly from there, just as in a 
+normal pipeline.
+The combination of buffering operands in the reservation stations and results 
+in the reorder buffer provides a form of register renaming, just like that used by 
+the compiler in our earlier loop-unrolling example on page 346. To see how this 
+conceptually works, consider the following steps:
+1.	 When an instruction issues, it is copied to a reservation station for the 
+appropriate functional unit. Any operands that are available in the register 
+file or reorder buffer are also immediately copied into the reservation station. 
+reservation station  A 
+buffer within a functional 
+unit that holds the 
+operands and the 
+operation.
+commit unit  The unit in 
+a dynamic or out-of-order 
+execution pipeline that 
+decides when it is safe to 
+release the result of an 
+operation to programmer-
+visible registers and 
+memory.
+reorder buffer  The 
+buffer that holds results in 
+a dynamically scheduled 
+processor until it is safe 
+to store the results to 
+memory or a register.
+FIGURE 4.73  The three primary units of a dynamically scheduled pipeline. The final step of 
+updating the state is also called retirement or graduation.
+Instruction fetch
+and decode unit
+Reservation
+station
+Reservation
+station
+Reservation
+station
+Reservation
+station
+Integer
+Integer
+Floating
+point
+Load-
+store
+Commit
+unit
+In-order issue
+Out-of-order execute
+Functional
+units
+In-order commit
+. . .
+. . .
+
+=== p.450 ===
+	
+4.11  Parallelism via Instructions	
+349
+The instruction is buffered in the reservation station until all the operands 
+and the functional unit are available. For the issuing instruction, the register 
+copy of the operand is no longer required, and if a write to that register 
+occurred, the value could be overwritten.
+2.	 If an operand is not in the register file or reorder buffer, it must be waiting to 
+be produced by a functional unit. The name of the functional unit that will 
+produce the result is tracked. When that unit eventually produces the result, 
+it is copied directly into the waiting reservation station from the functional 
+unit bypassing the registers.
+These steps effectively use the reorder buffer and the reservation stations to 
+implement register renaming.
+Conceptually, you can think of a dynamically scheduled pipeline as analyzing 
+the data flow structure of a program. The processor then executes the instructions 
+in some order that preserves the data flow order of the program. This style of 
+execution is called an out-of-order execution, since the instructions can be 
+executed in a different order than they were fetched.
+To make programs behave as if they were running on a simple in-order pipeline, 
+the instruction fetch and decode unit is required to issue instructions in order, 
+which allows dependences to be tracked, and the commit unit is required to write 
+results to registers and memory in program fetch order. This conservative mode is 
+called in-order commit. Hence, if an exception occurs, the computer can point to 
+the last instruction executed, and the only registers updated will be those written 
+by instructions before the instruction causing the exception. Although the front 
+end (fetch and issue) and the back end (commit) of the pipeline run in order, the 
+functional units are free to initiate execution whenever the data they need are 
+available. Today, all dynamically scheduled pipelines use in-order commit.
+Dynamic scheduling is often extended by including hardware-based 
+speculation, especially for branch outcomes. By predicting the direction of a 
+branch, a dynamically scheduled processor can continue to fetch and execute 
+instructions along the predicted path. Because the instructions are committed 
+in order, we know whether the branch was correctly predicted before any 
+instructions from the predicted path are committed. A speculative, dynamically 
+scheduled pipeline can also support speculation on load addresses, allowing load-
+store reordering, and using the commit unit to avoid incorrect speculation. In the 
+next section, we will look at the use of dynamic scheduling with speculation in 
+the Intel Core i7 design.
+Out-of-order execution creates new pipeline hazards that we didn’t see in the 
+earlier pipelines. A name dependence occurs when two instructions use the same 
+out-of-order 
+execution  A situation in 
+pipelined execution when 
+an instruction blocked 
+from executing does 
+not cause the following 
+instructions to wait.
+in-order commit  A 
+commit in which the 
+results of pipelined 
+execution are written to 
+the programmer visible 
+state in the same order 
+that instructions are 
+fetched.
+Hardware/
+Software 
+Interface
+
+=== p.451 ===
+350	
+Chapter 4  The Processor
+register or memory location, called a name, but there is no flow of data between the 
+instructions associated with that name. There are two types of name dependences 
+between an instruction i that precedes instruction j in program order:
+1.	 An antidependence between instructions i and j occurs when instruction j 
+writes a register or memory location that instruction i reads. The original 
+ordering must be preserved to ensure that i reads the correct value.
+2.	 An output dependence occurs when instructions i and j write the same 
+register or memory location. The ordering between the instructions must be 
+preserved to ensure that the value finally written corresponds to instruction j.
+Our original pipeline hazard was the result of what is called a true data 
+dependence.
+For example, in the code below there is an antidependence between swc1 and 
+addiu on register x1 and a true data dependence between lwc1 and add.s on 
+register f0. While there are no output dependencies between instructions in a single 
+loop, there are between different iterations of the loop—for example, between the 
+addiu instructions of the first and second iterations.
+Loop: lwc1 $f0,0(x1)	
+//f0=array element
+add.s $f4,$f0,$f2	 //add scalar in f2
+swc1 $f4,0(x1)	
+//store result
+addiu x1,x1,4	
+//decrement pointer 8 bytes
+bne x1,x2,Loop	
+//branch if x1 != x2 
+A pipeline hazard exists whenever there is a name or data dependence between 
+instructions and they are close enough that the overlap during execution would 
+change the order of access to the operand involved in the dependence. They lead to 
+these more intuitive names of pipeline hazards:
+1.	 An antidependence can lead to a write-after-read (WAR) hazard.
+2.	 An output dependence can lead to a write-after-write (WAW) hazard.
+3.	 A true data dependence or a read-after-write hazard.
+We don’t have WAR or WAW hazards in our earlier pipelines because all 
+instructions execute in order, and the writes occur only in the last pipeline stage for 
+register–register instructions as well as always in the same pipeline stage for data 
+access in load and store instructions.
+
+=== p.452 ===
+	
+4.11  Parallelism via Instructions	
+351
+Given that compilers can also schedule code around data dependences, you might 
+ask why a superscalar processor would use dynamic scheduling. There are three 
+major reasons. First, not all stalls are predictable. In particular, cache misses 
+(see Chapter  5) in the memory hierarchy cause unpredictable stalls. Dynamic 
+scheduling allows the processor to hide some of those stalls by continuing to 
+execute instructions while waiting for the stall to end.
+Second, if the processor speculates on branch outcomes using dynamic branch 
+prediction, it cannot know the exact order of instructions at compile time, since it 
+depends on the predicted and actual behavior of branches. Incorporating dynamic 
+speculation to exploit more instruction-level parallelism (ILP) without incorporating 
+dynamic scheduling would significantly restrict the benefits of speculation.
+Third, as the pipeline latency and issue width change from one implementation 
+to another, the best way to compile a code sequence also changes. For example, how 
+to schedule a sequence of dependent instructions is affected by both issue width and 
+latency. The pipeline structure affects both the number of times a loop must be unrolled 
+to avoid stalls as well as the process of compiler-based register renaming. Dynamic 
+scheduling allows the hardware to hide most of these details. Thus, users and software 
+distributors do not need to worry about having multiple versions of a program for 
+different implementations of the same instruction set. Similarly, old legacy code will 
+get much of the benefit of a new implementation without the need for recompilation.
+Understanding 
+Program 
+Performance
+The BIG 
+Picture
+Both pipelining and multiple-issue execution increase peak instruction 
+throughput and attempt to exploit instruction-level parallelism (ILP). 
+Data and control dependences in programs, however, offer an upper limit 
+on sustained performance because the processor must sometimes wait for 
+a dependence to be resolved. Software-centric approaches to exploiting 
+ILP rely on the ability of the compiler to find and reduce the effects of such 
+dependences, while hardware-centric approaches rely on extensions to the 
+pipeline and issue mechanisms. Speculation, performed by the compiler 
+or the hardware, can increase the amount of ILP that can be exploited via 
+prediction, although care must be taken since speculating incorrectly is 
+likely to reduce performance.
+
+=== p.453 ===
+352	
+Chapter 4  The Processor
+Modern, high-performance microprocessors are capable of issuing several 
+instructions per clock; unfortunately, sustaining that issue rate is very difficult. For 
+example, despite the existence of processors with four to six issues per clock, very 
+few applications can sustain more than two instructions per clock. There are two 
+primary reasons for this.
+First, within the pipeline, the major performance bottlenecks arise from 
+dependences that cannot be alleviated, thus reducing the parallelism among 
+instructions and the sustained issue rate. Although little can be done about true data 
+dependences, often the compiler or hardware does not know precisely whether a 
+dependence exists or not, and so must conservatively assume the dependence exists. 
+For example, code that makes use of pointers, particularly in ways that may lead to 
+aliasing, will lead to more implied potential dependences. In contrast, the greater 
+regularity of array accesses often allows a compiler to deduce that no dependences 
+exist. Similarly, branches that cannot be accurately predicted whether at runtime or 
+compile time will limit the ability to exploit ILP. Often, additional ILP is available, but 
+the ability of the compiler or the hardware to find ILP that may be widely separated 
+(sometimes by the execution of thousands of instructions) is limited.
+Second, losses in the memory hierarchy (the topic of Chapter 5) also limit the 
+ability to keep the pipeline full. Some memory system stalls can be hidden, but 
+limited amounts of ILP also limit the extent to which such stalls can be hidden.
+Hardware/
+Software 
+Interface
+Energy Efficiency and Advanced Pipelining
+The downside to the increasing exploitation of instruction-level parallelism via 
+dynamic multiple issue and speculation is potential energy inefficiency. Each 
+innovation was able to turn more transistors into performance, but they often did 
+so very ineffectively. Now that we have collided with the power wall, we are seeing 
+designs with multiple processors per chip where the processors are not as deeply 
+pipelined or as aggressively speculative as its predecessors.
+The belief is that while the simpler processors are not as fast as their sophisticated 
+brethren, they deliver better performance per Joule, so that they can deliver more 
+performance per chip when designs are constrained more by energy than they are 
+by the number of transistors.
+Figure 4.87 shows the number of pipeline stages, the issue width, speculation 
+level, clock rate, cores per chip, and power of several past and recent Intel 
+microprocessors. Note the drop in pipeline stages and power as companies switch 
+to multicore designs.
+
+=== p.454 ===
+	
+4.11  Parallelism via Instructions	
+353
+State whether the following techniques or components are associated primarily 
+with a software- or hardware-based approach to exploiting ILP. In some cases, the 
+answer may be both.
+1.	 Branch prediction
+2.	 Multiple issue
+3.	 VLIW
+4.	 Superscalar
+5.	 Dynamic scheduling
+6.	 Out-of-order execution
+7.	 Speculation
+8.	 Reorder buffer
+9.	 Register renaming
+Elaboration:  A commit unit controls updates to the register file and memory. Some 
+dynamically scheduled processors update the register file immediately during execution, using 
+extra registers to implement the renaming function and preserving the older copy of a register 
+until the instruction updating the register is no longer speculative. Other processors buffer the 
+result, which, as mentioned above, is typically in a structure called a reorder buffer, and the 
+actual update to the register file occurs later as part of the commit. Stores to memory must be 
+buffered until commit time either in a store buffer (see Chapter 5) or in the reorder buffer. The 
+commit unit allows the store to write to memory from the buffer when the buffer has a valid 
+address and valid data, and when the store is no longer dependent on predicted branches.
+Elaboration:  Memory accesses benefit from nonblocking caches, which continue 
+servicing cache accesses during a cache miss (see Chapter 5). Out-of-order execution 
+processors need the cache to allow instructions to execute during a miss.
+FIGURE 4.74  Record of Intel Microprocessors in terms of pipeline complexity, number of cores, and power. The Pentium 
+4 pipeline stages do not include the commit stages. If we included them, the Pentium 4 pipelines would be even deeper.
+Microprocessor  
+Intel 486  
+Year  
+1989 
+Clock
+Rate
+25 MHz 
+Pipeline
+Stages
+5 
+Issue
+Width
+1 
+Out-of-Order/
+Speculation
+No  
+Cores/
+Chip  
+1 
+Power
+5W
+Intel Pentium  
+1993 
+66 MHz 
+5 
+2 
+No  
+1 
+10W
+Intel Pentium Pro  
+1997 
+200 MHz 
+10 
+3 
+Yes  
+1 
+29W
+Intel Pentium 4 Willamette  
+2001 
+2000 MHz 
+22 
+3 
+Yes  
+1 
+75W
+Intel Pentium 4 Prescott  
+2004 
+3600 MHz 
+31 
+3 
+Yes  
+1 
+103W
+Intel Core  
+2006 
+3000 MHz 
+14 
+4 
+Yes  
+2 
+75W
+Intel Core i7 Nehalem  
+2008 
+3600 MHz 
+14 
+4 
+Yes  
+2-4 
+87W
+Intel Core Westmere 
+2010 
+3730 MHz 
+14 
+4 
+Yes  
+6 
+130W
+Intel Core i7 Ivy Bridge  
+2012 
+3400 MHz 
+14 
+4 
+Yes  
+6 
+130W
+Intel Core Broadwell 
+2014 
+3700 MHz 
+14 
+4 
+Yes  
+10 
+140W
+Intel Core i9 Skylake 
+2016 
+3100 MHz 
+14 
+4 
+Yes  
+14 
+165W
+Intel Ice Lake 
+2018 
+4200 MHz 
+14 
+4 
+Yes  
+16 
+185W
+Check  
+Yourself
+
+=== p.455 ===
+354	
+Chapter 4  The Processor
+	4.12	
+Putting It All Together: The Intel Core i7 
+6700 and ARM Cortex-A53
+In this section, we explore the design of two multiple-issue processors: the ARM 
+Cortex-A53 core, which is used as the basis for several tablets and cell phones, and 
+the Intel Core i7 6700, a high-end, dynamically scheduled, speculative processor 
+intended for high-end desktops and server applications. We begin with the simpler 
+processor. This section is based on Section 3.12 of Computer Architecture: A 
+Quantitative Approach, sixth edition.
+The ARM Cortex-A53
+The A53 is dual-issue, statically scheduled superscalar with dynamic issue 
+detection, which allows the processor to issue two instructions per clock. Figure 
+4.75 shows the basic structure of the pipeline. For nonbranch integer instructions, 
+there are eight stages—F1, F2, D1, D2, D3/ISS, EX1, EX2, and WB—as described 
+in the caption. The pipeline is in order, so an instruction can initiate execution 
+FIGURE 4.75  The basic structure of the A53 integer pipeline has eight stages: F1 and F2 fetch the instruction, D1 and D2 
+do the basic decoding, and D3 decodes more complex instructions and is overlapped with the first stage of the execution 
+pipeline (ISS). After ISS, the Ex1, EX2, and WB stages complete the integer pipeline. Branches use four different predictors depending on type. 
+The floating-point execution pipeline is 5 cycles deep in addition to the 5 cycles needed for fetch and decode, yielding 10 stages total. AGU stands for 
+address generation unit and TLB for transaction lookaside buffer (See Chapter 5). The NEON unit performs the ARM SIMD instructions of the same 
+name. (From Hennessy JL, Patterson DA: Computer architecture: A quantitative approach, 6e, Cambridge MA, 2018, Morgan Kaufmann.)
+Floating Point execute
+Integer execute and load-store
+Instruction fetch & predict
+Instruction Decode
+AGU
++
+TLB
+Instruction
+cache
+F1
+F3
+F2
+Writeback
+D1
+Iss
+Ex1
+Ex2
+Wr
+ALU pipe 0
+ALU pipe 1
+MAC pipe
+Divide pipe
+Load pipe
+MUL/DIV/SQRT pipe
+ALU pipe
+Hybrid
+predictor
+Indirect
+predictor
+Early
+decode
+13-Entry
+instruction
+queue
+F4
+D2
+Main
+decode
+Late
+decode
+D3
+Issue
+Integer
+register
+file
+Store pipe
+NEON
+register
+file
+F1
+F2
+F3
+F4
+F5
+
+=== p.456 ===
+	
+4.12  Putting It All Together: The Intel Core i7 6700 and ARM Cortex-A53	
+355
+FIGURE 4.76  Misprediction rate of the A53 branch predictor for SPECint2006. (Adapted from Hennessy JL, Patterson DA: 
+Computer architecture: A quantitative approach, 6e, Cambridge MA, 2018, Morgan Kaufmann.)
+0%
+20%
+18%
+16%
+14%
+12%
+10%
+8%
+6%
+4%
+2%
+22%
+21.0%
+astar
+4.2%
+bzip2
+3.7%
+gcc
+13.4%
+gobmk
+2.9%
+h264ref
+1.3%
+hmmer
+3.9%
+libquantum
+5.9%
+mcf
+3.9%
+omnetpp
+2.6%
+perlbench
+11.1%
+sjeng
+2.9%
+xalancbmk
+Brnach misprediction rate
+only when its results are available and proceeding instructions have initiated. Thus, 
+if the next two instructions are dependent, both can proceed to the appropriate 
+execution pipeline, but they will be serialized when they get to the beginning of 
+that pipeline. When the pipeline issue logic indicates that the result from the first 
+instruction is available, the second instruction can issue.
+The four cycles of instruction fetch include an address generation unit that produces 
+the next PC either by incrementing the last PC or from one of four predictors:
+1.	 A single-entry branch target cache containing two instruction cache fetches 
+(the next two instructions following the branch, assuming the prediction 
+is correct). This target cache is checked during the first fetch cycle if it hits; 
+then the next two instructions are supplied from the target cache. In case of 
+a hit and a correct prediction, the branch is executed with no delay cycles.
+2.	 A 3072-entry hybrid predictor used for all instructions that do not hit in 
+the branch target cache, and operating during F3. Branches handled by this 
+predictor incur a two-cycle delay.
+3.	 A 256-entry indirect branch predictor that operates during F4; branches 
+predicted by this predictor incur a three-cycle delay when predicted correctly.
+4.	 An eight-deep return stack operating during F4 and incurring a three-cycle delay.
+Branch decisions are made in ALU pipe 0, resulting in a branch misprediction 
+penalty of eight cycles. Figure 4.76 shows the misprediction rate for SPECint2006. 
+The amount of work wasted depends on both the misprediction rate and the issue 
+rate sustained during the time that the mispredicted branch was followed. As 
+Figure 4.77 shows, wasted work generally follows the misprediction rate, though it 
+may be larger or occasionally shorter.
+
+=== p.457 ===
+356	
+Chapter 4  The Processor
+Performance of the A53 Pipeline
+The A53 has an ideal CPI of 0.5 because of its dual-issue structure. Pipeline stalls 
+can arise from three sources:
+1.	 Functional hazards, which occur because two adjacent instructions selected 
+for issue simultaneously use the same functional pipeline. Because the A53 
+is statically scheduled, the compiler should try to avoid such conflicts. 
+When such instructions appear sequentially, they will be serialized at the 
+beginning of the execution pipeline when only the first instruction will 
+begin execution.
+2.	 Data hazards, which are detected early in the pipeline and may stall either both 
+instructions (if the first cannot issue, the second is always stalled) or the second 
+of a pair. Again, the compiler should try to prevent such stalls when possible.
+3.	 Control hazards, which arise only when branches are mispredicted.
+Both TLB (Chapter 5) and cache misses also cause stalls. Figure 4.78 shows the 
+CPI and estimated contributions from various sources.
+The A53 uses a shallow pipeline and a reasonably aggressive branch predictor, 
+leading to modest pipeline losses while allowing the processor to achieve high clock 
+rates at modest power consumption. In comparison with the i7, the A53 consumes 
+approximately 1/200 the power for a quad-core processor!
+FIGURE 4.77  Wasted work due to branch misprediction on the A53. Because the A53 is an in-order machine, the 
+amount of wasted work depends on a variety of factors including data dependences and cache misses, both of which 
+will cause a stall. (Adapted from Hennessy JL, Patterson DA: Computer architecture: A quantitative approach, 6e, Cambridge MA, 2018, 
+Morgan Kaufmann.)
+0%
+20%
+18%
+16%
+14%
+12%
+10%
+8%
+6%
+4%
+2%
+22%
+19.6%
+astar
+8.5%
+bzip2
+7.2%
+gcc
+16.7%
+gobmk
+2.3%
+h264ref
+0.3%
+hmmer
+8.5%
+libquantum
+8.2%
+mcf
+7.2%
+omnetpp
+4.6%
+perlbench
+14.7%
+sjeng
+6.5%
+xalancbmk
+Percent waster work
+
+=== p.458 ===
+	
+4.12  Putting It All Together: The Intel Core i7 6700 and ARM Cortex-A53	
+357
+FIGURE 4.78  The estimated composition of the CPI on the ARM A53 shows that pipeline 
+stalls are significant but outweighed by cache misses in the poorest-performing programs 
+(Chapter 5). These are subtracted from the CPI measured by a detailed simulator to obtain the pipeline 
+stalls. Pipeline stalls include all three hazards. (From Hennessy JL, Patterson DA: Computer architecture: A 
+quantitative approach, 6e, Cambridge MA, 2018, Morgan Kaufmann.)
+hmmer
+h264ref
+libquantum perlbench
+sjeng
+bzip2
+gobmk
+xalancbmk
+gcc
+astar
+omnetpp
+mcf
+Memory hierarchy stalls
+Pipeline stalls
+Ideal CPI
+0.97
+1.04
+1.07
+1.17
+1.22
+1.33
+1.39
+1.75
+1.76
+2.14
+3.37
+8.56
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+Elaboration: the Cortex-A53 is a configurable core that supports ARMv8 instruction 
+set architecture. It is delivered as an IP (intellectual property) core. IP cores are the 
+dominant form of technology delivery in embedded personal mobile device and related 
+markets; billions of ARM and MIPS processors have been created from these IP cores. 
+Note that IP cores are different than the cores in Intel i7 multicore computers. An IP core 
+(which may itself be a multicore) is designed to be incorporated with other logic (hence it 
+is the “core” of a chip), including application-specific processors (such as an encoder or 
+decoder for video), I/O interfaces, and memory interfaces, and then fabricated to yield a 
+processor optimized for a particular application. Although the processor core is almost 
+identical, the resultant chips have many differences. One parameter is the size of the L2 
+cache, which can vary by a factor of 16.
+The Intel Core i7 6700
+The x86 microprocessor employs sophisticated pipelining approaches, using 
+both dynamic multiple issue and dynamic pipeline scheduling with out-of-
+order execution and speculation for its 14-stage pipeline. These processors, 
+
+=== p.459 ===
+358	
+Chapter 4  The Processor
+however, still face the challenge of implementing the complex x86 instruction 
+set, described in Chapter 2. Intel fetches x86 instructions and translates them 
+into internal MIPS-like instructions that Intel calls micro-operations. The 
+micro-operations are then executed by a sophisticated, dynamically scheduled, 
+speculative pipeline capable of sustaining an execution rate of up to six micro-
+operations per clock cycle. This section focuses on that micro-operation 
+pipeline.
+When we consider the design of sophisticated, dynamically scheduled processors, 
+the design of the functional units, the cache and register file, instruction issue, 
+and overall pipeline control become intermingled, making it difficult to separate 
+the datapath from the pipeline. Because of this interdependence, many engineers 
+and researchers use the term microarchitecture to refer to the detailed internal 
+architecture of a processor.
+The Intel Core i7 uses a scheme for resolving antidependences and incorrect 
+speculation that uses a reorder buffer together with register renaming. Register 
+renaming explicitly renames the architectural registers in a processor (16 in 
+the case of the 64-bit version of the x86 architecture) to a larger set of physical 
+registers. The Core i7 uses register renaming to remove antidependences. Register 
+renaming requires the processor to maintain a map between the architectural and 
+physical registers, indicating which physical register is the most current copy of an 
+architectural register. By keeping track of the renamings that have occurred, register 
+renaming offers another approach to recovery in the event of incorrect speculation: 
+simply undo the mappings that have occurred since the first incorrectly speculated 
+instruction. This will cause the state of the processor to return to the last correctly 
+executed instruction, keeping the correct mapping between the architectural and 
+physical registers.
+Figure 4.79 shows the overall structure of the i7 pipeline. We will examine 
+the pipeline by starting with instruction fetch and continuing on to instruction 
+commit, following the eight steps labeled in the figure.
+1.	 Instruction fetch—the processor uses a sophisticated multilevel branch 
+predictor to achieve a balance between speed and prediction accuracy. There 
+is also a return address stack to speed up function return. Mispredictions 
+cause a penalty of about 17 cycles. Using the predicted address, the 
+instruction fetch unit fetches 16 bytes from the instruction cache.
+2.	 The 16 bytes are placed in the predecode instruction buffer—the predecode 
+stage also breaks the 16 bytes into individual x86 instructions. This predecode 
+is nontrivial because the length of an x86 instruction can be from 1 to 17 
+bytes and the predecoder must look through a number of bytes before it 
+knows the instruction length. Individual x86 instructions are placed into the 
+instruction queue.
+microarchitecture  The 
+organization of the 
+processor, including the 
+major functional units, 
+their interconnection, and 
+control.
+architectural 
+registers  The instruction 
+set of visible registers of 
+a processor; for example, 
+in RISC-V, there are 32 
+integer and 32 floating-
+point registers.
+
+=== p.460 ===
+	
+4.12  Putting It All Together: The Intel Core i7 6700 and ARM Cortex-A53	
+359
+FIGURE 4.79  The Intel Core i7 pipeline structure shown with the memory system 
+components. The total pipeline depth is 14 stages, with branch mispredictions typically costing 17 cycles 
+and the extra few cycles likely due to time to reset the branch predictor. This design can buffer 72 loads and 56 
+stores. The six independent functional units can each begin execution of a ready micro-operation in the same 
+cycle. Up to four micro-operations can be processed in the register-renaming table. The first i7 processor was 
+introduced in 2008; the i7 6700 is the sixth generation. The basic structure of the i7 is similar, but successive 
+generations have enhanced performance by changing cache strategies (Chapter 5), increasing memory 
+bandwidth, expanding the number of instructions in flight, enhancing branch prediction, and improving 
+graphics support. (From Hennessy JL, Patterson DA: Computer architecture: A quantitative approach, 6e, 
+Cambridge MA, 2018, Morgan Kaufmann.)
+256 KB unified l2
+cache (4-way)
+Register alias table and allocator
+224-Entry reorder buffer
+97-Entry reservation station
+Retirement
+register file
+ALU
+shift
+SSE
+shuffle
+ALU
+128-bit
+FMUL
+FDIV
+128-bit
+FMUL
+FDIV
+128-bit
+FMUL
+FDIV
+SSE
+shuffle
+ALU
+SSE
+shuffle
+ALU
+Memory order buffer
+(72 load; 56 stores pending)
+ALU
+shift
+ALU
+shift
+Load
+address
+Store
+address
+Store
+data
+Store
+& load
+Micro
+-code
+Complex
+macro-op
+decoder
+64-Entry micro-op loop stream detect buffer
+Simple
+macro-op
+decoder
+Simple
+macro-op
+decoder
+Simple
+macro-op
+decoder
+128-Entry
+inst. TLB
+(8-way)
+Instruction
+fetch
+hardware
+Instruction queue
+32 KB Inst. cache (8-way associative)
+Pre-decode+macro-op
+fusion, fetch buffer
+64-Entry data TLB
+(4-way associative)
+32-KB dual-ported data
+cache (8-way associative)
+1536-Entry unified
+L2 TLB (12-way)
+8 MB all core shared and inclusive L3
+cache (16-way associative)
+Uncore arbiter (handles scheduling and
+clock/power state differences)
+
+=== p.461 ===
+360	
+Chapter 4  The Processor
+3.	 Micro-op decode—three of the decoders handle x86 instructions that 
+translate directly into one micro-operation (micro-op). For x86 instructions 
+that have more complex semantics, there is a microcode engine used to 
+produce the micro-operation sequence; it can produce up to four micro-
+operations every cycle and continues until the necessary micro-operation 
+sequence has been generated. The micro-operations are placed according to 
+the order of the x86 instructions in the 64-entry micro-operation buffer.
+4.	 The micro-operation buffer preforms loop stream detection—If there are 
+a small sequence of instructions (less than 64 instructions) comprised in 
+a loop, the loop stream detector will find the loop and directly issue the 
+micro-operations from the buffer, eliminating the need for activating the 
+instruction fetch and instruction decode stages.
+5.	 Perform the basic instruction issue—looking up the register location in the 
+register tables, renaming the registers, allocating a reorder buffer entry, and 
+fetching any results from the registers or reorder buffer before sending the 
+micro-operations to the reservation stations. Up to four micro-operations 
+can be processed every clock cycle; they are assigned the next available 
+reorder buffer entries.
+6.	 The i7 uses a centralized reservation station shared by six functional units. 
+Up to six micro-operations may be dispatched to the functional units every 
+clock cycle.
+7.	 The individual function units execute the micro-operations, and then results 
+are sent back to any waiting reservation station as well as to the register 
+retirement unit, where they will update the register state once it is known 
+that the instruction is no longer speculative. The entry corresponding to the 
+instruction in the reorder buffer is marked as complete.
+8.	 When one or more instructions at the head of the reorder buffer have been 
+marked as complete, the pending writes in the register retirement unit are 
+executed, and the instructions are removed from the reorder buffer.
+Elaboration: hardware in the second and fourth steps can combine or fuse 
+operations together to reduce the number of operations that must be performed. 
+Macro-op fusion in the second step takes x86 instruction combinations, such as 
+compare followed by a branch, and fuses them into a single operation. Microfusion 
+in the fourth step combines micro-operation pairs such as load/ALU operation and 
+ALU operation/store and issues them to a single reservation station (where they 
+can still issue independently), thus increasing the usage of the buffer. In a study of 
+the Intel Core architecture that also incorporated microfusion and macrofusion, Bird 
+et al. [2007] discovered that microfusion had little impact on performance, whereas 
+macrofusion appeared to have a modest positive impact on integer performance and 
+little impact on floating-point performance.
+
+=== p.462 ===
+	
+4.12  Putting It All Together: The Intel Core i7 6700 and ARM Cortex-A53	
+361
+Performance of the i7
+Because of the presence of aggressive speculation, it is difficult to accurately 
+attribute the gap between idealized and actual performance. The extensive queues 
+and buffers on the 6700 significantly reduce the probability of stalls because of a 
+lack of reservation stations, renaming registers, or reorder buffers.
+Thus, most losses come either from branch mispredicts or cache misses. The cost 
+of a branch mispredict is 17 cycles, whereas the cost of an L1 miss is about 10 cycles 
+(Chapter 5). An L2 miss is slightly more than 3 times as costly as an L1 miss, and an 
+L3 miss costs about 13 times what an L1 miss costs (130–135 cycles). Although the 
+processor will attempt to find alternative instructions to execute during L2 and L3 
+misses, it is likely that some of the buffers will fill before a miss completes, causing 
+the processor to stop issuing instructions.
+Figure 4.80 shows the overall CPI for the 19 SPECCPUint2006 benchmarks. 
+The average CPI on the i7 6700 is 0.71. Figure 4.81 shows the misprediction rate 
+FIGURE 4.80  The CPI for the SPECCPUint2006 benchmarks on the i7 6700. The data in this 
+section were collected by Professor Lu Peng and PhD student Qun Liu, both of Louisiana State University. 
+(Adapted from Hennessy JL, Patterson DA: Computer architecture: A quantitative approach, 6e, Cambridge 
+MA, 2018, Morgan Kaufmann.)
+0.71
+0.54
+0.68
+0.81
+0.42
+0.47
+0.41
+1.44
+1.37
+0.38
+0.60
+0.76
+0
+2
+2.5
+1.5
+1
+0.5
+3
+Cycles per instruction
+astar
+bzip2
+gcc
+gobmk
+h264ref
+hmmer
+libquantum
+mcf
+omnetpp
+perlbench
+sjeng
+xalancbmk
+
+=== p.463 ===
+362	
+Chapter 4  The Processor
+0%
+8%
+6%
+4%
+2%
+10%
+5.7%
+astar
+4.2%
+bzip2
+0.8%
+gcc
+8.2%
+gobmk
+1.9%
+h264ref
+0.9%
+hmmer
+0.3%
+libquantum
+4.8%
+mcf
+1.5%
+omnetpp
+0.7%
+perlbench
+3.0%
+sjeng
+2.3%
+xalancbmk
+Brnach misprediction rate
+FIGURE 4.81  The misprediction rate for the integer SPECCPU2006 benchmarks on the Intel Core i7 6700. 
+The misprediction rate is computed as the ratio of completed branches that are mispredicted versus all completed branches. (Adapted 
+from Hennessy JL, Patterson DA: Computer architecture: A quantitative approach, 6e, Cambridge MA, 2018, Morgan Kaufmann.)
+of the branch predictors of the Intel i7 6700. The misprediction rates are roughly 
+half those for the A53 in Figure 4.82—the median is 2.3% vs 3.9% for SPEC2006—
+and the CPI is less than half: the median is 0.64 versus 1.36 for the much more 
+aggressive architecture. The clock rate is 3.4 GHz on the i7 versus up to 1.3 GHz for 
+the A53, so the average instruction time is 0.64 x 1/3.4 GHz = 0.18 ns versus 1.36 x 
+1/1.3 Ghz = 1.05 ns, or more than five times as fast. On the other hand, the i7 uses 
+200x as much power!
+The Intel Core i7 combines a 14-stage pipeline and aggressive multiple issue to 
+achieve high performance. By keeping the latencies for back-to-back operations 
+low, the impact of data dependences is reduced. What are the most serious potential 
+performance bottlenecks for programs running on this processor? The following 
+list includes some possible performance problems, the last three of which can apply 
+in some form to any high-performance pipelined processor.
+■ The use of x86 instructions that do not map to a few simple micro-operations
+■ Branches that are difficult to predict, causing misprediction stalls and restarts 
+when speculation fails
+■ Long dependences—typically caused by long-running instructions or the 
+memory hierarchy—that lead to stalls
+■ Performance delays arising in accessing memory (see Chapter 5) that cause 
+the processor to stall
+Understanding 
+Program 
+Performance
+
+=== p.464 ===
+	
+4.13  Going Faster: Instruction-Level Parallelism and Matrix Multiply	
+363
+	4.13	
+Going Faster: Instruction-Level 
+Parallelism and Matrix Multiply
+Returning to the DGEMM example from Chapter 3, we can see the impact of 
+instruction-level parallelism by unrolling the loop so that the multiple-issue, out-
+of-order execution processor has more instructions to work with. Figure 4.82 shows 
+the unrolled version of Figure 3.20, which contains the C intrinsics to produce the 
+AVX instructions.
+Like the unrolling example in Figure 4.85 above, we are going to unroll the loop 
+four times. Rather than manually unrolling the loop in C by making four copies of 
+each of the intrinsics in Figure 3.20, we can rely on the gcc compiler to do the unrolling 
+at −O3 optimization. (We use the constant UNROLL in the C code to control the 
+amount of unrolling in case we want to try other values.) We surround each intrinsic 
+with a simple for loop with four iterations (lines 9, 15, and 19) and replace the scalar 
+C0 in Figure 3.20 with a four-element array c[] (lines 8, 10, 16, and 20).
+FIGURE 4.82  Optimized C version of DGEMM using C intrinsics to generate the AVX subword-parallel instructions 
+for the x86 (Figure 3.20) and loop unrolling to create more opportunities for instruction-level parallelism. Figure 4.96 
+shows the assembly language produced by the compiler for the inner loop, which unrolls the three for-loop bodies to expose instruction-level 
+parallelism.
+1.
+#include <x86intrin.h> 
+2.
+#define UNROLL (4)
+3.
+4.
+void dgemm (int n, double* A, double* B, double* C) 
+5.
+{
+6.
+for (int i = 0; i < n; i+=UNROLL*8)
+7.
+    for (int j = 0; j < n; ++j){ 
+8.
+      __m512d c[UNROLL];
+9.
+      for (int r=0;r<UNROLL;r++)
+10.        c[r] =  _mm512_load_pd(C+i+r*8+j*n); //[ UNROLL]; 
+11.
+12.      for( int k = 0; k < n; k++ ) 
+13.      { 
+14.        __m512d bb = _mm512_broadcastsd_pd(_mm_load_sd(B+j*n+k)); 
+15.        for (int r=0;r<UNROLL;r++) 
+16.          c[r] = _mm512_fmadd_pd(_mm512_load_pd(A+n*k+r*8+i), bb, c[r]);
+17.     } 
+18.
+19.     for (int r=0;r<UNROLL;r++)
+20.       _mm512_store_pd(C+i+r*8+j*n, c[r]); 
+21.     } 
+22.  } 
+
+=== p.465 ===
+364	
+Chapter 4  The Processor
+Figure 4.83 shows the assembly language output of the unrolled code. As 
+expected, in Figure 4.83 there are four versions of each of the AVX instructions 
+in Figure 3.23, with one exception. We only need one copy of the vbroadcastsd 
+instruction, since we can use the eight copies of the B element in register %ymm0 
+repeatedly throughout the loop. Thus, the five AVX instructions in Figure 3.23 
+become 13 in Figure 4.83, and the seven integer instructions appear in both, 
+although the constants and addressing changes to account for the unrolling. Hence, 
+despite unrolling four times, the number of instructions in the body of the loop 
+only doubles: from 11 to 20.
+Optimizations for subword parallelism and instruction-level parallelism 
+result in an overall speedup of 8.59 versus the unoptimized DGEMM in Figure 
+3.19. Compared to the Python version in Chapter 1, it is 4600 times as fast.
+Elaboration:  There are no pipeline stalls despite the reuse of register %zmm5 in lines 
+9 to 12 of Figure 4.83 because the Intel Core i7 pipeline renames the registers.
+FIGURE 4.83  The x86 assembly language for the body of the nested loops generated by compiling the unrolled C code 
+in Figure 4.82.
+1
+. 
+vmovapd      (%r11),%zmm4 
+# Load 8 elements of C into %zmm4 
+2
+. 
+mov          %rbx,%rcx 
+# register %rcx = %rbx 
+3
+. 
+xor          %eax,%eax 
+# register %eax = 0 
+4
+. 
+vmovapd      0x20(%r11),%zmm3 
+# Load 8 elements of C into %zmm3 
+5
+. 
+vmovapd      0x40(%r11),%zmm2 
+# Load 8 elements of C into %zmm2 
+6
+. 
+vmovapd      0x60(%r11),%zmm1 
+# Load 8 elements of C into %zmm1 
+7
+. 
+vbroadcastsd (%rax,%r8,8),%zmm0  
+# Make 8 copies of B element in %zmm0 
+8
+. 
+add          $0x8,%rax 
+# register %rax = %rax + 8 
+9
+. 
+vfmadd231pd  (%rcx),%zmm0,%zmm4 
+# Parallel mul & add %zmm0, %zmm4 
+10 . 
+vfmadd231pd  0x20(%rcx),%zmm0,%zmm3 
+# Parallel mul & add %zmm0, %zmm3 
+11 . 
+vfmadd231pd  0x40(%rcx),%zmm0,%zmm2 
+# Parallel mul & add %zmm0, %zmm2 
+12 . 
+vfmadd231pd  0x60(%rcx),%zmm0,%zmm1 
+# Parallel mul & add %zmm0, %zmm1 
+13 . 
+add          %r9,%rcx 
+# register %rcx = %rcx 
+14 . 
+cmp          %r10,%rax 
+# compare %r10 to %rax 
+15 . 
+jne          50 <dgemm+0x50> 
+# jump if not %r10 != %rax 
+16 . 
+add          $0x1, %esi 
+# register % esi = % esi + 1 
+17 . 
+vmovapd      %zmm4, (%r11) 
+# Store %zmm4 into 8 C elements 
+18 . 
+vmovapd      %zmm3, 0x20(%r11) 
+# Store %zmm3 into 8 C elements 
+19 . 
+vmovapd      %zmm2, 0x40(%r11) 
+# Store %zmm2 into 8 C elements 
+20 . 
+vmovapd      %zmm1, 0x60(%r11) 
+# Store %zmm1 into 8 C elements 
+
+=== p.466 ===
+	
+4.15  Fallacies and Pitfalls	
+365
+4.14
+  Advanced Topic: An Introduction to Digital 
+Design Using a Hardware Design Language 
+to Describe and Model a Pipeline and 
+More Pipelining Illustrations
+Modern digital design is done using hardware description languages and modern 
+computer-aided synthesis tools that can create detailed hardware designs from the 
+descriptions using both libraries and logic synthesis. Entire books are written on 
+such languages and their use in digital design. This section, which appears online, 
+gives a brief introduction and shows how a hardware design language, Verilog 
+in this case, can be used to describe the processor control both behaviorally and 
+in a form suitable for hardware synthesis. It then provides a series of behavioral 
+models in Verilog of the five-stage pipeline. The initial model ignores hazards, and 
+additions to the model highlight the changes for forwarding, data hazards, and 
+branch hazards.
+We then provide about a dozen illustrations using the single-cycle graphical 
+pipeline representation for readers who want to see more detail on how pipelines 
+work for a few sequences of RISC-V instructions.
+	4.15	
+Fallacies and Pitfalls
+Fallacy:  Pipelining is easy.
+Our books testify to the subtlety of correct pipeline execution. Our advanced 
+book had a pipeline bug in its first edition, despite its being reviewed by more than 
+100 people and being class-tested at 18 universities. The bug was uncovered only 
+when someone tried to build the computer in that book. The fact that the Verilog 
+Are the following statements true or false?
+1.	 The Intel Core i7 uses a multiple-issue pipeline to directly execute x86 
+instructions.
+2.	 Both the Cortex-A53 and the Core i7 use dynamic multiple issue.
+3.	 The Core i7 microarchitecture has many more registers than x86 requires.
+4.	 The Intel Core i7 uses less than half the pipeline stages of the earlier Intel 
+Pentium 4 Prescott (see Figure 4.57).
+Check  
+Yourself
+
+=== p.467 ===
+	4.14  Advanced Topic: An Introduction to Digital Design Using a Hardware Design Language	
+365.e1
+Advanced Topic: An Introduction to 
+Digital Design Using a Hardware Design 
+Language to Describe and Model a 
+Pipeline and More Pipelining Illustrations
+This online section covers hardware description languages and then gives a dozen 
+examples of pipeline diagrams, starting on page 366.e18.
+As mentioned in Appendix A, Verilog can describe processors for simulation 
+or with the intention that the Verilog specification be synthesized. To achieve 
+acceptable synthesis results in size and speed, and a behavioral specification 
+intended for synthesis must carefully delineate the highly combinational portions 
+of the design, such as a datapath, from the control. The datapath can then be 
+synthesized using available libraries. A Verilog specification intended for synthesis 
+is usually longer and more complex.
+We start with a behavioral model of the five-stage pipeline. To illustrate the 
+dichotomy between behavioral and synthesizable designs, we then give two Verilog 
+descriptions of a multiple-cycle-per-instruction RISC-V processor: one intended 
+solely for simulations and one suitable for synthesis.
+Using Verilog for Behavioral Specification with Simulation 
+for the Five-Stage Pipeline
+Figure e4.14.1 shows a Verilog behavioral description of the pipeline that handles 
+ALU instructions as well as loads and stores. It does not accommodate branches 
+(even incorrectly!), which we postpone including until later in the chapter.
+Because Verilog lacks the ability to define registers with named fields such as 
+structures in C, we use several independent registers for each pipeline register. We 
+name these registers with a prefix using the same convention; hence, IFIDIR is the 
+IR portion of the IFID pipeline register.
+This version is a behavioral description not intended for synthesis. Instructions 
+take the same number of clock cycles as our hardware design, but the control 
+is done in a simpler fashion by repeatedly decoding fields of the instruction in 
+each pipe stage. Because of this difference, the instruction register (IR) is needed 
+throughout the pipeline, and the entire IR is passed from pipe stage to pipe stage. 
+As you read the Verilog descriptions in this chapter, remember that the actions 
+in the always block all occur in parallel on every clock cycle. Since there are no 
+blocking assignments, the order of the events within the always block is arbitrary.
+4.14

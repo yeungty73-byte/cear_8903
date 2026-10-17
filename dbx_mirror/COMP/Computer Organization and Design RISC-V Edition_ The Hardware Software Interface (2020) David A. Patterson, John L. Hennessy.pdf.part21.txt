@@ -1,0 +1,1687 @@
+
+=== p.762 ===
+576	
+Chapter 6  Parallel Processors from Client to Cloud
+The resulting Brain floating format (bf16) keeps the same 8-bit exponent 
+as fp32 but chops the mantissa to 7 bits. Given the same exponent size, there is 
+no danger in losing the small update values due to floating-point underflow of 
+a smaller exponent, so all programs in this section used bf16 on TPUv3 without 
+much difficulty. However, fp16 requires adjustments to training software to 
+deliver convergence and efficiency. Micikevicius et al. used loss scaling on GPUs, 
+which preserves the effect from small gradients by scaling losses to fit the smaller 
+exponents of fp16 [Micikevicius, 2017; Kalamkar, 2019].
+As the size of an FP multiplier scales with the square of the mantissa width, the 
+bf16 multiplier is half the size and energy of a fp16 multiplier. Bf16 delivers a rare 
+combination: reducing hardware and energy while simplifying software by making 
+loss scaling unnecessary.
+TPUv3 Domain-Specific Architecture versus Volta GPU
+Let us compare TPUv3 and Volta GPU architectures before we compare performance.
+Multichip parallelization is built into TPUv3 through ICI and supported through 
+all-reduce operations supported by the TPUv3 compiler. Similar-sized multichip 
+GPU systems use a tiered networking approach with NVIDIA’s NVLink inside 
+a chassis and host-controlled InfiniBand networks and switches to tie multiple 
+chassis together.
+TPUv3 offers 16-bit brain floating-point arithmetic designed for DNNs inside 
+128x128 arrays that halves the hardware and energy versus IEEE fp16 multipliers. 
+Volta GPUs have also embraced arrays, with a finer granularity—4x4 or 16x16 
+depending on hardware or software descriptions—while using fp16 rather than bf16, 
+so they may require software to perform loss scaling plus extra die area and energy.
+FIGURE 6.26  Rooflines of TPUv3 and Volta.
+100
+1
+1,000
+Volta GPU 16b
+TPUv3 16b
+Volta GPU 32b
+TPUv3 32b
+TeraFLOOPS/second
+100
+Arithmetic Intensity
+10
+10
+1
+
+=== p.763 ===
+	6.12   Real Stuff: Benchmarking the Google TPUv3 Supercomputer and an NVIDIA Volta GPU Cluster	
+577
+TPUv3 is a dual-core, in-order machine where the compiler overlaps 
+computation, memory, and network activities. Volta GPUs are latency-tolerant 
+80-core machines where each core has many threads and thus very large (20 
+MiB) register files. Threading hardware plus CUDA coding conventions support 
+overlapped operations.
+TPUv3 use a software-controlled 32 MiB scratchpad memory that the compiler 
+schedules, while Volta hardware manages a 6 MiB cache, and software manages 7.5 
+MiB scratchpad memory. The TPUv3 compiler directs sequential DRAM accesses 
+typical of DNNs via direct memory access controllers on TPUv3s, while GPUs use 
+multithreading plus coalescing hardware for them.
+In addition to the contrasting architectural choices, TPU and GPU chips 
+use different technologies, die areas, clock rates, and power. Figure 6.27 gives 
+three related cost measures for these systems: approximate die size adjusted for 
+technology; power for a 16-chip system; and cloud price per chip. The GPU-
+adjusted die size is almost twice that for TPUs, which suggests the capital costs 
+of the chips are double, since there would be twice as many TPU dies per wafer. 
+GPU power is 1.3x higher, which suggests higher operating expenses, as TCO is 
+correlated with power. Finally, the hourly rental prices on Google Cloud Engine 
+are 1.6x higher for the GPU. These three different measures consistently suggest 
+TPUv3 is roughly half to three-fourths as expensive as the Volta GPU.
+Performance
+Before showing the performance of TPUv3 supercomputers, let us establish the 
+virtues of a single chip, for a 1024x speedup from 1,024 wimpy chips is uninteresting. 
+Figure 6.28 shows the performance of TPUv3 relative to Volta GPU chips for two sets 
+of programs. The first set is five programs that Google and NVIDIA both submitted 
+to MLPerf 0.6, and both use 16-bit arithmetic with NVIDIA software performing 
+loss scaling. The TPUv3 geometric mean of these programs versus Volta is 0.95, 
+so they are about the same speed. Goggle also wanted to measure performance of 
+its production workloads, similar to what they used for TPUv1 in Section 6.7. The 
+TPUv3 geometric mean speedup of the production applications over Volta was 4.8 for 
+TPUv3, primarily because they use 8x slower fp32 on GPUs instead of fp16 (Figure 
+6.26). These are large production applications that are continuously improved and 
+not simple benchmarks, so it is a lot of work to get them to run at all, and more to 
+run well. Applications programmers focus on TPUv3s because they are in everyday 
+use, so there is little enthusiasm to include the loss scaling needed for fp16.
+FIGURE 6.27  Adjusted comparison of GPU and TPUv3. Die sizes are adjusted by the square of the 
+technology, as the semiconductor technology for TPUs is similar but larger and older than that of the GPU. 
+Google picked 15 nm for TPUs based on the information in Figure 6.25. Thermal design power (TDP) is for 
+16-chip systems.
+Die size
+Adjusted die size
+TDP (kw)
+Cloud price
+815
+815
+12.0
+$3.24
+<685
+Volta
+TPUv3
+<438
+9.3
+$2.00
+
+=== p.764 ===
+578	
+Chapter 6  Parallel Processors from Client to Cloud
+FIGURE 6.28  Performance per chip of TPUv3 relative to Volta for five MLPerf 0.6 benchmarks and four production applications.
+0
+9
+8
+7
+6
+5
+4
+3
+2
+1
+1.31
+Resnet50
+0.90
+SSD
+0.89
+MaskRCNN
+0.77
+GNMT
+0.96
+Transformer
+0.95
+MLPerf 0.6 GM
+7.9
+RNMT+
+6.3
+CNN1
+3.6
+Transformer
+2.9
+AlphaZero
+4.8
+Production GM
+TPUv3/Volta
+Alas, only ResNet-50 from MLPerf 0.6 can scale beyond 1000 TPUs and GPUs. 
+Figure 6.29 shows ResNet-50 results for MLPerf 0.6. NVIDIA ran ResNet-50 on a 
+cluster of 96 DGX-2H each with 16 Voltas connected via InfiniBand switches at 
+41% of linear scaleup for 1536 chips. MLPerf 0.6 benchmarks are much smaller 
+than production applications; the time to train them is orders of magnitude less 
+than production training runs. Thus, Google included production applications 
+largely to show substantial programs that can scale to supercomputer size. One 
+runs at 96% and three run at 99% of perfect linear scaleup for 1024 chips!
+Figure 6.30 shows where petaFLOPs/second and FLOPs/watt of AlphaZero 
+on TPUv3 would rank in the Top500 and Green500 lists. This comparison is 
+imperfect—conventional supercomputers crunch 32- and 64-bit data rather than 
+the 16- and 32-bit data of TPUs. However, TPUs are running a real application on real 
+data versus a weakly scaled LINPACK benchmark on synthetic data. Remarkably, 
+a TPUv3 supercomputer runs a production application using real-world data at 
+70% of peak performance, higher than general-purpose supercomputers run the 
+LINPACK benchmark. Moreover, TPUv3 supercomputers with chips running 
+a production application have 10x the performance/watt of the #1 traditional 
+supercomputer on the Green500 list running LINPACK and 44x that of the #4 
+supercomputer on the Top500 list.
+Reasons for TPUv3’s success include the built-in ICI network, large multiplier 
+arrays, and bf16 arithmetic. TPUv3 has a smaller die in an older semiconductor 
+process and lower cloud prices despite being less mature at many levels of the 
+hardware/software system stack than CPUs and GPUs. These good results despite 
+technological disadvantages suggest the TPU DSA approach is cost-effective and 
+can deliver high architectural efficiency into the future.
+
+=== p.765 ===
+	6.12   Real Stuff: Benchmarking the Google TPUv3 Supercomputer and an NVIDIA Volta GPU Cluster	
+579
+Now that we have seen a wide range of results from benchmarking different 
+architectures, we return to our DGEMM example to see in detail how much we 
+have to change the C code to exploit multiple processors.
+FIGURE 6.29  Supercomputer scaling: TPUv3 and Volta.
+1,000
+0
+1,000
+RNMT+, Transformer, CNN1 on TPUv3
+AlphaZero on TPUv3
+ResNet50 (MLPerf 0.6) on TPUv3
+ResNet50 (MLPerf 0.6) on Volta
+Speedup
+Chips
+200
+400
+600
+800
+900
+800
+700
+600
+500
+400
+300
+200
+100
+0
+FIGURE 6.30  Traditional versus TPUv3 supercomputer Top500 and Green500 rank (June 2019) for LINPACK and AlphaZero.
+Cores
+Benchmark
+PetaFlop/s
+% of Peak
+4865k
+Linpack
+61.4
+61%
+22k
+Tianhe
+SaturnV
+Linpack
+1.1
+59%
+Megawatts
+18.48
+0.97
+GFlops/Watt
+3.3
+15.1
+Top500
+4
+469
+Green500
+57
+1
+2k
+TPUv3
+AlphaZero
+86.9
+70%
+0.59
+146.3
+4
+1
+Name
+Elaboration:  The original TPUv3 paper included two more production applications, 
+MLP0 and MLP1. They rely on embeddings. An embedding at the start of a DNN 
+model transforms from sparse representations into a dense representation suitable 
+for linear algebra; embeddings also contain weights. Embeddings might use vectors 
+where features can be represented by notions of distance between vectors. Embeddings 
+involve table lookups, link traversal, and variable-length data fields, so they are irregular 
+and memory intensive. TensorFlow kernels for embeddings had not been developed for 
+GPUs, so Google excluded MLPs. On TPUv3, their speedups for 1024 chips are 14% and 
+40%, limited by the embeddings.
+
+=== p.766 ===
+580	
+Chapter 6  Parallel Processors from Client to Cloud
+	6.13	
+Going Faster: Multiple Processors and 
+Matrix Multiply
+This section is the final and largest step in our incremental performance journey of 
+adapting DGEMM to the underlying hardware of the Intel Core i7 (Skylake). Each 
+Core i7 has eight cores, and the computer we have been using has two Core i7s. 
+Thus, we have 16 cores on which to run DGEMM.
+Figure 6.31 shows the OpenMP version of DGEMM that utilizes those cores. 
+Note that line 27 is the single line added to Figure 5.47 to make this code run on 
+multiple processors: an OpenMP pragma that tells the compiler to use multiple 
+threads in the outermost loop. It tells the computer to spread the work of the 
+outermost loop across all the threads.
+Figure 6.32 plots a classic multiprocessor speed-up graph, showing the 
+performance improvement versus a single thread as the number of threads increase. 
+This graph makes it easy to see the challenges of strong scaling versus weak scaling. 
+When everything fits in the first-level data cache, as is the case for 64 × 64 matrices, 
+adding threads actually hurts performance. The 48-threaded version of DGEMM 
+is almost half as fast as the single-threaded version in this case. In contrast, the two 
+largest matrices get a 17 × speedup from 48 threads, and hence the classic two “up 
+and to the right” lines in Figure 6.32.
+Figure 6.33 shows the absolute performance increase as we increase the 
+number of threads from one to 48. DGEMM now operates at 308 GLOPS for 
+960 × 960 matrices. As our original C version of DGEMM in Figure 3.20 ran 
+this code at just 2 GFLOPS, the optimizations in Chapters 3 to 6 that tailor the 
+code to the underlying hardware result in a speed-up of 150! If we start with 
+the Python version, the speedup is nearly 50,000 for a C version of DGEMM 
+optimized for data level parallelism, the memory hierarchy, and thread level 
+parallelism.
+Next up is our warnings of the fallacies and pitfalls of multiprocessing. The 
+computer architecture graveyard is filled with parallel processing projects that have 
+ignored them.
+Elaboration:  Although the Skyelake supports two hardware threads per core, we 
+get more performance from 96 threads only for the 4096 x 4096 matrix: the peak is 
+364 GFLOPS at 64 threads, which drops to 344 at 96 threads. The reason is that a 
+single AVX hardware is shared between the two threads multiplexed onto one core, so 
+assigning two threads per core can hurt performance due to the multiplexing overhead 
+if there is not enough data to keep all the threads busy.
+
+=== p.767 ===
+	
+6.13  Going Faster: Multiple Processors and Matrix Multiply	
+581
+1
+#include <x86intrin.h> 
+2
+#define UNROLL (4) 
+3
+#define BLOCKSIZE 32 
+4
+void do_block (int n, int si, int sj, int sk, 
+5
+               double *A, double *B, double *C) 
+6
+{
+7
+  for ( int i = si; i < si+BLOCKSIZE; i+=UNROLL*8 ) 
+8
+    for ( int j = sj; j < sj+BLOCKSIZE; j++ ) { 
+9
+      __m512d c[UNROLL]; 
+10
+      for (int r=0;r<UNROLL;r++) 
+11
+        c[r] =  _mm512_load_pd(C+i+r*8+j*n); //[ UNROLL]; 
+12
+13
+      for( int k = sk; k < sk+BLOCKSIZE; k++ ) 
+14
+      { 
+15
+        __m512d bb = _mm512_broadcastsd_pd(_mm_load_sd(B+j*n+k)); 
+16
+        for (int r=0;r<UNROLL;r++) 
+17
+          c[r] = _mm512_fmadd_pd(_mm512_load_pd(A+n*k+r*8+i), bb, c[r]);
+18
+       } 
+19
+20
+     for (int r=0;r<UNROLL;r++) 
+21
+       _mm512_store_pd(C+i+r*8+j*n, c[r]); 
+22
+     } 
+23
+  } 
+24
+25
+void dgemm (int n, double* A, double* B, double* C) 
+26
+{
+27
+#pragma omp parallel for
+28
+  for ( int sj = 0; sj < n; sj += BLOCKSIZE ) 
+29
+    for ( int si = 0; si < n; si += BLOCKSIZE ) 
+30
+      for ( int sk = 0; sk < n; sk += BLOCKSIZE ) 
+31
+        do_block(n, si, sj, sk, A, B, C); 
+32
+}
+FIGURE 6.31  OpenMP version of DGEMM from Figure 5.48. Line 27 is the only OpenMP code, making the outermost for loop 
+operate in parallel. This line is the only difference from Figure 5.48.
+
+=== p.768 ===
+18
+0
+48
+4096 × 4096
+960 × 960
+320 × 320
+64 × 64
+Speedup relative to 1 core
+40
+32
+24
+16
+8
+Threads
+16
+14
+12
+10
+8
+6
+4
+2
+-
+FIGURE 6.32  Performance improvements relative to a single thread as the number of 
+threads increase. The most honest way to present such graphs is to make performance relative to the best 
+version of a single processor program, which we did. This plot is relative to the performance of the code in 
+Figure 5.47 without including OpenMP pragmas.
+-
+50
+100
+300
+250
+200
+150
+350
+28303222
+1
+25
+7879
+33
+4
+21
+179
+267
+129
+16
+18
+163
+306
+245
+32
+14
+157
+298
+329
+64
+GFLOPS/second
+Threads
+64 ×64
+320 ×320
+960 ×960
+4096 ×4096
+FIGURE 6.33  DGEMM performance versus the number of threads for four matrix sizes. 
+The performance improvement compared to the original C code in Figure 3.20 for the 960 × 960 matrix with 
+32 threads is an astounding 152 times faster!
+
+=== p.769 ===
+	
+6.14  Fallacies and Pitfalls	
+583
+	6.14	
+Fallacies and Pitfalls
+The many assaults on parallel processing have uncovered numerous fallacies and 
+pitfalls. We cover four here.
+Fallacy:  Amdahl’s Law doesn’t apply to parallel computers.
+In 1987, the head of a research organization claimed that a multiprocessor 
+machine had broken Amdahl’s Law. To try to understand the basis of the media 
+reports, let’s see the quote that gave us Amdahl’s Law [1967, p. 483]:
+A fairly obvious conclusion which can be drawn at this point is that the effort expended 
+on achieving high parallel processing rates is wasted unless it is accompanied by 
+achievements in sequential processing rates of very nearly the same magnitude.
+This statement must still be true; the neglected portion of the program must limit 
+performance. One interpretation of the law leads to the following lemma: portions of 
+every program must be sequential, so there must be an economic upper bound to the 
+number of processors—say, 100. By showing linear speed-up with 1000 processors, 
+this lemma is disproved; hence the claim that Amdahl’s Law was broken.
+The approach of the researchers was just to use weak scaling: rather than going 
+1000 times faster on the same data set, they computed 1000 times more work in 
+comparable time. For their algorithm, the sequential portion of the program was 
+constant, independent of the size of the input, and the rest was fully parallel—
+hence, linear speed-up with 1000 processors.
+Amdahl’s Law obviously applies to parallel processors. What this research does 
+point out is that one of the main uses of faster computers is to run larger problems. Just 
+be sure that users really care about those problems versus being a justification to buying 
+an expensive computer by finding a problem that simply keeps lots of processors busy.
+Fallacy:  Peak performance tracks observed performance.
+The supercomputer industry once used this metric in marketing, and the fallacy is 
+exacerbated with parallel machines. Not only are marketers using the nearly unattainable 
+peak performance of a uniprocessor node, but also they are then multiplying it by 
+the total number of processors, assuming perfect speed-up! Sadly, we’ve seen some of 
+the same claims recently  by developers of DSAs for neural networks. Amdahl’s Law 
+suggests how difficult it is to reach either peak; multiplying the two together multiplies 
+the sins. The roofline model helps put peak performance in perspective.
+Pitfall:  Not developing the software to take advantage of, or optimize for, a novel 
+architecture.
+There is a long history of parallel software lagging behind parallel hardware, 
+possibly because the software problems are much harder. There are many examples 
+we could choose!
+One frequently encountered problem occurs when software designed for a 
+uniprocessor is adapted to a multiprocessor environment. For example, the Silicon 
+Graphics operating system originally protected the page table with a single lock, 
+What I was really 
+frustrated about was 
+the fact, with Iliac 
+IV, programming 
+the machine was 
+very difficult and the 
+architecture probably 
+was not very well 
+suited to some of the 
+applications we were 
+trying to run.
+David Kuck, the sole 
+software architect of 
+the Illiac IV SIMD 
+computer, circa 1975.
+
+=== p.770 ===
+584	
+Chapter 6  Parallel Processors from Client to Cloud
+assuming that page allocation is infrequent. In a uniprocessor, this does not 
+represent a performance problem. In a multiprocessor, it can become a major 
+performance bottleneck for some programs. Consider a program that uses a large 
+number of pages that are initialized at start-up, which UNIX does for statically 
+allocated pages. Suppose the program is parallelized so that multiple processes 
+allocate the pages. Because page allocation requires the use of the page table, which 
+is locked whenever it is in use, even an OS kernel that allows multiple threads in the 
+OS will be serialized if the processes all try to allocate their pages at once (which is 
+exactly what we might expect at initialization time!).
+This page table serialization eliminates parallelism in initialization and has a 
+significant impact on overall parallel performance. This performance bottleneck 
+persists even for task-level parallelism. For example, suppose we split the parallel 
+processing program apart into separate jobs and run them, one job per processor, 
+so that there is no sharing between the jobs. (This is exactly what one user did, 
+since he reasonably believed that the performance problem was due to unintended 
+sharing or interference in his application.) Unfortunately, the lock still serializes all 
+the jobs—so even the independent job performance is poor.
+This pitfall indicates the kind of subtle but significant performance bugs 
+that can arise when software runs on multiprocessors. Like many other key 
+software components, the OS algorithms and data structures must be rethought 
+in a multiprocessor context. Placing locks on smaller portions of the page table 
+effectively eliminated the problem.
+A more recent example of the pitfall comes from DSAs for DNNs. More than 100 
+companies are developing them in 2020, and the MLPerf benchmark is determining 
+their relative success. A common failure mode has been to develop novel hardware 
+without a software stack that shows that hardware in its best light, which has already 
+led to startup companies going out of business a few years after they were founded.
+Fallacy:  You can get good vector performance without providing memory bandwidth.
+As we saw in the Roofline model, memory bandwidth is quite important to all 
+architectures. DAXPY requires 1.5 memory references per floating-point operation, 
+and this ratio is typical of many scientific codes. Even if the floating-point operations 
+took no time, a Cray-1 could not increase the DAXPY performance of the vector 
+sequence used, since it was memory limited. The Cray-1 performance on Linpack 
+jumped when the compiler used blocking to change the computation so that values 
+could be kept in the vector registers. This approach lowered the number of memory 
+references per FLOP and improved the performance by nearly a factor of two! Thus, 
+the memory bandwidth on the Cray-1 became sufficient for a loop that formerly 
+required more bandwidth, which is just what the Roofline model would predict.
+Pitfall: Assuming the instruction set architecture (ISA) completely hides all physical 
+implementation properties.
+Timing channels have been known as a vulnerability since at least the 1980s, 
+but most architects incorrectly considered them practically unimportant.1 
+1This pitfall is derived from Mark Hill’s Perspective in Communications of the ACM, 2020, 
+“Why ‘Correct’ Computers Can Leak Your Information” and was written with his help.
+
+=== p.771 ===
+	
+6.15  Concluding Remarks	
+585
+However, implementation properties, such as timing, can affect function. This 
+pitfall was prominently exhibited by the 2018 exposure of Spectre, which used 
+microarchitecture speculation to leak private information to user-level attacker 
+code from user-level sandboxes, the kernel, or the hypervisor. Spectre exploited 
+three microarchitecture techniques:
+1.	 Instruction speculation: A processor core seeks to execute dozens of 
+instructions concurrently by speculating past branches, committing ISA 
+changes if speculation is correct and rolling them back when speculation is 
+wrong. Perversely, Spectre speculatively executes instructions whose ISA 
+changes it knows will be rolled back. Its subtle goal is to leave microarchitectural 
+“breadcrumbs” of what the programmer thinks are hidden secrets.
+2.	 Caching: Caches are invisible to ISA. In particular, according to conventional 
+computer architecture wisdom, which block was least recently used in a set-
+associative cache did not matter for proper execution, so its status need not 
+be restored on misspeculation. Spectre exploits this surprising vulnerability 
+to place, and later find, “breadcrumbs” that reveal a secret. It thus uses the 
+contents of a cache as a “side channel” to transmit a (secret) data value.
+3.	 Hardware multithreading: It is much easier to notice such subtle timing 
+changes if the attacking program can run in close proximity to the target 
+program. Hardware multithreading, where instructions from one program 
+can intermix with others, simplifies this task. Hardware attacks are worrisome 
+enough that cloud providers now offer the option to prevent sharing your 
+server with programs of other customers. For example, AWS offers “Dedicated 
+Instances,” which cost about 5% more than traditional shared instances.
+	6.15	
+Concluding Remarks
+The dream of building computers by simply aggregating processors has been 
+around since the earliest days of computing. Progress in building and using effective 
+and efficient parallel processors, however, has been slow. This rate of progress has 
+been limited by difficult software problems as well as by a long process of evolving 
+the architecture of multiprocessors to enhance usability and improve efficiency. 
+We have discussed many of the software challenges in this chapter, including the 
+difficulty of writing programs that obtain good speed-up due to Amdahl’s Law. The 
+wide variety of different architectural approaches and the limited success and short 
+life of many of the parallel architectures of the past have compounded the software 
+difficulties. We discuss the history of the development of these multiprocessors in 
+online 
+ Section 6.16. To go into even greater depth on topics in this chapter, see 
+Chapter 4 of Computer Architecture: A Quantitative Approach, Sixth Edition for 
+more on GPUs and comparisons between GPUs and CPUs and Chapter 6 for more 
+on WSCs, and Chapter 7 for more on DSAs.
+We are dedicating all 
+of our future product 
+development to 
+multicore designs. We 
+believe this is a key 
+inflection point for the 
+industry. …This is not 
+a race. This is a sea 
+change in computing…
+Paul Otellini, Intel 
+President, Intel 
+Developers Forum, 2004
+
+=== p.772 ===
+586	
+Chapter 6  Parallel Processors from Client to Cloud
+As we said in Chapter 1, despite this long and checkered past, the information 
+technology industry has now tied its future to parallel computing. Here are some 
+reasons it’s different now than in the past:
+n Clearly, software as a service (SaaS) is growing in importance, and 
+clusters have proven to be a very successful way to deliver such services. 
+By providing redundancy at a higher level, including geographically 
+distributed datacenters, such services have delivered 24 × 7 × 365 
+availability for customers around the world.
+n Warehouse-Scale Computers are changing the goals and principles of 
+server design, just as the needs of mobile clients are changing the goals and 
+principles of microprocessor design. Both are revolutionizing the software 
+industry as well. Performance per dollar and performance per Joule drive 
+both mobile client hardware and the WSC hardware, and parallelism is the 
+key to delivering on those sets of goals.
+n The rapidly rising popularity of machine learning is changing the nature of 
+applications, and the neural network models that drive machine learnng 
+are naturally parallel. Moreover, the domain specific software platforms like 
+PyTorch and TensorFlow operate on arrays, making it much easier to express 
+and exploit data level parallelism than programs written in C++. 
+n SIMD and vector operations are a good match to multimedia applications, 
+which are playing a larger role in the post-PC era. They share the advantage 
+of being easier for the programmer than classic parallel MIMD programming 
+and being more energy-efficient than MIMD. 
+n All desktop and server microprocessor manufacturers are building 
+multiprocessors to achieve higher performance, so, unlike in the past, there 
+is no easy path to higher performance for sequential applications.
+n In the past, microprocessors and multiprocessors were subject to 
+different definitions of success. When scaling uniprocessor performance, 
+microprocessor architects were happy if single thread performance went 
+up by the square root of the increased silicon area. Thus, they were pleased 
+with sublinear performance in terms of resources. Multiprocessor success 
+used to be defined as linear speed-up as a function of the number of 
+processors, assuming that the cost of purchase or cost of administration 
+of n processors was n times as much as one processor. Now that 
+parallelism is happening on-chip via multicore, we can use the traditional 
+microprocessor metric of being successful with sublinear performance 
+improvement.
+n Unlike in the past, the open source movement has become a critical portion 
+of the software industry. This movement is a meritocracy, where better 
+engineering solutions can win the mind share of the developers over legacy 
+concerns. It also embraces innovation, inviting change to old software and 
+
+=== p.773 ===
+	
+6.16  Historical Perspective and Further Reading	
+587
+welcoming new languages and software products. Such an open culture could 
+be extremely helpful during this time of change.
+To motivate readers to embrace this revolution, we demonstrated the potential 
+of parallelism concretely for matrix multiply on the Intel Core i7 (Skyelake) in the 
+Going Faster sections of Chapters 3 to 6:
+n Data-level parallelism in Chapter 3 improved performance by a factor of 7.8 
+by executing eight 64-bit floating-point operations in parallel using the 512-
+bit operands of the AVX instructions, demonstrating the value of SIMD.
+n Instruction-level parallelism in Chapter 4 pushed performance up by another 
+factor of 1.8 by unrolling loops four times to give the out-of-order execution 
+hardware more instructions to schedule.
+n Cache optimizations in Chapter 5 improved performance of matrices that 
+didn’t fit into the L1 data cache by another factor of 1.5 by using cache 
+blocking to reduce cache misses.
+n Thread-level parallelism in this chapter improved performance of matrices 
+that don’t fit into a single L1 data cache by another factor of 12 to 17 by 
+utilizing all 48 cores of our multicore chips, demonstrating the value of 
+MIMD. We did this by adding a single line using an OpenMP pragma.
+Using the ideas in this book and tailoring the software to this computer added 
+21 lines of code to DGEMM. The overall performance speed-up from these ideas 
+realized in those two-dozen lines of code is over a factor of 150!
+In an era with no Dennard scaling, a reduced Moore’s Law, and Amdahl’s Law in 
+full effect, improvements in the performance of general-purpose cores will be only 
+a few percent per year. Just as the industry spent a decade starting in about 2005 to 
+try to exploit the opportunity of parallel processing, we project the challenge of the 
+next decade will be to develop and program DSAs.
+This sea change will provide many new research and business prospects inside 
+and outside the IT field, and the companies that dominate the DSA era may not 
+be the same ones that dominate it today. After the understanding of underlying 
+hardware trends and how to adapt software to them that you have gained from 
+this book, perhaps you will be one of the innovators who seizes the opportunities 
+certain to appear in the uncertain times ahead. We look forward to benefiting from 
+your inventions!
+	
+	
+Historical Perspective and Further 
+Reading
+This section online gives the rich and often disastrous history of multiprocessors 
+over the last 50 years.
+6.16
+
+=== p.774 ===
+	
+6.16  Historical Perspective and Further Reading	
+587.e1
+	 Historical Perspective and Further 
+Reading
+There is a tremendous amount of history in multiprocessors; in this section, we 
+divide our discussion by both time period and architecture. We start with the 
+SIMD approach and the Illiac IV. We then turn to a short discussion of some other 
+early experimental multiprocessors and progress to a discussion of some of the 
+great debates in parallel processing. Next we describe the historical roots of the 
+present multiprocessors and conclude by discussing recent advances.
+SIMD Computers: Attractive Idea, Many Attempts, No 
+Lasting Successes
+The cost of a general multiprocessor is, however, very high and further design 
+options were considered which would decrease the cost without seriously degrading 
+the power or efficiency of the system. The options consist of recentralizing one of the 
+three major components.… Centralizing the [control unit] gives rise to the basic 
+organization of [an] … array processor such as the Illiac IV.
+Bouknight et al. [1972]
+The SIMD model was one of the earliest models of parallel computing, dating 
+back to the first large-scale multiprocessor, the Illiac IV. The key idea in that 
+multiprocessor, as in more recent SIMD multiprocessors, is to have a single 
+instruction that operates on many data items at once, using many functional units 
+(see Figure e6.16.1).
+Although successful in pushing several technologies that proved useful in later 
+projects, it failed as a computer. Costs escalated from the $8 million estimate in 
+1966 to $31 million by 1972, despite construction of only a quarter of the planned 
+multiprocessor. Actual performance was at best 15 MFLOPS, versus initial 
+predictions of 1000 MFLOPS for the full system [Hord, 1982]. Delivered to NASA 
+Ames Research in 1972, the computer required three more years of engineering 
+before it was usable.
+These events slowed the investigation of SIMD, with Danny Hillis [1989] 
+resuscitating this style in the Connection Machine, which had 65,636 1-bit 
+processors.
+Real SIMD computers need to have a mixture of SISD and SIMD instructions. 
+There is an SISD host computer to perform operations such as branches and 
+address calculations that do not need parallel operation. The SIMD instructions are 
+broadcast to all the execution units, each of which has its own set of registers. For 
+flexibility, individual execution units can be disabled during an SIMD instruction. 
+In addition, massively parallel SIMD multiprocessors rely on interconnection or 
+communication networks to exchange data between processing elements.
+6.16
+
+=== p.775 ===
+587.e2	
+6.16  Historical Perspective and Further Reading
+The basic tradeoff in SIMD multiprocessors is performance of a processor 
+versus the number of processors. More recent SIMDs emphasize a large degree 
+of parallelism over performance of the individual processors. The Connection 
+Multiprocessor 2, for example, offered 65,536 single-bit-wide processors, while the 
+Illiac IV had sixty-four 64-bit processors.
+After being resurrected in the 1980s, originally by Thinking Machines and then 
+by MasPar, the SIMD model has once again been put to bed as a general-purpose 
+multiprocessor architecture, for two main reasons. First, it is too inflexible. A 
+number of important problems cannot use such a style of multiprocessor, and the 
+architecture did not scale down in a competitive fashion; that is, small-scale SIMD 
+multiprocessors often had worse cost performance than that of the alternatives. 
+Second, SIMD did not take advantage of the tremendous performance and cost 
+FIGURE e6.16.1  The Illiac IV control unit followed by its 64 processing elements. It was 
+perhaps the most infamous of supercomputers. The project started in 1965 and ran its first real application in 
+1976. The 64 processors used a 13-MHz clock, and their combined main memory size was 1 MB: 64 × 16 KB. 
+The Illiac IV was the first machine to teach us that software for parallel machines dominates hardware issues. 
+Photo courtesy of NASA Ames Research Center.
+
+=== p.776 ===
+	
+6.16  Historical Perspective and Further Reading	
+587.e3
+advantages of microprocessor technology. Instead of leveraging this low-cost 
+technology that was improving rapidly during the height of Moore’s Law and 
+Dennard Scaling, designers of SIMD multiprocessors built custom processors for 
+their multiprocessors.
+Although SIMD computers have departed from the scene as general-purpose 
+alternatives, this style of architecture plays an important role in special-purpose 
+designs. Many special-purpose tasks are highly data parallel and require a limited 
+set of functional units. Thus, designers can build in support for certain operations, 
+as well as hardwired interconnection paths among functional units. Such 
+organizations are often called array processors, and they are useful for tasks like 
+image processing, signal processing, and machine learning, as we see with TPUs.
+Multimedia Extensions as SIMD Extensions to 
+Instruction Sets
+Many recent architectures have laid claim to being the first to offer multimedia 
+extensions, in which a set of new instructions takes advantage of a single wide 
+ALU that can be partitioned so that it will act as several narrower ALUs operating 
+in parallel. It’s unlikely that any appeared before 1957, however, when the Lincoln 
+Lab’s TX-2 computer offered instructions that operated on the ALU as either one 
+36-bit operation, two 18-bit operations, or four 9-bit operations. Ivan Sutherland, 
+considered the Father of Computer Graphics, built his historic Sketchpad system 
+on the TX-2. Sketchpad did, in fact, take advantage of these SIMD instructions, 
+despite TX-2 appearing before invention of the term SIMD in 1972.
+Other Early Experiments
+It is difficult to distinguish the first MIMD multiprocessor. Surprisingly, the first 
+computer from the Eckert-Mauchly Corporation, for example, had duplicate units 
+to improve availability.
+Two of the best-documented multiprocessor projects were undertaken in the 
+1970s at Carnegie Mellon University. The first of these was C.mmp, which consisted 
+of 16 PDP-11s connected by a crossbar switch to 16 memory units. It was among 
+the first multiprocessors with more than a few processors, and it had a shared 
+memory programming model. Much of the focus of the research in the C.mmp 
+project was on software, especially in the OS area. A later multiprocessor, Cm*, was 
+a cluster-based multiprocessor with a distributed memory and a nonuniform access 
+time. The absence of caches and a long remote access latency made data placement 
+critical. Many of the ideas in these multiprocessors would be reused in the 1980s, 
+when the microprocessor made it much cheaper to build multiprocessors.
+
+=== p.777 ===
+587.e4	
+6.16  Historical Perspective and Further Reading
+Great Debates in Parallel Processing
+The turning away from the conventional organization came in the middle 1960s, 
+when the law of diminishing returns began to take effect in the effort to increase 
+the operational speed of a computer.… Electronic circuits are ultimately limited 
+in their speed of operation by the speed of light … and many of the circuits were 
+already operating in the nanosecond range.
+W. Jack Bouknight et al. 
+The Illiac IV System [1972]
+… sequential computers are approaching a fundamental physical limit on their 
+potential computational power. Such a limit is the speed of light …
+Angel L. DeCegama 
+The Technology of Parallel Processing, Volume I [1989]
+… today’s multiprocessors … are nearing an impasse as technologies approach the 
+speed of light. Even if the components of a sequential processor could be made to work 
+this fast, the best that could be expected is no more than a few million instructions 
+per second.
+David Mitchell 
+The Transputer: The Time Is Now [1989]
+The quotes above give the classic arguments for abandoning the current form of 
+computing, and Amdahl [1967] gave the classic reply in support of continued focus 
+on the IBM 360 architecture. Arguments for the advantages of parallel execution 
+can be traced back to the 19th century [Menabrea, 1842]! Aside from these debates 
+about the advantages and limitations of parallelism, several hot debates have 
+focused on how to build multiprocessors.
+From today’s perspective, it is clear that the speed of light was not the brick wall; the 
+brick wall was, instead, the power consumption of CMOS as the clock rates increased.
+It’s hard to predict the future, yet in 1989 Gordon Bell made two predictions for 
+1995. We included these predictions in the first edition of Computer Architecture: 
+A Quantitative Approach, when the outcome was completely unclear. We discuss 
+them in this section, together with an assessment of the accuracy of the prediction.
+The first was that a computer capable of sustaining a tera FLOPS—one million 
+MFLOPS—would be constructed by 1995, using either a multicomputer with 4K to 
+32K nodes or a Connection Multiprocessor with several million processing elements. 
+To put this prediction in perspective, each year the Gordon Bell Prize acknowledges 
+advances in parallelism, including the fastest real program (highest MFLOPS). 
+In 1989, the winner used an eight-processor Cray Y-MP to run at 1680 MFLOPS. 
+On the basis of these numbers, multiprocessors and programs would had to have 
+improved by a factor of 3.6 each year for the fastest program to achieve 1 TFLOPS 
+in 1995. In 1999, the first Gordon Bell prize winner crossed the 1 TFLOPS bar. 
+
+=== p.778 ===
+	
+6.16  Historical Perspective and Further Reading	
+587.e5
+Using a 5832-processor IBM RS/6000 SST system designed specially for Livermore 
+Laboratories, they achieved 1.18 TFLOPS on a shock wave simulation. This ratio 
+represents a year-to-year improvement of 1.93, which is still quite impressive.
+What has been recognized since the 1990s is that although we may have the 
+technology to build a TFLOPS multiprocessor, it was not clear that the machine 
+was cost-effective, except perhaps for a few very specialized and critically 
+important applications related to national security. We estimated in 1990 that 
+achieving 1 TFLOPS would require a machine with about 5000 processors and 
+would cost about $100 million. The 5832-processor IBM system at Livermore 
+cost $110 million. As might be expected, improvements in the performance of 
+individual micro-processors both in cost and performance directly affect the cost 
+and performance of large-scale multiprocessors, but a 5000-processor system 
+would cost more than 5000 times the price of a desktop system using the same 
+processor. Since that time, much faster multiprocessors have been built, but the 
+major improvements have increasingly come from the recent processors, rather 
+than fundamental breakthroughs in parallel architecture.
+The second Bell prediction concerned the number of data streams in super- 
+computers shipped in 1995. Danny Hillis believed that although supercomputers 
+with a small number of data streams might be the best sellers, the biggest 
+multiprocessors would be multiprocessors with many data streams, and these 
+would perform the bulk of the computations. Bell bet Hillis that in the last quarter of 
+calendar year 1995, more sustained MFLOPS would be shipped in multiprocessors 
+using few data streams (<100) rather than many data streams (>1000). This bet 
+concerned only supercomputers, defined as multiprocessors costing more than $1 
+million and used for scientific applications. Sustained MFLOPS was defined for 
+this bet as the number of floating-point operations per month, so availability of 
+multiprocessors affects their rating.
+In 1989, when this bet was made, it was totally unclear who would win. In 
+1995, a survey of the current publicly known supercomputers showed only six 
+multiprocessors in existence in the world with more than 1000 data streams, so 
+Bell’s prediction was a clear winner. In fact, in 1995, much smaller microprocessor-
+based multiprocessors (<20 processors) were becoming dominant.
+In 1995, the Top 500 survey of the 500 highest-performance multiprocessors 
+showed that the largest number of multiprocessors were bus-based shared memory 
+multiprocessors! By 2005, various clusters or multicomputers played a large role. 
+For example, in the top 25 systems, 11 were custom clusters, such as the IBM Blue 
+Gene system or the Cray XT3, 10 were clusters of shared memory multiprocessors 
+(both using distributed and centralized memory), and the remaining four were 
+clusters built using PCs with an off-the-shelf interconnect.
+
+=== p.779 ===
+587.e6	
+6.16  Historical Perspective and Further Reading
+More Recent Advances and Developments
+With the primary exception of the parallel vector multiprocessors and more 
+recently of the IBM Blue Gene design, all other modern MIMD computers have 
+been built from off-the-shelf microprocessors using a bus and logically central 
+memory or an interconnection network and a distributed memory. A number of 
+experimental multiprocessors built in the 1980s further refined and enhanced the 
+concepts that form the basis for many of today’s multiprocessors.
+The Development of Bus-Based Coherent Multiprocessors
+Although very large mainframes were built with multiple processors in the 1960s 
+and 1970s, multiprocessors did not become highly successful until the 1980s. Bell 
+[1985] suggests the key was that the smaller size of the microprocessor allowed 
+the memory bus to replace the interconnection network hardware and that 
+portable operating systems meant that multiprocessor projects no longer required 
+the invention of a new operating system. In this paper, Bell defined the terms 
+multiprocessor and multicomputer and set the stage for two different approaches 
+to building larger-scale multiprocessors. The first bus-based multiprocessor with 
+snooping caches was the Synapse N + 1 in 1984.
+The early 1990s saw the beginning of an expansion of such systems with the 
+use of very wide, high-speed buses (the SGI Challenge system used a 256-bit, 
+packet-oriented bus supporting up to eight processor boards and 32 processors) 
+and later the use of multiple buses and crossbar interconnects, for example, in the 
+Sun SPARCCenter and Enterprise systems. In 2001, the Sun Enterprise servers 
+represented the primary example of large-scale (>16 processors), symmetric 
+multiprocessors in active use.
+Toward Large-Scale Multiprocessors
+In the effort to build large-scale multiprocessors, two different directions 
+were explored: message-passing multicomputers and scalable shared memory 
+multiprocessors. Although there had been many attempts to build mesh and 
+hypercube-connected multiprocessors, one of the first multiprocessors to 
+successfully bring together all the pieces was the Cosmic Cube built at Caltech [Seitz, 
+1985]. It introduced important advances in routing and interconnect technology 
+and substantially reduced the cost of the interconnect, which helped make the 
+multicomputer viable. The Intel iPSC 860, a hypercube-connected collection of 
+i860s, was based on these ideas. More recent multiprocessors, such as the Intel 
+Paragon, have used networks with lower dimensionality and higher individual 
+links. The Paragon also employed a separate i860 as a communications controller 
+in each node, although a number of users have found it better to use both i860 
+processors for computation as well as communication. The Thinking Machines 
+CM-5 made use of off-the-shelf microprocessors. It provided user-level access to 
+the communication channel, significantly improving communication latency. In 
+1995, these two multiprocessors represented the state of the art in message-passing 
+multicomputers.
+
+=== p.780 ===
+	
+6.16  Historical Perspective and Further Reading	
+587.e7
+Clusters
+Clusters were probably “invented” in the 1960s by customers who could not 
+fit all their work on one computer, or who needed a backup machine in case of 
+failure of the primary machine [Pfister, 1998]. Tandem introduced a 16-node 
+cluster in 1975. Digital followed with VAX clusters, introduced in 1984. They 
+were originally independent computers that shared I/O devices, requiring a 
+distributed operating system to coordinate activity. Soon they had communication 
+links between computers, in part so that the computers could be geographically 
+distributed to increase availability in case of a disaster at a single site. Users logged 
+on to the cluster and were unaware of which machine they are using. DEC (now HP) 
+sold more than 25,000 clusters by 1993. Other early companies were Tandem (now 
+HP) and IBM (still IBM). Virtually company has cluster products. Most of these 
+products are aimed at availability, with performance scaling as a secondary benefit.
+Scientific computing on clusters emerged as a competitor to MPPs. In 1993, the 
+Beowulf project started with the goal of fulfilling NASA’s desire for a 1-GFLOPS 
+computer for less than $50,000. In 1994, a 16-node cluster built from off-the-shelf 
+PCs using 80486s achieved that goal. This emphasis led to a variety of software 
+interfaces to make it easier to submit, coordinate, and debug large programs or a 
+large number of independent programs.
+Efforts were made to reduce latency of communication in clusters as well as to 
+increase bandwidth, and several research projects worked on that problem. (One 
+commercial result of the low-latency research was the VI interface standard, which 
+has been embraced by Infiniband, discussed below.) A low latency then proved 
+useful in other applications. For example, in 1997 a cluster of 100 UltraSPARC 
+desktop computers at U.C. Berkeley, connected by 160 MB/sec per link Myrinet 
+switches, was used to set world records in database sort (sorting 8.6 GB of data 
+originally on disk in 1 minute) and in cracking an encrypted message (taking just 
+3.5 hours to decipher a 40-bit DES key).
+This research project, called Network of Workstations, also developed the 
+Inktomi search engine, which led to a start-up company with the same name. 
+Google followed the example of Inktomi to build search engines from clusters of 
+desktop computers, rather than large-scale SMPs, which was the strategy of the 
+leading search engine, Alta Vista, that Google took over. In 2020, all Internet 
+services rely on clusters to serve their millions of customers.
+Clusters are also popular with scientists. One reason is their low cost, which 
+enables individual scientists or small groups to own a cluster dedicated to their 
+programs. Such clusters can get results faster than waiting in the long job queues of 
+the shared MPPs at supercomputer centers, which can stretch to weeks.
+For those interested in learning more, Pfister [1998] has written an entertaining 
+book on clusters.
+Recent Trends in Large-Scale Multiprocessors
+In the mid-to-late 1990s, it became obvious that the hoped-for growth in the market 
+for ultralarge-scale parallel computing was unlikely to occur. Without this market 
+growth, it became increasingly obvious that the high-end parallel computing 
+
+=== p.781 ===
+587.e8	
+6.16  Historical Perspective and Further Reading
+market was too small to support the costs of highly customized hardware and 
+software designed for a small market. Perhaps the most important trend to come 
+out of this observation was that clustering would be used to reach the highest levels 
+of performance. There are now three general classes of large-scale multiprocessors:
+1.	 Clusters that integrate standard desktop motherboards using interconnection 
+technology, such as Ethernet or Infiniband
+2.	 Multicomputers built from standard microprocessors configured into 
+processing elements and connected with a custom interconnect, such as the 
+IBM Blue Gene
+3.	 Clusters of small-scale shared memory computers, possibly with vector 
+support, including the Earth Simulator
+Blue Gene is constructed using a custom chip that includes an embedded 
+PowerPC microprocessor offering half the performance of a high-end PowerPC, 
+but at a much smaller fraction of the area and the power. This allowed more system 
+functions, including the global interconnect, to be integrated onto the same die. 
+Looking Further
+There is an almost unbounded amount of information on multiprocessors and 
+multicomputers: conferences, journal papers, and even books seem to appear faster 
+than any single person can absorb the ideas. No doubt many of these papers will go 
+unnoticed—not unlike the past. Most of the major architecture conferences contain 
+papers on multiprocessors. An annual conference, SC XY (where X and Y are the 
+last two digits of the year), brings together users, architects, software developers, 
+and vendors and publishes the proceedings in book, CD-ROM, and online (see 
+www.scXY.org) form. Two major journals, Journal of Parallel and Distributed 
+Computing and the IEEE Transactions on Parallel and Distributed Systems, contain 
+papers on all aspects of parallel processing. Several books focusing on parallel 
+processing are included in the following references.
+Asanovic et al. [2006] surveyed the wide-ranging challenges for the industry in 
+this multicore challenge. That report may be helpful in understanding the depth of 
+the various challenges.
+In addition to documenting the discovery of concepts now used in practice, 
+these references also provide descriptions of many ideas that have been explored 
+and found wanting, as well as ideas whose time has just not yet come. Given the 
+move toward multicore and multiprocessors as the future of high-performance 
+computer architecture, we expect that many new approaches will be explored in 
+the years ahead. A few of them will manage to solve the hardware and software 
+problems that have been the key to using multiprocessing for the past 40 years!
+
+=== p.782 ===
+	
+6.16  Historical Perspective and Further Reading	
+587.e9
+History of Domain-Specific Architectures
+An example of a DSA for simulation goes back to 1990 [Agrawal, 1990]. These 
+simulator chips modeled VLSI chips at the gate level and improved performance 
+about 50 times over that of a mainframe computer running a production-quality 
+software simulator while retaining the same accuracy.
+Two survey articles document that DSAs for DNNs are just as old [Ienne, 1996; 
+Asanović, 2002]. For example, in 1990 CNAPS chips contained a 64 SIMD array of 
+16-bit by 8-bit multipliers, and several CNAPS chips could be connected together 
+with a sequencer [Hammerstrom, 1990]. Twenty-five SPERT-II workstations, 
+accelerated by the T0 custom ASIC, were deployed starting in 1995 to do both 
+NN training and inference for speech recognition [Asanović, 1998]. The 40-Mhz 
+T0 added vector instructions to the MIPS ISA. The eight-lane vector unit could 
+produce up to sixteen 32-bit arithmetic results per clock cycle based on 8-bit and 
+16-bit inputs, making it 25 times faster at inference and 20 times faster at training 
+than a SPARC-20 workstation. More recently, the DianNao family of four DNN 
+architectures minimizes memory accesses both on the chip and to external DRAM 
+by having efficient architectural support for the memory-access patterns in DNN 
+applications [Chen, 2016].
+DSAs would seem to be a good use case for FPGAs as a computing platform in 
+data centers. One deployed example is Catapult [Putnam, 2016]. Catapult deployed 
+Stratix V FPGAs into Microsoft data centers concurrently with TPUv1 in 2015. 
+Perhaps the most significant difference between Catapult and the TPU is that to 
+achieve best performance, users must write programs in the low-level hardware-
+design language Verilog versus porting programs using the high-level TensorFlow 
+framework; that is, “reprogrammability” comes from porting software for TPUv1 
+rather than from writing firmware from scratch for the fastest FPGA.
+Undoubtedly the date that the industry awoke to the commercial importance of 
+DSAs for DNNs was May 18, 2016, when Google’s CEO announced [Jouppi, 2018]:
+We’ve been running TPUs inside our data centers for more than a year, and have 
+found them to deliver an order of magnitude better-optimized performance per 
+watt for machine learning.
+Over the next year, dozens of startups were formed to build DSA for DNNs, and 
+Intel acquired a few DSA DNN companies. We are starting to see the fruits of the 
+billions of dollars invested in DSAs for DNNs in 2020.
+
+=== p.783 ===
+587.e10	
+6.16  Historical Perspective and Further Reading
+Further Reading
+Agrawal P. and W. J. Dally [1990]. A hardware logic simulation system, IEEE transactions on computer-aided 
+design of integrated circuits and systems 9(1): 19–29.
+Almasi, G. S. and A. Gottlieb [1989]. Highly Parallel Computing, Benjamin/Cummings, Redwood City, CA.
+A textbook covering parallel computers.
+Amdahl, G. M. [1967]. “Validity of the single processor approach to achieving large scale computing 
+capabilities,” Proc. AFIPS Spring Joint Computer Conf., Atlantic City, NJ (April), 483–85.
+Written in response to the claims of the Illiac IV, this three-page article describes Amdahl’s law and gives the 
+classic reply to arguments for abandoning the current form of computing.
+Andrews, G. R. [1991]. Concurrent Programming: Principles and Practice, Benjamin/Cummings, Redwood 
+City, CA.
+A text that gives the principles of parallel programming.
+Archibald, J. and J. -L. Baer [1986]. “Cache coherence protocols: Evaluation using a multiprocessor simulation 
+model”, ACM Trans. on Computer Systems 4 (November), 273–98.
+Classic survey paper of shared-bus cache coherence protocols.
+Arpaci-Dusseau, A., R. Arpaci-Dusseau, D. Culler, J. Hellerstein, and D. Patterson [1997]. “High-performance 
+sorting on networks of workstations,” Proc. ACM SIG MOD/PODS Conference on Management of Data, 
+Tucson, AZ (May), 12–15.
+How a world record sort was performed on a cluster, including architecture critique of the workstation and 
+network interface. By April 1, 1997, they pushed the record to 8.6 GB in 1 minute and 2.2 seconds to sort 100 MB.
+Asanovic ́, K. [2002]. Programmable neurocomputing. In: Arbib M. A., editor: The Handbook of Brain Theory 
+and Neural Networks, Second Edition, Cambridge, MA, (November), MIT Press. (edu/∼krste/papers/
+neurocomputing.pdf. https://people.eecs.berkeley).
+Asanović, K., Beck, Johnson J, J. Wawrzynek, B. Kingsbury, N. Morgan. [1998]. Training Neural Networks 
+with Spert-II. Chapter 11. In: Paradigms and Implementations. N. Sundararajan and P. Saratchandran, editors: 
+Parallel Architectures for Artificial Networks, IEEE Computer Society Press, (November). (ISBN 0-8186-8399-6). 
+https://people.eecs.berkeley.edu/∼krste/papers/annbook.pdf.
+Asanovic, K., R. Bodik, B. C. Catanzaro, J. J. Gebis, P. Husbands, K. Keutzer, D. A. Patterson, W. L. Plishker, J. Shalf, 
+S. W. Williams, and K. A. Yelick. [2006]. “The landscape of parallel computing research: A view from Berkeley.” 
+Tech. Rep. UCB/EECS-2006-183, EECS Department, University of California, Berkeley (December 18).
+Nicknamed the “Berkeley View,” this report lays out the landscape of the multicore challenge.
+Bailey, D. H., E. Barszcz, J. T. Barton, D. S. Browning, R. L. Carter, L. Dagum, R. A. Fatoohi, P. O. Frederickson, 
+T. A. Lasinski, R. S. Schreiber, H. D. Simon, V. Venkatakrishnan, and S. K. Weeratunga. [1991]. “The NAS 
+parallel benchmarks—summary and preliminary results,” Proceedings of the 1991 ACM/IEEE conference on 
+Super-computing (August).
+Describes the NAS parallel benchmarks.
+Bell, C. G. [1985]. “Multis: A new class of multiprocessor computers,” Science 228 (April 26): 462–467.
+Distinguishes shared address and nonshared address multiprocessors based on micro processors.
+Bienia, C., S. Kumar, J. P. Singh, and K. Li [2008]. “The PARSEC benchmark suite: characterization and 
+architectural implications,” Princeton University Technical Report TR-81 1-008 (January).
+Describes the PARSEC parallel benchmarks. Also see http://parsec.cs.princeton.edu/.
+
+=== p.784 ===
+	
+6.16  Historical Perspective and Further Reading	
+587.e11
+Bouknight, W. J., Denenberg, S. A., McIntyre, D. E., Randall, J. M., Sameh, A. H., and Slotnick, D. L. [1972]. 
+The Illiac IV system, Proceedings of the IEEE, 60(4), 369–388.
+This describes the most infamous SIMD supercomputer.
+Chen, Y., T. Chen, Z. Xu, N. Sun, and O. Teman. [2016]. DianNao Family: Energy-efficient hardware 
+accelerators for machine learning, Commun. ACM 59(11): 105–112 (November).
+Culler, D. E. and J. P. Singh, with A. Gupta [1998]. Parallel Computer Architecture, Morgan Kaufmann, San 
+Francisco.
+A textbook on parallel computers.
+Dongarra, J. J., J. R. Bunch, G. B. Moler, G. W. Stewart [1979]. LINPACK Users’ Guide, Society for Industrial 
+Mathematics.
+The original document describing Linpack, which became a widely used parallel bench mark.
+Falk, H. [1976]. “Reaching for the gigaflop,” IEEE Spectrum 13: 10 (October), 65–70.
+Chronicles the sad story of the Illiac IV: four times the cost and less than one-tenth the performance of original 
+goals.
+Flynn, M. J. [1966]. “Very high-speed computing systems,” Proc. IEEE 54 12 (December), 1901–1909.
+Classic article showing SISD/SIMD/MISD/MIMD classifications.
+Hammerstrom, D. [1990]. A VLSI architecture for high-performance, low-cost, on-chip learning. In: Proceedings 
+of the International Joint Conference on Neural Networks, San Diego, CA, IEEE Press. (June 17–21).
+Hennessy, J. and D. Patterson [2019]. Chapters 6 and 8 in Computer Architecture: A Quantitative Approach, 
+sixth edition, Morgan Kaufmann, Cambridge, MA.
+A more in-depth coverage of a variety of multiprocessor and cluster topics, including programs and measurements.
+Henning, J. L. [2007]. “SPEC CPU suite growth: an historical perspective”, Computer Architecture News. Vol. 
+35, no. 1 (March).
+Gives the history of SPEC, including the use of SPECrate to measure performance on independent jobs, which is 
+being used as a parallel benchmark.
+Hillis, W. D. [1989]. The connection machine. The MIT Press. 
+PhD Dissertation that makes case for 1-bit SIMD computer.
+Hord, R. M. [1982]. The Illiac-IV, the First Supercomputer, Computer Science Press, Rockville, MD.
+A historical accounting of the Illiac IV project.
+Hwang, K. [1993]. Advanced Computer Architecture with Parallel Programming, McGraw-Hill, New York.
+Ienne, P., T. Cornu, G. Kuhn. [1996]. Special-purpose digital hardware for neural networks: An architectural 
+survey, Journal of VLSI Signal Processing Systems for Signal, Image and Video Technology 13(1): 5–25.
+Jouppi, N. [2018]. Google supercharges machine learning tasks with TPU custom chip. https://cloud.google.com/
+blog/products/gcp/google-supercharges-machine-learning-tasks-with-custom-chip, (May 16).
+Another textbook covering parallel computers.
+Kozyrakis, C. and D. Patterson [2003]. “Scalable vector processors for embedded systems”, IEEE Micro 23:6 
+(November–December), 36–45.
+Examination of a vector architecture for the MIPS instruction set in media and signal processing.
+
+=== p.785 ===
+587.e12	
+6.16  Historical Perspective and Further Reading
+Menabrea, L. F. [1842]. “Sketch of the analytical engine invented by Charles Babbage”, Bibliothèque Universelle 
+de Genève (October).
+Certainly the earliest reference on multiprocessors, this mathematician made this comment while translating 
+papers on Babbage’s mechanical computer.
+Pfister, G. F. [1998]. In Search of Clusters: The Coming Battle in Lowly Parallel Computing, second edition, 
+Prentice Hall, Upper Saddle River, NJ.
+Putnam, A, et al. [2016]. A reconfigurable fabric for accelerating large-scale datacenter services, 
+Commun. ACM 59(11):114–122 (November).
+An entertaining book that advocates clusters and is critical of NUMA multiprocessors.
+Regnier, G., S. Makineni, I. Illikkal, R. Iyer, D. Minturn, R. Huggahalli, and A. Foong [2004]. TCP onloading 
+for data center servers. Computer, 37(11), 48–58.
+A paper describing benefits of doing TCP/IP inside servers vs. external hardware.
+Seitz, C. [1985]. “The Cosmic Cube”, Comm. ACM 28 1 (January), 22–31.
+A tutorial article on a parallel processor connected via a hypertree. The Cosmic Cube is the ancestor of the Intel 
+supercomputers.
+Slotnick, D. L. [1982]. “The conception and development of parallel processors—a personal memoir”, Annals 
+of the History of Computing 4: 1 (January), 20–30.
+Recollections of the beginnings of parallel processing by the architect of the Illiac I V.
+Williams, S., J. Carter, L. Oliker, J. Shalf, and K. Yelick [2008]. “Lattice Boltzmann simulation optimization on 
+leading multicore platforms,” International Parallel & Distributed Processing Symposium (IPDPS).
+Paper containing the results of the four multicores for LBMHD.
+Williams, S., L. Oliker, R. Vuduc, J. Shalf, K. Yelick, and J. Demmel [2007]. “Optimization of sparse matrix-
+vector multiplication on emerging multicore platforms,” Supercomputing (SC).
+Paper containing the results of the four multicores for SPmV.
+Williams, S. [2008]. Autotuning Performance of Multicore Computers, Ph.D. Dissertation, U.C. Berkeley.
+Dissertation containing the roofline model.
+Woo, S. C., M. Ohara, E. Torrie, J. P. Singh, and A. Gupta. “The SPLASH-2 programs: characterization and 
+methodological considerations,” Proceedings of the 22nd Annual International Symposium on Computer 
+Architecture (ISCA ’95), May, 24–36.
+Paper describing the second version of the Stanford parallel benchmarks.
+
+=== p.786 ===
+588	
+Chapter 6  Parallel Processors from Client to Cloud
+References
+B. F. Cooper, A. Silberstein, E. Tam, R. Ramakrishnan, R. Sears. Benchmarking 
+cloud serving systems with YCSB, In: Proceedings of the 1st ACM Symposium 
+on Cloud computing, June 10–11, 2010, Indianapolis, Indiana, USA, 
+doi:10.1145/1807128.1807152.
+G. Regnier, S. Makineni, R. Illikkal, R. Iyer, D. Minturn, R. Huggahalli, D. Newell, 
+L. Cline, and A. Foong. TCP onloading for data center servers. IEEE Computer, 
+37(11):48–58, 2004.
+	6.17	
+Self-Study
+DSAs are leading to more computing options and a greater need to compare 
+the costs of alternatives. For example, how do we compare the cost of running a 
+program on a general-purpose CPU, a GPU, or an FPGA? Costs are traditionally 
+difficult to measure, as the list price may not be what customers really have to pay, 
+especially if they are buying a large number of computers.
+Cloudy Prices. One marketplace where prices are fixed and public for everyone 
+is the cloud. Go to a favorite cloud provider and find the current hourly cost to rent 
+a CPU, an FPGA, and a GPU. For example, at AWS in 2020, example instances are
+■ CPU: r5.2xlarge
+■ FPGA: f1.2xlarge
+■ GPU: p3.2xlarge
+What are the rental prices of the FPGA and GPU relative to CPU?
+Enhanced Genomes. One estimate is that the total number of people whose 
+genomes have been sequenced is about 1 million as of 2020. The dropping cost 
+of genome sequencing could lead to large demand to analyze the raw sequencing 
+data. A paper by Lisa Wu et al. [Wu19] used a DSA implemented in an FPGA to 
+accelerate a critical piece of genomic analysis from 42 hours on a CPU to 31 minutes 
+on an FPGA. Although Wu et al. were skeptical that the program would run faster 
+on GPUs due to load imbalances between threads, for the sake of argument, let us 
+suppose it runs three times as fast on a GPU as on a CPU. Using your answer to 
+Cloudy Prices, what are the costs to sequence a genome on each platform? What 
+are the costs of the FPGA and GPU relative to that of the CPU?
+Really Enhanced Genomes. A rough rule of thumb is that a custom chip is at 
+least ten times as fast as the equivalent design in an FPGA. The issue is that a custom 
+chip has a much higher development cost (“nonrecurring costs,” or NRE) than 
+that of an FPGA. Michael Taylor and his students did some novel investigations 
+to establish these costs [Mag16, Kha17]. The ASIC NRE must include the cost of 
+making the masks, and they are a substantial part of the overall costs as this table 
+
+=== p.787 ===
+	
+6.17  Self-Study	
+589
+shows for some example designs as of 2017 [Kha17]. The authors point out that 
+ASICs are so much faster than the alternatives that the main question is how to pay 
+for the NRE.
+Technology
+Mask cost
+$1,250,000 $2,250,000 $5,700,000
+66% 
+$8,616,000 
+52% 
+$4,301,000
+38% 
+$3,259,000 
+Percentage of overall NRE
+Total NRE
+40nm
+28nm
+16nm
+How many genomes do you need to sequence to recover the NRE for each ASIC 
+design? The wet lab cost of genome sequencing in 2020 is about $700 per genome. 
+Would you use FPGAs or custom ASICs for the data processing?
+Answers to Self-Study
+Cloudy Prices for AWS US East in 2020.
+■ CPU r5.2xlarge: $0.504 per hour.
+■ GPU p3.2xlarge: $3.06 per hour. It costs 6.1 times as much as the CPU.
+■ FPGA f1.2xlarge: $1.65 per hour. It costs 3.3 times as much as the CPU.
+Enhanced Genomes
+■ 42 hours ∗ $0.504 per hour = $21.17 to sequence one genome on CPUs.
+■ 31 minutes/60 minutes per hour ∗ $1.65 per hour = $0.85. FPGAs cost 0.04 
+times as much as CPUs (1/25th).
+■ 42/3 hours ∗ $3.06 per hour = $21.17 = $42.84. GPUs cost 2.0 times as much 
+as CPUs.
+Really Enhanced Genomes
+Technology
+Total NRE
+$3,259,000 $4,301,000 $8,616,000
+$0.85 
+10,136,471
+$0.85
+5,060,000
+$0.85 
+3,834,118
+Cost per genome on FPGA
+Number Genomes to recover NRE
+40nm
+28nm
+16nm
+Given these assumptions, the data processing cost per genome is already so cheap 
+compared with the wet lab costs that it will be hard to justify ASICs until the 
+demand for sequencing per year per site is for tens of millions genomes.
+
+=== p.788 ===
+590	
+Chapter 6  Parallel Processors from Client to Cloud
+	6.18	
+Exercises
+6.1  First, write down a list of your daily activities that you typically do on a 
+weekday. For instance, you might get out of bed, take a shower, get dressed, eat 
+breakfast, dry your hair, brush your teeth. Make sure to break down your list so you 
+have a minimum of 10 activities.
+6.1.1  [5] <§6.2> Now consider which of these activities is already exploiting 
+some form of parallelism (e.g., brushing multiple teeth at the same time, versus one 
+at a time, carrying one book at a time to school, versus loading them all into your 
+backpack and then carry them “in parallel”). For each of your activities, discuss if 
+they are already working in parallel, but if not, why they are not.
+6.1.2  [5] <§6.2> Next, consider which of the activities could be carried out 
+concurrently (e.g., eating breakfast and listening to the news). For each of your 
+activities, describe which other activity could be paired with this activity.
+6.1.3  [5] <§6.2> For Exercise 6.1.2, what could we change about current systems 
+(e.g., showers, clothes, TVs, cars) so that we could perform more tasks in parallel?
+6.1.4  [5] <§6.2> Estimate how much shorter time it would take to carry out these 
+activities if you tried to carry out as many tasks in parallel as possible.
+6.2  You are trying to bake three blueberry pound cakes. Cake ingredients are as 
+follows:
+1 cup butter, softened
+1 cup sugar
+4 large eggs
+1 teaspoon vanilla extract
+1/2 teaspoon salt
+1/4 teaspoon nutmeg
+1 1/2 cups flour
+1 cup blueberries
+The recipe for a single cake is as follows:
+Step 1: Preheat oven to 325°F (160°C). Grease and flour your cake pan.
+Step 2: In large bowl, beat together with a mixer butter and sugar at medium 
+speed until light and fluffy. Add eggs, vanilla, salt and nutmeg. Beat until 
+thoroughly blended. Reduce mixer speed to low and add flour, 1/2 cup at a time, 
+beating just until blended.
+Step 3: Gently fold in blueberries. Spread evenly in prepared baking pan. Bake 
+for 60 minutes.
+
+=== p.789 ===
+	
+6.18  Exercises	
+591
+6.2.1  [5] <§6.2> Your job is to cook three cakes as efficiently as possible. 
+Assuming that you only have one oven large enough to hold one cake, one large 
+bowl, one cake pan, and one mixer, come up with a schedule to make three cakes as 
+quickly as possible. Identify the bottlenecks in completing this task.
+6.2.2  [5] <§6.2> Assume now that you have three bowls, three cake pans and 
+three mixers. How much faster is the process now that you have additional resources?
+6.2.3  [5] <§6.2> Assume now that you have two friends that will help you cook, 
+and that you have a large oven that can accommodate all three cakes. How will this 
+change the schedule you arrived at in Exercise 6.2.1 above?
+6.2.4  [5] <§6.2> Compare the cake-making task to computing three iterations 
+of a loop on a parallel computer. Identify data-level parallelism and task-level 
+parallelism in the cake-making loop.
+6.3  Many computer applications involve searching through a set of data and 
+sorting the data. A number of efficient searching and sorting algorithms have been 
+devised in order to reduce the runtime of these tedious tasks. In this problem we 
+will consider how best to parallelize these tasks.
+6.3.1  [10] <§6.2> Consider the following binary search algorithm (a classic 
+divide and conquer algorithm) that searches for a value X in a sorted N-element 
+array A and returns the index of matched entry:
+BinarySearch(A[0..N−1], X) {
+    low = 0
+    high = N −1
+    while (low <= high) {
+        mid = (low + high) / 2
+        if (A[mid] >X)
+            high = mid −1
+        else if (A[mid] <X)
+            low = mid + 1
+        else
+            return mid // found
+    }
+    return −1 // not found
+}
+Assume that you have Y cores on a multi-core processor to run BinarySearch. 
+Assuming that Y is much smaller than N, express the speed-up factor you might 
+expect to obtain for values of Y and N. Plot these on a graph.
+6.3.2  [5] <§6.2> Next, assume that Y is equal to N. How would this affect your 
+conclusions in your previous answer? If you were tasked with obtaining the best 
+speed-up factor possible (i.e., strong scaling), explain how you might change this 
+code to obtain it.
+
+=== p.790 ===
+592	
+Chapter 6  Parallel Processors from Client to Cloud
+6.4  Consider the following piece of C code:
+for (j=2;j<=1000;j++)
+    D[j] = D[j−1]+D[j−2];
+The RISC-V code corresponding to the above fragment is:
+	
+addi	
+x5, x0, 8000
+	
+add	
+x12, x10, x5
+	
+addi	
+x11, x10, 16
+LOOP: fld	
+f0, -16(x11)
+	
+fld	
+f1, -8(x11)
+	
+fadd.d	 f2, f0, f1
+	
+fsd	
+f2, 0(x11)
+	
+addi	
+x11, x11, 8
+	
+ble	
+x11, x12, LOOP
+The latency of an instruction is the number of cycles that must come between that 
+instruction and an instruction using the result. Assume floating point instructions 
+have the following associated latencies (in cycles):
+fadd.d
+fld
+fsd
+4
+6
+1
+6.4.1  [10] <§6.2> How many cycles does it take to execute this code?
+6.4.2  [10] <§6.2> Re-order the code to reduce stalls. Now, how many cycles does 
+it take to execute this code? (Hint: You can remove additional stalls by changing the 
+offset on the fsd instruction.)
+6.4.3  [10] <§6.2> When an instruction in a later iteration of a loop depends 
+upon a data value produced in an earlier iteration of the same loop, we say that 
+there is a loop-carried dependence between iterations of the loop. Identify the loop-
+carried dependences in the above code. Identify the dependent program variable 
+and assembly-level registers. You can ignore the loop induction variable j.
+6.4.4  [15] <§6.2> Rewrite the code by using registers to carry the data between 
+iterations of the loop (as opposed to storing and re-loading the data from main 
+memory). Show where this code stalls and calculate the number of cycles required 
+to execute. Note that for this problem you will need to use the assembler pseudo-
+instruction “fmv.d rd, rs1,” which writes the value of floating-point register 
+rs1 into floating-point register rd. Assume that fmv.d executes in a single cycle.
+6.4.5  [10] <§6.2> Loop unrolling was described in Chapter  4. Unroll and 
+optimize the loop above so that each unrolled loop handles three iterations of 
+the original loop. Show where this code stalls and calculate the number of cycles 
+required to execute.
+
+=== p.791 ===
+	
+6.18  Exercises	
+593
+6.4.6  [10] <§6.2> The unrolling from Exercise 6.4.5. works nicely because we 
+happen to want a multiple of three iterations. What happens if the number of 
+iterations is not known at compile time? How can we efficiently handle a number 
+of iterations that isn’t a multiple of the number of iterations per unrolled loop?
+6.4.7  [15] <§6.2> Consider running this code on a two-node distributed 
+memory message passing system. Assume that we are going to use message passing 
+as described in Section 6.8, where we introduce a new operation send (x, y) that 
+sends to node x the value y, and an operation receive( ) that waits for the value 
+being sent to it. Assume that send operations take one cycle to issue (i.e., later 
+instructions on the same node can proceed on the next cycle), but take several 
+cycles to be received on the receiving node. Receive instructions stall execution on 
+the node where they are executed until they receive a message. Can you use such a 
+system to speed up the code for this exercise? If so, what is the maximum latency 
+for receiving information that can be tolerated? If not, why not?
+6.5  Consider the following recursive mergesort algorithm (another classic divide 
+and conquer algorithm). Mergesort was first described by John Von Neumann in 
+1945. The basic idea is to divide an unsorted list x of m elements into two sublists 
+of about half the size of the original list. Repeat this operation on each sublist, and 
+continue until we have lists of size 1 in length. Then starting with sublists of length 
+1, “merge” the two sublists into a single sorted list.
+Mergesort(m)
+    var list left, right, result
+    if length(m) ≤ 1
+        return m
+    else
+        var middle = length(m) / 2
+        for each x in m up to middle
+            add x to left
+        for each x in m after middle
+            add x to right
+        left = Mergesort(left)
+        right = Mergesort(right)
+        result = Merge(left, right)
+        return result
+The merge step is carried out by the following code:
+Merge(left,right)
+    var list result
+
+=== p.792 ===
+594	
+Chapter 6  Parallel Processors from Client to Cloud
+    while length(left) >0 and length(right) > 0
+        if first(left) ≤ first(right)
+            append first(left) to result
+            left = rest(left)
+        else
+            append first(right) to result
+            right = rest(right)
+    if length(left) >0
+        append rest(left) to result
+    if length(right) >0
+        append rest(right) to result
+    return result
+6.5.1  [10] <§6.2> Assume that you have Y cores on a multicore processor to run 
+Mergesort. Assuming that Y is much smaller than length (m), express the speed-up 
+factor you might expect to obtain for values of Y and length (m). Plot these on a graph.
+6.5.2  [10] <§6.2> Next, assume that Y is equal to length (m). How would this 
+affect your conclusions in your previous answer? If you were tasked with obtaining 
+the best speed-up factor possible (i.e., strong scaling), explain how you might 
+change this code to obtain it.
+6.6  Matrix multiplication plays an important role in a number of applications. 
+Two matrices can only be multiplied if the number of columns of the first matrix is 
+equal to the number of rows in the second.
+Let’s assume we have an m × n matrix A and we want to multiply it by an n × p 
+matrix B. We can express their product as an m × p matrix denoted by AB (or A·B). 
+If we assign C = AB, and ci,j denotes the entry in C at position (i, j), then for each 
+element i and j with 1≤ i ≤ m and 1≤ j ≤ p c
+a
+b
+i j
+i k
+k,j
+k
+n
+,
+,
+=1∑
+. Now we want to 
+see if we can parallelize the computation of C. Assume that matrices are laid out in 
+memory sequentially as follows: a1,1, a2,1, a3,1, a4,1, …, etc.
+6.6.1  [10] <§6.5> Assume that we are going to compute C on both a single-core 
+shared-memory machine and a four-core shared-memory machine. Compute 
+the speed-up we would expect to obtain on the four-core machine, ignoring any 
+memory issues.
+6.6.2  [10] <§6.5> Repeat Exercise 6.6.1, assuming that updates to C incur a cache miss 
+due to false sharing when consecutive elements are in a row (i.e., index i) are updated.
+6.6.3  [10] <§6.5> How would you fix the false sharing issue that can occur?
+6.7  Consider the following portions of two different programs running at the 
+same time on four processors in a symmetric multicore processor (SMP). Assume 
+that before this code is run, both x and y are 0.
+
+=== p.793 ===
+	
+6.18  Exercises	
+595
+Core 1: x = 2;
+Core 2: y = 2;
+Core 3: w = x + y + 1;
+Core 4: z = x + y;
+6.7.1  [10] <§6.5> What are all the possible resulting values of w,x,y, and z? 
+For each possible outcome, explain how we might arrive at those values. You will 
+need to examine all possible interleavings of instructions.
+6.7.2  [5] <§6.5> How could you make the execution more deterministic so that 
+only one set of values is possible?
+6.8  The dining philosopher’s problem is a classic problem of synchronization 
+and concurrency. The general problem is stated as philosophers sitting at a round 
+table doing one of two things: eating or thinking. When they are eating, they are 
+not thinking, and when they are thinking, they are not eating. There is a bowl of 
+pasta in the center. A fork is placed in between each philosopher. The result is 
+that each philosopher has one fork to her left and one fork to her right. Given the 
+nature of eating pasta, the philosopher needs two forks to eat, and can only use 
+the forks on her immediate left and right. The philosophers do not speak to one 
+another.
+6.8.1  [10] <§6.8> Describe the scenario where none of philosophers ever eats 
+(i.e., starvation). What is the sequence of events that happen that lead up to this 
+problem?
+6.8.2  [10] <§6.8> Describe how we can solve this problem by introducing the 
+concept of a priority. Can we guarantee that we will treat all the philosophers fairly? 
+Explain.
+Now assume we hire a waiter who is in charge of assigning forks to philosophers. 
+Nobody can pick up a fork until the waiter says they can. The waiter has global 
+knowledge of all forks. Further, if we impose the policy that philosophers will 
+always request to pick up their left fork before requesting to pick up their right 
+fork, then we can guarantee to avoid deadlock.
+6.8.3  [10] <§6.8> We can implement requests to the waiter as either a queue of 
+requests or as a periodic retry of a request. With a queue, requests are handled in 
+the order they are received. The problem with using the queue is that we may not 
+always be able to service the philosopher whose request is at the head of the queue 
+(due to the unavailability of resources). Describe a scenario with five philosophers 
+where a queue is provided, but service is not granted even though there are forks 
+available for another philosopher (whose request is deeper in the queue) to eat.
+6.8.4  [10] <§6.8> If we implement requests to the waiter by periodically repeating 
+our request until the resources become available, will this solve the problem 
+described in Exercise 6.8.3? Explain.
+
+=== p.794 ===
+596	
+Chapter 6  Parallel Processors from Client to Cloud
+6.9  Consider the following three CPU organizations:
+CPU SS: A two-core superscalar microprocessor that provides out-of-order issue 
+capabilities on two function units (FUs). Only a single thread can run on each core 
+at a time.
+CPU MT: A fine-grained multithreaded processor that allows instructions from 
+two threads to be run concurrently (i.e., there are two functional units), though 
+only instructions from a single thread can be issued on any cycle.
+CPU SMT: An SMT processor that allows instructions from two threads to be run 
+concurrently (i.e., there are two functional units), and instructions from either or 
+both threads can be issued to run on any cycle.
+Assume we have two threads X and Y to run on these CPUs that include the 
+following operations:
+Thread X
+Thread Y
+A1 – takes three cycles to execute
+B1 – take two cycles to execute
+A2 – no dependences
+B2 – conflicts for a functional unit with B1
+A3 – conflicts for a functional unit with A1
+B3 – depends on the result of B2
+A4 – depends on the result of A3
+B4 – no dependences and takes two cycles to execute
+Assume all instructions take a single cycle to execute unless noted otherwise or 
+they encounter a hazard.
+6.9.1  [10] <§6.4> Assume that you have one SS CPU. How many cycles will it 
+take to execute these two threads? How many issue slots are wasted due to hazards?
+6.9.2  [10] <§6.4> Now assume you have two SS CPUs. How many cycles will it 
+take to execute these two threads? How many issue slots are wasted due to hazards?
+6.9.3  [10] <§6.4> Assume that you have one MT CPU. How many cycles will it 
+take to execute these two threads? How many issue slots are wasted due to hazards?
+6.9.4  [10] <§6.4> Assume you have one SMT CPU. How many cycles will it take 
+to execute the two threads? How many issue slots are wasted due to hazards?
+6.10  Virtualization software is being aggressively deployed to reduce the costs of 
+managing today’s high-performance servers. Companies like VMWare, Microsoft, 
+and IBM have all developed a range of virtualization products. The general concept, 
+described in Chapter 5, is that a hypervisor layer can be introduced between the 
+hardware and the operating system to allow multiple operating systems to share 
+the same physical hardware. The hypervisor layer is then responsible for allocating 
+CPU and memory resources, as well as handling services typically handled by the 
+operating system (e.g., I/O).
+
+=== p.795 ===
+	
+6.18  Exercises	
+597
+Virtualization provides an abstract view of the underlying hardware to the hosted 
+operating system and application software. This will require us to rethink how 
+multi-core and multiprocessor systems will be designed in the future to support 
+the sharing of CPUs and memories by a number of operating systems concurrently.
+6.10.1  [30] <§6.4> Select two hypervisors on the market today, and compare 
+and contrast how they virtualize and manage the underlying hardware (CPUs and 
+memory).
+6.10.2  [15] <§6.4> Discuss what changes may be necessary in future multi-core 
+CPU platforms in order to better match the resource demands placed on these 
+systems. For instance, can multithreading play an effective role in alleviating the 
+competition for computing resources?
+6.11  We would like to execute the loop below as efficiently as possible. We have 
+two different machines, a MIMD machine and a SIMD machine.
+for (i=0; i<2000; i++)
+  for (j=0; j<3000; j++)
+      X_array[i][j] = Y_array[j][i] + 200;
+6.11.1  [10] <§6.3> For a four-CPU MIMD machine, show the sequence of 
+RISC-V instructions that you would execute on each CPU. What is the speed-up 
+for this MIMD machine?
+6.11.2  [20] <§6.3> For an eight-wide SIMD machine (i.e., eight parallel SIMD 
+functional units), write an assembly program in using your own SIMD extensions 
+to RISC-V to execute the loop. Compare the number of instructions executed on 
+the SIMD machine to the MIMD machine.
+6.12  A systolic array is an example of an MISD machine. A systolic array is a 
+pipeline network or “wavefront” of data processing elements. Each of these elements 
+does not need a program counter since execution is triggered by the arrival of data. 
+Clocked systolic arrays compute in “lock-step” with each processor undertaking 
+alternate compute and communication phases.
+6.12.1  [10] <§6.3> Consider proposed implementations of a systolic array 
+(you can find these on the Internet or in technical publications). Then attempt to 
+program the loop provided in Exercise 6.11 using this MISD model. Discuss any 
+difficulties you encounter.
+6.12.2  [10] <§6.3> Discuss the similarities and differences between an MISD 
+and SIMD machines. Answer this question in terms of data-level parallelism.
+
+=== p.796 ===
+598	
+Chapter 6  Parallel Processors from Client to Cloud
+6.13  Assume we want to execute the DAXPY loop shown on page 529 in RISC-V 
+vector assembly on the NVIDIA 8800 GTX GPU described in this chapter. In 
+this problem, we will assume that all math operations are performed on single-
+precision floating-point numbers (we will rename the loop SAXPY). Assume that 
+instructions take the following number of cycles to execute.
+Loads
+Stores
+Add.S
+Mult.S
+5
+2
+3
+4
+6.13.1  [20] <§6.7> Describe how you will constructs warps for the SAXPY loop 
+to exploit the eight cores provided in a single multiprocessor.
+6.14  Download the CUDA Toolkit and SDK from https://developer.nvidia.com/
+cuda-toolkit. Make sure to use the “emurelease” (Emulation Mode) version of the 
+code. (You will not need actual NVIDIA hardware for this assignment.) Build the 
+example programs provided in the SDK, and confirm that they run on the emulator.
+6.14.1  [90] <§6.7> Using the “template” SDK sample as a starting point, write a 
+CUDA program to perform the following vector operations:
+1) a − b (vector-vector subtraction)
+2) a · b (vector dot product)
+The dot product of two vectors a = [a1, a2, …, an] and b = [b1, b2, …, bn] is defined as:
+a b
+a b
+a b
+a b
+a b
+i
+n
+i i
+n n
+⋅
+=
+=
++
++
++
+=∑
+1
+1 1
+2 2
+Submit code for each program that demonstrates each operation and verifies the 
+correctness of the results.
+6.14.2  [90] <§6.7> If you have GPU hardware available, complete a performance 
+analysis on your program, examining the computation time for the GPU and a CPU 
+version of your program for a range of vector sizes. Explain any results you see.
+6.15  AMD has recently announced integrating a graphics processing unit with 
+their x86 cores into a single package (though with different clocks for each of the 
+cores). This is an example of a heterogeneous multiprocessor system. One of the 
+key design points is to allow for fast data communication between the CPU and 
+the GPU. Before AMD’s Fusion architecture, communications were needed between 
+discrete CPU and GPU chips. Presently, the plan is to use multiple (at least 16) PCI 
+express channels to facilitate intercommunication.
+6.15.1  [25] <§6.7> Compare the bandwidth and latency associated with these 
+two interconnect technologies.

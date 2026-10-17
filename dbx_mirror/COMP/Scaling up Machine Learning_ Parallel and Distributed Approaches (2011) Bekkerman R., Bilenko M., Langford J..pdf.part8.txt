@@ -1,0 +1,2005 @@
+
+=== p.248 ===
+11.5 a foray into distributed inference for bayesian networks 231
+sampling, and we found that all these techniques can learn LDA models at virtually the
+same accuracy, provided that the hyperparameters are also estimated in conjunction
+with each method. Computationally, there is a memory-time trade-off among these
+approaches. Variational methods are deterministic and allow for the entire uncertainty
+of the conditional distribution to be represented in the counts, which allows these
+methods to have a faster rate of convergence than collapsed Gibbs sampling; however,
+variational methods often require more memory to store these distributions. In settings
+where memory is not scarce, we recommend exploring fast variational methods to learn
+topic models, as these methods can be parallelized in the same fashion as collapsed
+Gibbs sampling (Nallapati, Cohen, and Lafferty, 2007; Asuncion et al., 2009b).
+11.5 A Foray into Distributed Inference for Bayesian Networks
+The distributed inference algorithms discussed so far are not limited to LDA and HDP.
+In the following sections, we argue that they naturally extend to Bayesian networks in
+general. Although the technical details are a little more involved, the line of reasoning
+remains very similar: conditional probability tables are integrated out and a Gibbs
+sampler is derived in the collapsed space. Because collapsing preserves the structure of
+the Bayesian network, forward-backward algorithms can be derived when the network
+structure has low tree-width. We illustrate this by working through the details of a
+particular hidden Markov model. Readers who are less familiar with the technical
+details of Bayesian network learning can safely skip this section.
+11.5.1 Bayesian Networks
+Topic models are members of a much broader class of directed models known as
+Bayesian networks (BN) (Pearl, 1988). To highlight this relationship, we reformulate
+LDA as a two-level BN in Figure 11.6. At the top level, there is a distribution τ over
+document ID labels. Given a document ID, d, we draw a topic assignment z from the
+distribution over topics, θk|d. Given z, we draw x from the distribution over words,
+φw|z. Both random variables {d} and {x} are observed; in fact, we observe N copies of
+pairs (di, xi), i = 1...N, where i runs over all words across all documents. This view
+of LDA is a subcase of the standard BN formulation, where (1) N i.i.d. samples are
+drawn from a directed acyclic graphical model (DAG), (2) variable nodes can have an
+arbitrary number of parents and children, and (3) an arbitrary subset of those variables
+is observed. The general distribution for a BN is given by
+P(z|π) =
+ 
+i
+ 
+a
+pa(zai|pa(zai))
+
+,
+(11.6)
+α
+ix
+kφ
+β
+id
+iz
+jθ
+N
+τ
+Figure 11.6 LDA depicted as a standard Bayesian network. Index i runs over all word tokens
+in the corpus. For each token, both the word-type x and the document label d are observed,
+while the topic variable z is hidden.
+
+=== p.249 ===
+232
+11 distributed gibbs sampling for latent variable models
+where pa(zai|pa(zai)) is the conditional probability table (CPT), pa(za) denotes the
+parents of za in the BN (where the parent set may be empty), the index a runs over
+variables in the BN, and the index i labels data cases (or data points). Note that the
+CPTs for LDA are τ, θ, and φ. For simplicity, we restrict ourselves to discrete random
+variables, but note that the derivations we present can be extended to any case where
+the observed variables follow a distribution in the exponential family. In particular, we
+use the notation
+pa(za = k|pa(za) = [ j1, .., jJ]) = πa,k, j1,..,jJ,
+(11.7)
+where j1, .., jJ is the joint state of the parent variables.
+As in LDA, we introduce conjugate Dirichlet priors for the multinomial CPTs,
+p(αa) = D(αa1, .., αaK), with K being the domain size of za. We will also assume that
+this prior is the same (i.e., shared) for all possible parent states pa(za). Inserting the
+multinomial distribution (11.7) into (11.6) and adding the Dirichlet priors, we arrive at
+the following joint distribution,
+P(z, π|α) =
+ 
+a
+ 
+j1,..,jJ
+(
+k αak)
+!
+k (αak)
+ 
+k
+π
+Na
+k,j1,..,jJ +αak−1
+a,k, j1,..,jJ
+,
+(11.8)
+where Na
+k, j1,..,jJ = 
+i I[zai = k, pa(zai) = [ j1, .., jJ]].
+Because of the conjugacy between the CPT and the prior, we can analytically
+marginalize out all CPTs from the model. Doing so will induce dependencies between
+the data cases that were conditionally independent given the CPTs. The result of the
+marginalization is the collapsed joint distribution,
+P(z|α) =
+ 
+a
+ 
+j1,..,jJ
+!
+k (Na
+k, j1,..,jJ + αak)
+(
+k(Na
+k, j1,..,jJ + αak))
+(
+k αak)
+!
+k (αak) .
+(11.9)
+Although the original structure of the BN is preserved, we have introduced dependen-
+cies between the data cases. However, one can still derive a Gibbs sampler for this
+collapsed BN, where each variable zai for a single data point is sampled one at a time.
+The conditional probability is given by
+p(zai = k|z¬ai) ∝p(zai = k|pa(zai)) !
+b p(chb(zai)|pa(chb(zai))\zai, zai = k),
+(11.10)
+where chb(zai) is the bth child variable of zai. The ﬁrst factor corresponds to the CPT
+of zai given all its parent variables, whereas the second factor corresponds to all the
+children of zai given their parents (and note that one of these parents is zai). All these
+variables form the Markov blanket of zai. Inserting the explicit expression (11.9) into
+(11.10), we obtain the conditional,
+p(zai = k|z¬ai) ∝(Na,¬i
+k,j1,..,jJ + αak)
+ 
+b
+Nb,¬i
+m,l1,..k,..lL + αbm
+
+m′(Nb,¬i
+m′,l1,..k,..lL + αbm′)
+.
+(11.11)
+This expression is somewhat imprecise to suppress clutter. The ﬁrst term assumes that
+the parents of zai are instantiated at state pa(zai) = [j1, .., jJ]. Moreover, the children
+of variable a are ﬁxed in a state that we generically denote with “m”, but every child
+can be in a different state “mb”. Similarly, the parents of the child nodes are assumed to
+
+=== p.250 ===
+11.5 a foray into distributed inference for bayesian networks 233
+be ﬁxed in states that we denote with l1, .., lL, except for the parent node that actually
+corresponds to zai, which is of course assumed to be in state k. Once again, we suppress
+the dependence on b, although l1b, .., lLb is more precise. Gibbs sampling proceeds by
+cycling through all the variables {zai} one by one, reading out the states of the variables
+in its Markov blanket, and computing the relevant counts associated with those states
+by counting how many other data cases are in the same states. Note that in computing
+these counts, one should not include the data case under consideration. Finally, we use
+Equation 11.11 to draw a new sample. We can estimate the value of the CPTs from the
+drawn samples by using the posterior mean estimate
+ˆπk,j1,.. jJ =
+Na
+k,j1,..,jJ + αak
+
+k′(Na
+k′, j1,..,jJ + αak′).
+(11.12)
+To reduce variance, one can average over multiple Gibbs samples.
+Because the collapsed BN retains the structure of the original BN, we can adapt
+standard inference techniques used for BNs. For instance, if the BN is a tree, we
+can draw “perfect samples” from the full distribution by using “inward-ﬁltering-
+outward-sampling” which is a generalization of forward-backward sampling (Scott,
+2002). This technique computes probabilities p(za, zupstream|downstream evidence),
+where zupstream is the next variable toward the root. When we arrive at the root,
+we have access to the distribution p(zroot|all evidence) from which we draw a
+sample. We then traverse back to the leaf nodes by recursively sampling from
+za ∼p(za, zupstream = k|downstream evidence). Because all upstream evidence is sum-
+marized in the sampled state zupstream = k, the inward-outward pass samples from the
+full posterior p(z|all evidence). When the BN has low tree-width, this technique can
+be extended to efﬁciently run on a junction tree. Other methods such as cutset sampling
+can also be employed (e.g., Bidyuk, and Dechter, 2003).
+Nonparametric extensions of Bayesian networks have also been developed, where
+the number of hidden states is formally inﬁnite (Welling, Porteous, and Bart, 2008b).
+The HDP can be understood as an instance of this class of models. We expect that the
+parallel inference techniques in Section 11.2 will be applicable to these inﬁnite-state
+Bayesian networks as well.
+11.5.2 Example: Hidden Markov Models
+A popular example of a Bayesian network is the Hidden Markov Model (HMM) (Ra-
+biner, 1990; Smyth, Heckerman, and Jordan, 1997), which has proven to be useful in
+many applications, such as speech recognition and machine translation. Consider an
+inhomogeneous HMM with time-varying transition parameters (Figure 11.7). In this
+0
+θ
+…
+i,1
+x
+i,1
+z
+i,2
+x
+i,2
+z
+,i T
+x
+,i T
+z
+φ
+N
+1θ
+T-1
+θ
+Figure 11.7 HMM with time-varying transition parameters.
+
+=== p.251 ===
+234
+11 distributed gibbs sampling for latent variable models
+model, the observed sequences, {xi}, 1 ≤i ≤N, are each of length T, where each xit
+is discrete and can take one of M values. Each observed sequence has a corresponding
+hidden sequence zi, and each zit takes one of S state values. The transition matrices (of
+size S × S) are denoted by θt (with the initial distribution being a vector θ0), and the
+emission probability matrix (of size S × M) is denoted by φ. The generative process is
+as follows:
+θ0[·] ∼D[α],
+θt[·|s] ∼D[α],
+φ[·|s] ∼D[β]
+zi,1 ∼θ0[·],
+zi,t ∼θt−1[·|zi,t−1],
+xi,t ∼φ[·|zi,t].
+We can integrate out θ from this HMM. Note that the Markov structure is retained
+because there is a different set of transition parameters per time step. Conditional on
+the data xi and the emission probabilities φ, we can sample the entire hidden sequence
+zi in block fashion, using the forward-backward (FB) sampler (Scott, 2002). Using the
+same type of derivation that we outlined for BNs, we can compute the probabilities
+needed by the FB sampler, using the counts N¬i
+t,r,s = 
+i′̸=i I[zi′,t−1 = r, zi′,t = s]:
+p(zi,t = s|zi,t−1 = r) ∝
+N¬i
+t,r,s + α
+S
+s′ N¬i
+t,r,s′ + Sα
+and
+p(xi,t = m|zi,t = s) ∝φm|s.
+In the forward pass of the FB sampler, for each sequence i, we would need to build
+up probability matrices {Pi
+2, Pi
+3, .., Pi
+T}, where Pi
+t = (pi
+trs) (see Scott, 2002, for details).
+We perform this computation recursively,2
+pi
+trs ≡p(zi,t−1 = r, zi,t = s|xi,1:t)
+∝p(zi,t−1 = r, zi,t = s, xi,t|xi,1:(t−1))
+= p(xi,t|zi,t = s)p(zi,t = s|zi,t−1 = r)p(zi,t−1 = r|xi,1:(t−1))
+= p(xi,t|zi,t = s)p(zi,t = s|zi,t−1 = r)
+
+r′
+pi
+t−1,r′,r.
+After constructing these matrices up to t = T, we start the backward sampling pass.
+First, we sample the last state in the sequence, zi,T ∼πT (·), where πT (·) ≡
+r pi
+Trs.
+Then, the state sequence is recursively sampled backward, using the appropriate column
+of each P matrix,
+zi,t−1 ∼Pi
+t,·,xi,t,
+for t = T, T −1, . . . , 2.
+This forward-backward procedure is guaranteed to obtain an exact sample from the
+joint distribution p(zi,1:T|xi,1:T, z¬i, x¬i, φ, α, β). Thus, we can perform Gibbs sam-
+pling by iteratively sampling each hidden sequence xi conditional on the other hidden
+sequences and the data. After iterating through all the hidden sequences, the next step
+is to sample each φ·|s from p(φ·|s|x, z, α, β), which is a posterior Dirichlet distribution,
+φ·|s ∼D[Ns,1 + β, Ns,2 + β, . . . , Ns,M + β] ,
+(11.13)
+where Ns,m = 
+i
+
+t I[zi,t = s, xi,t = m]. This two-stage Gibbs sampler over z and φ
+is iteratively performed until convergence. This procedure yields samples for φ as well
+2 To avoid notational clutter, we do not include all the variables being conditioned on in the probabilities in this
+equation, but they can be inferred from context.
+
+=== p.252 ===
+11.5 a foray into distributed inference for bayesian networks 235
+as a posterior mean estimate ˆθ that is computed in the same manner as Equation 11.12.
+Thus, given the observed data, we can learn in collapsed fashion the parameters of an
+inhomogeneous HMM.
+11.5.3 Distributed Inference for Bayesian Networks
+We can apply parallel sampling techniques to the more general case of Bayesian
+networks. We assume that the data cases are distributed across processors. In this
+approach, each processor runs its own inference procedure on local data. Then, each
+processor updates only a small fraction of the total counts, that is, N = N p + N¬p,
+where N is processor p’s estimate of the total count (for some family of variables
+{za, pa(za)}), N p are local counts based on the data updated by processor p, and N¬p
+are the total counts received from the other processors. At speciﬁed times, the processors
+will exchange their counts and compute new (and up-to-date) total count arrays,
+Na
+k,j1,..,jJ =
+
+p
+Na,p
+k, j1,..,jJ .
+(11.14)
+These global count arrays will then be communicated back to the processors, which
+proceed to update their own local count arrays N p. This algorithm is not exact for Gibbs
+sampling, because a processor will not have the most recent update on the count arrays
+for the other processors. However, empirically this concurrent sampling procedure can
+produce accurate samples as long as the hidden variables are weakly coupled across
+processors. One can also develop asynchronous versions of this distributed algorithm.
+In the speciﬁc case of the HMM discussed in Section 11.5.2, we can formulate
+an Approximate Distributed HMM (AD-HMM) algorithm as well. First, the observed
+sequences {xi} are distributed across processors. All the hidden sequences, {zi}, are
+randomly initialized, and count matrices corresponding to θ are globally synchronized,
+as well as the instantiated φ variable. Each processor runs the forward-backward (FB)
+sampler described in Section 11.5.2 to sample its local hidden sequences; once the
+processors ﬁnish their local sweep, the counts are globally synchronized in the same
+fashion as Equation 11.14. At the global synchronization step, φ is sampled according
+to Equation 11.13. Then φ and the global counts for θ are sent back to the processors for
+another round of Gibbs sampling. As shown in the next section, this parallel sampling
+procedure for this class of HMMs can yield both signiﬁcant computational speedups
+and accurate results.
+Experimentally, we have found that our techniques are useful in this more general
+context of Bayesian networks. We performed an experiment comparing the single-
+processor collapsed Gibbs sampler for HMMs to AD-HMM. We used an HMM of
+length T = 100, with S = 4 hidden states and a domain size M = 10, for the observed
+variables. We simulated ground truth distributions φtrue and θtrue from a Dirichlet
+D[0.1]. Given φtrue and θtrue, we simulated synthetic data consisting of a training set of
+N = 1000 observed sequences {xit}, as well as a test set of 200 observed sequences. In
+this experiment, we distributed the sequences across processors and ran AD-HMM for
+200 iterations with hyperparameter settings α = 0.1 and β = 0.1. AD-HMM yields
+a sampled φ and a mean estimate, ˆθ, and given φ and ˆθ, it is easy to compute the
+log-likelihood of the test data using a standard HMM forward recursion. Figure 11.8
+
+=== p.253 ===
+236
+11 distributed gibbs sampling for latent variable models
+0
+50
+100
+150
+200
+−240
+−220
+−200
+−180
+−160
+−140
+−120
+Iteration
+Test Log−Likelihood
+HMM (P=1)
+AD−HMM (P=4)
+AD−HMM (P=8)
+Figure 11.8 Test log-likelihood versus iteration, achieved by AD-HMM (P = 4 and P = 8) on
+synthetic sequence data.
+shows the log-likelihood on test data achieved by both the single-processor sampler
+as well as AD-HMM for P = 4 and P = 8. These results suggest that AD-HMM can
+learn a model of the same quality as the sequential sampler. Furthermore, we ran the
+distributed algorithm for 200 iterations on a single multicore machine with eight cores,
+using MATLAB’s parallel computing facilities (speciﬁcally the “parfor” construct), and
+AD-HMM with P = 8 was able to achieve a 6.8× speedup over the single-processor
+sampler.
+11.6 Conclusion
+This chapter discussed a number of different parallel and distributed sampling al-
+gorithms for performing statistical inference on latent variable models such as topic
+models and hidden Markov models. Although some of these parallel MCMC sampling
+techniques use an approximation when performing concurrent sampling, our experi-
+mental analysis has shown that the models learned by these parallel samplers are as
+accurate as those learned by the standard sequential samplers. Furthermore, the dis-
+tributed algorithms are able to achieve signiﬁcant speedups and handle large amounts
+of data because of the increased amount of collective memory.
+We also discussed the trade-offs of using various inference techniques and various
+computing infrastructures. As parallel and distributed computing frameworks mature
+and become more accessible to practitioners, we expect to see an increased use of
+hybrid techniques that take advantage of all the computational power available to
+the user, from the local processing cores available on the motherboard and graphics
+processing units, to large clusters of communicating machines, and eventually to cloud
+computing settings. Furthermore, as the statistical inference algorithms themselves
+continue to improve, the combination of statistical and computational acceleration
+techniques provides a promising opportunity to obtain compounded computational
+gains, opening the door to the learning of richer Bayesian models on even larger
+datasets.
+
+=== p.254 ===
+references
+237
+Acknowledgments
+This work is supported in part by NSF grants IIS-0083489 (PS, AA), IIS-0447903, and
+IIS-0535278 (MW), and an NSF graduate fellowship (AA), as well as ONR/MURI
+grants N00014-08-1-1015 (PS, AA) and 00014-06-1-073 (MW). PS is also supported
+by a Google research award. DN has been supported by NICTA. NICTA is funded by
+the Australian Government as represented by the Department of Broadband, Commu-
+nications and the Digital Economy and the Australian Research Council through the
+ICT Centre of Excellence program.
+References
+Asuncion, A., Smyth, P., and Welling, M. 2009a. Asynchronous Distributed Learning of Topic
+Models. Pages 81–88 of: Advances in Neural Information Processing Systems 21.
+Asuncion, A., Welling, M., Smyth, P., and Teh, Y. W. 2009b. On Smoothing and Inference for Topic
+Models. Pages 27–34 of: Proceedings of the Twenty-Fifth Annual Conference on Uncertainty in
+Artiﬁcial Intelligence (UAI-09). Corvallis, OR: AUAI Press.
+Asuncion, A., Smyth, P., and Welling, M. 2011. Asynchronous Distributed Estimation of Topic
+Models for Document Analysis. Statistical Methodology, 8(1), 3–17.
+Bidyuk, B., and Dechter, R. 2003. Cycle-Cutset Sampling for Bayesian Networks. Pages 297–312 of:
+Advances in Artiﬁcial Intelligence, 16th Conference of the Canadian Society for Computational
+Studies of Intelligence, Vol. 2671.
+Blei, D. M., Ng, A. Y., and Jordan, M. I. 2003. Latent Dirichlet Allocation. Journal of Machine
+Learning Research, 3, 993–1022.
+Boyd, S. P., Ghosh, A., Prabhakar, B., and Shah, D. 2005. Gossip Algorithms: Design, Analysis and
+Applications. Pages 1653–1664 of: Proceedings of INFOCOM: 24th Annual Joint Conference of
+the IEEE Computer and Communications Societies, vol. 3. IEEE.
+Buntine, W., and Jakulin, A. 2006. Discrete Component Analysis. Lecture Notes in Computer Science,
+3940, 1–33.
+Chien, J. T., and Wu, M. S. 2008. Adaptive Bayesian Latent Semantic Analysis. IEEE Transactions
+on Audio, Speech, and Language Processing, 16(1), 198–207.
+Deerwester, S., Dumais, S. T., Furnas, G. W., Landauer, T. K., and Harshman, R. 1990. Indexing
+by Latent Semantic Analysis. Journal of the American Society for Information Science, 41(6),
+391–407.
+Doshi-Velez, F., Knowles, D., Mohamed, S., and Ghahramani, Z. 2009. Large Scale Nonparamet-
+ric Bayesian Inference: Data Parallelisation in the Indian Buffet Process. Pages 1294–1302 of:
+Advances in Neural Information Processing Systems 22.
+Frank, A., and Asuncion, A. 2007. UCI Machine Learning Repository. www.ics.uci.edu/∼mlearn/
+MLRepository.html.
+Grifﬁths, T. L., and Steyvers, M. 2004. Finding Scientiﬁc Topics. Proceedings of the National
+Academy of Sciences of the United States of America, 101(Suppl 1), 5228–5235.
+Grifﬁths, T. L., Steyvers, M., Blei, D. M., and Tenenbaum, J. B. 2005. Integrating Topics and Syntax.
+Pages 537–544 of: Advances in Neural Information Processing Systems 17. Cambridge, MA: MIT
+Press.
+Gruber, A., Rosen-Zvi, M., and Weiss, Y. 2007. Hidden Topic Markov Models. Pages 163–170 of:
+AISTATS ’07: Proceedings of 11th International Conference on Artiﬁcial Intelligence and Statistics.
+Hofmann, T. 2001. Unsupervised Learning by Probabilistic Latent Semantic Analysis. Machine
+Learning, 42(1), 177–196.
+
+=== p.255 ===
+238
+11 distributed gibbs sampling for latent variable models
+Ihler, A., and Newman, D. 2009. Bounding Sample Errors in Approximate Distributed Latent Dirichlet
+Allocation. Large Scale Machine Learning Workshop, NIPS. UCI ICS Technical Report 09-06,
+www.ics.uci.edu/∼ihler/papers/tr09-06.pdf.
+Jelinek, F., Mercer, R. L., Bahl, L. R., and Baker, J. K. 1977. Perplexity – a Measure of the Difﬁculty
+of Speech Recognition Tasks. Journal of the Acoustical Society of America, 62, S63.
+Jolliffe, I. T. 2002. Principal Component Analysis, 2nd ed. New York: Springer.
+Li, F. F., and Perona, P. 2005. A Bayesian Hierarchical Model for Learning Natural Scene Categories.
+Pages 524–531 of: Proceedings of the 2005 IEEE Computer Society Conference on Computer
+Vision and Pattern Recognition (CVPR’05), vol. 2. IEEE Computer Society.
+Lowe, D. G. 2004. Distinctive Image Features from Scale-Invariant Keypoints. International Journal
+of Computer Vision, 60(2), 91–110.
+Masada, T., Hamada, T., Shibata, Y., and Oguri, K. 2009. Accelerating Collapsed Variational Bayesian
+Inference for Latent Dirichlet Allocation with NVIDIA CUDA Compatible Devices. Pages 491–
+500 of: Proceedings of the 22nd International Conference on Industrial, Engineering and Other
+Applications of Applied Intelligent Systems: Next-Generation Applied Intelligence. New York:
+Springer.
+Minka, T., and Lafferty, J. 2002. Expectation-Propagation for the Generative Aspect Model. Pages
+352–359 of: Proceedings of the Eighteenth Annual Conference on Uncertainty in Artiﬁcial Intelli-
+gence (UAI-02). San Francisco, CA: Morgan Kaufmann.
+Nallapati, R., Cohen, W., and Lafferty, J. 2007. Parallelized Variational EM for Latent Dirichlet
+Allocation: An Experimental Evaluation of Speed and Scalability. Pages 349–354 of: Proceedings
+of the Seventh IEEE International Conference on Data Mining Workshops. Washington, DC: IEEE
+Computer Society.
+Newman, D., Asuncion, A., Smyth, P., and Welling, M. 2008. Distributed Inference for Latent
+Dirichlet Allocation. Pages 1081–1088 of: Advances in Neural Information Processing Systems
+20. Cambridge, MA: MIT Press.
+Newman, D., Asuncion, A., Smyth, P., and Welling, M. 2009. Distributed Algorithms for Topic
+Models. Journal of Machine Learning Research, 10, 1801–1828.
+Pearl, J. 1988. Probabilistic Reasoning in Intelligent Systems: Networks of Plausible Inference. San
+Francisco, CA: Morgan Kaufmann.
+Porteous, I., Newman, D., Ihler, A., Asuncion, A., Smyth, P., and Welling, M. 2008a. Fast Collapsed
+Gibbs Sampling for Latent Dirichlet Allocation. Pages 569–577 of: KDD ’08: Proceeding of the
+14th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining. New
+York: ACM.
+Porteous, I., Bart, E., and Welling, M. 2008b. Multi-HDP: A Non Parametric Bayesian Model for
+Tensor Factorization. Pages 1487–1490 of: AAAI’08: Proceedings of the 23rd National Conference
+on Artiﬁcial Intelligence. AAAI Press.
+Pritchard, J. K., Stephens, M., and Donnelly, P. 2000. Inference of Population Structure using Multi-
+locus Genotype Data. Genetics, 155, 945–959.
+Rabiner, L. R. 1990. A Tutorial on Hidden Markov Models and Selected Applications in Speech
+Recognition. Readings in Speech Recognition, 53(3), 267–296.
+Scott, S. L. 2002. Bayesian Methods for Hidden Markov Models: Recursive Computing in the 21st
+Century. Journal of the American Statistical Association, 97(457), 337–352.
+Smola, A., and Narayanamurthy, S. 2010. An Architecture for Parallel Topic Models. Pages 703–710
+at: Very Large Databases (VLDB).
+Smyth, P., Heckerman, D., and Jordan, M. I. 1997. Probabilistic Independence Networks for Hidden
+Markov Probability Models. Neural Computation, 9(2), 227–269.
+Teh, Y. W., Jordan, M. I., Beal, M. J., and Blei, D. M. 2006. Hierarchical Dirichlet Processes. Journal
+of the American Statistical Association, 101(476), 1566–1581.
+
+=== p.256 ===
+references
+239
+Teh, Y. W., Newman, D., and Welling, M. 2007. A Collapsed Variational Bayesian Inference Al-
+gorithm for Latent DIrichlet Allocation. Pages 1353–1360 of: Advances in Neural Information
+Processing Systems 19. Cambridge, MA: MIT Press.
+Wallach, H. M. 2006. Topic Modeling: Beyond Bag-of-Words. Pages 977–984 of: ICML ’06: Pro-
+ceedings of the 23rd International Conference on Machine Learning. New York: ACM.
+Wang, Y., Bai, H., Stanton, M., Chen, W. Y., and Chang, E. Y. 2009. PLDA: Parallel Latent Dirich-
+let Allocation for Large-Scale Applications. Pages 301–314 of: AAIM ’09: Proceedings of the
+5th International Conference on Algorithmic Aspects in Information and Management. Berlin:
+Springer.
+Welling, M., Teh, Y. W., and Kappen, H. 2008a. Hybrid Variational/Gibbs Collapsed Inference
+in Topic Models. Pages 587–594 of: Proceedings of the Twenty-Fourth Annual Conference on
+Uncertainty in Artiﬁcial Intelligence (UAI-08). Corvallis, OR: AUAI Press.
+Welling, M., Porteous, I., and Bart, E. 2008b. Inﬁnite State Bayes-nets for Structured Domains. Pages
+1601–1608 of: Advances in Neural Information Processing Systems 20. Cambridge, MA: MIT
+Press.
+Wolfe, J., Haghighi, A., and Klein, D. 2008. Fully Distributed EM for Very Large Datasets. Pages
+1184–1191 of: ICML ’08: Proceedings of the 25th International Conference on Machine Learning.
+New York: ACM.
+Yan, F., Xu, N., and Qi, Y. 2009. Parallel Inference for Latent Dirichlet Allocation on Graphics
+Processing Units. Pages 2134–2142 of: Advances in Neural Information Processing Systems 22.
+Yao, L., Mimno, D., and McCallum, A. 2009. Efﬁcient Methods for Topic Model Inference on
+Streaming Document Collections. Pages 937–946 of: KDD ’09: Proceedings of the 15th ACM
+SIGKDD International Conference on Knowledge Discovery and Data Mining. New York: ACM.
+
+=== p.257 ===
+CHAPTER 12
+Large-Scale Spectral Clustering
+with MapReduce and MPI
+Wen-Yen Chen, Yangqiu Song, Hongjie Bai, Chih-Jen Lin,
+and Edward Y. Chang
+Spectral clustering is a technique for ﬁnding group structure in data. It makes use
+of the spectrum of the data similarity matrix to perform dimensionality reduction
+for clustering in fewer dimensions. Spectral clustering algorithms have been shown
+to be more effective in ﬁnding clusters than traditional algorithms such as k-means.
+However, spectral clustering suffers from a scalability problem in both memory use
+and computation time when the size of a dataset is large. To perform clustering on
+large datasets, in this work, we parallelize both memory use and computation using
+MapReduce and MPI. Through an empirical study on a document set of 534,135
+instances and a photo set of 2,121,863 images, we show that our parallel algorithm can
+effectively handle large problems.
+Clustering is one of the most important subﬁelds of machine learning and data mining
+tasks. In the last decade, spectral clustering (e.g., Shi and Malik, 2000; Meila and Shi,
+2000; Fowlkes et al., 2004), motivated by normalized graph cut, has attracted much
+attention. Unlike traditional partition-based clustering, spectral clustering exploits a
+pairwise data similarity matrix. It has been shown to be more effective than traditional
+methods such as k-means, which considers only the similarity between instances and k
+centroids (Ng, Jordan, and Weiss, 2001). Because of its effectiveness, spectral clustering
+has been widely used in several areas such as information retrieval and computer vision
+(e.g., Dhillon, 2001; Xu, Liu, and Gong, 2003; Shi and Malik, 2000; Yu and Shi, 2003).
+Unfortunately, when the number of data points (denoted as n) is large, spectral clustering
+can encounter a quadratic bottleneck (Fowlkes et al., 2004; Liu and Zhang, 2004) in
+computing pairwise similarities among n data points and in storing the large similarity
+matrix.
+The most commonly used approach to address the computational and memory dif-
+ﬁculties is to zero out some elements in the similarity matrix or to sparsify the matrix.
+From the obtained sparse similarity matrix, one then transforms it to a corresponding
+Laplacian matrix (deﬁned in Section 12.1) and applies a sparse eigensolver. There
+are several methods available for sparsifying the similarity matrix (Luxburg, 2007).
+A sparse representation effectively handles the memory bottleneck, but some sparsiﬁ-
+cation schemes still require calculating all elements of the similarity matrix. Another
+240
+
+=== p.258 ===
+12.1 spectral clustering
+241
+Table 12.1. Notation. The following notation is used in the chapter.
+n
+number of data points
+d
+dimensionality of data points
+k
+number of desired clusters
+p
+number of nodes (number of computers in a distributed system)
+t
+number of nearest neighbors
+m
+Arnoldi length used in an eigensolver
+x1, . . . , xn ∈Rd
+data points
+S ∈Rn×n
+similarity matrix
+L ∈Rn×n
+Laplacian matrix
+v1, . . . , vk ∈Rn
+ﬁrst k eigenvectors of L
+V ∈Rn×k
+eigenvector matrix
+E ∈Rn×k
+cluster indicator matrix
+c1, . . . , ck ∈Rd
+cluster centroids of k-means
+popular approach to speedup spectral clustering is by using a dense sub-matrix of the
+similarity matrix (Fowlkes et al., 2004).
+We consider the sparsiﬁcation strategy of retaining nearest neighbors, and then
+investigate its parallel implementation. Our parallel implementation, which we call
+parallel spectral clustering (PSC), provides a systematic solution for handling chal-
+lenges from calculating the similarity matrix to efﬁciently ﬁnding eigenvectors. PSC
+ﬁrst distributes n data points onto p nodes. On each node, PSC computes the similarities
+between a subset of size n/p points and the whole dataset in a way that uses minimal
+disk I/O and distributedly stores the similarity matrix on nodes to reduce per-node
+memory use. Together with parallel eigensolver and k-means methods, PSC achieves
+good speedup on large datasets. In particular, we discuss the choice of MapReduce and
+MPI in implementing different steps. Part of this work has appeared in a paper (Chen
+et al., 2011).
+12.1 Spectral Clustering
+This section presents the spectral clustering algorithm and describes its resource bot-
+tlenecks. To assist readers, Table 12.1 deﬁnes terms and notation.
+Given n data points x1, . . . , xn, the spectral clustering algorithm constructs a sim-
+ilarity matrix S ∈Rn×n, where Sij ≥0 reﬂects the similarity relationship between xi
+and xj. It then uses the similarity information to group x1, . . . , xn into k clusters.
+There are several variants of spectral clustering. Here we consider the commonly used
+normalized spectral clustering (Ng et al., 2001).1 An example similarity function is the
+Gaussian:
+Sij = exp
+
+−∥xi −x j∥2
+2σiσ j
+
+,
+(12.1)
+where σi and σ j are scaling parameters to control how rapidly the similarity Sij reduces
+with the distance between xi and xj.
+1 For a survey of variants, refer to Luxburg (2007).
+
+=== p.259 ===
+242
+12 large-scale spectral clustering with mapreduce and mpi
+Spectral clustering ﬁnds the eigenvectors of a speciﬁc graph Laplacian matrix
+(Luxburg, 2007). Consider the normalized Laplacian matrix (Chung, 1997):
+L = I −D−1/2SD−1/2.
+(12.2)
+The matrix D, used for normalizing S, is a diagonal matrix with
+Dii =
+n
+j=1 Sij,
+for i = 1, . . . , n.
+It has been shown that for any S with Sij ≥0, the Laplacian matrix is symmetric positive
+semi-deﬁnite (Luxburg, 2007). In the ideal case, data in one cluster are not related to
+those in others, so Sij = 0 if xi and x j are in different clusters. Then nonzero elements
+of S (and hence L) occur in a block diagonal form:
+L =
+ L1
+...
+Lk
+
+.
+In practice, we do not know cluster assignment beforehand, so choosing an appropriate
+similarity function is hard. The choice in Equation (12.1) is reasonable because Sij
+is larger if xi is closer to x j. Luxburg (2007, Proposition 4) shows that the block
+diagonal matrix L has k zero-eigenvalues, which are also the k smallest ones. Their
+corresponding eigenvectors vi ∈Rn, ∀i are
+V = [v1, v2, . . . , vk] = D1/2E,
+and
+E =
+⎡
+⎢⎣
+e1 0
+···
+0
+0 e2
+...
+...
+... 0
+0 ···
+0
+ek
+⎤
+⎥⎦,
+(12.3)
+where ei, i = 1, . . . , k are vectors of all 1s (vectors may be of different lengths).
+Because D1/2E has the same nonzero pattern as E, simple clustering algorithms such
+as k-means can easily cluster the n rows of V into k groups. Thus, what one needs to
+do is to ﬁnd the ﬁrst k eigenvectors of L (i.e., the eigenvectors corresponding to the k
+smallest eigenvalues). Practically the obtained eigenvectors are in the form of
+V = D1/2EQ,
+where Q is an orthogonal matrix. Ng et al. (2001) propose normalizing V so that
+Uij =
+Vij
+)k
+r=1 V 2
+ir
+, i = 1, . . . , n, j = 1, . . . , k.
+(12.4)
+Each row of U has a unit length. Because Q is orthogonal, Equation 12.4 is equivalent
+to
+U = EQ =
+⎡
+⎢⎢⎢⎣
+Q1,1:k
+...
+Q1,1:k
+Q2,1:k
+...
+⎤
+⎥⎥⎥⎦,
+(12.5)
+where Qi,1:k indicates the ith row of Q. Then U’s n rows correspond to k orthogonal
+points on the unit sphere. The n rows of U can thus be easily clustered by k-means
+(Ng et al., 2001) or other simple techniques.
+
+=== p.260 ===
+12.2 spectral clustering using a sparse similarity matrix
+243
+In summary, spectral clustering assumes Sij = 0 if xi and xj are in different classes,
+obtains a block diagonal similarity matrix S, constructs the Laplacian matrix, conducts
+eigendecomposition, and obtains a matrix V, whose rows can be easily clustered.
+For the practical use of spectral clustering, we choose suitable similarity functions to
+construct a matrix S (and L) close to be block diagonal.
+12.2 Spectral Clustering Using a Sparse Similarity Matrix
+A serious bottleneck for spectral clustering is the memory use for storing S, whose
+number of elements is the square of the number of data points. For instance, storing
+n = 106 data points (assuming double-precision storage) requires 8TB of memory,
+which is not available on a general-purpose machine. Approximation techniques have
+been proposed to avoid storing the dense matrix, such as zeroing out random entries
+in the similarity matrix (Achlioptas, McSherry, and Sch¨olkopf, 2002), using the t-
+nearest-neighbor approach or the ϵ-neighborhood approach (Luxburg, 2007), or using
+the Nystr¨om approximation to store only several columns (or rows) of the similar-
+ity matrix S (Fowlkes et al., 2004). Existing comparisons of approximation methods
+for constructing the similarity matrix include, for example, Fowlkes et al. (2004);
+Chen et al. (2011). A taxonomy of different approximation approaches is given in
+Chen et al. (2011, Figure 1). In this chapter, we focus on studying the method of using
+t nearest neighbors.
+Algorithm 39: Spectral Clustering Using a Sparse Similarity Matrix
+Input: Data points x1, . . . , xn;
+k: number of desired clusters.
+Construct similarity matrix S ∈Rn×n
+Modify S to be a sparse matrix
+Compute the Laplacian matrix L by Equation 12.2
+Compute the ﬁrst k eigenvectors of L; and collect these eigenvectors as a matrix
+V ∈Rn×k
+Compute the normalized matrix U of V by Equation 12.4
+Use k-means algorithm to cluster n rows of U into k groups
+Algorithm 39 presents spectral clustering using the t-nearest-neighbor method for
+sparsiﬁcation. We follow exactly the same procedure in Section 12.1, although S is
+modiﬁed to be a sparse matrix. In the rest of this section we examine Algorithm 39’s
+computational cost and memory use. We omit discussing some inexpensive steps.
+Construct a Sparse Similarity Matrix: To generate a sparse similarity matrix, we
+retain only Sij where the ith point (or the jth point) is among the t nearest neighbors of
+the jth point (or the ith point). A typical implementation is as follows. By keeping a
+max heap of size t, we sequentially insert the distance that is smaller than the maximal
+value of the heap and then restructure the heap. Because restructuring a max heap is
+
+=== p.261 ===
+244
+12 large-scale spectral clustering with mapreduce and mpi
+on the order of logt, the complexity of generating a sparse matrix S is
+O(n2d) + O(n2 logt) time and O(nt) memory.
+(12.6)
+The O(n2d) cost may be slightly reduced using some advanced techniques; see the
+discussion in Section 12.5. Studying these techniques is beyond the scope of this
+chapter because in particular their parallelization may be difﬁcult. We thus focus only
+on a precise method to ﬁnd t nearest neighbors.
+The foregoing construction may lead to a non-symmetric matrix. We can easily
+make it symmetric. If either the (i, j) or the ( j, i) element is nonzero, we set both
+positions to have the same value Sij. Making the matrix symmetric leads to at most 2t
+nonzero elements per row. As 2t ≪n, the symmetric matrix is still sparse.
+Compute the First k Eigenvectors by Lanczos/Arnoldi Factorization: Once we
+have obtained a sparse similarity matrix S and its Laplacian matrix L by Equation (12.2),
+we can use sparse eigensolvers. In particular, we desire a solver that can quickly
+obtain the ﬁrst k eigenvectors of L. Some example solvers include ARPACK (Lehoucg,
+Sorensen, and Yang, 1998) and SLEPc (Hernandez, Roman, and Vidal, 2005b); see
+(Hernandez et al., 2005a) for a comprehensive survey. Most existing approaches are
+variants of the Lanczos/Arnoldi factorization (explained later). These variants have
+similar time complexity, so the discussion here is quite general. We employ a popular
+one called ARPACK and brieﬂy describe its basic concepts hereafter; more details can
+be found in the user’s guide for ARPACK. The main computation involved in ARPACK
+is the implicitly restarted Arnoldi factorization. The m-step Arnoldi factorization ﬁnds
+two matrices ¯V and H such that
+L ¯V = ¯VH + (a matrix of small values),
+(12.7)
+where ¯V ∈Rn×m has orthonormal columns and H ∈Rm×m is an upper Hessenberg
+matrix with zero entries below the ﬁrst subdiagonal (Lehoucg et al., 1998). If the
+“matrix of small values” in Equation 12.7 is indeed zero, then ¯V’s m columns are
+L’s ﬁrst m eigenvectors (details not derived here). Therefore, Equation 12.7 provides
+a way to check how well we approximate eigenvectors of L. To know how good
+the approximation is, one needs all eigenvalues of the dense matrix H, a procedure
+taking O(m3) operations. ARPACK employs an iterative procedure called “implicitly
+restarted” Arnoldi. Users specify an Arnoldi length m with m > k and m ≪n. Then
+at each iteration (restarted Arnoldi) one uses ¯V and H from the previous iteration to
+conduct the eigendecomposition of H and ﬁnd a new Arnoldi factorization. An Arnoldi
+factorization at each iteration involves at most (m −k) steps, where each step’s main
+computational complexity is O(nm) for a few dense matrix-vector products and O(nt)
+for a sparse matrix-vector product. In particular, O(nt) is for
+Lv,
+(12.8)
+where v is a vector of length n. Because each row of L has no more than 2t nonzero
+elements, the cost of this sparse matrix-vector product is O(nt).
+After ﬁnishing the implicitly restarted Arnoldi procedure, we can obtain the required
+matrix V by collecting the ﬁrst k columns of ﬁnal ¯V. Based on the preceding analysis,
+
+=== p.262 ===
+12.3 parallel spectral clustering (psc)
+245
+the overall cost of ARPACK is upper-bounded by
+
+O(m3) + (O(nm) + O(nt)) × (m −k)
+
+× (restarted Arnoldi iterations).
+(12.9)
+Note that the number of inner steps at each restarted Arnoldi iteration is no more than
+m −k. Obviously, the selected value m affects the computation time. One often sets m
+to be several times larger than k. As m ≪n, O(m3) is not the dominant term in each
+restarted Arnoldi iteration. For the number of restarted Arnoldi iterations, ARPACK
+may take a few dozen in a typical run. The memory use of ARPACK is O(nt) + O(nm).
+Use k-means to Cluster the Normalized Matrix U: Let u j, j = 1, . . . , n, be vectors
+corresponding to U’s n rows. The k-means algorithm aims at minimizing the total
+intra-cluster variance:
+k
+i=1
+
+uj∈Ci ||u j −ci||2.
+(12.10)
+We assume that data are in k clusters Ci, i = 1, 2, . . . , k, and ci ∈Rk is the centroid of
+the cluster Ci.
+The k-means algorithm employs an iterative procedure. At each iteration, one ﬁnds
+each data point’s nearest centroid and assigns it to the corresponding cluster. Cluster
+centroids are then recalculated. Because the algorithm evaluates the distances between
+any data point and the current k cluster centroids, the time complexity of k-means is
+O(nk2) × (k-means iterations).
+(12.11)
+Note that each data point or centroid here is a vector of length k. In this work, we
+terminate k-means execution if the relative difference between the two values of the
+objective function 12.10 in consecutive iterations is less than 0.001.
+Overall Analysis: From Equations 12.6, 12.9, and 12.11, the O(n2d) + O(n2 logt)
+computation time in constructing sparse similarity matrix is the main bottleneck for
+spectral clustering. This bottleneck has been well discussed in previous works (e.g.,
+Fowlkes et al., 2004; Liu and Zhang, 2004).
+12.3 Parallel Spectral Clustering (PSC) Using a Sparse
+Similarity Matrix
+We now present PSC using t-nearest-neighbor sparse similarity matrices. We have
+both Message Passing Interface (MPI) (Snir and Otto, 1998) and MapReduce (Dean
+and Ghemawat, 2008) systems on our distributed environments. We illustrate their
+differences and present our implementation of the parallel spectral clustering algorithm.
+12.3.1 MPI and MapReduce
+MPI (Snir and Otto, 1998) is a message-passing library speciﬁcation for parallel pro-
+gramming. An MPI program is loaded into the local memory of each machine, where
+
+=== p.263 ===
+246
+12 large-scale spectral clustering with mapreduce and mpi
+Table 12.2. Sample MPI functions (Snir and Otto, 1998).
+MPI Bcast:
+Broadcasts information to all processes.
+MPI AllGather:
+Gathers the data contributed by each process on all processes.
+MPI AllReduce:
+Performs a global reduction and returns the result on all processes.
+every processor/process (each processor will be assigned only one process for maxi-
+mum performance) has a unique ID. When needed, the processes can communicate and
+synchronize with others by calling MPI library routines. Examples of MPI functions
+are shown in Table 12.2.
+MapReduce is a Google parallel computing framework (Dean and Ghemawat, 2008).
+As an abstract programming model, different implementations of MapReduce are
+available depending on the architecture (shared or distributed environments). The one
+considered here is the implementation used in Google distributed clusters. For both
+map and reduce phases, the program reads and writes results to disks. With the disk I/O,
+MapReduce provides a fault-tolerant mechanism. That is, if one node fails, MapReduce
+restarts the task on another node. In contrast, MPI lacks this feature because its functions
+send and receive data to and from a node’s memory. MPI users need to employ check
+points in their programs to achieve fault tolerance. In general, MapReduce is suitable
+for non-iterative algorithms where nodes require little data exchange to proceed (non-
+iterative and independent); MPI is appropriate for iterative algorithms where nodes
+require data exchange to proceed (iterative and dependent).
+In Algorithm 39, constructing the sparse similarity matrix is a non-iterative and
+independent procedure; thus, we use MapReduce. Besides, as this construction is
+the most time consuming step, having a fault tolerant mechanism is essential. For
+ﬁnding the ﬁrst k eigenvectors, we use MPI as eigensolvers are iterative and dependent
+procedures. For k-means, we use MPI as well.
+We conclude the section by providing some implementation details. To ensure
+fast ﬁle I/O, we use the Google ﬁle system (GFS) (Ghemawat, Gobioff, and Leung,
+2003) and store data in the SSTable ﬁle format (Chang et al., 2006). In contrast to
+traditional ﬁle I/O, where we sequentially read data from the beginning of the ﬁle,
+using SSTable allows us to easily access any data point. This property is useful in
+calculating the similarity matrix; see the discussion in Section 12.3.2. Regarding MPI
+implementations, we modify the underlying communication layer of MPICH22 (Gropp,
+Lusk, and Skjellum, 1999) to work in Google’s system.
+12.3.2 Similarity Matrix and Nearest Neighbors
+To construct the sparse similarity matrix using t nearest neighbors, we perform three
+steps. First, for each data point, we compute its distance to all data points, and ﬁnd its t
+nearest neighbors. Second, we modify the sparse matrix obtained from the ﬁrst step to
+be symmetric. Finally, we compute the similarities using distances; see Equation 12.1.
+These three steps are implemented using MapReduce, as described later.
+2 MPICH2 is a popular MPI implementation. www.mcs.anl.gov/research/projects/mpich2.
+
+=== p.264 ===
+12.3 parallel spectral clustering (psc)
+247
+n
+n/p
+n/p
+n/p
+n
+n
+Figure 12.1 The distance matrix is distributedly computed and stored on multiple machines.
+The matrix is then modiﬁed to be the similarity matrix by Equation 12.1.
+Compute Distances and Find Nearest Neighbors: In this step, for each data point,
+we compute its distance (e.g., Euclidean or cosine distance) to all data points and ﬁnd
+the t nearest neighbors. Suppose p nodes are allocated in a distributed environment.
+Figure 12.1 shows that we construct n/p rows of the distance matrix at each node.
+To handle very large datasets, we need to carefully consider the memory usage in
+calculating the distances. In our implementation, we do not assume that all data points
+can be loaded into the memory of each single node in the distributed environment.
+However, we require that each node can keep n/p data points in memory. This can be
+achieved by increasing p, the number of nodes.
+The map phase creates intermediate keys/values so that we make every n/p data
+points have the same key. In the reduce phase, these n/p data points are loaded to
+the memory of a node. We refer to them as the local data. We then scan the whole
+dataset: given an xi, we calculate ∥xi −x j∥for all x j of the n/p local data points. We
+use n/p max heaps so each maintains a local data point’s t nearest neighbors so far. If
+the Euclidean distance is used, then
+∥xi −x j∥2 = ∥xi∥2 + ∥xj∥2 −2xT
+i xj.
+We precompute all ∥x j∥2 of local data to conserve time. The use of SSTable allows
+us to easily access arbitrary data points in the ﬁle. Thus, reading the n/p local points
+does not require scanning the whole input ﬁle. On each node, we store the resulting
+n/p sparse rows in the compressed row format.
+Modify the Distance Matrix to Be Symmetric: The sparse distance matrix com-
+puted previously is not symmetric. In this step, if either (i, j) or ( j, i) element of the
+t-nearest-neighbor distance matrix contains the distance between xi and xj, we set both
+positions to have the same value.
+In the map phase, for each nonzero element in the sparse distance matrix, we
+generate two key–value pairs. The ﬁrst key is the row ID of the element, and the
+corresponding value is the column ID and the distance. The second key is the column
+ID, and the corresponding value is the row ID and the distance. When the reduce
+function is called, elements with the same key correspond to values in the same row of
+the desired symmetric matrix. These elements are then collected. However, duplicate
+elements may occur, so we keep a hash map to do an efﬁcient search and deletion.
+Each row contains no greater than 2t nonzero elements after symmetrization.
+Compute Similarities: We could easily compute the similarities in the previous step,
+if σi and σj in Equation 12.1 are set to constants. However, for better performance, we
+
+=== p.265 ===
+248
+12 large-scale spectral clustering with mapreduce and mpi
+selftune σi and σ j by deﬁning σi as the average of t distance values to xi’s t nearest
+neighbors (Zelnik-Manor and Perona, 2005). Therefore, we have a separate MapReduce
+step to compute similarities. In the map phase, we calculate the average distance of
+each row of the distance matrix. Each reduce function obtains a row of the distance
+matrix and all parameters, and then computes the similarity values by Equation 12.1.
+12.3.3 Parallel Eigensolver
+After we have obtained the sparse similarity matrix, it is important to use a parallel
+eigensolver. Several works have studied parallel eigendecomposition (Hernandez et al.,
+2005b; Marques, 1995; Maschhoff and Sorensen, 1996; Wu and Simon, 1999). We use
+PARPACK (Maschhoff and Sorensen, 1996), a parallel ARPACK implementation based
+on MPI. Assume p is the number of nodes in the distributed system. We let each MPI
+node store n/p rows of the matrix L as depicted in Figure 12.1. For the eigenvector
+matrix ¯V (see Equation 12.7) generated during the call to ARPACK, we also split it into
+p partitions, each of which possesses n/p rows. Note that if k (and m) is larger than the
+average number of nonzero elements in each row of the sparse similarity matrix, then
+¯V, an Rn×m dense matrix, will consume more memory. Hence, ¯V should be distributedly
+stored on different nodes. As mentioned in Section 12.2, major operations at each step
+of the Arnoldi factorization include a sparse and a few dense matrix-vector products,
+which cost O(nt) and O(nm), respectively. We parallelize these computations so that
+the complexity of ﬁnding eigenvectors becomes
+
+O(m3) + (O(nm
+p ) + O(nt
+p )) × (m −k)
+
+× (restarted Arnoldi iterations). (12.12)
+The communication between nodes occurs in the following three situations:
+1. Calculate the 2-norm of a distributed vector, which is used for calculating the “matrix of
+small values” in Equation 12.7. Thus, we need to sum p values and broadcast the result
+to p nodes.
+2. Parallel sparse matrix-vector product: Equation 12.8.
+3. Parallel dense matrix-vector product: Sum p vectors of length m and broadcast the
+resulting vector to all p nodes.
+The ﬁrst and the third cases transfer only short vectors, but the second case may move
+a larger vector v ∈Rn to several nodes. Because of this high communication cost, we
+next discuss the parallel sparse matrix-vector product in detail.
+Figure 12.2 shows matrix L and vector v. Suppose p = 5. The ﬁgure indicates that
+both L and v are horizontally split into ﬁve parts and each part is stored on one computer
+node. Take node 1 as an example. It is responsible for performing
+L1:n/p,1:n × v,
+(12.13)
+where v = [v1, . . . , vn]T. L1:n/p,1:n, the ﬁrst n/p rows of L, is stored on node 1, but only
+v1, . . . , vn/p are available there. Hence other nodes must send to node 1 the elements
+vn/p+1, . . . , vn. Similarly, node 1 should dispatch its v1, . . . , vn/p to other nodes. This
+task is a gather operation (MPI AllGather, see Table 12.2): data on each node are
+
+=== p.266 ===
+12.3 parallel spectral clustering (psc)
+249
+L
+×
+v
+Figure 12.2 Sparse matrix-vector product. We assume p = 5 here. L and v are respectively
+separated to ﬁve block partitions.
+gathered on all nodes. Note that one often assumes the following cost model for
+transferring data between two nodes (Barnett et al., 1994):
+α + β · (length of data transferred),
+where α, the startup time of a transfer, is a constant independent of the message size.
+The value β is the transfer time per unit of data. Depending on α, β of the distributed
+environment and the size of data, one can select a suitable algorithm for implementing
+the MPI AllGather function. After some experiments, we use the recursive doubling
+algorithm (Thakur, Rabenseinfer, and Gropp, 2005). In the recursive doubling algo-
+rithm, nodes that are distance 1, 2, 4, and so on, apart sequentially exchange their
+data. Thus, the amount of data accumulated at a node doubles at each step. If p is a
+power-of-2 number, all the nodes can receive all the data in log(p) steps. The total
+communication cost to gather v on all nodes is
+O
+
+α · log(p) + β · p −1
+p
+n
+
+,
+(12.14)
+where n is the length of the vector v. For this implementation, the number of machines
+must be a power of two. On our distributed environment (cheap PCs in a data center),
+the initial cost α of any point-to-point communication is expensive. Thus, the recursive
+doubling is very suitable because among various approaches discussed in Thakur et al.
+(2005) for the gather operation, Equation 12.14 has the smallest coefﬁcient related to α.
+12.3.4 Parallel k-Means
+Once the eigensolver computes the ﬁrst k eigenvectors of the Laplacian matrix, the
+matrix V is distributedly stored. Thus, the normalized matrix U can be computed in
+parallel and stored on p machines. Each row of the matrix U is regarded as one data
+point in the k-means algorithm. We implement the k-means algorithm using MPI.
+Several prior works have studied parallel k-means (e.g., Chu et al., 2007; Dhillon and
+Modha, 1999; G¨ursoy, 2003; Xu and Zhang, 2004).
+To start the k-means procedure, the master machine chooses a set of initial cluster
+centroids and broadcasts them to all machines. In the ideal case, the cluster centroids
+calculated from the matrix U are orthogonal to each other. Thus, an intuitive initial-
+ization of centroids can be done by selecting a subset of U’s n rows whose elements
+are almost orthogonal (Yu and Shi, 2003). To begin, we use the master machine to
+
+=== p.267 ===
+250
+12 large-scale spectral clustering with mapreduce and mpi
+randomly choose a point as the ﬁrst cluster centroid. Then it broadcasts the centroid
+to all machines. Each machine identiﬁes the most orthogonal point to this centroid by
+ﬁnding the minimal cosine similarity (inner product) between its points and the cen-
+troid. By collecting the p minimal cosine similarities, we choose the most orthogonal
+point to the ﬁrst centroid as the second centroid. This procedure is repeated to obtain
+k centroids.
+Once the initial centroids are broadcasted, each data point on each machine is
+assigned to the closest cluster and the local sums of clusters are calculated without any
+inter-machine communication. The master machine then obtains the sum of all data
+points in each cluster to calculate new centroids and broadcasts them to all machines.
+Most of the communication occurs here, and this requires a reduction operation in
+MPI (MPI AllReduce, see Table 12.2). The loss function, Equation 12.10, can also be
+computed in parallel in a similar way. Therefore, the computation time for parallel
+k-means is reduced to 1/p of that in Equation 12.11. Regarding the communication,
+as local sums on each machine are k vectors of length k, the communication cost
+per k-means iteration is on the order of k2. Note that the MPI AllReduce function
+used here has a similar cost to the MPI AllGather function discussed previously. We
+here explain that the communication overhead of the k-means algorithm is less than
+that in Equation 12.8 for the sparse matrix-vector product of eigendecomposition. For
+each sparse matrix-vector product, we gather O(n) values. From Table 12.3, there are
+(m −k) × (restarted Arnoldi iterations) sparse matrix-vector products. For k-means, in
+each iteration we transfer O(k2) values after calculating the distance between n/ppoints
+and k cluster centroids. In a typical run, (restarted Arnoldi iterations) is of the same scale
+as (k-means iterations), so the total number of sparse matrix-vector products is larger
+than the number of k-means iterations. If n ≥k2, then the communication overhead
+in eigendecomposition is more serious than in k-means. We will clearly observe this
+result in Section 12.4.2.
+We summarize the computation time complexity of each step of the spectral clus-
+tering algorithm before and after parallelization in Table 12.3.
+Table 12.3. Time complexity of each step of the spectral clustering algorithm
+before and after parallelization. Communication time is excluded.
+Before parallelization
+Getting a sparse similarity matrix
+O(n2d + n2 logt)
+Finding the ﬁrst
+(O(m3) + (O(nm) + O(nt)) × (m −k))
+k eigenvectors
+×(restarted Arnoldi iterations)
+Performing k-means
+O(nk2) × (k-means iterations)
+After parallelization
+Getting a sparse similarity matrix
+O( n2d
+p + n2 logt
+p
+)
+Finding the ﬁrst
+(O(m3) + (O( nm
+p ) + O( nt
+p )) × (m −k))
+k eigenvectors
+×(restarted Arnoldi iterations)
+Performing k-means
+O( nk2
+p ) × (k-means iterations)
+
+=== p.268 ===
+12.4 experiments
+251
+12.4 Experiments
+We designed experiments to evaluate spectral clustering algorithms and investigate
+the performance of our parallel implementation. Our experiments used three datasets:
+(1) 20 Newsgroups, a collection of 19,928 newsgroup documents; (2) RCV1 (Reuters
+Corpus Volume I), a ﬁltered collection of 534,135 documents; and (3) 2,121,863 photos
+collected from PicasaWeb.
+20 Newsgroups: This is a collection of 19,974 non-empty newsgroup docu-
+ments (Lang, 1995). We consider the dataset processed and partitioned (nearly) evenly
+across 20 categories by Rennie (2001).3 We then obtained 19,928 documents in 20
+categories. The vocabulary size is 62,061. Each document is represented by a cosine
+normalization of a log-transformed TF-IDF feature vector. We grouped the data into
+20 clusters and set the Arnoldi length m to 40 (we often set m = 2k for the Arnoldi
+length).
+RCV1: This is an archive of 804,414 labeled newswire stories from Reuters Ltd (Lewis
+et al., 2004). The news documents are categorized into hierarchies with respect to
+three controlled vocabularies: industries, topics, and regions. Data instances were split
+into 23,149 training documents and 781,256 test documents. We used the relabeled
+categorization (Bekkerman and Scholz, 2008). It maps the entire dataset to the second
+level of RCV1 topic hierarchy. Documents that have only third- or fourth-level labels
+are mapped to the parent category of their second-level label. Documents that have
+only ﬁrst-level labels are not mapped to any category. In this clustering experiment,
+documents with multiple labels were not used. We then obtained 534,135 documents
+in 53 categories. Each document is represented by a cosine normalization of a log
+transformed TF-IDF feature vector. The Arnoldi length m is set to be 106.
+PicasaWeb: Picasa is an online platform for users to upload, share, and manage
+images. The PicasaWeb dataset we collected consists of 2,121,863 images. For each
+image, we extracted 144 features including color, texture, and shape as the image’s
+representation (Li, Chang, and Wu, 2003). We performed feature scaling so features
+were on the same scale. We grouped the data into 1,000 clusters and set the Arnoldi
+length m to 2,000.
+12.4.1 Clustering Quality of Using a Sparse Similarity Matrix
+To justify our decision to use a sparse similarity matrix, we compare the results
+with those obtained by using a full similarity matrix. The 20 Newsgroups dataset is
+considered because the full similarity matrix can be stored in the memory of one
+computer. As a side comparison, we also report the performance of traditional k-
+means. We used document categories in the 20 Newsgroups dataset as the ground truth
+for evaluating cluster quality. We measured the quality via the Normalized Mutual
+3 Data available at www.csie.ntu.edu.tw/∼cjlin/libsvmtools/datasets.
+
+=== p.269 ===
+252
+12 large-scale spectral clustering with mapreduce and mpi
+Information (NMI) between the produced clusters and the ground-truth categories.
+The NMI between two random variables CAT (category label) and CLS (cluster label)
+is deﬁned as
+NMI(CAT; CLS) =
+I(CAT; CLS)
+√H(CAT)H(CLS),
+(12.15)
+where I(CAT; CLS) is the mutual information between CAT and CLS. The entropies
+H(CAT) and H(CLS) are used for normalizing the mutual information to be in the
+range of [0, 1]. More formally, we made use of the following formulation to estimate
+the NMI score (Strehl and Ghosh, 2002):
+NMI =
+k
+i=1
+k
+j=1 ni,j log
+
+n·ni,j
+ni·nj
+
+*
+i ni log ni
+n
+ 
+j nj log n j
+n
+,
+(12.16)
+where n is the number of documents, ni and n j denote the number of documents in cate-
+gory i and cluster j, respectively, and ni,j denotes the number of documents in category
+i as well as in cluster j. The NMI score is 1 if the clustering results perfectly match the
+category labels, and the score is close to 0 if data are randomly partitioned (Zhong and
+Ghosh, 2003). The higher the NMI score, the better the clustering quality.
+We compared three different clustering algorithms, including
+r k-means algorithm based on Euclidean distance (k-means)
+r spectral clustering using a full similarity matrix (SC-full)
+r spectral clustering using a t-nearest-neighbor sparse similarity matrix (SC-sparse)
+We checked the performance of SC-sparse by searching a set of numbers of nearest
+neighbors (t = 20, 50, 100, . . . , 17500).
+Table 12.4 presents the comparison results. Each result is an average over 10 runs.
+The results show that spectral clustering algorithm using a sparse similarity matrix (SC-
+sparse) outperforms k-means and SC-full. However, selecting the number of nearest
+neighbors for SC-sparse may be hard because the true cluster assignment is not known
+in practice. Therefore, we change the number of nearest neighbors for SC-sparse and
+examine the performance. Figure 12.3 shows the NMI score for SC-sparse. SC-sparse
+performs the best when using 100 nearest neighbors. However, the clustering quality
+deteriorates when using more than 2,000 nearest neighbors. Nevertheless, because a
+small t is chosen in practice, in general SC-sparse is competitive. The poor result of
+t = 17,500 is surprising because it should be close to that of using the full similarity
+matrix (i.e.,t = 19,928). We investigated this issue further by examining their similarity
+matrices and eigenvalues. Section 12.1 indicated that spectral clustering requires a
+positive semi-deﬁnite (PSD) L, which is guaranteed if Sij ≥0. Although S does not
+Table 12.4. 20 Newsgroups. NMI comparisons for k-means, spectral clustering using a full
+similarity matrix (SC-full), and spectral clustering using a spare similarity matrix
+(SC-sparse). The SC-sparse result is obtained by using 100 nearest neighbors.
+Algorithms
+k-means
+SC-full
+SC-sparse
+NMI
+0.4369(±0.0110)
+0.4826(±0.0029)
+0.5210(±0.0036)
+
+=== p.270 ===
+12.4 experiments
+253
+10
+2
+10
+3
+10
+4
+0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+Number of nearest neighbors
+NMI
+Figure 12.3 A clustering quality comparison of SC-sparse using the 20 Newsgroups data. We
+use t = 20, 50, 100, 500, 1000, 2500, 5000, 7500, 10000, 12500, 15000, and 17500 as the
+number of nearest neighbors.
+need to be PSD, we found that this property might be important for this data. It is
+known that S by Equation 12.1 is PSD, but after some elements being removed, S might
+not be PSD any more (Micchelli, 1986). We found that the S’s eigenvalues of using
+t = 17,500 and t = 19,928 (i.e., full S) are very different.
+12.4.2 Speedup and Scalability in Distributed Environments
+We used the two large datasets (RCV1 and a PicasaWeb) to conduct speedup and
+scalability experiments. We ran experiments on up to 256 machines at a data center.
+Although not all machines are identical, each machine is conﬁgured with a CPU faster
+than 2GHz and memory larger than 4GB. Our experiments begin with detailed runtime
+and speedup analysis by varying the number of machines. We discuss individual steps
+of Algorithm 39 as well as the whole procedure. Next, we ﬁx the number of machines
+and report the speedup results by varying the problem size. Finally, the scalability of
+our implementation is investigated.
+Getting a Sparse Similarity Matrix: Tables 12.5 and 12.6 report the runtime and
+speedup for getting a sparse similarity matrix on RCV1 and PicasaWeb datasets, re-
+spectively. For the PicasaWeb dataset, storing the similarity matrix and the matrix
+¯V ∈Rn×m with m = 2,000 requires more than 32GB of memory.4 This memory conﬁg-
+uration is not available on off-the-shelf machines. We had to use at least 16 machines
+to perform spectral clustering. Therefore, we used 16 machines as the baseline and
+assumed a speedup of 16. We separate the running time into three parts according to
+the discussion in Section 12.3.2: computing distances and ﬁnding nearest neighbors,
+modifying the distance matrix to be symmetric, and computing similarities. Because
+the similarity matrix calculation involves little communication between nodes, the
+4 If we assume the double precision storage, we need 2 × 106 × 2000 × 8 = 32 GB.
+
+=== p.271 ===
+254
+12 large-scale spectral clustering with mapreduce and mpi
+Table 12.5. RCV1 dataset. Runtime and speedup for getting the sparse similarity matrix on
+different number of machines. n = 534,135, k = 53, m = 106, t = 100.
+Machines
+CompDistance
+Symmetric
+CompSimilarity
+Total
+Speedup
+1
+494312s
+837s
+335s
+495484s
+1.00
+2
+242324s
+452s
+142s
+242918s
+2.04
+4
+117907s
+273s
+83s
+118263s
+4.19
+8
+59602s
+238s
+65s
+59905s
+8.27
+16
+29923s
+115s
+35s
+30073s
+16.48
+32
+15725s
+122s
+31s
+15878s
+31.21
+64
+7840s
+82s
+30s
+7952s
+62.31
+128
+4001s
+89s
+31s
+4121s
+120.23
+speedup is almost linear if machines have similar conﬁgurations and loads (when we
+ran experiments). To obtain the sparse similarity matrix with t = 100, the RCV1 dataset
+takes 1.1 hours using 128 machines and the PicasaWeb dataset takes 15.2 hours using
+256 machines.
+Finding the First k Eigenvectors and Performing k-means: Here k-means refers to
+Step 6 in Algorithm 39. In Tables 12.7 and 12.8, we report the runtime and speedup
+on the RCV1 dataset for ﬁnding the ﬁrst k eigenvectors and performing k-means,
+respectively. We separate running time for ﬁnding the ﬁrst k eigenvectors into two
+parts: all dense operations and sparse matrix-vector products. Each part is further
+separated into computation, communication (message passing between nodes), and
+synchronization time (waiting for the slowest machine). As shown in Table 12.7, these
+two types of operations have different runtime behaviors. Tables 12.7 and 12.8 indicate
+that neither ﬁnding the ﬁrst k eigenvectors nor performing k-means can achieve linear
+speedup when the number of machines is beyond a threshold. This result is expected
+because of communication and synchronization overheads. Note that other jobs may
+be run simultaneously with ours on each machine, though we chose a data center with
+a light load.
+As shown in Table 12.7 for the RCV1 dataset, when the number of machines
+increases, the computation time decreases almost linearly. However, the communication
+cost of conducting sparse matrix-vector products becomes the bottleneck in ﬁnding the
+ﬁrst k eigenvectors because a vector v ∈Rn is gathered to all nodes. For dense matrix-
+vector products, the communication cost is less for vectors of size m, but it also takes
+up a considerable ratio of the total time. For the total time, we can see that when
+64 machines were used, the parallel eigensolver achieved 9.54 times speedup. When
+Table 12.6. PicasaWeb dataset. Runtime and speedup for getting the sparse similarity matrix
+on different number of machines. n = 2,121,863, k = 1,000, m = 2,000, t = 100.
+Machines
+CompDistance
+Symmetric
+CompSimilarity
+Total
+Speedup
+16
+751912s
+348s
+282s
+752542s
+16.00
+32
+376591s
+205s
+205s
+377001s
+31.94
+64
+191691s
+128s
+210s
+192029s
+62.70
+128
+100918s
+131s
+211s
+101260s
+118.91
+256
+54480s
+45s
+201s
+54726s
+220.02
+
+=== p.272 ===
+12.4 experiments
+255
+Table 12.7. RCV1 dataset. Runtime and speedup for ﬁnding the ﬁrst k eigenvectors on
+different numbers of machines. n = 534,135, k = 53, m = 106, t = 100.
+Dense Matrix Operations
+Sparse Matrix
+within ARPACK
+Vector Product
+Machines
+Comp
+Comm
+Sync
+Comp
+Comm
+Sync
+Total
+Speedup
+1
+3012s
+0s
+0s
+4066s
+0s
+0s
+7078s
+1.00
+2
+1430s
+3s
+19s
+1981s
+134s
+49s
+3616s
+1.96
+4
+605s
+9s
+40s
+889s
+213s
+35s
+1791s
+3.95
+8
+258s
+20s
+44s
+493s
+280s
+40s
+1135s
+6.24
+16
+123s
+44s
+43s
+271s
+384s
+53s
+918s
+7.71
+32
+63s
+52s
+40s
+145s
+411s
+58s
+769s
+9.20
+64
+30s
+85s
+51s
+73s
+458s
+45s
+742s
+9.54
+128
+14s
+133s
+66s
+41s
+604s
+51s
+909s
+7.79
+more machines were used, the speedup decreased. Regarding the computation time
+for performing k-means, as shown in Table 12.8, it is less than ﬁnding eigenvectors.
+When using more nodes, the communication time for performing k-means did not
+increase as much as it did for ﬁnding eigenvectors. This observation is consistent with
+the explanation in Section 12.3.4.
+Next, we looked into the speedup on the PicasaWeb dataset. Tables 12.9 and 12.10
+report the runtime and speedup for ﬁnding the ﬁrst k eigenvectors and performing k-
+means, respectively. Compared to the results with the RCV1 dataset, here computation
+time takes a much larger ratio of the total time in obtaining eigenvectors. As a result, we
+could achieve nearly linear speedups for 32 machines. Even when using 256 machines,
+a speedup of 69.14 is obtained. As in Table 12.7, the communication cost for sparse
+matrix-vector products dominates the total time when p is large. This is due to the large
+α log p term explained in Equation 12.14. If one has a dedicated cluster with a better
+connection between nodes, then α is smaller and a higher speedup can be achieved.
+For k-means, we achieve an excellent speedup. It is nearly linear up to p = 64.
+End-to-End Runtime and Speedup: Tables 12.11 and 12.12 show the end-to-end
+runtime and speedup on RCV1 and PicasaWeb datasets, respectively. We achieve near-
+linear speedup when using 32 machines on RCV1 and 128 machines on PicasaWeb.
+Table 12.8. RCV1 dataset. Runtime and speedup for performing k-means on different
+number of machines. n = 534,135, k = 53, m = 106, t = 100.
+Machines
+Comp
+Comm
+Sync
+Total
+Speedup
+1
+70.53s
+0.00s
+0.00s
+70.53s
+1.00
+2
+35.41s
+0.12s
+0.56s
+36.09s
+1.95
+4
+17.11s
+0.27s
+1.79s
+19.17s
+3.68
+8
+8.49s
+0.52s
+1.70s
+10.71s
+6.59
+16
+4.28s
+0.92s
+1.02s
+6.22s
+11.34
+32
+2.15s
+1.41s
+1.23s
+4.79s
+14.72
+64
+1.08s
+2.02s
+1.42s
+4.52s
+15.60
+128
+0.57s
+2.38s
+1.44s
+4.39s
+16.07
+
+=== p.273 ===
+256
+12 large-scale spectral clustering with mapreduce and mpi
+Table 12.9. PicasaWeb dataset. Runtime and speedup for ﬁnding the ﬁrst k eigenvectors on
+different numbers of machines. n = 2,121,863, k = 1,000, m = 2,000, t = 100.
+Dense Matrix Operations
+Sparse Matrix
+within ARPACK
+Vector Product
+Machines
+Comp
+Comm
+Sync
+Comp
+Comm
+Sync
+Total
+Speedup
+16
+18196s
+118s
+430s
+3351s
+2287s
+667s
+25049s
+16.00
+32
+7757s
+153s
+345s
+1643s
+2389s
+485s
+12772s
+31.38
+64
+4067s
+227s
+495s
+913s
+2645s
+404s
+8751s
+45.80
+128
+1985s
+347s
+423s
+496s
+2962s
+428s
+6641s
+60.35
+256
+977s
+407s
+372s
+298s
+3381s
+362s
+5797s
+69.14
+Table 12.10. PicasaWeb dataset. Runtime and speedup for performing k-means on different
+number of machines. n = 2,121,863, k = 1,000, m = 2,000, t = 100.
+Machines
+Comp
+Comm
+Sync
+Total
+Speedup
+16
+18053s
+29s
+142s
+18223s
+16.00
+32
+9038s
+36s
+263s
+9337s
+31.23
+64
+4372s
+46s
+174s
+4591s
+63.51
+128
+2757s
+79s
+108s
+2944s
+99.04
+256
+1421s
+91s
+228s
+1740s
+167.57
+Table 12.11. RCV1 dataset. End-to-end runtime and speedup for parallel spectral clustering
+on different number of machines. n = 534,135, k = 53, m = 106, t = 100.
+Machines
+SimilarityMatrix
+Eigendecomp
+k-Means
+Total
+Speedup
+1
+495484s
+7078s
+70.53s
+502632.53s
+1.00
+2
+242918s
+3616s
+36.09s
+246570.09s
+2.04
+4
+118263s
+1791s
+19.17s
+120073.17s
+4.19
+8
+59905s
+1135s
+10.71s
+61050.71s
+8.23
+16
+30073s
+918s
+6.22s
+30997.22s
+16.22
+32
+15878s
+769s
+4.79s
+16651.79s
+30.18
+64
+7952s
+742s
+4.52s
+8698.52s
+57.78
+128
+4121s
+909s
+4.39s
+5034.39s
+99.84
+Table 12.12. PicasaWeb dataset. End-to-end runtime and speedup for parallel spectral
+clustering on different number of machines. n = 2,121,863, k = 1,000, m = 2,000, t = 100.
+Machines
+SimilarityMatrix
+Eigendecomp
+k-Means
+Total
+Speedup
+16
+752542s
+25049s
+18223s
+795814s
+16.00
+32
+377001s
+12772s
+9337s
+399110s
+31.90
+64
+192029s
+8751s
+4591s
+205371s
+62.00
+128
+101260s
+6641s
+2944s
+110845s
+114.87
+256
+54726s
+5797s
+1740s
+62263s
+204.50
+
+=== p.274 ===
+12.4 experiments
+257
+1
+2
+3
+4
+5
+x105
+2
+4
+6
+8
+10
+12
+14
+16
+18
+Data size
+Speedup
+Total time
+Similarity matrix
+Eigendecomposition
+K–means
+0.5
+1
+1.5
+2
+2.5
+x106
+35
+40
+45
+50
+55
+60
+65
+Data size
+Speedup
+Total time
+Similarity matrix
+Eigendecomposition
+K–means
+(a) RCV1: speedup versus data sizes.
+(b) PicasaWeb: speedup versus data sizes.
+Figure 12.4 Speedup versus data sizes. For RCV1, we use 16 machines and three different
+data sizes: 133,534; 267,068; and 534,135. For PicasaWeb, we use 64 machines and three
+different data sizes: 530,474; 1,060,938; and 2,121,863.
+Speedup versus Data Sizes: Figure 12.4a shows the speedup for varying data sizes
+on the RCV1 dataset using 16 machines. We use three different data sizes: 133,534;
+267,068; and 534,135. We observe that the larger the dataset, the more speedup we
+can gain for ﬁnding the ﬁrst k eigenvectors and performing k-means. Because several
+computationally intensive steps grow faster than the communication cost, the larger the
+dataset, the greater the opportunity for parallelization to gain speedup. In addition, the
+speedup for the eigendecomposition step is lower than for other steps. This is because,
+when compared to other steps, the communication cost of eigendecomposition step
+takes a higher ratio of the runtime. Figure 12.4b shows the speedup for varying data
+sizes on the PicasaWeb dataset using 64 machines. We use three different data sizes:
+530,474; 1,060,938; and 2,121,863. Results are similar to those for the RCV1 dataset.
+However, in Figure 12.4b the line of speedup for the “total time” is not as close to
+the line of speedup for the “similarity matrix” as in Figure 12.4a. This is because
+eigendecomposition and k-means steps take a relatively larger portion of the total time
+on the PicasaWeb data.
+Scalability: Because of the communication overhead, we have observed that with a
+given data size, speedup goes down as the number of machines increases. In the parallel
+computation community, researchers thus deﬁne the scalability by taking the problem
+size into consideration. As deﬁned in recent publications (Grama et al., 2003; Llorente
+et al., 1996), a parallel system is scalable if the speedup can be kept constant as the
+number of machines and the data sizes are both increased. Figure 12.5a presents the
+scalability of the RCV1 dataset. The y-axis presents the speedup, and in the x-axis,
+we check three different pairs of number of machines and data size: (16, 133534),
+(32, 267068), and (64, 534135). Except for eigendecomposition, the speedup for the
+whole procedure as well as for each step is almost doubled when doubling both number
+of machines and data size. That is, the curve has a constant slope of 2. Figure 12.5b
+presents the scalability on the PicasaWeb dataset. We use three different pairs of
+number of machines and data size: (64, 530474), (128, 1060938), and (256, 2121863).
+Similarly, the speedup is doubled except for eigendcomposition. Overall, our parallel
+
+=== p.275 ===
+258
+12 large-scale spectral clustering with mapreduce and mpi
+(16, 133534)
+(32, 267068)
+(64, 534135)
+(number of machines, data size)
+Speedup
+Total time
+Similarity matrix
+Eigendecomposition
+K–means
+23
+24
+25
+26
+22
+27
+(64, 530474)
+(128, 1060938)
+(256, 2121863)
+(number of machines, data size)
+Speedup
+Total time
+Similarity matrix
+Eigendecomposition
+K–means
+26
+25
+27
+28
+(a) RCV1: scalability.
+(b) PicasaWeb: scalability.
+Figure 12.5 Scalability: speedup versus number of machines and data sizes. For RCV1, we use
+(16, 133534), (32, 267068), and (64, 534135) as pairs of number of machines and data size.
+For PicasaWeb, we use (64, 530474), (128, 1060938), and (256, 2121863) as pairs of number
+of machines and data size.
+implementation scales reasonably well as the number of machines and the data size
+both increase.
+Benchmarking Parallel Programs in a Data Center Environment: To evaluate a
+parallel program, we often prefer a dedicated data center for accurate timing. However,
+few data centers are constructed for such a purpose. Though we ran jobs in a lightly
+loaded center, we ﬁnd that the variance of running time can sometimes be high. We
+share our experiences and observations here. First, among the three major steps of
+PSC (see Table 12.3), k-means has the smallest variance of running time, whereas
+calculating the similarity matrix has the largest. This result indicates that a job with
+longer running time may be more affected by other jobs that compete for resources.
+Second, the running time of a MapReduce program ﬂuctuates more than that of an
+MPI program. Take the RCV1 data as an example: one run to get the similarity matrix
+may need 50% more time than another. To obtain Tables 12.5 and 12.6, we averaged
+the numbers of three runs with the smallest running time. It is not yet clear to us why
+MapReduce and MPI behave differently on the stability of running time. This issue
+needs further investigation.
+12.5 Conclusions
+In this chapter, we have investigated an approximation approach for large-scale spectral
+clustering by t-nearest-neighbor sparsiﬁcation. We propose a parallel implementation
+and evaluate its scalability. A slightly modiﬁed version of our code is available at
+http://code.google.com/p/pspectralclustering/, in which the construction of the simi-
+larity matrix is implemented based on MPI instead of MapReduce. We plan to study
+the following research issues.
+
+=== p.276 ===
+references
+259
+Very Large Number of Clusters: A large k implies a large m in the process of Arnoldi
+factorization. Then O(m3) for ﬁnding the eigenvalues of the dense matrix H becomes
+the dominant term in Equation 12.9. How to handle the case of large k and parallelize
+the O(m3) operation are thus interesting issues.
+Reducing the Cost for Obtaining the Sparse Similarity Matrix: The expensive
+O(n2d) cost shown in Equation 12.6 may be reduced by KD-trees (Bentley, 1975),
+LSH (Gionis, Indyk, and Motwani, 1999), Spill-tree (Liu et al., 2004), or others. These
+methods may be effective only under certain circumstances or only for approximations
+in gettingt nearest neighbors. Because they are more complicated than a precise method
+of getting t nearest neighbors, the parallelization may be difﬁcult and deserves further
+investigation.
+Reducing the Communication Cost of Sparse Matrix-Vector Products: Taking the
+sparsity of L into consideration may further reduce the communication cost of sparse
+matrix-vector products Lv. The reduction depends on the sparsity and the structure of
+the matrix.
+Parallelization of other Approximation Methods for Spectral Clustering: Besides
+methods mentioned in Section 12.2, recently some new and effective approximation
+methodshavebeenproposed(e.g.,Yan,Huang,andJordan,2009).Theirparallelization,
+though beyond the scope of this chapter, is worth future investigation.
+In summary, this chapter gives a general and systematic study of parallel spectral
+clustering methods and techniques and demonstrates that despite communication and
+synchronization overheads, it is possible to build a system to effectively cluster large-
+scale data in a distributed environment.
+References
+Achlioptas, D., McSherry, F., and Sch¨olkopf, B. 2002. Sampling Techniques for Kernel Methods.
+Pages 335–342 of: Proceedings of NIPS.
+Barnett, M., Gupta, S., Payne, D. G., Shuler, L., Geijn, R., and Watts, J. 1994. Interprocessor
+Collective Communication Library (InterCom). Pages 357–364 of: Proceedings of the Scalable
+High Performance Computing Conference.
+Bekkerman, R., and Scholz, M. 2008. Data Weaving: Scaling Up the State-of-the-Art in Data Clus-
+tering. Pages 1083–1092 of: Proceedings of CIKM.
+Bentley, J. L. 1975. Multidimensional Binary Search Trees Used for Associative Searching. Commu-
+nications of the ACM, 18(9), 509–517.
+Chang, F., Dean, J., Ghemawat, S., Hsieh, W. C., Wallach, D. A., Burrows, M., Chandra, T., Fikes,
+A., and Gruber, R. E. 2006. Bigtable: A Distributed Storage System for Structured Data. Pages
+205–218 of: Proceedings of OSDI.
+Chen, W.-Y., Song, Y., Bai, H., Lin, C.-J., and Chang, E. Y. 2011. Parallel Spectral Clustering in
+Distributed Systems. IEEE Transactions on Pattern Analysis and Machine Intelligence, 33(3),
+568–586.
+Chu, C.-T., Kim, S. K., Lin, Y.-A., Yu, Y., Bradski, G., Ng, A. Y., and Olukotun, K. 2007. Map-Reduce
+for Machine Learning on Multicore. Pages 281–288 of: Proceedings of NIPS.
+
+=== p.277 ===
+260
+12 large-scale spectral clustering with mapreduce and mpi
+Chung, F. 1997. Spectral Graph Theory. Number 92 in CBMS Regional Conference Series in
+Mathematics. American Mathematical Society.
+Dean, J., and Ghemawat, S. 2008. MapReduce: Simpliﬁed Data Processing on Large Clusters.
+Communications of the ACM, 51(1), 107–113.
+Dhillon, I. S. 2001. Co-clustering Documents and Words Using Bipartite Spectral Graph Partitioning.
+Pages 269–274 of: Proceedings of SIGKDD.
+Dhillon, I. S., and Modha, D. S. 1999. A Data-Clustering Algorithm on Distributed Memory Multi-
+processors. Pages 245–260 of: Large-Scale Parallel Data Mining.
+Fowlkes, C., Belongie, S., Chung, F., and Malik, J. 2004. Spectral Grouping Using the Nystr¨om
+Method. IEEE Transactions on Pattern Analysis and Machine Intelligence, 26(2), 214–225.
+Ghemawat, S., Gobioff, H., and Leung, S.-T. 2003. The Google File System. Pages 29–43 of:
+Proceedings of SOSP. New York: ACM.
+Gionis, A., Indyk, P., and Motwani, R. 1999. Similarity Search in High Dimensions via Hashing.
+Pages 518–529 of: Proceedings of VLDB.
+Grama, A., Karypis, G., Kumar, V., and Gupta, A. 2003. Introduction to Parallel Computing, 2nd ed.
+Reading, MA: Addison-Wesley.
+Gropp, W., Lusk, E., and Skjellum, A. 1999. Using MPI-2: Advanced Features of the Message-Passing
+Interface. Cambridge, MA: MIT Press.
+G¨ursoy, A. 2003. Data Decomposition for Parallel k-Means Clustering. Pages 241–248 of: PPAM.
+Hernandez, V., Roman, J. E., Tomas, A., and Vidal, V. 2005a. A Survey of Software for Sparse
+Eigenvalue Problems. Technical Report. Universidad Politecnica de Valencia.
+Hernandez, V., Roman, J. E., and Vidal, V. 2005b. SLEPc: A Scalable and Flexible Toolkit for the
+Solution of Eigenvalue Problems. ACM Transactions on Mathematical Software, 31, 351–362.
+Lang, Ken. 1995. NewsWeeder: Learning to Filter Netnews. Pages 331–339 of: Proceedings of ICML.
+Lehoucg, R. B., Sorensen, D. C., and Yang, C. 1998. ARPACK User’s Guide. SIAM.
+Lewis, D. D., Yang, Y., Rose, T. G., and Li, F. 2004. RCV1: A New Benchmark Collection for Text
+Categorization Research. Journal of Machine Learning Research, 5, 361–397.
+Li, B., Chang, E. Y., and Wu, Y.-L. 2003. Discovery of a Perceptual Distance Function for Measuring
+Image Similarity. Multimedia Systems, 8(6), 512–522.
+Liu, R., and Zhang, H. 2004. Segmentation of 3D meshes through spectral clustering. In: Proceedings
+of Paciﬁc Graphics.
+Liu, T., Moore, A., Gray, A., and Yang, K. 2004. An Investigation of Practical Approximate Nearest
+Neighbor Algorithms. In: Proceedings of NIPS.
+Llorente, I. M., Tirado, F., and V´azquez, L. 1996. Some Aspects about the Scalability of Scientiﬁc
+Applications on Parallel Architectures. Parallel Computing, 22(9), 1169–1195.
+Luxburg, U. 2007. A Tutorial on Spectral Clustering. Statistics and Computing, 17(4), 395–416.
+Marques, O. A. 1995. BLZPACK: Description and User’s Guide. Technical Report TR/PA/95/30.
+CERFACS, Toulouse, France.
+Maschhoff, K., and Sorensen, D. 1996. A Portable Implementation of ARPACK for Distributed
+Memory Parallel Architectures. In: Proceedings of CMCIM.
+Meila, M., and Shi, J. 2000. Learning Segmentation by Random Walks. Pages 873–879 of: Proceed-
+ings of NIPS.
+Micchelli, Charles A. 1986. Interpolation of Scattered Data: Distance Matrices and Conditionally
+Positive Deﬁnite Functions. Constructive Approximation, 2, 11–22.
+Ng, A. Y., Jordan, M. I., and Weiss, Y. 2001. On Spectral Clustering: Analysis and an Algorithm.
+Pages 849–856 of: Proceedings of NIPS.
+Rennie, J. D. M. 2001. Improving Multi-class Text Classiﬁcation with Naive Bayes. M.Phil. thesis,
+Massachusetts Institute of Technology.
+
+=== p.278 ===
+references
+261
+Shi, J., and Malik, J. 2000. Normalized Cuts and Image Segmentation. IEEE Transactions on Pattern
+Analysis and Machine Intelligence, 22(8), 888–905.
+Snir, M., and Otto, S. 1998. MPI – The Complete Reference: The MPI Core. Cambridge, MA: MIT
+Press.
+Strehl, A., and Ghosh, J. 2002. Cluster Ensembles – A Knowledge Reuse Framework for Combining
+Multiple Partitions. Journal of Machine Learning Research, 3, 583–617.
+Thakur, R., Rabenseinfer, R., and Gropp, W. 2005. Optimization of Collective Communication
+Operations in MPICH. International Journal of High Performance Computing Applications, 19(1),
+49–66.
+Wu, K., and Simon, H. 1999. TRLAN User Guide. Technical report. LBNL-41284. Lawrence Berkeley
+National Laboratory.
+Xu, S. T., and Zhang, J. 2004. A Hybrid Parallel Web Document Clustering Algorithm and Its
+Performance Study. Journal of Supercomputing, 30(2), 117–131.
+Xu, W., Liu, X., and Gong, Y. 2003. Document Clustering Based on Non-negative Matrix Factoriza-
+tion. Pages 267–273 of: Proceedings of SIGIR.
+Yan, D., Huang, L., and Jordan, M. I. 2009. Fast Approximate Spectral Clustering. Pages 907–916
+of: Proceedings of the 15th ACM SIGKDD International Conference on Knowledge Discovery and
+Data Mining.
+Yu, S. X., and Shi, J. 2003. Multiclass Spectral Clustering. Page 313 of: Proceedings of ICCV.
+Zelnik-Manor, L., and Perona, P. 2005. Self-Tuning Spectral Clustering. Pages 1601–1608 of: Pro-
+ceedings of NIPS.
+Zhong, S., and Ghosh, J. 2003. A Uniﬁed Framework for Model-Based Clustering. Journal of Machine
+Learning Research, 4, 1001–1037.
+
+=== p.279 ===
+CHAPTER 13
+Parallelizing Information-Theoretic
+Clustering Methods
+Ron Bekkerman and Martin Scholz
+Facing a problem of clustering a multimillion-data-point collection, a machine learning
+practitioner may choose to apply the simplest clustering method possible, because it is
+hard to believe that fancier methods can be applicable to datasets of such scale. Whoever
+is about to adopt this approach should ﬁrst weigh the following considerations:
+r Simple clustering methods are rarely effective. Indeed, four decades of research would
+not have been spent on data clustering if a simple method could solve the problem.
+Moreover, even the simplest methods may run for long hours on a modern PC, given a
+large-scale dataset. For example, consider a simple online clustering algorithm (which,
+we believe, is machine learning folklore): ﬁrst initialize k clusters with one data point
+per cluster, then iteratively assign the rest of data points into their closest clusters (in
+the Euclidean space). If k is small enough, we can run this algorithm on one machine,
+because it is unnecessary to keep the entire data in RAM. However, besides being slow,
+it will produce low-quality results, especially when the data is highly multi-dimensional.
+r State-of-the-art clustering methods can scale well, which we aim to justify in this
+chapter.
+With the deployment of large computational facilities (such as Amazon.com’s EC2,
+IBM’s BlueGene, and HP’s XC), the Parallel Computing paradigm is probably the
+only currently available option for tackling gigantic data processing tasks. Parallel
+methods are becoming an integral part of any data processing system, and thus getting
+special attention (e.g., universities introduce parallel methods to their core curricula;
+see Johnson et al., 2008).
+Although parallel data clustering methods have been developed for more than
+25 years (see, e.g., Tilton and Strong, 1984), most efforts have focused on parallelizing
+k-means-like methods (see Section 13.2 for a short survey). Despite its popularity, the
+k-means algorithm (in its traditional formulation, i.e., minimization of mean squared
+error in the Euclidean space) shows rather poor results on real-world datasets (see
+Section 13.5). In the text domain, for example, traditional k-means usually produces a
+262

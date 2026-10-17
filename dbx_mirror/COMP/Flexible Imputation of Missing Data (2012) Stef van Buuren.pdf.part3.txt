@@ -1,0 +1,2100 @@
+
+=== p.92 ===
+Univariate missing data
+65
+Y2
+Ymis
+Yobs
+3
+4
+5
+6
+7
+MARTAIL
+Ymis
+Yobs
+MARMID
+Ymis
+Yobs
+MARRIGHT
+Figure 3.3: Box plot of Y2 separated for the observed and missing parts under
+three models for the missing data based on n = 10000.
+missing data occur in X, multiple imputation may be more eﬃcient than
+complete case analysis (see also Section 2.6).
+It is always better to include parameter uncertainty, either by the Bayesian
+or the bootstrap method. The eﬀect of doing so will diminish with increasing
+sample size (Exercise 2), so for estimates based on a large sample one may opt
+for the simpler “predict + noise” method. Note that in subgroup analyses, the
+large-sample requirement applies to the subgroup size, and not to the total
+sample size.
+3.3
+Imputation under non-normal distributions
+3.3.1
+Overview
+The imputation methods discussed in Section 3.2 produce imputations
+drawn from a normal distribution. In practice the data could be skewed, long
+tailed, non-negative, bimodal or rounded, to name some deviations from nor-
+mality. This creates an obvious mismatch between observed and imputed data
+which could adversely aﬀect the estimates of interest.
+The eﬀect of non-normality is generally small for measures that rely on
+
+=== p.93 ===
+66
+Flexible Imputation of Missing Data
+the center of the distribution, like means or regression weights, but it could be
+substantial for estimates like a variance or a percentile. In general, normal im-
+putations appear to be robust against violations of normality. Demirtas et al.
+(2008) found that ﬂatness of the density, heavy tails, non-zero peakedness,
+skewness and multimodality do not appear to hamper the good performance
+of multiple imputation for the mean structure in samples n > 400, even for
+high percentages (75%) of missing data in one variable. The variance param-
+eter is more critical though, and could be oﬀ-target in smaller samples.
+A sensible approach is to transform the data toward normality before im-
+putation, and back-transform them after imputation. A beneﬁcial side eﬀect
+of transformation is that the relation between x and y may become closer
+to a linear relation. Sometimes applying a simple function to the data, like
+the logarithmic or inverse transform, is all that is needed. More generally, the
+transformation could be made to depend on known covariates like age and
+sex, for example as done in the LMS model (Cole and Green, 1992) or the
+GAMLSS model (Rigby and Stasinopoulos, 2005).
+It is also possible to directly draw imputations from non-normal distri-
+butions. Liu (1995) proposed methods for drawing imputations under the t-
+distribution instead of the normal. He and Raghunathan (2006) created impu-
+tations by drawing from Tukey’s gh-distribution, which can take many shapes.
+Demirtas and Hedeker (2008a) investigated the behavior of methods for draw-
+ing imputation from the Beta and Weibull distributions. Likewise, Demirtas
+and Hedeker (2008b) took draws from Fleishman polynomials, which allows
+for combinations of left and right skewness with platykurtic and leptokurtic
+distributions.
+3.3.2
+Imputation from the t-distribution ♠
+Though it is not standard functionality, some methods for non-normal data
+can be used in mice by calling the gamlss() function. The gamlss package
+(Stasinopoulos and Rigby, 2007) contains over 60 built-in distributions. Each
+of these comes with a function to draw random variates. One may construct a
+new univariate imputation function that calls gamlss() to do the ﬁtting and
+the imputation.
+We illustrate this by creating a function with a residual t-distribution
+instead of the normal. The t-distribution is favored for more robust statistical
+modeling in a variety of settings (Lange et al., 1989). Extending to other
+distributions than the t-distribution and building more complicated gamlss
+imputation models can be done along the same lines.
+> mice.impute.TF <- function(y, ry, x,
+gamlss.trace = FALSE, ...)
+{
+require(gamlss)
+
+=== p.94 ===
+Univariate missing data
+67
+# prepare data
+xobs <- x[ry, , drop = FALSE]
+xmis <- x[!ry, , drop = FALSE]
+yobs <- y[ry]
+n1 <- sum(ry)
+n0 <- sum(!ry)
+# draw bootstrap sample
+s <- sample(n1, n1, replace = TRUE)
+dotxobs <- xobs[s, , drop = FALSE]
+dotyobs <- yobs[s]
+dotxy <- data.frame(dotxobs, y = dotyobs)
+# fit the gamlss model
+fit <- gamlss(y ~ ., data = dotxy, family = TF,
+trace = gamlss.trace, ...)
+yhat <- predict(fit, data=dotxy, newdata = xmis)
+sigma <- exp(coef(fit, "sigma"))
+nu <- exp(coef(fit, "nu"))
+# draw the imputations
+return(rTF(n0, yhat, sigma, nu))
+}
+>
+3.3.3
+Example ♠
+Van Buuren and Fredriks (2001) observed unexplained kurtosis in the dis-
+tribution of head circumference in children. Rigby and Stasinopoulos (2006)
+ﬁtted a t-distribution to these data, and observed a substantial improvement
+of the ﬁt.
+Figure 3.4 plots the data for Dutch boys aged 1–2 years. Due to the pres-
+ence of several outliers, the t distribution with 6.7 degrees of freedom ﬁts the
+data substantially better than the normal distribution (Akaike Information
+Criterion (AIC): 2974.5 (normal model) versus 2904.3 (t-distribution). If the
+outliers are genuine data, then the t-distribution should provide imputations
+that are more realistic than the normal.
+We create a synthetic dataset by imputing head circumference of the same
+755 boys. Imputation is easily done with the following steps: append the data
+with a duplicate, create missing data in hc and run mice() calling our newly
+programmed TF method as follows:
+> library(gamlss)
+> data(db)
+> data <- subset(db, age>1&age<2, c("age","head"))
+
+=== p.95 ===
+68
+Flexible Imputation of Missing Data
+40
+45
+50
+55
+60
+0.00
+0.10
+0.20
+0.30
+Head Circumference (cm)
+Density
+Normal
+t, df = 6.7
+1.0
+1.2
+1.4
+1.6
+1.8
+2.0
+40
+45
+50
+55
+60
+Age (in years)
+Head Circumference (cm)
+Figure 3.4: Measured head circumference of 755 Dutch boys aged 1–2 years
+(Fredriks et al., 2000a).
+> names(data) <- c("age","hc")
+> synthetic <- rep(c(FALSE,TRUE), each=nrow(data))
+> data2 <- rbind(data, data)
+> data2[synthetic,"hc"] <- NA
+> imp <- mice(data2, m=1, meth="TF", seed=36650, print=FALSE)
+> syn <- subset(complete(imp), synthetic)
+Figure 3.5 is the equivalent of Figure 3.4, but now calculated from the
+synthetic data. Both conﬁgurations are similar. As expected, some outliers also
+occur in the imputed data. There are some small diﬀerences. The estimated
+degrees of freedom varies over replications, and hovers around the value of 6.7
+estimated from the observed data. For this replication, it is somewhat lower
+(4.4). Moreover, it appears that the distribution of the imputed data is slightly
+more “well behaved” than in the observed data. The typical rounding patterns
+seen in the real measurements are not present in the imputed data. Though
+these are small diﬀerences, they may be of relevance in particular analyses.
+3.4
+Predictive mean matching
+3.4.1
+Overview
+Predictive mean matching subsamples from the observed data. The method
+calculates the predicted value of target variable Y according to the speciﬁed
+
+=== p.96 ===
+Univariate missing data
+69
+40
+45
+50
+55
+60
+0.00
+0.10
+0.20
+0.30
+Head Circumference (cm)
+Density
+Normal
+t, df = 4.4
+1.0
+1.2
+1.4
+1.6
+1.8
+2.0
+40
+45
+50
+55
+60
+Age (in years)
+Head Circumference (cm)
+Figure 3.5: Fully synthetic data of head circumference of 755 Dutch boys
+aged 1–2 years using a t-distribution.
+imputation model. For each missing entry, the method forms a small set of
+candidate donors (typically with 1, 3 or 10 members) from all complete cases
+that have predicted values close to the predicted value for the missing entry.
+A random draw is made among the candidates, and the observed value of
+the donors is taken to replace the missing value. The assumption made is
+that within each set, the receivers’ data follows the same distribution as the
+candidates’ data.
+Predictive mean matching is an easy-to-use and versatile method. It is
+fairly robust to transformations of the target variable, so imputing log(Y )
+often yields results similar to imputing exp(Y ). The method also allows for
+discrete target variables. Imputations are based on values observed elsewhere,
+so they are realistic. Imputations outside the observed data range will not
+occur, thus evading problems with meaningless imputations (e.g., negative
+body height). The model is implicit (Little and Rubin, 2002), which means
+that there is no need to deﬁne an explicit model for the distribution of the
+missing values. Because of this, predictive mean matching is less vulnerable
+to model misspeciﬁcation than the methods discussed in Sections 3.2 and 3.3.
+Figure 3.6 illustrates the robustness of predictive mean matching relative to
+the normal model. The ﬁgure displays the body mass index (BMI) of children
+aged 0–2 years. BMI rapidly increases during the ﬁrst half year of life, has
+a peak around 1 year and then slowly drops at ages when the children start
+to walk. The imputation model is, however, incorrectly speciﬁed, being linear
+in age. Imputations created under the normal model display in an incorrect
+slowly rising pattern, and contain several implausible values. In contrast, the
+imputations created by predictive mean matching follow the data quite nicely,
+even though the predictive mean itself is clearly oﬀ-target for some of the
+
+=== p.97 ===
+70
+Flexible Imputation of Missing Data
+0.0
+0.5
+1.0
+1.5
+2.0
+12
+14
+16
+18
+20
+Age
+Age
+BMI
+0.0
+0.5
+1.0
+1.5
+2.0
+12
+14
+16
+18
+20
+BMI
+Figure 3.6: Robustness of predictive mean matching (right) relative to im-
+putation under the linear normal model (left).
+ages. This example shows that predictive mean matching is robust against
+misspeciﬁcation, where the normal model is not.
+Predictive mean matching is an example of a hot deck method, where
+values are imputed using values from the complete cases matched with respect
+to some metric. The expression“hot deck”literally refers to a pack of computer
+control cards containing the data of the cases that are in some sense close.
+Reviews of hot deck methods can be found in Ford (1983), Brick and Kalton
+(1996), Koller-Meinfelder (2009), Andridge and Little (2010) and De Waal
+et al. (2011, pp. 249–255, 349–355).
+3.4.2
+Computational details ♠
+Various metrics are possible to deﬁne the distance between the cases. The
+predictive mean matching metric was proposed by Rubin (1986) and Little
+(1988). It is particularly useful for missing data applications because it is
+optimized for each target variable separately. The predicted value is generally
+a convenient one-number summary of the important information that relates
+to the target. Calculation is straightforward, and it is easy to include nominal
+and ordinal variables.
+Once the metric has been deﬁned, there are various ways to select the
+donor. Let ˆyi denote the predicted value of the rows with an observed yi
+where i = 1, . . . , n1. Likewise, let ˆyj denote the predicted value of the rows
+with missing yj where j = 1, . . . , n0. Andridge and Little (2010) distinguish
+four methods:
+1. Choose a threshold η, and take all i for which |ˆyi −ˆyj| < η as candidate
+
+=== p.98 ===
+Univariate missing data
+71
+donors for imputing j. Randomly sample one donor from the candidates,
+and take its yi as replacement value.
+2. Take the closest candidate, i.e., the case i for which |ˆyi−ˆyj| is minimal as
+the donor. This is known as “nearest neighbor hot deck,”“deterministic
+hot deck” or “closest predictor.”
+3. Find the d candidates for which |ˆyi −ˆyj| is minimal, and sample one
+of them. Usual values for d are 3, 5 and 10. There is also an adaptive
+method to specify the number of donors (Schenker and Taylor, 1996).
+4. Sample one donor with a probability that depends on |ˆyi −ˆyj| (Siddique
+and Belin, 2008).
+The obvious danger of predictive mean matching is the duplication of the
+same donor value many times. This problem is more likely to occur if the
+sample is small, or if there are many more missing data than observed data in
+a particular region of the predicted value. Such unbalanced regions are more
+likely if the proportion of incomplete cases is high, or if the imputation model
+contains variables that are very strongly related to the missingness.
+Some simulation work is available about the diﬀerent strategies for deﬁning
+the set of candidate donors. Setting d = 1 is generally considered to be too
+low, as it may reselect the same donor over and over again. Predictive mean
+matching performs very badly when d is small and there are lots of ties for
+the predictors among the individuals to be imputed. The reason is that the
+tied individuals all get the same imputed value in each imputed dataset when
+d = 1 (Ian White, personal communicaton). Setting d to a high value (say
+n/10) alleviates the duplication problem, but may introduce bias since the
+likelihood of bad matches increases. Schenker and Taylor (1996) evaluated
+d = 3, d = 10 and an adaptive scheme. The adaptive method was slightly
+better than using a ﬁxed number of candidates, but the diﬀerences were small.
+The authors note that there may also be situations where adaptive estimation
+could be more beneﬁcial, but further work on this issue is still lacking.
+Another issue is that the traditional method does not work for a small
+number of predictors. Heitjan and Little (1991) report that for just two pre-
+dictors the results were “disastrous.” The problem has received little attention
+over the years. The cause of the problem appears to be related to the type
+of matching used. More precisely, it is useful to distinguish three types of
+matching:
+1. Type 0: ˆy = Xobs ˆβ is matched to ˆyj = Xmis ˆβ;
+2. Type 1: ˆy = Xobs ˆβ is matched to ˙yj = Xmis ˙β;
+3. Type 2: ˙y = Xobs ˙β is matched to ˙yj = Xmis ˙β.
+Here ˆβ is the estimate of β, while ˙β is a value randomly drawn from the
+posterior distribution of β. Type 0 matching ignores the sampling variability
+
+=== p.99 ===
+72
+Flexible Imputation of Missing Data
+0
+2
+4
+6
+8
+10
+2
+3
+4
+5
+6
+7
+Temperature (°C)
+Gas Consumption (cubic feet)
+Before insulation
+After insulation
+Figure 3.7: Selection of candidate donors in predictive mean matching with
+the stochastic matching distance.
+in ˆβ, leading to improper imputations. Type 2 matching appears to solve this.
+However, it is insensitive to the process of taking random draws of β if there are
+only a few variables. In the extreme case, with a single X, the set of candidate
+donors based on | ˙yi −˙yj| remains unchanged under diﬀerent values of ˙β, so
+the same donor(s) get selected too often. Type 1 matching is a small but
+nifty adaptation of the matching distance that seems to alleviate the problem.
+The diﬀerence with Type 0 and Type 2 matching is that in Type 1 matching
+only Xmis ˙β varies stochastically and does not cancel out anymore. As a result
+˙η incorporates between-imputation variation. In retrospect, it is interesting
+to note that Type 1 matching was in fact already described by Little (1988,
+eq. 4). Evidently it disappeared from the literature, only to reappear two
+decades later in the works of Koller-Meinfelder (2009, p. 43) and White et al.
+(2011b, p. 383).
+Figure 3.7 is a graphic illustration of the method using the whiteside data.
+The predictor is equal to 5◦C and we use η = 0.6. The thick blue line indicates
+the area of the target variable where matches should be sought. The blue
+parts of the ﬁgure are considered ﬁxed. The red lines correspond to random
+draws that incorporate the sampling uncertainty. The two light red “bands”
+indicate the area where matches are permitted. In this particular instance,
+ﬁve candidate donors are found, four from the subgroup “After insulation”
+and one from the subgroup “Before insulation.” The last step is to make a
+random draw among these ﬁve candidates. The red parts in the ﬁgure move
+
+=== p.100 ===
+Univariate missing data
+73
+Algorithm 3.3: Predictive mean matching with a Bayesian β and a stochastic
+matching distance (Type 1 matching).♠
+1. Calculate ˙β and ˆβ+ by Steps 1-8 of Algorithm 3.1.
+2. Calculate ˙η(i, j) = |Xobs,[i] ˆβ −Xmis,[j] ˙β| with i = 1, . . . , n1 and
+j = 1, . . . , n0.
+3. Construct n0 sets Zj, each containing d candidate donors, from
+Yobs such that P
+d ˙η(i, j) is minimum for all j = 1, . . . , n0. Break
+ties randomly.
+4. Draw one donor ij from Zj randomly for j = 1, . . . , n0.
+5. Calculate imputations ˙yj = yij for j = 1, . . . , n0.
+over diﬀerent imputed datasets, and thus the set of candidates also varies over
+the imputations.
+The data point at coordinate (10.2, 2.6) is one of the candidate donors.
+This point diﬀers from the incomplete unit in both temperature and insula-
+tion status, yet it is selected as a candidate donor. The advantage of including
+the point is that closer matches in terms of the predicted values are possible.
+As long as the distribution of the target in diﬀerent bands can be consid-
+ered similar, including points from diﬀerent bands might be beneﬁcial. It is
+not known how robust the method is against violations of this assumption.
+There is a considerable literature on matching methods in the context of ob-
+servational studies and ﬁle matching where this problem is recognized (Rubin,
+2006; D’Orazio et al., 2006). It is possible to rule out certain combinations.
+We could also contemplate techniques for constrained matching that prohibit
+candidates from being used more than once as a donor. These methods are
+largely unknown for missing data applications, but might well merit further
+exploration in practical applications.
+3.4.3
+Algorithm ♠
+Algorithm 3.3 provides the steps used in predictive mean matching using
+Bayesian parameter draws for β. We can create the bootstrap version of this
+algorithm that will also evade the need to draw β along the same lines as
+Algorithm 3.2. Given that the number of candidate donors and the model for
+the mean is provided by the user, the algorithm does not need an explicit
+speciﬁcation of the distribution, and is fully automatic.
+Table 3.3 repeats the simulation experiment done in Tables 3.1 and 3.2
+for predictive mean matching for three diﬀerent choices of the number d of
+candidate donors. The results are as good as we can get, and are essentially
+
+=== p.101 ===
+74
+Flexible Imputation of Missing Data
+Table 3.3: Properties of β1 under multiple imputation by predictive mean
+matching and m = 5 (nsim = 10000)
+Method
+Bias
+Coverage
+CI Width
+ˆγ
+ˆλ
+Missing y
+PMM d = 1
+−.001
+.950
+.309
+.566
+.496
+PMM d = 3
+−.001
+.951
+.313
+.571
+.501
+PMM d = 10
+−.001
+.950
+.313
+.570
+.500
+Missing x
+PMM d = 1
+.006
+.957
+.253
+.459
+.391
+PMM d = 3
+.007
+.954
+.253
+.459
+.391
+PMM d = 10
+.007
+.954
+.250
+.454
+.386
+CCA
+−.001
+.951
+.250
+equivalent to the results obtained for the theoretically superior Bayesian and
+bootstrap methods discussed earlier. The number of candidate donors does
+not aﬀect performance in this simulation, which is in line with the results of
+Schenker and Taylor (1996).
+3.4.4
+Conclusion
+Predictive mean matching with d = 3 is the default in mice() for contin-
+uous data. The method is robust against misspeciﬁcation of the imputation
+model, yet performs as well as theoretically superior methods. In the context
+of missing covariate data, Marshall et al. (2010a) concluded that predictive
+mean matching “produced the least biased estimates and better model perfor-
+mance measures.” Another simulation study that addressed skewed data con-
+cluded that “MICE-PMM may be the preferred MI approach provided that
+less than 50% of the cases have missing data and the missing data are not
+MNAR” (Marshall et al., 2010b). The method works best with large samples,
+and provides imputations that possess many characteristics of the complete
+data. Predictive mean matching cannot be used to extrapolate beyond the
+range of the data, or to interpolate within the range of the data if the data
+at the interior are sparse. Also, it may not perform well with small datasets.
+Bearing these points in mind, predictive mean matching is a great all-around
+method with exceptional properties.
+
+=== p.102 ===
+Univariate missing data
+75
+3.5
+Categorical data
+3.5.1
+Overview
+Imputation of missing categorical data is possible under the broad class
+of generalized linear models (McCullagh and Nelder, 1989). For incomplete
+binary variables we use logistic regression, where the outcome probability is
+modeled as
+Pr(yi = 1|Xi, β) =
+exp(Xiβ)
+1 + exp(Xiβ)
+(3.4)
+A categorical variable with K unordered categories is imputed under the multi-
+nomial logit model
+Pr(yi = k|Xi, β) =
+exp(Xiβk)
+PK
+k=1 exp(Xiβk)
+(3.5)
+for k = 1, . . . , K, where βk varies over the categories and where β1 = 0
+to identify the model. A categorical variable with K ordered categories is
+imputed by the ordered logit model, or proportional odds model
+Pr(yi ≤k|Xi, β, τk) =
+exp(τk −Xiβ)
+1 + exp(τk −Xiβ)
+(3.6)
+with the slope β is identical across categories, but the intercepts τk diﬀer.
+For identiﬁcation, we set τ1 = 0. The probability of observing category k is
+written as
+Pr(yi = k|Xi) = Pr(yi ≤k|Xi) −Pr(yi ≤k −1|Xi)
+(3.7)
+where the model parameters β, τk and τk−1 are suppressed for clarity. Scott
+Long’s book provides an introduction to these methods. The practical appli-
+cation of these techniques in R is treated in Aitkin et al. (2009).
+The general idea is to estimate the probability model on the subset of the
+observed data, and draw synthetic data according to the ﬁtted probabilities to
+impute the missing data. The parameters are typically estimated by iteratively
+reweighted least squares. As before, the variability of the model parameters β
+and τ2, . . . , τK introduces additional uncertainty that needs to be incorporated
+into the imputations.
+Algorithm 3.4 provides the steps for an approximate Bayesian imputation
+method using logistic regression. The method assumes that the parameter
+vector β follows a multivariate normal distribution. Although this is true in
+large samples, the distribution can in fact be far from normal for modest
+n1, for large q or for predicted probabilities close to 0 or 1. The procedure
+is also approximate in the sense that it does not draw the estimated co-
+variance V matrix. It is possible to deﬁne an explicit Bayesian method for
+
+=== p.103 ===
+76
+Flexible Imputation of Missing Data
+Algorithm 3.4: Imputation of a binary variable by means of Bayesian logistic
+regression.♠
+1. Estimate regression weights ˆβ from (yobs,Xobs) by iteratively
+reweighted least squares.
+2. Obtain V , the unscaled estimated covariance matrix of ˆβ.
+3. Draw q independent N(0, 1) variates in vector ˙z1.
+4. Calculate V 1/2 by Cholesky decomposition.
+5. Calculate ˙β = ˆβ + ˙z1V 1/2.
+6. Calculate n0 predicted probabilities ˙p = 1/(1 + exp(−Xmis ˙β)).
+7. Draw n0 random variates from the uniform distribution U(0, 1) in
+the vector u.
+8. Calculate imputations ˙yj = 1 if uj ≤˙pj, and ˙yj = 0 otherwise,
+where j = 1, . . . , n0.
+drawing β and V from their exact posteriors. This method is theoretically
+preferable, but as it requires more elaborate modeling, it does not easily ex-
+tend to other regression situations. In mice the algorithm is implemented as
+function mice.impute.logreg(), and is used as the default for binary data.
+It is easy to construct a bootstrap version that avoids some of the diﬃ-
+culties in Algorithm 3.4. Prior to estimating ˆβ, we include a step that draws
+a bootstrap sample from Yobs and Xobs. Steps 2–5 can then be replaced by
+equating ˙β = ˆβ.
+The algorithms for imputation of variables with more than two categories
+follow the same structure. In mice the multinomial logit model is estimated
+by the multinom() function in the nnet package. The ordered logit model
+is estimated by the polr() function of the MASS package. Even though the
+ordered model uses fewer parameters, it is often more diﬃcult to estimate. In
+cases where polr() fails to converge, multinom() will take over its duties. See
+Venables and Ripley (2002) for more details on both functions.
+3.5.2
+Perfect prediction ♠
+There is a long-standing technical problem in models with categorical out-
+comes, known as separation or perfect prediction (Albert and Anderson, 1984;
+Lesaﬀre and Albert, 1989). The standard work by Hosmer and Lemeshow
+(2000, pp. 138–141) discussed the problem, but provided no solution. The
+problem occurs, for example, when predicting the presence of a disease from
+
+=== p.104 ===
+Univariate missing data
+77
+Table 3.4: Artiﬁcial data demonstrating complete separation. Adapted from
+White et al. (2010).
+Disease
+Symptom
+Yes
+No
+Yes
+100
+100
+No
+0
+100
+Unknown
+100
+100
+a set of symptoms. If one of the symptoms (or a combination of symptoms)
+always leads to the disease, then we can perfectly predict the disease for any
+patient who has the symptom(s).
+Table 3.4 contains an artiﬁcial numerical example. Having the symptom
+always implies the disease, so knowing that the patient has the symptom will
+allow perfect prediction of the disease status. When such data are analyzed,
+most software will print out a warning message and produce unusually large
+standard errors.
+Now suppose that in a new group of 200 patients (100 in each symptom
+group) we know only the symptom and impute disease status. Under MAR,
+we should impute all 100 cases with the symptom to the diseased group, and
+divide the 100 cases without the symptom randomly over the diseased and
+non-diseased groups. However, this is not what happens in Algorithm 3.4. The
+estimate of V will be very large as a result of separation. If we naively use this
+V then ˙β in step 5 eﬀectively covers both positive and negative values equally
+likely. This results in either correctly 100 imputations in Yes or incorrectly
+100 imputations in No, thereby resulting in bias in the disease probability.
+The problem has recently gained attention. There are at least six diﬀerent
+approaches to perfect prediction:
+1. Eliminate the variable that causes perfect prediction.
+2. Take ˆβ instead of ˙β.
+3. Use penalized regression with Jeﬀreys prior in step 2 of Algorithm 3.4
+(Firth, 1993; Heinze and Schemper, 2002).
+4. Use the bootstrap, and then apply method 1.
+5. Use data augmentation, a method that concatenates pseudo-observations
+with a small weight to the data, eﬀectively prohibiting inﬁnite estimates
+(Clogg et al., 1991; White et al., 2010).
+6. Apply the explicit Bayesian method with a suitable weak prior. Gelman
+et al. (2008) recommend using independent Cauchy distributions on all
+logistic regression coeﬃcients.
+Eliminating the most predictive variable is generally undesirable in the
+
+=== p.105 ===
+78
+Flexible Imputation of Missing Data
+context of imputation, and may in fact bias the relation of interest. Option 2
+does not yield proper imputations, and is therefore not recommended. Op-
+tion 3 provides ﬁnite estimates, but has been criticized as not being well in-
+terpretable in a regression context (Gelman et al., 2008) and computationally
+ineﬃcient (White et al., 2010). Option 4 corrects method 1, and is simple to
+implement. Options 5 and 6 have been recommended by White et al. (2010)
+and Gelman et al. (2008), respectively.
+Methods 4, 5 and 6 all solve a major diﬃculty in the construction of
+automatic imputation techniques. It is not yet clear whether one of these
+methods is superior. Version 2.0 of mice implemented option 5.
+3.6
+Other data types
+3.6.1
+Count data
+Examples of count data include the number of children in a family or the
+number of crimes committed. The minimum value is zero. Imputing incomplete
+count data should produce non-negative synthetic replacement values. Count
+data can be imputed in various ways:
+1. Predictive mean matching (cf. Section 3.4)
+2. Ordered categorical imputation (cf. Section 3.5)
+3. (Zero-inﬂated) Poisson regression (Raghunathan et al., 2001)
+4. (Zero-inﬂated) negative binomial regression (Royston, 2009)
+Poisson regression is a class of models that is widely applied in biostatistics.
+The Poisson model can be thought of as the sum of the outcomes from a
+series of independent ﬂips of the coin. The negative binomial is a more ﬂexible
+model that is often applied an as alternative to account for overdispersion.
+Zero-inﬂated versions of both models can be used if the number of zero values
+is larger than expected. See Scott Long (1997) for an accessible description of
+these models and Aitkin et al. (2009) for computational aspects. The models
+are special cases of the generalized linear model, and do not bring new issues
+compared to, say, logistic regression imputation. It is straightforward to adapt
+the computer code in Section 3.3.2 to create an imputation function for Poisson
+regression and the negative binomial model using the gamlss package.
+It not yet clear whether one of the four methods consistently outperforms
+the others. Until more detailed results become available, my advice is to use
+predictive mean matching for count data.
+
+=== p.106 ===
+Univariate missing data
+79
+3.6.2
+Semi-continuous data
+Semi-continuous data have a high mass at one point (often zero) and a
+continuous distribution over the remaining values. An example is the num-
+ber of cigarettes smoked per day, which has a high mass at zero because of
+the non-smokers, and an often highly skewed unimodal distribution for the
+smokers. The diﬀerence with count data is gradual. Semi-continuous data are
+typically treated as continuous data, whereas count data are generally consid-
+ered discrete.
+Imputation of semi-continuous variables needs to reproduce both the point
+mass and continuously varying part of the data. One possibility is to apply a
+general-purpose method that preserves distributional features, like predictive
+mean matching (cf. Section 3.4).
+An alternative is to model the data in two parts. The ﬁrst step is to
+determine whether the imputed value is zero or not. The second step is only
+done for those with a nonzero value, and consists of drawing a value from the
+continuous part. Olsen and Schafer (2001) developed an imputation technique
+by combining a logistic model for the discrete part, and a normal model for the
+continuous part, possibly after a normalizing transformation. A more general
+two-part model was developed by Javaras and Van Dyk (2003), who extended
+the standard general location model (Olkin and Tate, 1961) to impute partially
+observed semi-continuous data.
+Yu et al. (2007) evaluated nine diﬀerent procedures. They found that pre-
+dictive mean matching performs well, provided that a suﬃcient number of
+data points in the neighborhood of the incomplete data are available. So care
+is required for small samples and/or rare events. It is not known whether
+predictive mean matching outperforms two-part models in general.
+3.6.3
+Censored, truncated and rounded data
+An observation yi is censored if its value is only partly known. In right-
+censored data we only know that yi > ai for a censoring point ai. In left-
+censored data we only know that yi ≤bi for some known censoring point bi,
+and in interval censoring we know ai ≤yi ≤bi. Right-censored data arise
+when the true value is beyond the maximum scale value, for example, when
+body weight exceeds the scale maximum, say 150 kg. When yi is interpreted
+as time taken to some event (e.g., death), right-censored data occur when
+the observation period ends before the event has taken place. Left and right
+censoring may cause ﬂoor and ceiling eﬀects. Rounding data to fewer decimal
+places results in interval-censored data.
+Truncation is related to censoring, but diﬀers from it in the sense that
+value below (left truncation) or above (right truncation) the truncation point
+is not recorded at all. For example, if persons with a weight in excess of
+150 kg are removed from the sample, we speak of truncation. The fact that
+observations are entirely missing turns the truncation problem into a missing
+
+=== p.107 ===
+80
+Flexible Imputation of Missing Data
+data problem. Truncated data are less informative than censored data, and
+consequently truncation has a larger potential to distort the inferences of
+interest.
+The usual approach for dealing with missing values in censored and trun-
+cated data is to delete the incomplete records, i.e., complete case analysis.
+In the event that time is the censored variable, consider the following two
+problems:
+• Censored event times. What would have been the uncensored event time
+if no censoring had taken place?
+• Missing event times. What would have been the event time and the
+censoring status if these had been observed?
+The problem of censored event times has been studied extensively. There
+are many statistical methods that can analyze left- or right-censored data di-
+rectly, collectively known as survival analysis. Kleinbaum and Klein (2005),
+Hosmer et al. (2008) and Allison (2010) provide useful introductions into the
+ﬁeld. Survival analysis is the method of choice if censoring is restricted to the
+single outcomes. The approach is, however, less suited for censored predictors
+or for multiple interdependent censored outcomes. Van Wouwe et al. (2009)
+discuss an empirical example of such a problem. The authors are interested in
+knowing time interval between resuming contraception and cessation of lac-
+tation in young mothers who gave birth in the last 6 months. As the sample
+was cross-sectional, both contraception and lactation were subject to censor-
+ing. Imputation could be used to impute the hypothetically uncensored event
+times in both durations, and this allowed a study of the association between
+the uncensored event times.
+The problem of missing event times is relevant if the event time is un-
+observed. The censoring status is typically also unknown if the event time is
+missing. Missing event times may be due to happenstance, for example, re-
+sulting from a technical failure of the instrument that measures event times.
+Alternatively, the missing data could have been caused by truncation, where
+all event times beyond the truncation point are set to missing. It will be clear
+that the optimal way to deal with the missing events data depends on the
+reasons for the missingness. Analysis of the complete cases will systematically
+distort the analysis of the event times if the data are truncated.
+Imputation of right-censored data has received most attention to date. In
+general, the method aims to ﬁnd new (longer) event times that would have
+been observed had the data not been censored. Let n1 denote the number of
+observed failure times, let n0 = n −n1 denote the number of censored event
+times and let t1, . . . , tn be the ordered set of failure and censored times. For
+some time point t, the risk set R(t) = ti > t for i = 1, . . . , n is the set of event
+and censored times that is longer than t. Taylor et al. (2002) proposed two
+imputation strategies for right-censored data:
+1. Risk set imputation. For a given censored value t construct the risk set
+
+=== p.108 ===
+Univariate missing data
+81
+R(t), and randomly draw one case from this set. Both the failure time
+and censoring status from the selected case are used to impute the data.
+2. Kaplan–Meier imputation. For a given censored value t construct the risk
+set R(t) and estimate the Kaplan–Meier curve from this set. A randomly
+drawn failure time from the Kaplan–Meier curve is used for imputation.
+Both methods are asymptotically equivalent to the Kaplan–Meier estimator
+after multiple imputation with large m. The adequacy of imputation proce-
+dures will depend on the availability of possible donor observations, which
+diminishes in the tails of the survival distribution. The Kaplan–Meier method
+has the advantage that nearly all censored observations are replaced by im-
+puted failure times. In principle, both Bayesian and bootstrap methods can
+be used to incorporate model uncertainty, but in practice only the bootstrap
+has been used.
+Hsu et al. (2006) extended both methods to include covariates. The authors
+ﬁtted a proportional hazards model and calculated a risk score as a linear
+combination of the covariates. The key adaptation is to restrict the risk set to
+those cases that have a risk score that is similar to the risk score of censored
+case, an idea similar to predictive mean matching. A donor group size with
+d = 10 was found to perform well, and Kaplan–Meier imputation was superior
+to risk set imputation across a wide range of situations.
+Algorithm 3.5 is based on the KIMB method proposed by Hsu et al. (2006).
+The method assumes that censoring status is known, and aims to impute
+plausible event times for censored observations. Hsu et al. (2006) actually
+suggested ﬁtting two proportional hazards models, one with survival time as
+outcome and one with censoring status as outcome, but in order to keep in
+line with the rest of this chapter, here we only ﬁt the model for survival time.
+The way in which predictive mean matching is done diﬀers slightly from Hsu
+et al. (2006).
+The literature on imputation methods for censored and rounded data is
+rapidly evolving. Alternative methods for right-censored data have also been
+proposed (Wei and Tanner, 1991; Geskus, 2001; Lam et al., 2005; Liu et al.,
+2011). Lyles et al. (2001), Lynn (2001) and Hopke et al. (2001) concentrated
+on left-censored data. Imputation of interval-censored data (rounded data) has
+been discussed quite extensively (Heitjan and Rubin, 1990; Dorey et al., 1993;
+James and Tanner, 1995; Pan, 2000; Bebchuk and Betensky, 2000; Glynn and
+Rosner, 2004; Hsu, 2007; Royston, 2007; Chen and Sun, 2010). Imputation of
+double-censored data, where both the initial and the ﬁnal times are interval
+censored, is treated by Pan (2001) and Zhang et al. (2009). By comparison,
+very few methods have been developed to deal with truncation. Methods for
+imputing a missing censoring indicator have been proposed by Subramanian
+(2009, 2011) and Wang and Dinse (2010).
+
+=== p.109 ===
+82
+Flexible Imputation of Missing Data
+Algorithm 3.5: Imputation of right-censored data using predictive mean
+matching, Kaplan–Meier estimation and the bootstrap.♠
+1. Estimate ˆβ by a proportional hazards model of y given X, where
+y = (t, φ) consists of time t and censoring indicator φ (φi = 0 if ti
+is censored).
+2. Draw a bootstrap sample ( ˙y, ˙X) of size n from (y, X).
+3. Estimate ˙β by a proportional hazards model of ˙y given ˙X.
+4. Calculate ˙η(i, j) = |X[i] ˆβ −X[j] ˙β| with i = 1, . . . , n and j =
+1, . . . , n0, where [j] indexes the cases with censored times.
+5. Construct n0 sets Zj, each containing d candidate donors such that
+ti > tj and P
+d ˙η(i, j) is minimum for each j = 1, . . . , n0. Break
+ties randomly.
+6. For each Zj, estimate the Kaplan–Meier curve ˆSj(t).
+7. Draw n0 uniform random variates uj, and take ˙tj from the esti-
+mated cumulative distribution function 1 −ˆSj(t) at uj for j =
+1, . . . , n0.
+8. Set φj = 0 if ˙tj = tn and φtn = 0, else set φj = 1.
+3.7
+Classiﬁcation and regression trees
+3.7.1
+Overview
+Classiﬁcation and regression trees (CART) (Breiman et al., 1984) are a
+popular class of machine learning algorithms. CART models seek predictors
+and cut points in the predictors that are used to split the sample. The cut
+points divide the sample into more homogeneous subsamples. The splitting
+process is repeated on both subsamples, so that a series of splits deﬁnes a bi-
+nary tree. The target variable can be discrete (classiﬁcation tree) or continuous
+(regression tree).
+Figure 3.8 illustrates a simple CART solution for the airquality data.
+The left-hand ﬁgure contains the optimal binary tree for predicting gas con-
+sumption from temperature and insulation status. The right-hand side shows
+the scatterplot in which the ﬁve groups are labeled by their terminal nodes.
+
+=== p.110 ===
+Univariate missing data
+83
+Insul=After
+Temp>=5.75
+Temp>=2.4
+Temp>=4.85
+2.44
+n=8
+3.63
+n=15
+4.37
+n=7
+4.01
+n=16
+5.94
+n=10
+0
+2
+4
+6
+8
+10
+2
+3
+4
+5
+6
+7
+Temperature (°C)
+Gas consumption (cubic feet)
+5
+5
+5
+5 55 5
+5
+5
+5
+4 4
+4444
+44
+444
+4
+4
+4
+4
+4
+3
+33
+333
+32
+2
+2
+2
+2222222
+2
+2
+22
+1
+111 1
+1
+1
+1
+Figure 3.8: Regression tree for predicting gas consumption. The left-hand
+plot displays the binary tree, whereas the right-hand plot identiﬁes the groups
+at each end leaf in the data.
+3.7.2
+Imputation using CART models
+CART methods have properties that make them attractive for imputation:
+they are robust against outliers, can deal with multicollinearity and skewed
+distributions, and are ﬂexible enough to ﬁt interactions and nonlinear rela-
+tions. Furthermore, many aspects of model ﬁtting have been automated, so
+there is “little tuning needed by the imputer” (Burgette and Reiter, 2010).
+The idea of using CART methods for imputation has been suggested by a
+wide variety of authors in a variety of ways. See Saar-Tsechansky and Provost
+(2007) for an introductory overview. Some investigators (He, 2006; Vateekul
+and Sarinnapakorn, 2009) simply ﬁll in the mean or mode. The majority of
+tree-based imputation methods use some form of single imputation based on
+prediction (B´arcena and Tusell, 2000; Conversano and Cappelli, 2003; Siciliano
+et al., 2006; Creel and Krotki, 2006; Ishwaran et al., 2008; Conversano and
+Siciliano, 2009). Multiple imputation methods have been developed by Harrell
+(2001), who combined it with optimal scaling of the input variables, by Reiter
+(2005b) and by Burgette and Reiter (2010). Wallace et al. (2010) present
+a multiple imputation method that averages the imputations to produce a
+single tree and that does not pool the variances. Parker (2010) investigates
+multiple imputation methods for various unsupervised and supervised learning
+algorithms.
+To ﬁx ideas, consider how imputations can be created using the tree in
+Figure 3.8. For a given temperature and insulation status, traverse the tree
+and ﬁnd the appropriate terminal node. Form the donor group of all observed
+cases at the terminal node, randomly draw a case from the donor group, and
+take its reported gas consumption as the imputed value.
+
+=== p.111 ===
+84
+Flexible Imputation of Missing Data
+Algorithm 3.6: Imputation under a tree model using the bootstrap.♠
+1. Draw a bootstrap sample ( ˙yobs, ˙Xobs) of size n1 from (yobs, Xobs).
+2. Fit ˙yobs by ˙Xobs by a tree model f(X).
+3. Predict the n0 terminal nodes gj from f(Xmis).
+4. Construct n0 sets Zj of all cases at node gj, each containing dj
+candidate donors.
+5. Draw one donor ij from Zj randomly for j = 1, . . . , n0.
+6. Calculate imputations ˙yj = yij for j = 1, . . . , n0.
+The idea is identical to predictive mean matching (cf. Section 3.4), where
+the“predictive mean”is now calculated by a tree model instead of a regression
+model. As before, the parameter uncertainty can be incorporated by ﬁtting
+the tree on a bootstrapped sample.
+Algorithm 3.6 describes the major steps of an algorithm for creating impu-
+tations using a classiﬁcation or regression tree. There is considerable freedom
+at step 2, where the tree model is ﬁtted to the training data ( ˙yobs, ˙Xobs).
+It may be useful to ﬁt the tree such that the number of cases at each node
+is equal to some preset number, say 5 or 10. The composition of the donor
+groups will vary over diﬀerent bootstrap replications, which incorporates the
+sampling uncertainty about the tree.
+The studies done to date have concentrated on predictive accuracy, which
+is not a useful criterion in the context of imputation (cf. Section 2.5.1). None of
+the studies reported coverage statistics. The potential of tree-based methods
+and other machine learning techniques (Hastie et al., 2009) for creating proper
+multiple imputations has yet to be explored.
+3.8
+Multilevel data
+3.8.1
+Overview
+The problem of missing values in the outcome variable in multilevel data
+has received considerable attention. The multilevel model is actually “made
+to solve” the problem of incomplete outcomes. There is an extensive literature
+which often concentrates on the longitudinal case (Verbeke and Molenberghs,
+2000; Molenberghs and Verbeke, 2005; Daniels and Hogan, 2008). For more
+details, see the encyclopedic overview in Fitzmaurice et al. (2009). Most work
+
+=== p.112 ===
+Univariate missing data
+85
+concentrates on deriving valid estimates of the parameters of the model, and is
+generally less concerned with deriving imputations under the multilevel model.
+Multiple imputation of multilevel data is a problem that has not yet been
+fully solved. The imputation literature up to the year 2008 is summarized
+in Van Buuren (2011). Zhao and Yucel (2009) discuss methods for various
+types of outcomes, where Andridge (2011) studies the impact of imputation
+for cluster randomized trials.
+Van Buuren (2011) studied the properties of a full Bayesian method for
+creating imputations under heteroscedastic error variance, and compared it
+to three ad hoc alternatives: analysis of the complete cases, imputation ignor-
+ing the clustering structure and imputation using ﬁxed eﬀects for classes. The
+Bayesian method recovers the intra-class correlation quite well, even for severe
+MAR cases and high amounts of missing data in the outcome or the predic-
+tor. Though the technique considerably improves upon standard practice, it
+has been found that it fails to achieve nominal coverage for the ﬁxed eﬀects,
+especially for small class sizes. More work is needed to solve these issues.
+3.8.2
+Two formulations of the linear multilevel model ♠
+Let the data be divided in K classes or levels, and let yc denote the nc
+vector containing outcomes on units i (i = 1, . . . , nc) within class c (c =
+1, . . . , K). The univariate linear mixed eﬀects model (Laird and Ware, 1982)
+is written as
+yc = Xcβ + Zcuc + ϵc
+(3.8)
+where Xc is a known nc × p design matrix in class c associated with the
+common p × 1 ﬁxed eﬀects vector β, and where Zc is a known nc × q design
+matrix in class c associated with the q × 1 random eﬀect vectors uc. The
+random eﬀects uc are independently and interchangeably normally distributed
+as uc ∼N(0, Ω). The number of random eﬀects q is typically smaller than the
+number of ﬁxed eﬀects p. Symbol ϵc denotes the nc×1 vector of residuals, which
+are independently normally distributed as ϵc ∼N(0, σ2
+cI(nc)) for c = 1, . . . , K.
+It is often assumed that the residual variance is equal for all classes: σ2
+c = σ2.
+In addition, ϵc and uc are assumed to be independent. Equation 3.8 separates
+the ﬁxed and random eﬀects.
+One may also conceptualize the mixed eﬀects model in Equation 3.8 as a
+two-level model. To see how this works, write the two-level linear model as
+yc = Zcβc + ϵc
+level-1
+equation
+(3.9)
+where βc is a q × 1 vector of regression coeﬃcients that vary between the K
+classes. At level 2, we model βc by the linear regression model
+βc = Wcβ + uc
+level-2
+equation
+(3.10)
+where Wc is a q × p matrix of a special structure (Van Buuren, 2011, p. 175),
+and where uc can be interpreted as the q × 1 vector of level 2 residuals.
+
+=== p.113 ===
+86
+Flexible Imputation of Missing Data
+Equations 3.9 and 3.10 are collectively called the slopes-as-outcome model
+(Bryk and Raudenbush, 1992).
+Note that the regression coeﬃcient β is identical in all level-2 classes.
+Substituting Equation 3.10 into Equation 3.9 yields
+yc = ZcWcβ + Zcuc + ϵc
+(3.11)
+which is a special case of the linear mixed model (Equation 3.8) with Xc =
+ZcWc.
+Equation 3.8 separates the ﬁxed and random eﬀects, but the same covari-
+ates may appear in both Xc and Zc. This complicates imputation of those
+covariates. To make matters more complex, Xc can also contain interactions
+between covariates at level 1 and level 2. In contrast, the slopes-as-outcomes
+model distinguishes the level 1 from the level 2 predictors. There is no overlap
+in data between Wc and Zc. This is the more convenient parameterization in
+a missing data context.
+Missing data can occur in the outcome variable yc, the level-1 predictors
+Zc, the level-2 predictors Wc and the class variable c. Here we concentrate on
+missing data in yc or Zc, but not both. Multivariate missing data are treated
+elsewhere (Van Buuren, 2011).
+3.8.3
+Computation ♠
+We discuss two methods to impute multilevel data, a Bayesian method and
+a bootstrap method. The Bayesian method ﬁrst draws parameters randomly
+from their appropriate posteriors distributions, and conditional on these draws
+generates synthetic values. The idea is the same as in Algorithm 3.1.
+Suppose that yobs represents the observed outcome data, and let Xobs and
+Zobs be the ﬁxed and random predictors for the complete cases, respectively.
+Our model allows that the residual variances σ2
+c vary over the classes. The
+following parameters must be simulated from the data: ˙β (the coeﬃcients
+of the ﬁxed eﬀects), ˙uc (the coeﬃcients of the random eﬀects), ˙Ω(common
+covariance matrix of the random eﬀects coeﬃcients uc) and ˙σ2
+c (the variances
+of the residuals ϵc). Compared to Algorithm 3.1, the parameters ˙uc and ˙Ωare
+new.
+We use the Gibbs sampler deﬁned by Kasim and Raudenbush (1998,
+pp. 98–100) to create random draws from the parameters using a Markov
+chain Monte Carlo (MCMC) algorithm. The procedure repeats the following
+sampling steps:
+˙β
+∼
+p(β|uc, σ2)
+(3.12)
+˙uc
+∼
+p(uc|β, Ω, σ2)
+(3.13)
+˙Ω
+∼
+p(Ω|uc)
+(3.14)
+˙σ2
+c
+∼
+p(σ2|β, uc)
+(3.15)
+The exact speciﬁcation of the prior and posterior distributions is fairly
+
+=== p.114 ===
+Univariate missing data
+87
+Algorithm 3.7: Multilevel imputation with bootstrap under the linear nor-
+mal model with class-wise error variances.♠
+1. Draw a bootstrap sample of the level-2 units.
+2. Within each level-2 unit, draw a bootstrap sample of the level-1
+units.
+3. Update ˙yobs and ˙Xobs accordingly.
+4. Estimate ˙β, ˙σ2
+c, and ˙Ωfrom ˙yobs and ˙Xobs in the usual way, e.g.,
+by lme() and varIdent() from the nlme package.
+5. Sample ˙uc ∼p(uc| ˙β, ˙Ω, ˙σ2) given the observed data yobs and Xobs.
+6. Calculate the n0 total variances ˙s2 = (Z′
+mis,[j] ˙ΩZmis,[j]+ ˙σ2
+c), where
+j = 1, . . . , n0 and c is the class to which j belongs.
+7. Draw n0 independent N(0, 1) variates in vector ˙z.
+8. Calculate the n0 values ˙y = Xmis ˙β + Zmis ˙uc + ˙z ˙s, where c is the
+class to which j belongs.
+complicated and will not be given here. The Bayesian method was imple-
+mented in R by Roel de Jong and is available in mice as the function
+mice.impute.2L.norm().
+The bootstrap method ﬁrst draws a bootstrap sample for the complete
+data, ﬁts the linear mixed eﬀect model to it and calculates synthetic values
+according to the model estimates. This principle follows Algorithm 3.2.
+Algorithm 3.7 ﬁrst draws a sample from the level-2 units, followed by a
+second bootstrap sample of level-1 unit per drawn level-1 unit. One particular
+diﬃculty in this setup is that no random eﬀects uc are estimated for classes
+that are not drawn at step 1. We remedy this situation by drawing ˙uc from
+the original data, while ﬁxing ˙β, ˙Ω, ˙σ2 at their estimates from the bootstrap
+sample. Once this is done, calculation of the synthetic values is straightfor-
+ward.
+3.8.4
+Conclusion
+Imputation of multilevel data is an area where work still remains to be
+done. In particular, we need faster algorithms and better coverage of and
+extensions to categorical data. On the other hand, the methodology that is
+currently available improves upon standard practice, and is therefore recom-
+mended over ad hoc alternatives.
+
+=== p.115 ===
+88
+Flexible Imputation of Missing Data
+3.9
+Nonignorable missing data
+3.9.1
+Overview
+All methods described thus far assume that the missing data mechanism is
+ignorable. In this case, there is no need for an explicit model of the missing data
+process (cf. Section 2.2.6). In reality, the mechanism may be nonignorable,
+even after accounting for any measurable factors that govern the response
+probability. In such cases, we can try to adapt the imputed data to make them
+more realistic. Since such adaptations are based on unveriﬁable assumptions,
+it is recommended to study carefully the impact of diﬀerent possibilities on
+the ﬁnal inferences by means of sensitivity analysis.
+When is the assumption of ignorability suspect? It is hard to provide cut-
+and-dried criteria, but the following list illustrates some typical situations:
+• If important variables that govern the missing data process are not avail-
+able;
+• If there is reason to believe that responders diﬀer from non-responders,
+even after accounting for the observed information;
+• If the data are truncated.
+If ignorability does not hold, we need to model the distribution P(Y, R) instead
+of P(Y ). For nonignorable missing data mechanisms, P(Y, R) do not factorize
+into independent parts. Two main strategies to decompose P(Y, R) are known
+as the selection model (Heckman, 1976) and the pattern-mixture model (Glynn
+et al., 1986). Little and Rubin (2002, ch. 15) and Little (2009) provide in-depth
+discussions of these models.
+Imputations are created most easily under the pattern-mixture model. Her-
+zog and Rubin (1983, pp. 222–224) proposed a simple and general family of
+nonignorable models that accounts for shift bias, scale bias and shape bias.
+Suppose that we expect that the nonrespondent data are shifted relative to
+the respondent data. Adding a simple shift parameter δ to the imputations
+creates a diﬀerence in the means of a δ. In a similar vein, if we suspect that
+the nonrespondents and respondents use diﬀerent scales, we can multiply each
+imputation by a scale parameter. Likewise, if we suspect that the shapes of
+both distributions diﬀer, we could redraw values from the candidate impu-
+tations with a probability proportional to the dissimilarity between the two
+distributions, a technique known as the SIR algorithm (Rubin, 1987b). We
+only discuss the shift parameter δ.
+In practice, it may be diﬃcult to specify the distribution of the nonrespon-
+dents, e.g., to provide a sensible speciﬁcation of δ. One approach is to compare
+the results under diﬀerent values of δ by sensitivity analysis. Though helpful,
+this puts the burden on the speciﬁcation of realistic scenarios, i.e., a set of
+
+=== p.116 ===
+Univariate missing data
+89
+Table 3.5: Numerical example of an nonignorable nonresponse mechanism,
+where more missing data occur in groups with lower blood pressures.
+Y
+P(Y )
+P(R = 1|Y )
+P(Y |R = 1)
+P(Y |R = 0)
+100
+0.02
+0.65
+0.015
+0.058
+110
+0.03
+0.70
+0.024
+0.074
+120
+0.05
+0.75
+0.043
+0.103
+130
+0.10
+0.80
+0.091
+0.164
+140
+0.15
+0.85
+0.145
+0.185
+150
+0.30
+0.90
+0.307
+0.247
+160
+0.15
+0.92
+0.157
+0.099
+170
+0.10
+0.94
+0.107
+0.049
+180
+0.05
+0.96
+0.055
+0.016
+190
+0.03
+0.98
+0.033
+0.005
+200
+0.02
+1.00
+0.023
+0.000
+¯Y
+150.00
+151.58
+138.60
+plausible δ-values. The next sections describe the selection model and pattern
+mixture in more detail, as a way to evaluate the plausibility of δ.
+3.9.2
+Selection model
+The selection model (Heckman, 1976) decomposes the joint distribution
+P(Y, R) as
+P(Y, R) = P(Y )P(R|Y ).
+(3.16)
+The selection model weights the marginal distribution P(Y ) in the population
+with the response weights P(R|Y ). Both P(Y ) and P(R|Y ) are unknown, and
+must be speciﬁed by the user. The model where P(Y ) is normal and where
+P(R|Y ) is a probit model is known as the Heckman model. This model is
+widely used in economics to correct for selection bias.
+Numerical example. The column labeled Y in Table 3.5 contains the mid-
+points of 11 categories of systolic blood pressure. The column P(Y ) contains
+a hypothetically complete distribution of systolic blood pressure. It is spec-
+iﬁed here as symmetric with a mean of 150 mmHg (millimeters mercury).
+This distribution should be a realistic description of the combined observed
+and missing blood pressure values in the population of interest. The col-
+umn P(R = 1|Y ) speciﬁes the probability that blood pressure is actually
+observed at diﬀerent levels of blood pressure. Thus, at a systolic blood pres-
+sure of 100 mmHg we expect that 65% of the data is observed. On the other
+hand, we expect that no missing data occur for those with a blood pressure of
+200 mmHg. This speciﬁcation produces 12.2% of missing data. The variability
+in the missingness probability is large, and reﬂects an extreme scenario where
+the missing data are created mostly at the lower blood pressures. Section 7.2.1
+
+=== p.117 ===
+90
+Flexible Imputation of Missing Data
+discusses why more missing data in the lower levels are plausible. When taken
+together, the columns P(Y ) and P(R = 1|Y ) specify a selection model.
+3.9.3
+Pattern-mixture model
+The pattern-mixture model (Glynn et al., 1986; Little, 1993) decomposes
+the joint distribution P(Y, R) as
+P(Y, R)
+=
+P(Y |R)P(R)
+(3.17)
+=
+P(Y |R = 1)P(R = 1) + P(Y |R = 0)P(R = 0)
+(3.18)
+Compared to Equation 3.16 this model only reverses the roles of Y and R, but
+the interpretation is quite diﬀerent. The pattern-mixture model emphasizes
+that the combined distribution is a mix of the distributions of Y in the respon-
+ders and nonresponders. The model needs a speciﬁcation of the distribution
+P(Y |R = 1) of the responders (which can be conveniently modeled after the
+data), and of the distribution P(Y |R = 0) of the nonresponders (for which we
+have no data at all). The joint distribution is the mixture of these two distri-
+butions, with mixing probabilities P(R = 1) and P(R = 0) = 1 −P(R = 1),
+the overall proportions of observed and missing data, respectively.
+Numerical example. The columns labeled P(Y |R = 1) and P(Y |R = 0) in
+Table 3.5 contain the probability per blood pressure category for the respon-
+dents and nonrespondents. Since more missing data are expected to occur at
+lower blood pressures, the mass of the nonresponder distribution has shifted
+toward the lower end of the scale. As a result, the mean of the nonresponder
+distribution is equal to 138.6 mmHg, while the mean of the responder distri-
+bution equals 151.58 mmHg.
+3.9.4
+Converting selection and pattern-mixture models
+The pattern-mixture model and the selection model are connected via
+Bayes rule. Suppose that we have a mixture model speciﬁed as the proba-
+bility distributions P(Y |R = 0) and P(Y |R = 1) plus the overall response
+probability P(R). The corresponding selection model can be calculated as
+P(R = 1|Y = y) = P(Y = y|R = 1)P(R = 1)/P(Y = y)
+(3.19)
+where the marginal distribution of Y is
+P(Y = y) = P(Y = y|R = 1)P(R = 1) + P(Y = y|R = 0)P(R = 0)
+(3.20)
+Reversely, the pattern-mixture model can be calculated from the selection
+model as follows:
+P(Y = y|R = r) = P(R = r|Y = y)P(Y = y)/P(R = r)
+(3.21)
+
+=== p.118 ===
+Univariate missing data
+91
+100
+140
+180
+0.65
+0.75
+0.85
+0.95
+Systolic BP (mmHg)
+Observation Probability
+100
+140
+180
+0.00
+0.10
+0.20
+0.30
+Systolic BP (mmHg)
+Density
+Figure 3.9: Graphic representation of the response mechanism for systolic
+bloood pressure in Table 3.5. See text for explanation.
+where the overall probability of observed (r = 1) or missing (r = 0) data is
+equal to
+P(R = r) =
+X
+y
+P(R = r|Y = y)P(Y = y)
+(3.22)
+Numerical example. In Table 3.5 we calculate P(Y = 100) = 0.015×0.878+
+0.058 × 0.122 = 0.02. Likewise, we ﬁnd P(R = 1|Y ) = 0.015 × 0.878/0.02 =
+0.65 and P(R = 0|Y ) = 0.058 × 0.122/0.02 = 0.35. The reverse calculation is
+left as an exercise to the reader.
+Figure 3.9 is a graphic illustration of the posited missing data mechanism.
+The left-hand ﬁgure displays the missingness probabilities P(R|Y ) of the se-
+lection model. The right-hand plot provides the distributions P(Y |R) in the
+observed (blue) and missing (red) data in the corresponding pattern-mixture
+model. The hypothetically complete distribution is given by the black curve.
+The distribution of blood pressure in the group with missing blood pressures is
+quite diﬀerent, both in form and location. At the same time, observe that the
+eﬀect of missingness on the combined distribution is only slight. The reason
+is that 87% of the information is actually observed.
+The mean of the distribution of the observed data remains almost un-
+changed (151.6 mmHg instead of 150 mmHg), but the mean of the distribution
+of the missing data is substantially lower at 138.6 mmHg. Thus, under the as-
+sumed selection model we expect that the mean of the imputed data should
+be 151.6 −138.6 = 13 mmHg lower than in the observed data.
+
+=== p.119 ===
+92
+Flexible Imputation of Missing Data
+Table 3.6: Diﬀerence between the means of the blood pressure distributions
+of the response and nonresponse groups, and its interpretation in the light of
+what we know about the data.
+δ
+Interpretation
+0 mmHg
+MCAR, δ too small
+−5 mmHg
+Small eﬀect
+−10 mmHg
+Large eﬀect
+−15 mmHg
+Extreme eﬀect
+−20 mmHg
+Too extreme eﬀect
+3.9.5
+Sensitivity analysis
+Sections 3.9.2–3.9.4 provide diﬀerent, though related, views on the assumed
+response model. A fairly extreme response model where the missingness prob-
+ability increases from 0% to 35% in the outcome produces a mean diﬀerence of
+13 mmHg. The eﬀect in the combined distribution is much smaller: 1.6 mmHg.
+Section 3.9.1 discussed the idea of adding some extra mmHg to the imputed
+values, a method known as δ-adjustment. It is important to form an idea of
+what reasonable values for δ could be. Under the posited model, δ = 0 mmHg
+is clearly too small (as it assumes MCAR), whereas δ = −20 mmHg is too
+extreme (as it can only occur if nearly all missing values occur in the lowest
+blood pressures). Table 3.6 provides an interpretation of various values for δ.
+The most likely scenarios would yield δ = −5 or δ = −10 mmHg.
+In practice, part of δ may be realized through the predictors needed under
+MAR. It is useful to decompose δ as δ = δMAR + δMNAR, where δMAR is the
+mean diﬀerence caused by the predictors in the imputation models, and where
+δMNAR is the mean diﬀerence caused by an additional nonignorable part of
+the imputation model. If candidate imputations are produced under MAR, we
+only need to add a constant δMNAR. Section 7.2 continues this application.
+Adding a constant may seem overly simple, but it is actually quite pow-
+erful. In cases where no one model will be obviously more realistic than any
+other, Rubin (1987a, p. 203) stressed the need for easily communicated mod-
+els, like a “20% increase over the ignorable value.” Little (2009, p. 49) warned
+that it is easy to be enamored of complicated models for P(Y, R) so that we
+may be “lulled into a false sense of complacency about the fundamental lack
+of identiﬁcation,” and suggested simple methods:
+The idea of adding oﬀsets is simple, transparent, and can be readily
+accomplished with existing software.
+Adding a constant or multiplying by a value are in fact the most direct ways
+to specify nonignorable models.
+
+=== p.120 ===
+Univariate missing data
+93
+3.9.6
+Role of sensitivity analysis
+Nonignorable models are only useful after the possibilities to make the data
+“more MAR” have been exhausted. A ﬁrst step is always to create the best
+possible imputation model based on the available data. Section 5.3.2 provides
+speciﬁc advice on how to build imputation models.
+The MAR assumption has been proven defensible for intentional missing
+data. In general, however, we can never rule out the possibility that the data
+are MNAR. In order to cater for this possibility, many advise performing a
+sensitivity analysis on the ﬁnal result. This is voiced most clearly in recommen-
+dation 15 of the National Research Council’s advice on clinical trials (National
+Research Council, 2010):
+Recommendation 15: Sensitivity analysis should be part of the pri-
+mary reporting of ﬁndings from clinical trials. Examining sensitiv-
+ity to the assumptions about the missing data mechanism should
+be a mandatory component of reporting.
+While there is much to commend this rule, we should refrain from doing
+sensitivity analysis just for the sake of it. The proper execution of a sensitivity
+analysis requires us to specify plausible scenarios. An extreme scenario like
+“suppose that all persons who leave the study die” can have a major impact
+on the study result, yet it could be highly improbable and therefore of limited
+interest.
+Sensitivity analysis on factors that are already part of the imputation
+model is superﬂuous. Preferably, before embarking on a sensitivity analysis,
+there should be reasonable evidence that the MAR assumption is (still) inad-
+equate after the available data have been taken into account. Such evidence is
+also crucial in formulating plausible MNAR mechanisms. Any decisions about
+scenarios for sensitivity analysis should be taken in discussion with subject-
+matter specialists. There is no purely statistical solution to the problem of
+nonignorable missing data. Sensitivity analysis can increase our insight into
+the stability of the results, but in my opinion we should only use it if we have
+a ﬁrm idea of which scenarios for the missingness would be reasonable.
+In practice, we may lack such insights. In such instances, I would prefer a
+carefully constructed imputation model (which is based on all available data)
+over a poorly constructed sensitivity analysis.
+3.10
+Exercises
+1. MAR. Reproduce Table 3.1 and Table 3.2 for MARRIGHT, MARMID
+and MARTAIL missing data mechanisms of Section 3.2.4.
+(a) Are there any choices that you need to make? If so, which?
+
+=== p.121 ===
+94
+Flexible Imputation of Missing Data
+(b) Consider the six possibilities to combine the missing data mech-
+anism and missingness in x or y. Do you expect complete case
+analysis to perform well in each case?
+(c) Do the Bayesian and bootstrap methods also work under the three
+MAR mechanisms?
+2. Parameter uncertainty. Repeat the simulations of Section 3.2 on the
+whiteside data for diﬀerent samples sizes.
+(a) Use the method of Section 3.2.3 to generate an artiﬁcial population
+of 10000 synthetic gas consumption observations. Re-estimate the
+parameter from the artiﬁcial population. How close are they to the
+“true” values?
+(b) Draw random samples from the artiﬁcial population. Systemati-
+cally vary sample size. Is there some sample size at which “predict
++ noise” is as good as the Bayesian and bootstrap methods?
+(c) Is the result identical for missing y and missing x?
+(d) Is the result the same after including insulation status in the model?
+3. Tree imputation. ♠Write a function mice.impute.tree() that im-
+plements Algorithm 3.6 for a binary outcome. Use the function
+rpart() from the rpart package to ﬁt the tree. Use the function
+mice.impute.TF() in Section 3.3.2 as a template. Provide an option
+leavesize to regulate the size of the terminal node.
+(a) Were there any decisions you needed to make in programming
+mice.impute.tree(). If so, which?
+(b) Do graphs demonstrate that the observed and imputed data match
+up as expected?
+(c) Conduct a small simulation study using a complete data model that
+includes an interaction eﬀect. Is your method unbiased?
+(d) Is your method an improvement over predictive mean matching?
+
+=== p.122 ===
+Chapter 4
+Multivariate missing data
+Chapter 3 dealt with univariate missing data. In practice, missing data may
+occur anywhere. This chapter discusses potential problems created by multi-
+variate missing data, and outlines several approaches to deal with these issues.
+4.1
+Missing data pattern
+4.1.1
+Overview
+Let the data be represented by the n × p matrix Y . In the presence of
+missing data Y is partially observed. Notation Yj is the jth column in Y , and
+Y−j indicates the complement of Yj, that is, all columns in Y except Yj. The
+missing data pattern of Y is the n × p binary response matrix R, as deﬁned
+in Section 2.2.3.
+For both theoretical and practical reasons, it is useful to distinguish various
+types of missing data patterns:
+1. Univariate and multivariate. A missing data pattern is said to be uni-
+variate if there is only one variable with missing data.
+2. Monotone and non-monotone (or general). A missing data pattern is
+said to be monotone if the variables Yj can be ordered such that if Yj is
+missing then all variables Yk with k > j are also missing. This occurs,
+for example, in longitudinal studies with drop-out. If the pattern is not
+monotone, it is called non-monotone or general.
+3. Connected and unconnected. A missing data pattern is said to be con-
+nected if any observed data point can be reached from any other observed
+data point through a sequence of horizontal or vertical moves (like the
+rook in chess).
+Figure 4.1 illustrates various data patterns in multivariate data. Monotone
+patterns can occur as a result of drop-out in longitudinal studies. If a pattern is
+monotone, the variables can be sorted conveniently according to the percent-
+age of missing data. Univariate missing data form a special monotone pattern.
+Important computational savings are possible if the data are monotone.
+95
+
+=== p.123 ===
+96
+Flexible Imputation of Missing Data
+Univariate
+Monotone
+File matching
+General
+Figure 4.1: Some missing data patterns in multivariate data. Blue is observed,
+red is missing.
+All patterns displayed in Figure 4.1 are connected. The ﬁle matching pat-
+tern is connected since it is possible to travel to all blue cells by horizontal or
+vertical moves. This pattern will become unconnected if we remove the ﬁrst
+column. In contrast, after removing the ﬁrst column from the general pattern
+in Figure 4.1 it is still connected through the ﬁrst two rows.
+Connected patterns are needed to identify unknown parameters. For ex-
+ample, in order to be able to estimate a correlation coeﬃcient between two
+variables, they need to be connected, either directly by a set of cases that
+have scores on both, or indirectly through their relation with a third set of
+connected data. Unconnected patterns may arise in particular data collection
+designs, like data combination of diﬀerent variables and samples, or potential
+outcomes.
+Missing data patterns of longitudinal data organized in the “long format”
+(cf. Section 9.1) are more complex than the patterns in Figure 4.1. See Van Bu-
+uren (2011, p. 179) for some examples.
+4.1.2
+Summary statistics
+The missing data pattern inﬂuences the amount of information that can
+be transferred between variables. Imputation can be more precise if other
+variables are non-missing for those cases that are to be imputed. The reverse is
+
+=== p.124 ===
+Multivariate missing data
+97
+also true. Predictors are potentially more powerful if they have are non-missing
+in rows that are vastly incomplete. This section discusses various measures of
+the missing data pattern.
+The function md.pattern() in mice calculates the frequencies of the miss-
+ing data patterns. For example, the frequency pattern of the dataset pattern4
+in Figure 4.1 is
+> md.pattern(pattern4)
+A B C
+2 1 1 1 0
+1 1 0 1 1
+3 1 1 0 1
+2 0 0 1 2
+2 3 3 8
+The columns A, B and C are either 0 (missing) or 1 (observed). The ﬁrst col-
+umn provides the frequency of each pattern. The last column lists the num-
+ber of missing entries per pattern. The bottom row provides the number of
+missing entries per variable, and the total number of missing cells. In prac-
+tice, md.pattern() is primarily useful for datasets with a small number of
+columns.
+Alternative measures start from pairs of variables. A pair of variables
+(Yj, Yk) can have four missingness patterns:
+1. both Yj and Yk are observed (pattern rr);
+2. Yj is observed and Yk is missing (pattern rm);
+3. Yj is missing and Yk is observed (pattern mr);
+4. both Yj and Yk are missing (pattern mm).
+For example, for the monotone pattern in Figure 4.1 the frequencies are:
+> p <- md.pairs(pattern4)
+> p
+$rr
+A B C
+A 6 5 3
+B 5 5 2
+C 3 2 5
+$rm
+A B C
+A 0 1 3
+B 0 0 3
+C 2 3 0
+
+=== p.125 ===
+98
+Flexible Imputation of Missing Data
+$mr
+A B C
+A 0 0 2
+B 1 0 3
+C 3 3 0
+$mm
+A B C
+A 2 2 0
+B 2 3 0
+C 0 0 3
+Thus, for pair (A,B) there are ﬁve completely observed pairs (in rr), no pairs
+in which A is observed and B missing (in rm), one pair in which A is missing
+and B is observed (in mr) and two pairs with both missing A and B. Note that
+these numbers add up to the total sample size.
+The proportion of usable cases (Van Buuren et al., 1999) for imputing
+variable Yj from variable Yk is deﬁned as
+Ijk =
+Pn
+i (1 −rij)rik
+Pn
+i 1 −rij
+(4.1)
+This quantity can be interpreted as the number of pairs (Yj, Yk) with Yj
+missing and Yk observed, divided by the total number of missing cases in
+Yj. The proportion of usable cases Ijk equals 1 if variable Yk is observed in
+all records where Yj is missing. The statistic can be used to quickly select
+potential predictors Yk for imputing Yj based on the missing data pattern.
+High values of Ijk are preferred. For example, we can calculate Ijk in the
+dataset pattern4 in Figure 4.1 for all pairs (Yj, Yk) by
+> p$mr/(p$mr + p$mm)
+A B C
+A 0.000 0 1
+B 0.333 0 1
+C 1.000 1 0
+The ﬁrst row contains IAA = 0, IAB = 0 and IAC = 1. This informs us that B
+is not relevant for imputing A since there are no observed cases in B where A
+is missing. However, C is observed for both missing entries in A, and may thus
+be a relevant predictor. The Ijk statistic is an inbound statistic that measures
+how well the missing entries in variable Yj are connected to the rest of the
+data.
+The outbound statistic Ojk measures how well observed data in variable
+Yj connect to missing data in the rest of the data. The statistic is deﬁned as
+Ojk =
+Pn
+i rij(1 −rik)
+Pn
+i rij
+(4.2)
+
+=== p.126 ===
+Multivariate missing data
+99
+This quantity is the number of observed pairs (Yj, Yk) with Yj observed and
+Yk missing, divided by the total number of observed cases in Yj. The quantity
+Ojk equals 1 if variable Yj is observed in all records where Yk is missing.
+The statistic can be used to evaluate whether Yj is a potential predictor for
+imputing Yk. We can calculate Ojk in the dataset pattern4 in Figure 4.1 for
+all pairs (Yj, Yk) by
+> p$rm/(p$rm + p$rr)
+A
+B
+C
+A 0.0 0.167 0.5
+B 0.0 0.000 0.6
+C 0.4 0.600 0.0
+Thus A is potentially more useful to impute C (3 out of 6) than B (1 out of 6).
+4.1.3
+Inﬂux and outﬂux
+The inbound and outbound statistics in the previous section are deﬁned
+for variable pairs (Yj, Yk). This section describes two overall measures of how
+each variable connects to others: inﬂux and outﬂux.
+The inﬂux coeﬃcient Ij is deﬁned as
+Ij =
+Pp
+j
+Pp
+k
+Pn
+i (1 −rij)rik
+Pp
+k
+Pn
+i rik
+(4.3)
+The coeﬃcient is equal to the number of variable pairs (Yj, Yk) with Yj missing
+and Yk observed, divided by the total number of observed data cells. The
+value of Ij depends on the proportion of missing data of the variable. Inﬂux of
+a completely observed variable is equal to 0, whereas for completely missing
+variables we have Ij = 1. For two variables with the same proportion of missing
+data, the variable with higher inﬂux is better connected to the observed data,
+and might thus be easier to impute.
+The outﬂux coeﬃcient Oj is deﬁned in an analogous way as
+Oj =
+Pp
+j
+Pp
+k
+Pn
+i rij(1 −rik)
+Pp
+k
+Pn
+i 1 −rij
+(4.4)
+The quantity Oj is the number of variable pairs with Yj observed and Yk
+missing, divided by the total number of incomplete data cells. Outﬂux is an
+indicator of the potential usefulness of Yj for imputing other variables. Out-
+ﬂux depends on the proportion of missing data of the variable. Outﬂux of a
+completely observed variable is equal to 1, whereas outﬂux of a completely
+missing variable is equal to 0. For two variables having the same proportion
+of missing data, the variable with higher outﬂux is better connected to the
+missing data, and thus potentially more useful for imputing other variables.
+The function flux() in mice calculates Ij and Oj for all variables. For
+example, for pattern4 we obtain
+
+=== p.127 ===
+100
+Flexible Imputation of Missing Data
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Influx
+Outflux
+AB
+C
+Univariate
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Influx
+Outflux
+A
+B
+C
+Monotone
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Influx
+Outflux
+A
+B
+C
+File matching
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Influx
+Outflux
+A
+B
+C
+General
+Figure 4.2: Fluxplot: Outﬂux versus inﬂux in the four missing data patterns
+from Figure 4.1. The inﬂux of a variable quantiﬁes how well its missing data
+connect to the observed data on other variables. The outﬂux of a variable
+quantiﬁes how well its observed data connect to the missing data on other
+variables. In general, higher inﬂux and outﬂux values are preferred.
+> flux(pattern4)[, 1:3]
+pobs influx outflux
+A 0.750
+0.125
+0.500
+B 0.625
+0.250
+0.375
+C 0.625
+0.375
+0.625
+The rows correspond to the variables. The columns contain the proportion
+of observed data, Ij and Oj. Figure 4.2 shows the inﬂux-outﬂux pattern of
+the four patterns in Figure 4.1 produced by fluxplot(). In general, vari-
+ables that are located higher up in the display are more complete and thus
+
+=== p.128 ===
+Multivariate missing data
+101
+potentially more useful for imputation. It is often (but not always) true that
+Ij + Oj ≤1, so in practice variables closer to the subdiagonal are typically
+better connected than those farther away. The ﬂuxplot can be used to spot
+variables that clutter the imputation model. Variables that are located in the
+lower regions (especially near the lower-left corner) and that are uninteresting
+for later analysis are better removed from the data prior to imputation.
+Inﬂux and outﬂux are summaries of the missing data pattern intended
+to aid in the construction of imputation models. Keeping everything else con-
+stant, variables with high inﬂux and outﬂux are preferred. Realize that outﬂux
+indicates the potential (and not actual) contribution to impute other variables.
+A variable with high Oj may turn out to be useless for imputation if it is unre-
+lated to the incomplete variables. On the other hand, the usefulness of a highly
+predictive variable is severely limited by a low Oj. More reﬁned measures of
+usefulness are conceivable, e.g., multiplying Oj by the average proportion of
+explained variance. Also, we could specialize to one or a few key variables
+to impute. Alternatively, analogous measures for Ij could be useful. The fur-
+ther development of diagnostic summaries for the missing data pattern is a
+promising area for further investigation.
+4.2
+Issues in multivariate imputation
+Most imputation models for Yj use the remaining columns Y−j as predic-
+tors. The rationale is that conditioning on Y−j preserves the relations among
+the Yj in the imputed data. Van Buuren et al. (2006) identiﬁed various prac-
+tical problems that can occur in multivariate missing data:
+• The predictors Y−j themselves can contain missing values;
+• “Circular”dependence can occur, where Y mis
+j
+depends on Y mis
+h
+and Y mis
+h
+depends on Y mis
+j
+with h̸ = j, because in general Yj and Yh are correlated,
+even given other variables;
+• Variables are often of diﬀerent types (e.g., binary, unordered, ordered,
+continuous), thereby making the application of theoretically convenient
+models, such as the multivariate normal, theoretically inappropriate;
+• Especially with large p and small n, collinearity or empty cells can occur;
+• The ordering of the rows and columns can be meaningful, e.g., as in
+longitudinal data;
+• The relation between Yj and predictors Y−j can be complex, e.g., non-
+linear, or subject to censoring processes;
+
+=== p.129 ===
+102
+Flexible Imputation of Missing Data
+• Imputation can create impossible combinations, such as pregnant fa-
+thers.
+This list is by no means exhaustive, and other complexities may appear for
+particular data. The next sections discuss three general strategies for imputing
+multivariate data:
+• Monotone data imputation. For monotone missing data patterns, impu-
+tations are created by a sequence of univariate methods;
+• Joint modeling. For general patterns, imputations are drawn from a
+multivariate model ﬁtted to the data;
+• Fully conditional speciﬁcation, also known as chained equations and se-
+quential regressions. For general patterns, a multivariate model is im-
+plicitly speciﬁed by a set of conditional univariate models. Imputations
+are created by drawing from iterated conditional models.
+4.3
+Monotone data imputation
+4.3.1
+Overview
+Imputations of monotone missing data can be generated by specifying a
+sequence of univariate methods (one for each incomplete column), followed by
+drawing sequentially synthetic observations under each method.
+Suppose that variables Y1, . . . , Yp are ordered into a monotone missing
+data pattern. The general recommended procedure is as follows (Rubin, 1987a,
+p. 172). The missing values of Y1 are imputed from a (possibly empty) set of
+complete covariates X ignoring Y2, . . . , Yp. Next, the missing values of Y2 are
+imputed from (Y1, X) ignoring Y3, . . . , Yp, and so on. The procedure ends after
+Yp is imputed from (X, Y1, . . . , Yp−1). The univariate imputation methods as
+discussed in Chapter 3 can be used as building blocks. For example, Y1 can
+be imputed by logistic regression, Y2 by predictive mean matching, and so on.
+Numerical example. The ﬁrst three columns of the data frame nhanes2 in
+mice have a monotone missing data pattern. In terms of the above notation,
+X contains the complete variable age, Y1 is the variable hyp, and Y2 is the
+variable bmi. Monotone data imputation can be applied to generate m = 2
+complete datasets by:
+> data <- nhanes2[, 1:3]
+> md.pattern(data)
+age hyp bmi
+16
+1
+1
+1
+0
+1
+1
+1
+0
+1
+
+=== p.130 ===
+Multivariate missing data
+103
+8
+1
+0
+0
+2
+0
+8
+9 17
+> imp <- mice(data, visit = "monotone", maxit = 1,
+m = 2)
+iter imp variable
+1
+1
+hyp
+bmi
+1
+2
+hyp
+bmi
+The md.pattern() function outputs the three available data patterns in data.
+There are 16 complete rows, one row with missing bmi, and eight rows where
+both bmi and hyp are missing. The argument visit="monotone" speciﬁes that
+the visit sequence should be equal to the number of missing data per variable
+(so ﬁrst hyp and then bmi). Since one iteration is enough, we use maxit=1 to
+limit the calculations. This code imputes hyp by logistic regression and bmi
+by predictive mean matching, the default methods for binary and continuous
+data, respectively.
+Monotone data imputation requires that the missing data pattern is mono-
+tone. In addition, there is a second, more technical requirement: the param-
+eters of the imputation models should be distinct (Rubin, 1987a, pp. 174–
+178). Let the jth imputation model be denoted by P(Y mis
+j
+|X, Y1, . . . , Yp−1, φj),
+where φj represents the unknown parameters of the imputation model. For
+valid likelihood inferences, φ1, . . . , φp should be distinct in the sense that the
+parameter space φ = (φ1, . . . , φp) in the multivariate model for the data is the
+cross-product of the individual parameter spaces (Schafer, 1997, p. 219). For
+Bayesian inference, it is required that the prior density of all parameters π(φ)
+factors into p independent densities π(φ) = π1(φ1)π2(φ2), . . . , πp(φp) (Schafer,
+1997, p. 224). In most applications these requirements are unlikely to limit the
+practical usefulness of the method because the parameters are typically unre-
+lated and allowed to vary freely. We need to be aware, however, that monotone
+data imputation may fail if the parameters of imputation models for diﬀerent
+Yj somehow depend on each other.
+4.3.2
+Algorithm
+Algorithm 4.1 provides the main steps of monotone data imputation. We
+order the variables according to their missingness, and impute from left to
+right. In practice, a pair of “draw-impute” steps is executed by one of the
+univariate methods of Chapter 3. Both Bayesian and bootstrap imputation
+methods can be used, and can in fact be mixed. There is no need to iterate, and
+convergence is immediate. The algorithm is replicated m times from diﬀerent
+starting points to obtain m multiply imputed datasets.
+Monotone data imputation is fast and ﬂexible, but requires a monotone
+pattern. In practice, a dataset may be near-monotone, and may become mono-
+tone if a small fraction of the missing data were imputed. For example, some
+subjects may drop out of the study resulting in a monotone pattern. There
+
+=== p.131 ===
+104
+Flexible Imputation of Missing Data
+Algorithm 4.1: Monotone data imputation of multivariate missing data.♠
+1. Sort the data Y obs
+j
+with j = 1, . . . , p according to their missingness.
+2. Draw ˙φ1 ∼P(Y obs
+1
+|X).
+3. Impute ˙Y1 ∼P(Y mis
+1
+|X, ˙φ1).
+4. Draw ˙φ2 ∼P(Y obs
+2
+|X, ˙Y1).
+5. Impute ˙Y2 ∼P(Y mis
+2
+|X, ˙Y1, ˙φ2).
+6. ...
+7. Draw ˙φp ∼P(Y obs
+p
+|X, ˙Y1, . . . , ˙Yp−1).
+8. Impute ˙Yp ∼P(Y mis
+p
+|X, ˙Y1, . . . , ˙Yp−1, ˙φp).
+could be some unplanned missing data that destroy the monotone pattern.
+In such cases it can be computationally eﬃcient to impute the data in two
+steps. First, ﬁll in the missing data in a small portion of the data to restore
+the monotone pattern, and then apply the monotone data imputation (Li,
+1988; Rubin and Schafer, 1990; Liu, 1993; Schafer, 1997; Rubin, 2003). There
+are often more ways to impute toward monotonicity, so a choice is necessary.
+Rubin and Schafer (1990) suggested ordering the variables according to the
+missing data rate.
+Numerical example. The nhanes2 data in mice contains 3 out of 27 missing
+values that destroy the monotone pattern: one for hyp (in row 6) and two for
+bmi (in rows 3 and 6). An approximate version of the above two-step algorithm
+can be executed as
+> ini <- mice(nhanes2, maxit = 0)
+> pred <- ini$pred
+> pred["bmi", "chl"] <- 0
+> pred["hyp", c("chl", "bmi")] <- 0
+> imp <- mice(nhanes2, vis = "monotone", pred = pred,
+maxit = 1, m = 2)
+iter imp variable
+1
+1
+hyp
+bmi
+chl
+1
+2
+hyp
+bmi
+chl
+This code actually combines both steps by sequentially imputing hyp, bmi
+and chl in one pass through the data. The ﬁrst four statements change the
+default predictor matrix of mice() to reﬂect the visit sequence. The code yields
+valid imputations for the 24 missing values that belong to the monotone part.
+
+=== p.132 ===
+Multivariate missing data
+105
+Observe that the imputed values for the missing hyp value in row 3 could also
+depend on bmi and chl, but under monotone data imputation both variables
+do not appear in the model for hyp. In principle, we can improve the method
+by incorporating bmi and chl into the model and iterating. We explore this
+technique in more detail in Section 4.5, but ﬁrst we study an alternative.
+4.4
+Joint modeling
+4.4.1
+Overview
+Joint modeling (JM) starts from the assumption that the data can be
+described by a multivariate distribution. Assuming ignorability, imputations
+are created as draws from the ﬁtted distribution. The model can be based on
+any multivariate distribution. The multivariate normal distribution is most
+widely applied.
+The general idea is as follows. For a general missing data pattern, missing
+data can occur anywhere in Y , so in practice the distribution from which impu-
+tations are to be drawn varies from row to row. For example, if the missingness
+pattern of row i is r[i] = (0, 0, 1, 1), then we need to draw imputations from the
+bivariate distribution Pi(Y mis
+1
+, Y mis
+2
+|Y3, Y4, φ1,2), whereas if r[i′] = (0, 1, 1, 1)
+we need draws from the univariate distribution Pi′(Y mis
+1
+|Y1, Y3, Y4, φ1).
+4.4.2
+Continuous data ♠
+Under the assumption of multivariate normality Y ∼N(µ, Σ), the φ-
+parameters of these imputation models are functions of θ = (µ, Σ) (Schafer,
+1997, p. 157). The sweep operator transforms θ into φ by converting outcome
+variables into predictors, while the reverse sweep operator allows for the in-
+verse operation (Beaton, 1964). The sweep operators allow rapid calculation
+of the φ parameters for imputation models that pertain to diﬀerent missing
+data patterns. For reasons of eﬃciency, rows can be grouped along the miss-
+ing data pattern. See Little and Rubin (2002, pp. 148–156) and Schafer (1997,
+p. 157–163) for computational details.
+The θ-parameters are usually unknown. For non-monotone missing data,
+however, it is generally diﬃcult to estimate θ from Yobs directly. The solution
+is to iterate imputation and parameter estimation using a general algorithm
+known as data augmentation (Tanner and Wong, 1987). At step t, the algo-
+rithm draws Ymis and θ by alternating the following steps:
+˙Y t
+mis
+∼
+P(Ymis|Yobs, ˙θt−1)
+(4.5)
+˙θt
+∼
+P(θ|Yobs, ˙Y t
+mis)
+(4.6)

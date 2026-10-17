@@ -1,0 +1,1739 @@
+
+=== p.244 ===
+Principal Component Analysis
+Chapter 10
+[ 234 ]
+Here, we just add the predicted and actual values:
+> test_scores$testpred <- predict(earth_fit, test_scores)
+> test_scores$weight <- test$Weightlbs
+The results look good:
+> caret::postResample(pred = test_scores$testpred,
+    obs = test_scores$weight)
+    RMSE Rsquared    MAE
+  7.8735   0.9468 5.1937
+The performance declined just a little bit. I think we can move forward with this model.
+Further exploration of the outliers is in order to see whether there is measurement error,
+drop them from the analysis, or truncate them. In closing, let's see the plot of actual versus
+predicted:
+> ggplot2::ggplot(test_scores, ggplot2::aes(x = testpred, y = weight)) +
+    ggplot2::geom_point() +
+    ggplot2::stat_smooth(method = "lm", se = FALSE) +
+    ggthemes::theme_excel_new()
+The output of the preceding code is as follows:
+
+=== p.245 ===
+Principal Component Analysis
+Chapter 10
+[ 235 ]
+It looks similar to the training data plot. Once again, there is at least one anomaly. How can
+our model predict a soldier to be about 140 pounds but they are actually almost 300? We
+could amuse ourselves pursuing this further, but let's move on.
+Summary
+In this chapter, we took a second stab at unsupervised learning techniques by exploring
+PCA, examining what it is, and applying it in a practical fashion. We explored how it can be
+used to reduce the dimensionality and improve the understanding of the dataset when
+confronted with numerous highly correlated variables. Then, we applied it to real data of
+anthropometric measurements of US Army soldiers, using the resulting principal
+components in a regression analysis with MARS to predict a soldier's weight. Additionally,
+we explored ways to visualize the data and model results.
+As an unsupervised learning technique, it requires some judgment along with trial and
+error to arrive at an optimal solution that is acceptable to business partners. Nevertheless, it
+is a powerful tool to extract latent insights and to support supervised learning.
+In the next chapter, we will examine using unsupervised learning to look at association
+analysis.
+
+=== p.246 ===
+11
+Association Analysis
+If we have data, let’s look at data. If all we have are opinions, let’s go with mine.
+- Jim Barksdale, former Netscape CEO
+You would have to live on the dark side of the Moon to not see the results of the techniques
+that we're about to discuss in this chapter every day. If you visit www.amazon.com, watch
+movies on www.netflix.com, or visit any retail website, you'll be exposed to terms such as
+related products, because you watched..., customers who bought x also bought y, and recommended
+for you, at every twist and turn. With large volumes of historical real-time or near real-time
+information, retailers utilize various algorithms in an attempt to increase both the quantity
+of buyers' purchases and the value of those purchases. 
+The techniques to do this can be broken down into two categories: association rules and
+recommendation engines. Association rule analysis is commonly referred to as market
+basket analysis, as it's concerned with understanding what items are purchased together.
+With recommendation engines, the goal is to provide a customer with other items that
+they'll enjoy based on how they've rated items they've viewed or purchased previously.
+In this chapter, we'll focus on association analysis. It's applicable not only to making
+recommendations, product placement, and promotional pricing, but can be used in
+manufacturing, web usage, healthcare, and so on. If you're interested in how items occur
+together, apply what you're about to learn.
+An overview of association analysis
+Association analysis is a data mining technique that has the purpose of finding the optimal
+combination of products or services and allows marketers to exploit this knowledge to
+provide recommendations, optimize product placement, or develop marketing programs
+that take advantage of cross-selling. In short, the idea is to identify which items go well
+together, and profit from this.
+
+=== p.247 ===
+Association Analysis
+Chapter 11
+[ 237 ]
+You can think of the results of the analysis as an if...then statement. If a customer buys
+an airplane ticket, then there is a 46 % probability that they'll buy a hotel room, and if they
+go on to buy a hotel room, then there is a 33 % probability that they'll rent a car. 
+However, it isn't just for sales and marketing. It's also used in fraud detection and
+healthcare; for example, if a patient undergoes treatment A, then there's a 26 % probability
+that they'll exhibit symptom X. Before going into the details, we should have a look at some
+terminology, as follows:
+Itemset: This is a collection of one or more items in the dataset.
+Support: This is the proportion of the transactions in the data that contain an
+itemset of interest.
+Confidence: This is the conditional probability that, if a person purchases or does
+x, they'll purchase or do y; the act of doing x is referred to as the antecedent or
+left-hand side (LHS), and y is the consequence or right-hand side (RHS).
+Lift: This is the ratio of the support of x occurring together with y divided by the
+probability that x and y occur if they are independent. It's the confidence divided
+by the probability of x times the probability of y; for example, say that we have
+the probability of x and y occurring together as 10 %, and the probability of x is
+20 %, and y is 30 %, then the lift would be 10 % (20 % times 30 %) or 16.67 %.
+The package in R that you can use to perform a market basket analysis is arules: Mining
+Association Rules and Frequent with Itemsets. The package offers two different methods
+for finding rules apriori and ECLAT. There are other algorithms we can use to conduct a
+market basket analysis, but apriori is used most frequently, and so will be our focus.
+With apriori, the principle is that, if an itemset is frequent, then all of its subsets must also
+be frequent. A minimum frequency (support) is determined by the analyst before executing
+the algorithm, and once established, the algorithm will run as follows:
+Let k=1 (the number of items)
+Generate itemsets of a length that is equal to or greater than the specified support
+Iterate k + (1...n), pruning those that are infrequent (less than the support)
+Stop the iteration when no new frequent itemsets are identified
+Once you have an ordered summary of the most frequent itemsets, you can continue the
+analysis process by examining the confidence and lift to offers the associations of interest.
+Before we delve into the analysis, it's necessary to understand how to put your raw data
+into the appropriate structure, referred to as R class transactions. This can be a confusing
+task, so I'm going to spend some time on this before moving on to a full demonstration of
+association analysis.
+
+=== p.248 ===
+Association Analysis
+Chapter 11
+[ 238 ]
+Creating transactional data
+In the world of the Internet of Things, you receive a ton of data. As you monitor devices for
+anomalies or failures, let's say you get some fault codes. How would you put the raw data
+into something meaningful for analysis in R? Well, here's a case study. We'll put together a
+random dataset and turn it into the proper form for use with R's arules package. Here's
+the dataframe:
+> set.seed(270)
+> faults <- data.frame(
+    serialNumber = sample(1:20, 100, replace = T),
+    faultCode = paste("fc", sample(1:12, 100, replace = T), sep = "")
+ )
+This gives us 20 different serial numbers, which tells us which devices being monitored
+have had faults. Each device has a possibility of 12 different fault codes. The limitation of
+association analysis as we're doing it is the fact that the transaction order isn't included.
+Let's assume that isn't an issue in this example and proceed. First, given the random
+generation of this data, we will remove the duplicates:
+> faults <- unique(faults)
+The structure of the dataframe before turning it into transactions is critical. The identifier
+column needs to be as an integer. So, if you have a customer or equipment identifier such as
+123abc, you must turn it into an integer. Then, the item of interest must be a factor. Here,
+we confirm that we have the proper dataframe structure:
+> str(faults)
+'data.frame': 80 obs. of 2 variables:
+ $ serialNumber: int 9 8 1 18 11 20 2 16 10 20 ...
+ $ faultCode : Factor w/ 12 levels "fc1","fc10","fc11",..: 2 5 1 12 1 3 6
+10 11 1 ...
+Notice that this data is in the long format, which is usually how it's produced. As such,
+create a column where all values are TRUE and use tidyverse to reshape the data into
+the wide format:
+> faults$indicator <- TRUE
+> faults_wide <- tidyr::spread(faults, key = faultCode, value = indicator)
+We now have a dataframe with the associated faults labeled as TRUE for each item of
+interest. Next, turn the data into a matrix while dropping the ID:
+> faults_matrix <- as.matrix(faults_wide[,-1])
+
+=== p.249 ===
+Association Analysis
+Chapter 11
+[ 239 ]
+You must turn the missing na into something understood, so let's make them FALSE:
+> faults_matrix[is.na(faults_matrix)] <- FALSE
+Finally, we can turn this data into the transactions class:
+> faults_transactions <- as(faults_matrix, "transactions")
+To confirm it all worked, create a plot of the top 10 item frequency:
+> arules::itemFrequencyPlot(faults_transactions, topN = 10)
+The output of the preceding code is as follows:
+Success! Following the preceding process will get you from raw data to the appropriate
+structure. We'll transition to an example using data from the arules package itself, which
+you can apply to any analysis you want.
+Data understanding
+For our business case, we'll focus on identifying the association rules for a grocery store.
+The dataset will be from the arules package and is called Groceries. This dataset
+consists of actual transactions over 30 days from a real-world grocery store and consists of
+9,835 different purchases. All of the items purchased are put into one of 169 categories, for
+example, bread, wine, meat, and so on.
+
+=== p.250 ===
+Association Analysis
+Chapter 11
+[ 240 ]
+Let's say that we want to develop an understanding of what potential customers will
+purchase along with beer to identify the right product placement within the store or
+support a cross-selling campaign.
+Data preparation
+For this analysis, we'll only need to load two packages, as well as the Groceries dataset:
+> install.packages("arules")
+> install.packages("arulesViz")
+> library(arules)
+> data(Groceries)
+> str(Groceries)
+    Formal class 'transactions' [package "arules"] with 3 slots
+      ..@ data :Formal class 'ngCMatrix' [package "Matrix"] with 5
+        slots
+      .. .. ..@ i : int [1:43367] 13 60 69 78 14 29 98 24 15 29 ...
+      .. .. ..@ p : int [1:9836] 0 4 7 8 12 16 21 22 27 28 ...
+      .. .. ..@ Dim : int [1:2] 169 9835
+      .. .. ..@ Dimnames:List of 2
+      .. .. .. ..$ : NULL
+      .. .. .. ..$ : NULL
+      .. .. ..@ factors : list()
+      ..@ itemInfo :'data.frame': 169 obs. of 3 variables:
+      .. ..$ labels: chr [1:169] "frankfurter" "sausage" "liver loaf"
+        "ham" ...
+      .. ..$ level2: Factor w/ 55 levels "baby food","bags",..: 44 44
+      44 44 44 44
+      44 42 42 41 ...
+      .. ..$ level1: Factor w/ 10 levels "canned food",..: 6 6 6 6 6 6
+      6 6 6 6
+      ...
+      ..@ itemsetInfo:'data.frame': 0 obs. of 0 variables
+
+=== p.251 ===
+Association Analysis
+Chapter 11
+[ 241 ]
+This dataset is structured as a sparse matrix object, known as the transaction class,
+which we created previously.
+So, once the structure is that of the class transaction, our standard exploration techniques
+won't work, but the arules package offers us other methods to explore the data. The best
+way to explore this data is with an item frequency plot using the itemFrequencyPlot()
+function in the arules package. You'll need to specify the transaction dataset, the number
+of items with the highest frequency to plot, and whether or not you want the relative or
+absolute frequency of the items. Let's first look at the absolute frequency and the top 10
+items only:
+> arules::itemFrequencyPlot(Groceries, topN = 10, type = "absolute")
+The output of the preceding command is as follows:
+The top item purchased was whole milk with roughly 2,500 of the 9,836 transactions in the
+basket. For a relative distribution of the top 15 items, let's run the following code:
+> arules::itemFrequencyPlot(Groceries, topN = 15)
+
+=== p.252 ===
+Association Analysis
+Chapter 11
+[ 242 ]
+The following is the output of the preceding command:
+Alas, here we see that beer shows up as the 13
+th and 15
+th most purchased item at this store.
+Just under 10 % of the transactions related to bottled beer and/or canned beer.
+For this exercise, this is all we need to do; therefore, we can move right on to the modeling
+and evaluation.
+Modeling and evaluation
+We'll start by mining the data for the overall association rules before moving on to our rules
+for beer specifically. Throughout the modeling process, we'll use the apriori algorithm,
+which is the appropriately named apriori() function in the arules package. The two
+main things that we'll need to specify in the function are the dataset and parameters. As for
+the parameters, you'll need to apply judgment when determining the minimum support,
+confidence, and the minimum and/or maximum length of basket items in an itemset. Using
+item frequency plots, along with trial and error, let's set the minimum support at 1 in 1,000
+transactions and the minimum confidence at 90 %.
+
+=== p.253 ===
+Association Analysis
+Chapter 11
+[ 243 ]
+Additionally, let's establish the maximum number of items to be associated as 4. The
+following code creates the object that we'll call rules:
+ rules <-
+  arules::apriori(Groceries, parameter = list(
+    supp = 0.001,
+    conf = 0.9,
+    maxlen = 4
+  ))
+Calling the object shows how many rules the algorithm produced:
+> rules
+set of 67 rules
+There are many ways to examine rules. The first thing that I recommend is setting the
+number of displayed digits to only two, with the options() function in base R. Then, sort
+and inspect the top five rules based on the lift that they provide, as follows:
+> options(digits = 2)
+> rules <- arules::sort(rules, by = "lift", decreasing = TRUE)
+> arules::inspect(rules[1:5])
+  lhs                 rhs                support confidence lift
+1 {liquor, red/blush wine}     => {bottled beer}      0.0019
+   0.90 11.2
+2 {root vegetables, butter, cream cheese }      => {yogurt}
+   0.0010       0.91  6.5
+3 {citrus fruit, root vegetables, soft cheese}=> {other vegetables}
+   0.0010       1.00  5.2
+4 {pip fruit, whipped/sour cream, brown bread}=> {other vegetables}
+   0.0011       1.00  5.2
+5 {butter,whipped/sour cream, soda}    => {other vegetables}
+    0.0013       0.93  4.8
+Lo and behold! The rule that offers the best overall lift is the purchase of liquor and red
+wine on the probability of purchasing bottled beer. I have to admit that this is pure
+chance and not intended on my part. As I always say, it's better to be lucky than good.
+Although, it's still not a very common transaction with support for only 1.9 per 1,000.
+You can also sort by the support and confidence, so let's have a look at the first five rules
+by="confidence" in descending order, as follows:
+ > rules <- arules::sort(rules, by = "confidence", decreasing = TRUE)
+ > arules::inspect(rules[1:5])
+      lhs             rhs                support confidence lift
+    1 {citrus fruit, root vegetables, soft cheese}=> {other vegetables}
+
+=== p.254 ===
+Association Analysis
+Chapter 11
+[ 244 ]
+      0.0010          1  5.2
+    2 {pip fruit, whipped/sour cream, brown bread}=> {other vegetables}
+      0.0011          1  5.2
+    3 {rice, sugar}  => {whole milk}        0.0012          1  3.9
+    4 {canned fish, hygiene articles} => {whole milk} 0.0011   1  3.9
+    5 {root vegetables, butter, rice} => {whole milk} 0.0010   1  3.9
+You can see in the table that confidence for these transactions is 100 %. Moving on to our
+specific study of beer, we can utilize a function in arules to develop cross -
+tabulations—the crossTable() function—and then examine whatever suits our needs.
+The first step is to create a table with our dataset:
+ > tab <- arules::crossTable(Groceries)
+With tab created, we can now investigate joint occurrences between the items. Here, we'll
+look at just the first three rows and columns:
+ > tab[1:3, 1:3]
+                frankfurter sausage liver loaf
+    frankfurter         580      99          7
+    sausage              99     924         10
+    liver loaf            7      10         50
+As you might imagine, shoppers only selected liver loaf 50 times out of the 9,835
+transactions. Additionally, of the 924 times, people gravitated toward sausage, ten times
+they felt compelled to grab liver loaf. (Desperate times call for desperate measures!) If
+you want to look at a specific example, you can either specify the row and column number
+or spell that item out:
+> tab["bottled beer","bottled beer"]
+[1] 792
+This tells us that there were 792 transactions of bottled beer. Let's see what the joint
+occurrence between bottled beer and canned beer is:
+> tab["bottled beer","canned beer"]
+[1] 26
+I would expect this to be low as it supports my idea that people lean toward drinking beer
+from either a bottle or a can. I strongly prefer a bottle. It also makes a handy weapon to
+protect yourself from all these ruffian protesters such as Occupy Wallstreet and the like.
+
+=== p.255 ===
+Association Analysis
+Chapter 11
+[ 245 ]
+We can now move on and derive specific rules for bottled beer. We'll again use the
+apriori() function, but this time, we'll add a syntax around appearance. This means that
+we'll specify in the syntax that we want the left-hand side to be items that increase the
+probability of purchasing bottled beer, which will be on the right-hand side. In the
+following code, notice that I've adjusted the support and confidence numbers. Feel free
+to experiment with your settings:
+> beer.rules <- arules::apriori(
+    data = Groceries,
+    parameter = list(support
+    = 0.0015, confidence = 0.3),
+    appearance = list(default = "lhs",
+    rhs = "bottled beer"))
+> beer.rules
+set of 4 rules
+We find ourselves with only 4 association rules. We've seen one of them already; now let's
+bring in the other three rules in descending order by lift:
+ > beer.rules <- arules::sort(beer.rules, decreasing = TRUE, by = "lift")
+  > arules::inspect(beer.rules)
+ lhs rhs support confidence lift
+ 1 {liquor, red/blush wine} => {bottled beer} 0.0019 0.90 11.2
+ 2 {liquor} => {bottled beer} 0.0047 0.42 5.2
+ 3 {soda, red/blush wine} => {bottled beer} 0.0016 0.36 4.4
+ 4 {other vegetables, red/blush wine} => {bottled beer}0.0015 0.31
+ 3.8
+In all of the instances, the purchase of bottled beer is associated with booze, either
+liquor and/or red wine, which is no surprise to anyone. What's interesting is that white
+wine isn't in the mix here. Let's take a closer look at this and compare the joint occurrences
+of bottled beer and types of wine:
+    > tab["bottled beer", "red/blush wine"]
+    [1] 48
+    > tab["red/blush wine", "red/blush wine"]
+    [1] 189
+    > 48/189
+    [1] 0.25
+    > tab["white wine", "white wine"]
+    [1] 187
+    > tab["bottled beer", "white wine"]
+    [1] 22
+    > 22/187
+    [1] 0.12
+
+=== p.256 ===
+Association Analysis
+Chapter 11
+[ 246 ]
+It's interesting that 25 % of the time when someone purchased red wine, they also
+purchased bottled beer; but with white wine, a joint purchase only happened in 12 %
+of the instances. We certainly don't know why in this analysis, but this could potentially
+help us to determine how we should position our product in this grocery store. Another
+thing before we move on is to look at a plot of the rules. This is done with the plot()
+function in the arulesViz package.
+There are many graphics options available. For this example, let's specify that we want
+graph showing lift and the rules provided and shaded by confidence. The following
+syntax will provide this accordingly:
+> library(arulesViz)
+Loading required package: grid
+> plot(beer.rules,
++ method = "graph",
++ measure = "lift",
++ shading = "confidence")
+The following is the output of the preceding command:
+
+=== p.257 ===
+Association Analysis
+Chapter 11
+[ 247 ]
+This graph shows that liquor/red wine provides the best lift and the highest level of
+confidence with both the size of the circle and its shading.
+What we've just done in this simple exercise is show how easy it is with R to conduct a
+market basket analysis. It doesn't take much imagination to figure out the analytical
+possibilities that we can include with this technique, for example, in corporate customer
+segmentation, longitudinal purchase history, and so on, as well as how to use it in advert
+displays, co-promotions, and so on. 
+Summary
+In this chapter, the goal was to provide an introduction to how to use R in order to build
+and test association rule mining (market basket analysis). Market basket analysis tries to
+understand what items are purchased together or what items occur together, so you can
+apply the analysis to healthcare, fraud-detection, and even exploring mechanical issues. As
+such, we learned how to transform raw data into a transactional structure for use in the
+arules package.
+We're now going to shift gears back to supervised learning. In the next chapter, we're going
+to cover some poorly understood but essential methods in practical machine learning, that
+is, analyzing time series data and determining causality.
+
+=== p.258 ===
+12
+Time Series and Causality
+ "An economist is an expert who will know tomorrow why the things he predicted
+yesterday didn't happen today."
+- Laurence J. Peter
+A univariate time series is where the measurements are collected over a standard measure
+of time, which could be by the minute, hour, day, week, month, and so on. What makes the
+time series problematic over other data is that the order of the observations matters. This
+dependency of order can cause standard analysis methods to produce an unnecessarily
+high bias or variance.
+It seems that there's a paucity of literature on machine learning and time series data or it's
+substandard. For example, I was at a data science conference in the spring of 2018, and a
+highly regarded machine learning expert mentioned that vector autoregression requires the
+data to be stationary. We'll discuss this later. When I heard this, I almost fell over. Fake data
+news! I informed my colleagues trained in econometrics to their horror and dismay. This is
+unfortunate as so much of real-world data involves a time component. Furthermore, time
+series analysis can be quite complicated and tricky. I would say that if you haven't seen a
+time series analysis done incorrectly, you haven't been looking close enough.
+Another aspect involving time series that's often neglected is causality. Yes, we don't want
+to confuse correlation with causation but, in time series analysis, we can apply the
+technique of Granger causality in order to determine whether causality, statistically
+speaking, exists.
+
+=== p.259 ===
+Time Series and Causality
+Chapter 12
+[ 249 ]
+In this chapter, we'll apply time series/econometric techniques to identify univariate
+forecast models (including ensembles), vector autoregression models, and finally, Granger
+causality. After completing this chapter, you may not be a complete master of the time
+series analysis, but you'll know enough to perform an effective analysis and understand the
+fundamental issues to consider when building time series models and creating predictive
+models (forecasts).
+Following are the topics that will be covered in this chapter:
+Univariate time series analysis
+Time series data
+Modeling and evaluation
+Univariate time series analysis
+We'll focus on two methods to analyze and forecast a single time series: exponential
+smoothing and Autoregressive Integrated Moving Average (ARIMA) models. We'll start
+by looking at exponential smoothing models.
+Like moving average models, exponential smoothing models use weights for past
+observations. But unlike moving average models, the more recent the observation, the more
+weight it's given relative to the later ones. There are three possible smoothing parameters to
+estimate: the overall smoothing parameter, a trend parameter, and the seasonal smoothing
+parameter. If no trend or seasonality is present, then these parameters become null.
+The smoothing parameter produces a forecast with the following equation:
+In this equation, Yt is the value at the time, T, and alpha (α) is the smoothing parameter.
+Algorithms optimize the alpha (and other parameters) by minimizing the errors, Sum of
+Squared Error (SSE) or maximum likelihood.
+The forecast equation along with trend and seasonality equations, if applicable, will be as
+follows:
+The forecast, where A is the preceding smoothing equation and h is the number
+of forecast periods: 
+The trend equation: 
+
+=== p.260 ===
+Time Series and Causality
+Chapter 12
+[ 250 ]
+The seasonality, where m is the number of seasonal periods: 
+This equation is referred to as the Holt-Winters method. The forecast equation is additive
+in nature with the trend as linear. The method also allows the inclusion of a dampened
+trend and multiplicative seasonality, where the seasonality proportionally increases or
+decreases over time. With these models, you don't have to worry about the assumption of
+stationarity as in an ARIMA model. Stationarity is where the time series has a constant
+mean, variance, and correlation between all of the time periods. Having said this, it's still
+important to understand the ARIMA models as there will be situations where they have the
+best performance.
+Starting with the autoregressive model, the value of Y at time T is a linear function of the
+prior values of Y. The formula for an autoregressive lag-1 model AR(1) is
+. The critical assumptions for the model are as follows:
+Et denotes the errors that are identically and independently distributed with a
+mean zero and constant variance
+The errors are independent of Yt
+Yt, Yt-1, Yt-n... is stationary, which means that the absolute value of Φ is less than
+one
+With a stationary time series, you can examine the autocorrelation function (ACF). The
+ACF of a stationary series gives correlations between Yt and Yt-h for h = 1, 2...n. Let's use R
+to create an AR(1) series and plot it:
+> install.packages("forecast")
+> set.seed(1966)
+> ar1 <- arima.sim(list(order = c(1, 0, 0), ar = 0.5), n = 200)
+> forecast::autoplot(ar1, main = "AR1")
+
+=== p.261 ===
+Time Series and Causality
+Chapter 12
+[ 251 ]
+The following is the output of the preceding command:
+Now, let's examine ACF:
+> forecast::autoplot(acf(ar1, plot = F), main = "ACF of simulated AR1")
+
+=== p.262 ===
+Time Series and Causality
+Chapter 12
+[ 252 ]
+The output of the preceding command is as follows:
+The ACF plot shows the correlations exponentially decreasing as the Lag increases. The
+dotted blue lines indicate the confidence bands of a significant correlation. Any line that
+extends above the high or below the low band is considered significant. In addition to ACF,
+we should also examine the partial autocorrelation function (PACF). The PACF is a
+conditional correlation, which means that the correlation between Yt and Yt-h is conditional
+on the observations that come between the two. One way to intuitively understand this is to
+think of a linear regression model and its coefficients. Let's assume that you have Y = B0 +
+B1X1 versus Y = B0 + B1X1 + B2X2. The relationship of X to Y in the first model is linear
+with a coefficient, but in the second model, the coefficient will be different because of the
+relationship between Y and X2 now being accounted for as well. Note that, in the following
+PACF plot, the partial autocorrelation value at lag-1 is identical to the autocorrelation value
+at lag-1, as this isn't a conditional correlation:
+ > forecast::autoplot(pacf(ar1, plot = F), main = "PACF of simulated AR1")
+
+=== p.263 ===
+Time Series and Causality
+Chapter 12
+[ 253 ]
+The following is the output of the preceding command:
+We can safely make the assumption that the series is stationary from the appearance of the
+preceding time series plot. We'll look at a couple of statistical tests in the practical exercise
+to ensure that the data is stationary but, on occasion, the eyeball test is sufficient. If the data
+isn't stationary, then it's possible to detrend the data by taking its differences. This is the
+Integrated (I) in ARIMA. After differencing, the new series becomes ΔYt = Yt - Yt-1. One
+should expect a first-order difference to achieve stationarity but, on some occasions, a
+second-order difference may be necessary. An ARIMA model with AR(1) and I(1) would be
+annotated as (1,1,0).
+
+=== p.264 ===
+Time Series and Causality
+Chapter 12
+[ 254 ]
+The MA stands for Moving Average. This isn't the simple moving average as the 50-day
+moving average of a stock price, it's rather a coefficient that is applied to the errors. The
+errors are, of course, identically and independently distributed with a mean zero and
+constant variance. The formula for an MA(1) model is Yt = constant + Et + ΘEt-1. As we did
+with the AR(1) model, we can build an MA(1) in R, as follows:
+    > set.seed(123)
+    > ma1 <- arima.sim(list(order = c(0, 0, 1), ma = -0.5), n = 200)
+    > forecast::autoplot(ma1, main = "MA1")
+The following is the output of the preceding command:
+
+=== p.265 ===
+Time Series and Causality
+Chapter 12
+[ 255 ]
+The ACF and PACF plots are a bit different from the AR(1) model. Note that there are some
+rules of thumb while looking at the plots in order to determine whether the model has AR
+and/or MA terms. They can be a bit subjective, so I'll leave it to you to learn these heuristics,
+but trust R to identify the proper model. In the following plots, we'll see a significant
+correlation at lag-1 and two significant partial correlations at lag-1 and lag-2:
+> forecast::autoplot(acf(ma1, plot = F), main = "ACF of simulated MA1")
+The output of the preceding command is as follows:
+The preceding figure is the ACF plot, and now, we'll see the PACF plot:
+> forecast::autoplot(pacf(ma1, plot = F), main = "PACF of simulated MA1")
+
+=== p.266 ===
+Time Series and Causality
+Chapter 12
+[ 256 ]
+The output of the preceding command is as follows:
+With the ARIMA models, it's possible to incorporate seasonality, including the
+autoregressive, integrated, and moving average terms. The non-seasonal ARIMA model
+notation is commonly (p,d,q). With seasonal ARIMA, assume that the data is monthly, then
+the notation would be (p,d,q) x (P,D,Q)12, with the 12 in the notation taking the monthly
+seasonality into account. In the packages that we'll use, R can automatically identify
+whether the seasonality should be included; if so, the optimal terms will be included as
+well.
+
+=== p.267 ===
+Time Series and Causality
+Chapter 12
+[ 257 ]
+Understanding Granger causality
+Imagine you're asked a question such as, What's the relationship between the number of new
+prescriptions and total prescriptions for medicine X? You know that these are measured
+monthly, so what could you do to understand that relationship, given that people believe
+that new scripts will drive up total scripts? Or how about testing the hypothesis that
+commodity prices—in particular, copper—is a leading indicator of stock market prices in
+the US? Well, with two sets of time series data, x and y, Granger causality is a method that
+attempts to determine whether one series is likely to influence a change in the other. This is
+done by taking different lags of one series and using this to model the change in the second
+series. To accomplish this, we'll create two models that will predict y, one with only the
+past values of y (Ω) and the other with the past values of y and x (π). The models are as
+follows, where k is the number of lags in the time series:
+The RSS is then compared and F-test is used to determine whether the nested model (Ω)
+is adequate enough to explain the future values of y or whether the full model (π) is better.
+F-test is used to test the following null and alternative hypotheses:
+H0: αi = 0 for each i ∊[1,k], no Granger causality
+H1: αi ≠ 0 for at least one i ∊[1,k], Granger causality
+Essentially, we're trying to determine whether we can say that, statistically, x provides
+more information about the future values of y than the past values of y alone. In this
+definition, it's clear that we aren't trying to prove actual causation, only that the two values
+are related by some phenomenon. Along these lines, we must also run this model in reverse
+in order to verify that y doesn't provide information about the future values of x. If we find
+that this is the case, it's likely that there's some exogenous variable, say Z, that needs to be
+controlled or would possibly be a better candidate for the Granger causation. Originally,
+you had to apply the method to stationary time series to avoid spurious results. This is no
+longer the case as I will demonstrate.
+Note that research papers are available that discuss the techniques nonlinear models use,
+but this is outside the scope of this book. I recommend reading an excellent introductory
+paper on Granger causality that revolves around the age-old conundrum of the chicken and
+the egg (Thurman, 1988).
+
+=== p.268 ===
+Time Series and Causality
+Chapter 12
+[ 258 ]
+There are a couple of different ways to identify the proper lag structure. Naturally, we can 
+use brute force and ignorance to test all of the reasonable lags, one at a time. We may have a
+rational intuition based on domain expertise or perhaps prior research that exists to guide
+the lag selection. If not, then you can apply vector autoregression (VAR) to identify the lag
+structure with the lowest information criterion, such as Aikake's information criterion
+(AIC) or final prediction error (FPE). For simplicity, here is the notation for the VAR
+models with two variables, and this incorporates only one lag for each variable. This
+notation can be extended for as many variables and lags as appropriate:
+Y = constant1 + B11Yt-1 + B12Yt-1 + e1
+X = constant1 + B21Yt-1 + B22Yt-1 + e2
+In R, this process is quite simple to implement as we'll see in the following practical
+problem.
+Time series data
+The planet isn't going anywhere. We are! We're goin' away.
+- Philosopher and comedian, George Carlin
+Climate change is happening. It always has and will, but the big question, at least from a
+political and economic standpoint, is the climate change man-made? I'll use this chapter to
+put econometric time series modeling to the test to try and learn whether carbon emissions
+cause, statistically speaking, climate change and, in particular, rising temperatures.
+Personally, I'd like to take a neutral stance on the issue, always keeping in mind the wise
+tenets that Mr. Carlin left for us in his teachings on the subject.
+The first order of business is to find and gather the data. For temperature, I chose the
+HadCRUT4 annual median temperature time series, which is probably the gold standard.
+This data is compiled by a cooperative effort of the Climate Research Unit of the University
+of East Anglia and the Hadley Centre at the UK Meteorological Office. A full discussion of
+how the data is compiled and modeled is available at
+http://www.metoffice.gov.uk/hadobs/index.html.
+
+=== p.269 ===
+Time Series and Causality
+Chapter 12
+[ 259 ]
+The data that we'll use is provided as an annual anomaly, which is calculated as the
+difference of the median annual surface temperature for a given time period versus the
+average of the reference years (1961-1990). The annual surface temperature is an ensemble
+of the temperatures collected globally and blended from the CRUTEM4 surface air
+temperature and HadSST3 sea-surface datasets. Skeptics have attacked biased and
+unreliable:
+http://www.telegraph.co.uk/comment/11561629/Top-scientists-start-to-examine-fid
+dled-global-warming-figures.html. This is way outside of our scope of effort here, so we
+must accept and utilize this data as is, but I find it amusing nonetheless. I've pulled the data
+from 1919 through 2013 to match our CO2 data.
+Global CO2 emission estimates can be found at the Carbon Dioxide Information Analysis
+Center (CDIAC) of the US Department of Energy at the following website: http:/​/​cdiac.
+ornl.​gov/​.
+I've placed the data in a .csv file (climate.csv) for you to download and store in your
+working directory: https:/​/​github.​com/​datameister66/​data/​.
+Let's install libraries as needed, load the data, and examine the structure:
+> library(magrittr)
+> install.packages("tidyverse")
+> install.packages("ggplot2")
+> install.packages("ggthemes")
+> install.packages("tseries")
+> climate <- readr::read_csv("climate.csv")
+> str(climate)
+Classes ‘tbl_df’, ‘tbl’ and 'data.frame': 95 obs. of 3 variables:
+ $ Year: int 1919 1920 1921 1922 1923 1924 1925 1926 1927 1928 ...
+ $ CO2 : int 806 932 803 845 970 963 975 983 1062 1065 ...
+ $ Temp: num -0.272 -0.241 -0.187 -0.301 -0.272 -0.292 -0.214 -0.105 -0.208
+-0.206 ...
+We'll put this in a time series structure, specifying the start and end years:
+> climate_ts <- ts(climate[, 2:3],
+    start = 1919,
+    end = 2013)
+
+=== p.270 ===
+Time Series and Causality
+Chapter 12
+[ 260 ]
+With our data loaded and put in time series structures, we can now begin to understand
+and further prepare it for analysis.
+Data exploration
+Let's start out with a plot of the time series using base R:
+> plot(climate_ts, main = "CO2 and Temperature Deviation")
+The output of the preceding command is as follows:
+It appears that CO2 levels really started to increase after World War II and there's a rapid
+rise in temperature anomalies in the mid-1970s. There doesn't appear to be any obvious
+outliers, and variation over time appears constant. Using the standard procedure, we can
+see that the two series are highly correlated, as follows:
+    > cor(climate_temp)
+               CO2      Temp
+    CO2  1.0000000 0.8404215
+    Temp 0.8404215 1.0000000
+
+=== p.271 ===
+Time Series and Causality
+Chapter 12
+[ 261 ]
+As discussed earlier, this is nothing to jump for joy about as it proves absolutely nothing.
+We'll look for the structure by plotting ACF and PACF for both series:
+> forecast::autoplot(acf(climate_ts[, 2], plot = F), main="Temperature
+ACF")
+The output of the preceding code snippet is as follows:
+This code gives us the PACF plot for temperature:
+> forecast::autoplot(pacf(climate_ts[, 2], plot = F), main = "Temperature
+PACF")
+
+=== p.272 ===
+Time Series and Causality
+Chapter 12
+[ 262 ]
+The output of the preceding code snippet is as follows:
+This code gives us the ACF plot for CO2:
+> forecast::autoplot(acf(climate_ts[, 1], plot = F), main = "CO2 ACF")
+The output of the preceding code snippet is as follows:
+
+=== p.273 ===
+Time Series and Causality
+Chapter 12
+[ 263 ]
+This code gives us the PACF plot for CO2:
+> forecast::autoplot(acf(climate_ts[, 1], plot = F), main = "CO2 PACF")
+The output of the preceding code snippet is as follows:
+With the slowly decaying ACF patterns and rapidly decaying PACF patterns, we can
+assume that these series are both autoregressive, although Temp appears to have some
+significant MA terms. Next, let's have a look at the Cross-Correlation Function (CCF). Note
+we put our x before our y in the function:
+> forecast::autoplot(ccf(climate_ts[, 1], climate_ts[, 2], plot = F), main
+= "CCF")
+
+=== p.274 ===
+Time Series and Causality
+Chapter 12
+[ 264 ]
+The output of the preceding code is as follows:
+The CCF shows us the correlation between the temperature and lags of CO2. If the negative
+lags of the x variable have a high correlation, we can say that x leads y. If the positive lags
+of x have a high correlation, we say that x lags y. Here, we can see that CO2 is both a
+leading and lagging variable. For our analysis, it's encouraging that we see the former, but
+odd that we see the latter. We'll see during the VAR and Granger causality analysis
+whether this will matter or not.
+Additionally, we need to test whether the data is stationary. We can prove this with the
+Augmented Dickey-Fuller (ADF) test available in the tseries package, using the
+adf.test() function, as follows:
+    > tseries::adf.test(climate_ts[, 1])
+           Augmented Dickey-Fuller Test
+    data: climate_ts[, 1]
+    Dickey-Fuller = -1.1519, Lag order = 4, p-value =
+    0.9101
+    alternative hypothesis: stationary
+    > tseries::adf.test(climate_ts[, 2])
+           Augmented Dickey-Fuller Test
+
+=== p.275 ===
+Time Series and Causality
+Chapter 12
+[ 265 ]
+    data: climate_ts[, 2]
+    Dickey-Fuller = -1.8106, Lag order = 4, p-value =
+    0.6546
+    alternative hypothesis: stationary
+For both series, we have insignificant p-values, so we cannot reject the null and conclude
+that they aren't stationary.
+Having explored the data, let's begin the modeling process, starting with the application of
+univariate techniques to the temperature anomalies.
+Modeling and evaluation
+For the modeling and evaluation step, we'll focus on three tasks. The first is to produce a
+univariate forecast model applied to just the surface temperature. The second is to develop
+a vector autoregression model of the surface temperature and CO2 levels, using that output
+to inform our work on whether CO2 levels Granger-cause the surface temperature
+anomalies.
+Univariate time series forecasting
+With this task, the objective is to produce a univariate forecast for the surface temperature,
+focusing on choosing either an exponential smoothing model, an ARIMA model, or an
+ensemble of methods, including a neural net. We'll train the models and determine their
+predictive accuracy on an out-of-time test set, just like we've done in other learning
+endeavors. The following code creates the train and test sets:
+> temp_ts <- ts(climate$Temp, start = 1919, frequency = 1)
+> train <- window(temp_ts, end = 2007)
+> test <- window(temp_ts, start = 2008)
+
+=== p.276 ===
+Time Series and Causality
+Chapter 12
+[ 266 ]
+To build our exponential smoothing model, we'll use the ets() function found in the
+forecast package. The function will find the best model with the lowest AIC:
+> fit.ets <- forecast::ets(train)
+> fit.ets
+ETS(A,A,N)
+Call:
+ forecast::ets(y = train)
+  Smoothing parameters:
+    alpha = 0.3429
+    beta = 1e-04
+  Initial states:
+    l = -0.2817
+    b = 0.0095
+  sigma: 0.1025
+       AIC AICc BIC
+-0.1516906 0.5712010 12.2914912
+The model object returns a number of parameters of interest. The first thing to check is
+what does (A,A,N) mean. It represents that the model selected is a simple exponential
+smoothing with additive errors. The first letter denotes the error type, the second letter the
+trend, and the third letter seasonality. The possible letters are as follows:
+A = additive
+M = multiplicative
+N = none
+
+=== p.277 ===
+Time Series and Causality
+Chapter 12
+[ 267 ]
+We also see the parameter estimates with alpha, the smoothing parameter, for error
+correction (the level), and beta for slope. Initial state values were used to initiate model
+selection; sigma is the variation of the residuals and model criteria values are provided.
+You can plot how the estimates change over time:
+> forecast::autoplot(fit.ets)
+The output of the preceding code is as follows:
+We'll now plot forecast and see how well it performed visually on the test data:
+> plot(forecast::forecast(fit.ets, h = 6))
+> lines(test, type = "o")
+
+=== p.278 ===
+Time Series and Causality
+Chapter 12
+[ 268 ]
+The output of the preceding code is as follows:
+Looking at the plot, it seems that this forecast is showing a slight linear uptrend and is
+overestimating versus the actual values. We'll now look at the accuracy measures for the
+model:
+> fit.ets %>% forecast::forecast(h = 6) %>%
+    forecast::accuracy(temp_ts)
+                      ME       RMSE        MAE       MPE     MAPE      MASE
+Training set -0.00160570 0.10012357 0.08052241      -Inf      Inf 0.8752436
+Test set     -0.06410776 0.08303044 0.07086704 -14.90784 16.12354 0.7702939
+                  ACF1  Theil's U
+Training set 0.1058923         NA
+Test set    -0.1743445  0.7940449
+
+=== p.279 ===
+Time Series and Causality
+Chapter 12
+[ 269 ]
+There are eight measures for error. The one I believe we should focus on is Theil's U
+(actually U2 as the original Theil's U had some flaws), which is available only on the test
+data. Theil's U is an interesting statistic as it isn't dependent on scale, so you can compare
+multiple models. For instance, if in one model you transform the time series using a
+logarithmic scale, you can compare the statistic with a model that doesn't transform the
+data. You can think of it as the ratio that the forecast improves predictability over a naive
+forecast, or we can describe it at the root mean square error (RMSE) of the model divided
+by the RMSE of a naive model. Therefore, Theil's U statistics greater than 1 perform worse
+than a naive forecast, a value of 1 equals naive, and less than 1 indicates the model
+outperforms naive. Further discussion and how the statistic is derived is available at this
+link: http:/​/​www.​forecastingprinciples.​com/​data/​definitions/​theil's%20u.​html.
+The smoothing model provided a statistic of 0.7940449. That isn't very impressive even
+though it's below one. We should strive for values at or below 0.5, in my opinion.
+We'll now develop an ARIMA model, using auto.arima(), which is also from the
+forecast package. There are many options that you can specify in the function, or you can
+just include your time series data and it will find the best ARIMA fit. I recommend using the 
+function with caution, as it can often return a model that violates assumptions for the
+residuals, as we shall see:
+> fit.arima <- forecast::auto.arima(train)
+> summary(fit.arima)
+Series: train
+ARIMA(1,1,1) with drift
+Coefficients:
+         ar1     ma1  drift
+      0.2089 -0.7627 0.0087
+s.e.  0.1372  0.0798 0.0033
+sigma^2 estimated as 0.01021: log likelihood=78.09
+AIC=-148.18 AICc=-147.7 BIC=-138.28
+Training set error measures:
+                        ME       RMSE        MAE MPE MAPE      MASE
+Training set -8.396214e-05 0.09874311 0.07917484 Inf  Inf 0.8605961
+                   ACF1
+Training set 0.02010508
+
+=== p.280 ===
+Time Series and Causality
+Chapter 12
+[ 270 ]
+The abbreviated output shows that the model selected is an AR = 1, I = 1, and MA = 1, I = 1,
+or ARIMA(1,1,1) with drift (equivalent to an intercept term on differenced data and a
+slope term in undifferenced data). We can examine the plot of its performance on the test
+data in the same fashion as before:
+> plot(forecast::forecast(fit.arima, h = 6))
+> lines(test, type = "o")
+The output of the preceding code is as follows: 
+This is very similar to the prior method. Let's check those accuracy statistics, of course with
+a focus on Theil's U:
+> fit.arima %>% forecast::forecast(h = 6) %>%
+    forecast::accuracy(temperature)
+                        ME       RMSE        MAE       MPE     MAPE
+MASE
+Training set -8.396214e-05 0.09874311 0.07917484       Inf      Inf
+0.8605961
+Test set     -4.971043e-02 0.07242892 0.06110011 -11.84965 13.89815
+0.6641316
+                    ACF1 Theil's U
+Training set  0.02010508        NA
+
+=== p.281 ===
+Time Series and Causality
+Chapter 12
+[ 271 ]
+Test set     -0.18336583 0.6729521
+The forecast error is slightly better with the ARIMA model. You should always review the
+residuals with your models and especially ARIMA, which relies on the assumption of no
+serial correlation in said residuals:
+> forecast::checkresiduals(fit.arima)
+  Ljung-Box test
+data: Residuals from ARIMA(1,1,1) with drift
+Q* = 18.071, df = 7, p-value = 0.01165
+Model df: 3. Total lags used: 10
+The output of the following code is as follows:
+
+=== p.282 ===
+Time Series and Causality
+Chapter 12
+[ 272 ]
+First of all, take a look at the Ljung-Box Q test. The null hypothesis is that the correlations in
+the residuals are zero, and the alternative is that the residuals exhibit serial correlation. We
+see a significant p-value so we can reject the null. This is confirmed visually in the ACF plot
+of the residuals where significant correlation exists at lag 4 and lag 10. With serial
+correlation present, the model coefficients are unbiased, but the standard errors and any
+statistics that rely on them are wrong. This fact may require you to manually select an
+appropriate ARIMA model manually through trial and error. To explain how to do that
+would require a separate chapter, so it's not in scope for this book. 
+With a couple of relatively weak models, we can try other methods, but let's look at
+creating an ensemble similar to what we produced in Chapter 8, Creating Ensembles and
+Multiclass Methods. We'll put together the two models just created and add a forward-feed
+neural network from the nnetar() function available in the forecast package. We won't
+stack the models, but simply take the average of the three models for comparison on the
+test data. 
+The first step in this process is to develop the forecasts for each of the models. This is
+straightforward:
+> ETS <- forecast::forecast(forecast::ets(train), h = 6)
+> ARIMA <- forecast::forecast(forecast::auto.arima(train), h = 6)
+> NN <- forecast::forecast(forecast::nnetar(train), h = 6)
+The next step is to create the ensemble values, which again is just a simple average:
+> ensemble.fit <-
+    (ETS[["mean"]] + ARIMA[["mean"]] + NN[["mean"]]) / 3
+The comparison step is kind of an open canvas for you to produce the statistics you desire.
+Notice that I'm pulling the accuracy for only the test data and Theil's U. You can pull the
+necessary stats, such as RMSE or MAPE, should you so desire:
+> c(ets = forecast::accuracy(ETS, temperature)["Test set", c("Theil's U")],
+    arima = forecast::accuracy(ARIMA, temperature)["Test set", c("Theil's
+U")],
+    nn = forecast::accuracy(NN, temperature)["Test set", c("Theil's U")],
+    ef = forecast::accuracy(ensemble.fit, temperature)["Test set",
+c("Theil's U")])
+      ets     arima        nn        ef
+0.7940449 0.6729521 0.6794704 0.7104893
+
+=== p.283 ===
+Time Series and Causality
+Chapter 12
+[ 273 ]
+This is interesting, I think, as the exponential smoothing is dragging the ensemble
+performance down, and ARIMA and neural net are almost equal. Just for visual
+comparison, let's plot the neural network:
+> plot(NN)
+> lines(test, type = "o")
+The output of the preceding code is as follows:
+What are we to do with all of this? Here are a couple of thoughts. If you look at the time
+series pattern, you notice that it goes through what we could call different structural
+changes. There are a number of R packages to examine this structure and determine a point
+where it makes more sense to start the time series for forecasting. For example, there seems
+to be a discernible change in the slope of the time series in the mid-1960s. When you do this
+with your data, you're throwing away what may be valuable data points, so judgment
+comes into play. The implication is that if you want to totally automate your time series
+models, you'll need to take this into consideration.
+
+=== p.284 ===
+Time Series and Causality
+Chapter 12
+[ 274 ]
+You might try and transform the entire time series with log values (this doesn't work too
+well with negative values) or Box-Cox. In the forecast package, you can set lambda =
+"auto", in your model function. I did this and the performance didn't improve. For the
+sake of example, let's try and detect structural changes and build an ARIMA model on a
+selected starting point. I'll demonstrate structural change with the strucchange package,
+which computationally determines changes in linear regression relationships. You can find
+a full discussion and vignette on the package at this link: https:/​/​cran.​r-​project.​org/
+web/​packages/​strucchange/​vignettes/​strucchange-​intro.​pdf.
+I find this method useful in discussions with stakeholders as it helps them to understand
+when and even why the underlying data generating process changed. Here goes:
+> temp_struc <- strucchange::breakpoints(temp_ts ~ 1)
+> summary(temp_struc)
+   Optimal (m+1)-segment partition:
+Call:
+breakpoints.formula(formula = temp_ts ~ 1)
+Breakpoints at observation number:
+m = 1 68
+m = 2 60 78
+m = 3 18 60 78
+m = 4 18 45 60 78
+m = 5 17 31 45 60 78
+Corresponding to breakdates:
+m = 1 1986
+m = 2 1978 1996
+m = 3 1936 1978 1996
+m = 4 1936 1963 1978 1996
+m = 5 1935 1949 1963 1978 1996
+The algorithm gave us five potential breakpoints in the time series, returning the
+information as an observation number and a year. Sure enough, 1963 indicates a structural
+change, but it tells us that 1978 and 1996 qualify also. Let's pursue the 1963 break as the
+start of our time series for an ARIMA model:
+> train_bp <- window(temp_ts, start = 1963, end = 2007)
+> fit.arima2 <- forecast::auto.arima(train_bp)
+> fit.arima2 %>% forecast::forecast(h = 6) %>%
+    forecast::accuracy(temperature)
+
+=== p.285 ===
+Time Series and Causality
+Chapter 12
+[ 275 ]
+                       ME      RMSE        MAE       MPE     MAPE
+Training set -0.007696066 0.1034046 0.08505900  53.68130 99.93869
+Test set     -0.086625082 0.1017767 0.08676477 -19.61829 19.64341
+                  MASE        ACF1 Theil's U
+Training set 0.7951128  0.09310454        NA
+Test set     0.8110579 -0.08291170  1.057287
+There you have it: much to my surprise performance, it's even worse than a naive forecast,
+but at least we've covered how to implement that methodology.
+With this, we've completed the building of a univariate forecast model for the surface
+temperature anomalies, and now we'll move on to the next task of seeing whether CO2
+levels cause these anomalies.
+Examining the causality
+For this chapter, this is where I think the rubber meets the road and we'll separate causality
+from mere correlation—well, statistically speaking, anyway. This isn't the first time that this
+technique has been applied to the problem. Triacca (2005) found no evidence to suggest
+that atmospheric CO2 Granger caused the surface temperature anomalies. On the other
+hand, Kodra (2010) concluded that there's a causal relationship, but put forth the caveat
+that their data wasn't stationary even after a second-order differencing. While this effort
+won't settle the debate, it'll hopefully inspire you to apply the methodology in your
+personal endeavors. The topic at hand certainly provides an effective training ground to
+demonstrate the Granger causality. 
+Our plan here is to first demonstrate spurious linear regression where the residuals suffer
+from autocorrelation, also known as serial correlation. Then, we'll examine two different
+approaches to Granger causality. The first will be the traditional methods, where both
+series are stationary. Then, we'll look at the method demonstrated by Toda and Yamamoto
+(1995), which applies the methodology to the raw data or, as it's sometimes called, the
+levels.
+
+=== p.286 ===
+Time Series and Causality
+Chapter 12
+[ 276 ]
+Linear regression
+Let's get started with the spurious regression then, which I have seen implemented in the
+real world far too often. Here we simply build a linear model and examine the results:
+    > fit.lm <- lm(Temp ~ CO2, data = climate)
+    > summary(fit.lm)
+    Call:
+    lm(formula = Temp ~ CO2, data = climate)
+    Residuals:
+         Min       1Q  Median      3Q     Max
+    -0.36411 -0.08986 0.00011 0.09475 0.28763
+    Coefficients:
+                  Estimate  Std. Error  t value     Pr(>|t|)
+    (Intercept) -2.430e-01   2.357e-02   -10.31   <2e-16 ***
+    CO2          7.548e-05   5.047e-06    14.96   <2e-16 ***
+    ---
+    Signif. codes:
+    0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+    Residual standard error: 0.1299 on 93 degrees of freedom
+    Multiple R-squared: 0.7063, Adjusted R-squared: 0.7032
+    F-statistic: 223.7 on 1 and 93 DF, p-value: < 2.2e-16
+Notice how everything is significant, and we have an adjusted R-squared of 0.7. OK, they're
+highly correlated but this is all meaningless as discussed by Granger and Newbold (1974).
+Again, I've seen results like these presented in meetings with many people with advanced
+degrees, and I had to be the bad guy and challenge the results.
+We can plot the serial correlation, starting with a time series plot of the residuals, which
+produce a clear pattern:
+> forecast::checkresiduals(fit.lm)
+  Breusch-Godfrey test for serial correlation of order up to 10
+data: Residuals
+LM test = 46.193, df = 10, p-value = 1.323e-06
+
+=== p.287 ===
+Time Series and Causality
+Chapter 12
+[ 277 ]
+The output of the preceding code is as follows:
+From examining the plots and the Breusch-Godfrey test, it comes as no surprise that we can
+safely reject the null hypothesis of no autocorrelation. The simple way to deal with
+autocorrelation is to incorporate lagged variables of the dependent time series and/or to
+make all of the data stationary. We'll do that next using vector autoregression to identify
+the appropriate lag structure to incorporate in our causality efforts. One of the structural
+change points was 1949, so we'll start there.
+Vector autoregression
+We've seen in the preceding section that temperature and CO2 require a first order
+difference. Another simple way to show this is with the forecast package's
+ndiffs() function. It provides an output that spells out the minimum number of
+differences needed to make the data stationary. In the function, you can specify which test
+out of the three available ones you would like to use: Kwiatkowski, Philips, Schmidt &
+Shin (KPSS), Augmented Dickey-Fuller (ADF), or Philips-Peron (PP). I'll use ADF in the
+following code, which has a null hypothesis that the data isn't stationary:
+> climate49 <- window(climate_ts, start = 1949)
+> forecast::ndiffs(climate49[, 1], test = "adf")
+
+=== p.288 ===
+Time Series and Causality
+Chapter 12
+[ 278 ]
+    [1] 1
+> forecast::ndiffs(climate49[, 2], test = "adf")
+    [1] 1
+We see that both require a first-order difference to become stationary. To get started,
+we'll create a difference. Then, we'll complete the traditional approach, where both series
+are stationary:
+> climate_diff <- diff(climate49)
+It's now a matter of determining the optimal lag structure based on the information criteria
+using vector autoregression. This is done with the VARselect function in the vars
+package. You only need to specify the data and number of lags in the model using lag.max
+= x in the function. Let's use a maximum of 12 lags:
+> lag.select <- vars::VARselect(climate_diff, lag.max = 12)
+> lag.select$selection
+    AIC(n) HQ(n) SC(n) FPE(n)
+         5     1     1      5
+We called the information criteria using lag$selection. Four different criteria are
+provided, including AIC, Hannan-Quinn Criterion (HQ), Schwarz-Bayes Criterion (SC),
+and FPE. Note that AIC and SC are covered in Chapter 2, Linear Regression, so I won't go
+over the criterion formulas or differences here. If you want to see the actual results for each
+lag, you can use lag$criteria. We can see that AIC and FPE have selected lag 5 and HQ
+and SC lag 1 as the optimal structure to a VAR model. It seems to make sense that the five-
+year lag is the one to use. We'll create that model using the var() function. I'll let you try it
+with lag 1:
+> fit1 <- vars::VAR(climate_diff, p = 5)
+The summary results are quite lengthy as it builds two separate models and would take up
+probably two whole pages. What I provide is the abbreviated output showing the results
+with temperature as the prediction:
+> summary(fit1)
+Residual standard error: 0.09877 on 48 degrees of freedom
+Multiple R-Squared: 0.4692, Adjusted R-squared: 0.3586
+F-statistic: 4.243 on 10 and 48 DF, p-value: 0.0002996
+The model is significant with a resulting adjusted R-square of 0.36.
+
+=== p.289 ===
+Time Series and Causality
+Chapter 12
+[ 279 ]
+As we did in the previous section, we should check for serial correlation. Here, the VAR
+package provides the serial.test() function for multivariate autocorrelation. It offers
+several different tests, but let's focus on the Portmanteau Test, and please note that the
+popular Durbin-Watson test is for univariate series only. The null hypothesis is that
+autocorrelations are zero and the alternative is that they aren't zero:
+> vars::serial.test(fit1, type = "PT.asymptotic")
+  Portmanteau Test (asymptotic)
+data: Residuals of VAR object fit1
+Chi-squared = 33.332, df = 44, p-value = 0.8794
+With p-value at 0.8794, we don't have evidence to reject the null and can say that the
+residuals aren't autocorrelated. What does the test say with 1 lag?
+To do the Granger causality tests in R, you can use either the lmtest package and the
+Grangertest() function or the causality() function in the vars package. I'll
+demonstrate the technique using causality(). It's very easy as you just need to create two
+objects, one for x causing y and one for y causing x, utilizing the fit1 object previously
+created:
+> x2y <- vars::causality(fit1, cause = "CO2")
+> y2x <- vars::causality(fit1, cause = "Temp")
+It's now just a simple matter to call the Granger test results:
+> x2y$Granger
+  Granger causality H0: CO2 don't Granger-cause Temp
+data: VAR object fit1
+F-Test = 2.7907, df1 = 5, df2 = 96, p-value = 0.02133
+> y2x$Granger
+  Granger causality H0: Temp don't Granger-cause CO2
+data: VAR object fit1
+F-Test = 0.71623, df1 = 5, df2 = 96, p-value = 0.6128
+
+=== p.290 ===
+Time Series and Causality
+Chapter 12
+[ 280 ]
+The p-value value for CO2 differences of Granger causing temperature is 0.02133 and isn't
+significant in the other direction. So what does all of this mean? The first thing we can say is
+that Y doesn't cause X. As for X causing Y, we can reject the null at the 0.05 significance
+level and therefore conclude that X does Granger cause Y. However, is that the relevant
+conclusion here? Remember, the p-value evaluates how likely the effect is if the null
+hypothesis is true. Also, remember that the test was never designed to be some binary yea
+or nay. Since this study is based on observational data, I believe we can say that it's highly
+probable that CO2 emissions Granger cause surface temperature anomalies. But there's a lot of
+room for criticism on that conclusion. I mentioned upfront the controversy around the
+quality of the data. 
+However, we still need to model the original CO2 levels using the alternative Granger
+causality technique. The process to find the correct number of lags is the same as before,
+except we don't need to make the data stationary:
+> level.select <- vars::VARselect(climate49, lag.max = 12)
+> level.select$selection
+AIC(n) HQ(n) SC(n) FPE(n)
+    10     1     1      6
+Let's try the lag 6 structure and see whether we can achieve significance, remembering to
+add one extra lag to account for the integrated series. A discussion on the technique and
+why it needs to be done is available at http:/​/​davegiles.​blogspot.​de/​2011/​04/​testing-
+for-​granger-​causality.​html:
+> fit2 <- vars::VAR(climate49, p = 7)
+> vars::serial.test(fit2, type = "PT.asymptotic")
+  Portmanteau Test (asymptotic)
+data: Residuals of VAR object fit2
+Chi-squared = 32.693, df = 36, p-value = 0.6267
+Now, to determine Granger causality for X causing Y, you conduct a Wald test, where the
+coefficients of X and only X are 0 in the equation to predict Y, remembering not to
+include the extra coefficients that account for integration in the test.
+The Wald test in R is available in the aod package we've already loaded. We need to specify
+the coefficients of the full model, its variance-covariance matrix, and the coefficients of the
+causative variable.
+
+=== p.291 ===
+Time Series and Causality
+Chapter 12
+[ 281 ]
+The coefficients for Temp that we need to test in the VAR object consist of
+a range of even numbers from 2 to 12, while the coefficients for CO2 are
+odd from 1 to 11. Instead of using c(2, 4, 6, and so on) in our function, let's
+create an object with base R's seq() function.
+First, let's see how CO2 does Granger causing temperature:
+> CO2terms <- seq(1, 11, 2)
+> Tempterms <- seq(2, 12, 2)
+We're now ready to run the wald test, described in the following code and abbreviated
+output:
+> aod::wald.test(
+    b = coef(fit2$varresult$Temp),
+    Sigma = vcov(fit2$varresult$Temp),
+    Terms = c(CO2terms)
+ )
+$result$`chi2`
+       chi2         df          P
+13.48661591 6.00000000 0.03592734
+How about that? We have a significant p-value so let's test the other direction causality
+with the following code:
+> aod::wald.test(
+    b = coef(fit2$varresult$CO2),
+    Sigma = vcov(fit2$varresult$CO2),
+    Terms = c(Tempterms)
+ )
+$result$`chi2`
+     chi2        df         P
+4.7709016 6.0000000 0.5735146
+Conversely, we can say that temperature doesn't Granger cause CO2. The last thing to
+show here is how to use a vector autoregression to produce a forecast. A predict function
+is available and we'll plot the forecast for 24 years:
+> plot(predict(fit2, n.ahead = 24, ci = 0.95))
+
+=== p.292 ===
+Time Series and Causality
+Chapter 12
+[ 282 ]
+The output of the preceding code is as follows:
+Looking out a couple of decades hence, we see temperature anomalies getting close to 1
+degree. If nothing else, I hope this has stimulated your thinking on how to apply the
+technique to your own real-world problems or maybe even to examine the climate change
+data in more detail. There should be a high bar when it comes to demonstrating causality,
+and Granger causality is a great tool for assisting in that endeavor.
+
+=== p.293 ===
+Time Series and Causality
+Chapter 12
+[ 283 ]
+Summary
+In this chapter, the goal was to discuss how important the element of time is in the field of
+machine learning and analytics, to identify the common traps when analyzing the time
+series, and to demonstrate the techniques and methods to work around these traps. We
+explored both the univariate and bivariate time series analysis for global temperature
+anomalies and human carbon dioxide emissions. Additionally, we looked at Granger
+causality to determine whether we can say, statistically speaking, that atmospheric CO2
+levels cause surface temperature anomalies. We discovered that the p-values are higher
+than 0.05 but less than 0.10 for Granger causality from CO2 to temperature. It does show
+that Granger causality is an effective tool in investigating causality in machine learning
+problems. In the next chapter, we'll shift gears and take a look at how to apply learning
+methods to textual data.
+Additionally, keep in mind that in time series analysis, we just skimmed the surface. I
+encourage you to explore other techniques around change point detection, decomposition
+of time series, nonlinear forecasting, and many others. Although not usually considered
+part of the machine learning toolbox, I believe you'll find it an invaluable addition to yours.
+
+=== p.294 ===
+13
+Text Mining
+"What then is, generally speaking, the truth of history? A fable agreed upon. As it has
+been very ingeniously remarked"
+- Napoleon Bonaparte
+The world is awash with textual data. If you Google, Bing, or Yahoo! how much of that data
+is unstructured, that is, in a textual format, estimates would range from 80 to 90 percent.
+The real number doesn't matter. It matters that a large proportion of the data is in text
+format. The implication is that anyone seeking to find insights in that data must develop
+the capability to process and analyze text.
+When I first started out as a market researcher, I used to manually pore through page after
+page of moderator-led focus group and interview transcripts with the hope of capturing
+some qualitative insight, an aha moment if you will, and then haggle with fellow team
+members over whether they had the same insight or not. Then, you would always have that
+one individual in a project who would swoop in and listen to two interviews—out of the 30
+or 40 on the schedule—and, alas, they had their mind made up on what was really
+happening in the world. Contrast that with the techniques being used now, where an
+analyst can quickly distill data into meaningful quantitative results, support qualitative
+understanding, and maybe even sway the swooper.
+Over the last few years, I've applied the techniques discussed here to mine physician-
+patient interactions, understand FDA fears on prescription drug advertising, capture
+patient concerns about rare cancer, and capture customer maintenance problems, to name
+just a few. Using R and the methods in this chapter, you too can extract the powerful
+information in textual data.
+
+=== p.295 ===
+Text Mining
+Chapter 13
+[ 285 ]
+The following topics will be covered in this chapter:
+Text mining framework and methods
+Data overview
+Word frequency
+Sentiment analysis
+N-grams
+Topic models
+Classifying text
+Additional quantitative analysis
+Text mining framework and methods
+There are many different methods to use in text mining. The goal here is to provide a basic
+framework to apply to such an endeavor. This framework is not inclusive of all the possible
+methods, but will cover those that are probably the most important for the vast majority of
+projects that you will work on. Additionally, I will discuss the modeling methods in as
+succinct and clear a manner as possible, because they can get quite complicated. Gathering
+and compiling text data is a topic that could take up several chapters. One of the things I
+prefer and will put forward here is the use of the tidy framework. It will allow us to use
+tibbles and data frames for most of the steps, and the tidytext functions allow an easy
+transition to other types of text mining structures, such as a corpus.
+The first task is to put the text files into a data frame. With that created, the data
+preparation can begin with the text transformation.
+The following list is composed of probably some of the most common and useful
+transformations for text files:
+Change capital letters to lowercase
+Remove numbers
+Remove punctuation
+Remove stop words
+Remove excess whitespace characters
+Word stemming
+Word replacement
+
+=== p.296 ===
+Text Mining
+Chapter 13
+[ 286 ]
+With these transformations, you are creating a more compact dataset and simplify the
+structure in order to facilitate relationships between the words, thereby leading to increased
+understanding. However, keep in mind that not all of these transformations are necessary
+all the time and judgment must be applied, or you can iterate to find the transformations
+that make the most sense. 
+By changing words to lowercase, you can prevent the improper counting of words. Say that
+you have a count for hockey three times and Hockey once, where it is the first word in a
+sentence. R will not give you a count of hockey=4, but hockey=3 and Hockey=1.
+Removing punctuation also achieves the same purpose, but in some cases, punctuation is
+important, especially if you want to tokenize your documents by sentences.
+In removing stop words, you are getting rid of the common words that have no value; in
+fact, they are detrimental to the analysis, as their frequency masks important words.
+Examples of stop words are and, is, the, not, and to.
+Removing whitespace makes data more compact by getting rid of things such as tabs,
+paragraph breaks, double-spacing, and so on.
+The stemming of words can get tricky and might add to your confusion because it deletes
+word suffixes, creating the base word, or what is known as the radical. I personally am not
+a big fan of stemming and the analysts I've worked with agree with that sentiment. Recall
+that R would count this as two separate words. By running a stemming algorithm, the
+stemmed word for the two instances would become famili. This would prevent the incorrect
+count, but in some cases it can be odd to interpret and is not very visually appealing in a
+word cloud for presentation purposes. In some cases, it may make sense to run your
+analysis with both stemmed and unstemmed words in order to see which one facilitates
+understanding.
+Probably the most optional of the transformations is to replace the words. The goal of
+replacement is to combine words with a similar meaning, for example, management and
+leadership. You can also use it in lieu of stemming. I once examined the outcome of stemmed
+and unstemmed words and concluded that I could achieve a more meaningful result by
+replacing about a dozen words instead of stemming. It can be important when you have
+manual data entry and different operators input data differently. For example, tech support
+person one types in the system turbocharger, while tech support person two types in turbo
+charger half the time, and turbo-charger the other half. All three versions are the same, so
+applying a replacement function such as gsub() or grepl() will solve the problem.
+
+=== p.297 ===
+Text Mining
+Chapter 13
+[ 287 ]
+With transformations completed, one structure to create for topic modeling or classification
+is either a document-term matrix (DTM) or term-document matrix (TDM). What either of
+these matrices does is create a matrix of word counts for each individual document in the
+matrix. A DTM would have the documents as rows and the words as columns, while in a
+TDM, the reverse is true. We will be using a DTM for our example.
+Topic models
+Topic models are a powerful method to group documents by their main topics. Topic
+models allow probabilistic modeling of term frequency occurrence in documents. The fitted
+model can be used to estimate the similarity between documents, as well as between a set
+of specified keywords using an additional layer of latent variables, which are referred to as
+topics (Grun and Hornik, 2011). In essence, a document is assigned to a topic based on the
+distribution of the words in that document, and the other documents in that topic will have
+roughly the same frequency of words.
+The algorithm that we will focus on is Latent Dirichlet Allocation (LDA) with Gibbs
+sampling, which is probably the most commonly used sampling algorithm. In building
+topic models, the number of topics must be determined before running the algorithm (k-
+dimensions). If no a priori reason for the number of topics exists, then you can build several
+and apply judgment and knowledge to the final selection. LDA with Gibbs sampling is
+quite complicated mathematically, but my intent is to provide an introduction so that you
+are at least able to describe how the algorithm learns to assign a document to a topic in
+layperson terms. If you are interested in mastering the math associated with the method,
+block out a couple of hours on your calendar and have a go at it. Excellent background
+material is available at http:/​/​www.​cs.​columbia.​edu/​~blei/​papers/​Blei2012.​pdf.
+LDA is a generative process, and so the following will iterate to a steady state:
+For each document (j), there are 1 to j documents. We will randomly assign a
+1.
+multinomial distribution (Dirichlet distribution) to the topics (k) with 1 to k
+topics, for example, document A is 25 percent topic one, 25 percent topic two,
+and 50 percent topic three.
+Probabilistically, for each word (i), there are 1 to i words to a topic (k); for
+2.
+example, the word mean has a probability of 0.25 for the topic statistics.
+For each word (i) in document (j) and topic (k), calculate the proportion of words
+3.
+in that document assigned to that topic; note it as the probability of topic (k) with
+document (j), p(k|j), and the proportion of word (i) in topic (k) from all the
+documents containing the word. Note it as the probability of word (i) with topic
+(k), p(i|k).
+
+=== p.298 ===
+Text Mining
+Chapter 13
+[ 288 ]
+Resample, that is, assign w a new t based on the probability that t contains w,
+4.
+which is based on p(k|j) times p(i|k).
+Rinse and repeat; over numerous iterations, the algorithm finally converges and
+5.
+a document is assigned a topic based on the proportion of words assigned to a
+topic in that document.
+The LDA that we will be doing assumes that the order of words and documents does not
+matter. There has been work done to relax these assumptions in order to build models of
+language generation and sequence models over time (known as dynamic topic modeling).
+Other quantitative analysis
+We will now shift gears to analyze text semantically based on sentences and the tagging of
+words based on the parts of speech, such as noun, verb, pronoun, adjective, adverb,
+preposition, singular, plural, and so on. Often, just examining the frequency and latent
+topics in the text will suffice for your analysis. However, you may find occasions when a
+deeper understanding of the style is required in order to compare the speakers or writers.
+There are many methods to accomplish this task, but we will focus on the following five:
+Polarity (sentiment analysis)
+Automated readability index (complexity)
+Formality
+Diversity
+Dispersion
+Polarity is often referred to as sentiment analysis, which tells you how positive or negative
+the text is. By analyzing polarity in R , it will assign a score to each word and you can
+analyze the average and standard deviation of polarity by groups such as different authors,
+text, or topics. Different polarity dictionaries are available and we will explore them in
+more detail later. You can alter or change a dictionary according to your requirements.
+The algorithm works by first tagging the words with a positive, negative, or neutral
+sentiment based on the dictionary. The tagged words are then clustered based on the four
+words prior and two words after a tagged word, and these clusters are tagged with what
+are known as valence shifters (neutral, negator, amplifier, and de-amplifier). A series of
+weights based on their number and position are applied to both the words and clusters.
+This is then summed and divided by the square root of the number of words in that
+sentence.
+
+=== p.299 ===
+Text Mining
+Chapter 13
+[ 289 ]
+The automated readability index is a measure of the text complexity and a reader's ability
+to understand. A specific formula is used to calculate this index: 4.71(# of characters / #of
+words) + 0.5(# of words / # of sentences) - 21.43.
+The index produces a number, which is a rough estimate of a student's grade level to fully
+comprehend. If the number is 9, then a high school freshman, aged 13 to 15, should be able
+to grasp the meaning of the text.
+The formality measure provides an understanding of how a text relates to the reader or
+speech relates to a listener. I like to think of it as a way to understand how comfortable the
+person producing the text is with the audience, or an understanding of the setting where
+this communication takes place. If you want to experience formal text, attend a medical
+conference or read a legal document. The informal text is said to be contextual in nature.
+The formality measure is called F-Measure. This measure is calculated as follows:
+Formal words (f) are nouns, adjectives, prepositions, and articles
+Contextual words (c) are pronouns, verbs, adverbs, and interjections
+N = sum of (f + c + conjunctions)
+Formality Index = 50((sum of f - sum of c / N) + 1)
+Diversity, as it relates to text mining, refers to the number of different words used in
+relation to the total number of words used. This can also mean the expanse of the text
+producer's vocabulary or lexicon richness. The qdap package provides five—that's right,
+five—different measures of diversity: simpson, shannon, collision, bergen_parker,
+and brillouin. I won't cover these five in detail but will only say that the algorithms are
+used not only for communication and information science retrieval but also for biodiversity
+in nature.
+Finally, dispersion, or lexical dispersion, is a useful tool in order to understand how words
+are spread throughout a document and serve as an excellent way to explore text and
+identify patterns. The analysis is conducted by calling the specific word or words of
+interest, which are then produced in a plot showing when the word or words occurred in
+the text over time. As we will see, the qdap package has a built-in plotting function to
+analyze the text dispersion.
+We have covered a framework on text mining about how to prepare the text, count words,
+and create topic models and, finally, dived deep into other lexical measures. Now, let's
+apply all this and do some real-world text mining.
+
+=== p.300 ===
+Text Mining
+Chapter 13
+[ 290 ]
+Data overview
+For this case study, we will take a look at the full text of State of the Union addresses. The
+State of the Union is an annual message that the President provides to Congress. The
+purpose is to provide an economic and diplomatic overview, as well as outline the
+legislative agenda. I would characterize it as your typical political feel-good propaganda,
+sprinkled with false hope and enthusiasm. I'm too old and too wise to consider it anything
+else.
+The data is in an R package sotu. It consists of the text and metadata for 236 addresses,
+both oral and written. 
+The data is technically not correct about State of the Union addresses. The
+proper definition for a first-term President's address in their first year in
+office is address to a joint session.
+The learning goals for us are to explore work frequency, Abraham Lincoln's addresses, the
+sentiment of the addresses around the time of the US Civil War, topic models for the
+speeches from the time of the escalation of the Vietnam War to the present, political party
+classification modeling, and finally some of the advanced speech methods applied to two
+different Presidents.
+Data frame creation
+As per an old joke and bit of wisdom: 
+"How can you tell when a politician is lying? Their lips are moving!"
+If not already done, please install the following packages, and call the magrittr
+and sotu libraries:
+> install.packages("ggplot2")
+> install.packages("ggraph")
+> install.packages("igraph")
+> install.packages("quanteda")
+> install.packages("qdap")
+> install.packages("tidytext")
+
+=== p.301 ===
+Text Mining
+Chapter 13
+[ 291 ]
+> install.packages("tidyverse")
+> install.packages("sotu")
+> install.packages("topicmodels")
+> library(magrittr)
+> library(sotu)
+Since the data is located within the sotu package, we needed to call it to create the objects
+of the data like this:
+> data(sotu_text)
+> data(sotu_meta)
+It is easy to turn this into a data frame with everything we need by adding the raw text to
+the metadata:
+> sotu_meta$text <- sotu_text
+Here are the column names. I recommend you spend a few minutes exploring this data on
+your own as well:
+> colnames(sotu_meta)
+[1] "president" "year" "years_active" "party" "sotu_type"
+[6] "text"
+The text column has the data of interest in a character string. Before we start analyzing the
+data, we need to tokenize the text and link it to each President. What does that mean? It
+means we put one token per row per document. A token can be a character, a word, an n-
+gram combination of words, or a sentence. This will set us up for applying tidy format
+procedures:
+> sotu_meta %>%
+    tidytext::unnest_tokens(word, text) -> sotu_unnest
+All we did was just tell the unnest_tokens() function to take the column text and turn it
+into a column called word. The function we shall see accommodates n-grams but defaults to
+words. It also automatically removes all capitalization. When we tackle n-grams, we'll set 
+that to false. Here is what the new tibble created looks like:
+> sotu_unnest
+# A tibble: 1,965,212 x 6
+   president         year  years_active party       sotu_type word
+   <chr>             <int> <chr>        <chr>       <chr>     <chr>
+
+=== p.302 ===
+Text Mining
+Chapter 13
+[ 292 ]
+ 1 George Washington 1790  1789-1793    Nonpartisan speech    fellow
+ 2 George Washington 1790  1789-1793    Nonpartisan speech    citizens
+ 3 George Washington 1790  1789-1793    Nonpartisan speech    of
+ 4 George Washington 1790  1789-1793    Nonpartisan speech    the
+ 5 George Washington 1790  1789-1793    Nonpartisan speech    senate
+ 6 George Washington 1790  1789-1793    Nonpartisan speech    and
+ 7 George Washington 1790  1789-1793    Nonpartisan speech    house
+ 8 George Washington 1790  1789-1793    Nonpartisan speech    of
+ 9 George Washington 1790  1789-1793    Nonpartisan speech
+representatives
+10 George Washington 1790  1789-1793    Nonpartisan speech    i
+# ... with 1,965,202 more rows
+With our data ready, let's get started. 
+Word frequency
+With word frequency analysis, we want to clean this data by removing the stop words,
+which would just clutter our interpretation. We'll explore the top overall word frequencies,
+then take a look at President Lincoln's work.
+Word frequency in all addresses
+To get rid of stop words in a tidy format, you can use the stop_words data frame provided
+in the tidytext package. You call that tibble into the environment, then do an anti-join
+by word:
+> library(tidytext)
+> data(stop_words)
+> sotu_tidy <- sotu_unnest %>%
+    dplyr::anti_join(stop_words, by = "word")
+Notice that the length of the data went from 1.97 million observations down to 778,161.
+Now, you can go ahead and see the top words. I don't do it in the following, but you can
+put this into a data frame if you so choose: 
+> sotu_tidy %>%
+    dplyr::count(word, sort = TRUE)
+# A tibble: 29,558 x 2
+   word           n
+   <chr>      <int>
+
+=== p.303 ===
+Text Mining
+Chapter 13
+[ 293 ]
+ 1 government  7573
+ 2 congress    5759
+ 3 united      5102
+ 4 people      4219
+ 5 country     3564
+ 6 public      3413
+ 7 time        3138
+ 8 war         2961
+ 9 american    2853
+10 world       2581
+# ... with 29,548 more rows
+We can pass this data to ggplot2, in this case, words that occur more than 2,500 times:
+> sotu_tidy %>%
+    dplyr::count(word, sort = TRUE) %>%
+    dplyr::filter(n > 2500) %>%
+    dplyr::mutate(word = reorder(word, n)) %>%
+    ggplot2::ggplot(ggplot2::aes(word, n)) +
+    ggplot2::geom_col() +
+    ggplot2::xlab(NULL) +
+    ggplot2::coord_flip() +
+    ggthemes::theme_igray()
+The output of the preceding code is as follows:
+
+=== p.304 ===
+Text Mining
+Chapter 13
+[ 294 ]
+We can look at the addresses that contain the most total words: 
+> sotu_tidy %>%
+    dplyr::group_by(year) %>%
+    dplyr::summarise(totalWords = length(word)) %>%
+    dplyr::arrange(desc(totalWords))
+# A tibble: 225 x 2
+    year totalWords
+   <int>      <int>
+ 1 1981       18402
+ 2 1980       17553
+ 3 1946       12614
+ 4 1974       11813
+ 5 1979       11730
+ 6 1910       11178
+ 7 1907       10230
+ 8 1912       10215
+ 9 1911        9598
+10 1899        9504
+# ... with 215 more rows
+How about that? The two longest speeches were given by Ronald Reagan, often called The
+Great Communicator. Moving on, we'll take a look at Lincoln's top word frequency, then
+create a word cloud for each of the separate addresses.
+Lincoln's word frequency
+In the same fashion as previously, we'll see the top 10 words Lincoln used. The filter to
+apply for Abe's addresses is 1861 through 1864: 
+> sotu_tidy %>%
+    dplyr::filter(year > 1860 & year < 1865) %>%
+    dplyr::count(word, sort = TRUE)
+# A tibble: 3,562 x 2
+   word           n
+   <chr>      <int>
+ 1 congress      81
+ 2 united        81
+ 3 government    75
+ 4 people        70
+ 5 war           65
+ 6 country       62
+ 7 time          51
+
+=== p.305 ===
+Text Mining
+Chapter 13
+[ 295 ]
+ 8 union         50
+ 9 national      49
+10 public        48
+# ... with 3,552 more rows
+No surprise that war is high on the list with the Civil War during that time period. One way
+to visualize how the addresses changed and stayed the same is to produce a word cloud for
+each address. A convenient way to do that is with the qdap package. We first need to filter
+out Lincoln's speeches from the tokenized data frame. Then, we produce a separate word
+cloud for each year. Notice that I specify a minimum frequency of seven words per year
+and specify no stemming. This produces the following four different plots:
+> sotu_cloud <- sotu_tidy %>%
+    dplyr::filter(year > 1860 & year < 1865)
+> qdap::trans_cloud(
+    text.var = sotu_cloud$word,
+    grouping.var = sotu_cloud$year,
+    stem = FALSE,
+    min.freq = 7
+ )
+The output of the preceding code is as follows:
+
+=== p.306 ===
+Text Mining
+Chapter 13
+[ 296 ]
+Output Frame 2:
+Output Frame 3:
+
+=== p.307 ===
+Text Mining
+Chapter 13
+[ 297 ]
+Output Frame 4:
+Very similar themes throughout, but notice you have a clear focus on emancipation and
+slavery in 1862 and 1863. An interesting analytical method is to drill down on a term and
+put it in context, or what we can call keywords in context. However, to do that we need to
+transform our data. The quanteda package has a keyword in context function kwic(), but
+it requires the data be in a corpus, which demands that the text be back in one cell per
+document, and not one token per row per document. The implication to us is that we need
+to unnest the tidy data frame. This accomplishes that and just selects the year 1862:
+> nested_1862 <- sotu_tidy %>%
+    dplyr::filter(year == 1862) %>%
+    dplyr::select(year, word) %>%
+    tidyr::nest(word) %>%
+    dplyr::mutate(
+    text = purrr::map(data, unlist),
+    text = purrr::map_chr(text, paste, collapse = " ")
+ )
+This gives us the text with stop words removed and back in one cell. To put this in a corpus
+structure, the tm package is useful:
+> myCorpus <- tm::Corpus(tm::VectorSource(nested_1862$text))

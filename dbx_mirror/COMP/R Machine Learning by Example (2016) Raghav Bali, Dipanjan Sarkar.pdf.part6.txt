@@ -1,0 +1,878 @@
+
+=== p.310 ===
+[ 299 ]
+The create_matrix method in RTextTools v1.4.2 has a small 
+bug which prevents weight assignment when using originalMatrix 
+option. The following small hack can be used to fix the issue till the 
+library gets updated:
+>  trace("create_matrix",edit=T) 
+Scroll to line 42 and update  Acronym to  acronym.
+Check the following links for more details and alternate ways of 
+handling this issue:
+https://github.com/timjurka/RTextTools/issues/4
+http://stackoverflow.com/questions/16630627/
+recreate-same-document-term-matrix-with-new-data
+Now that we have both the training and testing datasets in the DocumentTermMatrix 
+format, we can proceed towards the classification algorithms and let our machines 
+learn and build sentiment classifiers!
+Support Vector Machines
+Support Vector Machines, or SVM as they are commonly known, are one of the 
+most versatile classes of supervised learning algorithms for classification. An SVM 
+builds a model in such a way that the data points belonging to different classes are 
+separated by a clear gap, which is optimized such that the distance of separation 
+is the maximum possible. The samples on the margins are called the support 
+vectors, which are separated by a hyperplane (see Chapter 6, Credit Risk Detection and 
+Prediction – Predictive Analytics for more details).
+Since our current use case for sentiment analysis is also a binary (positive and negative) 
+classification problem, SVM helps us build a model using the training dataset, which 
+separates tweets into positive and negative sentiment classes, respectively.
+We will use e1071 library's svm function to build a sentiment classifier. We start 
+off with the default values for the SVM classifier available from the library and 
+follow the same iterative procedure we did in Chapter 6, Credit Risk Detection and 
+Prediction – Predictive Analytics, to finally arrive at the best classifier. The following 
+snippet of code builds a sentiment classifier using the default values and then 
+prints a confusion matrix, along with other statistics for evaluation, as shown in the 
+following code snippet:
+svm.model <- svm(train.dtMatrix, as.factor(train.data[,1]))
+## view inital model details
+
+=== p.311 ===
+[ 300 ]
+summary(svm.model)
+## predict and evaluate results
+svm.predictions <- predict(svm.model, test.dtMatrix)
+true.labels <- as.factor(test.data[,1])
+confusionMatrix(data=svm.predictions, reference=true.labels, 
+positive="positive")
+The confusion matrix generated as follows shows that the classifier has just 50% 
+accuracy, which is as bad as a coin toss, with no predictions for negative sentiments 
+whatsoever! It seems like the classifier couldn't infer or learn much from the training 
+dataset.
+
+=== p.312 ===
+[ 301 ]
+To build a better-performing model, we will now go under the hood and tweak some 
+parameters. The svm implementation from e1071 provides us with a wonderful 
+utility called tune to obtain the optimized values of hyperparameters using a grid 
+search over the given parameter ranges:
+## hyperparameter optimizations
+# run grid search
+cost.weights <- c(0.1, 10, 100)
+gamma.weights <- c(0.01, 0.25, 0.5, 1)
+tuning.results <- tune(svm, train.dtMatrix, as.factor(train.data[,1]), 
+kernel="radial", 
+                       ranges=list(cost=cost.weights, gamma=gamma.
+weights))
+# view optimization results
+print(tuning.results)
+# plot results
+plot(tuning.results, cex.main=0.6, cex.lab=0.8,xaxs="i", yaxs="i")
+In the code snippet above, we have utilized the radial bias kernel (or rbf 
+for short) for hyperparameter optimization. The motivation for using rbf 
+was due to its better performance with respect to specificity and sensitivity 
+even though the overall accuracy was comparable to linear kernels. We 
+urge our readers to try out linear kernels and observe the difference in 
+the overall results. Please note that, for text classification, linear kernels 
+usually perform better than other kernels, not only in terms of accuracy 
+but in performance as well 
+
+=== p.313 ===
+[ 302 ]
+The parameter-tuning results in optimized values for hyperparameters cost and 
+gamma as 10 and 0.01, respectively; the following plot confirms the same (darkest 
+region corresponds to best values).
+The following snippet of code uses the best model to predict and prepare a confusion 
+matrix, as follows:
+# get best model and evaluate predictions
+svm.model.best = tuning.results$best.model
+svm.predictions.best <- predict(svm.model.best, test.dtMatrix)
+confusionMatrix(data=svm.predictions.best, reference=true.labels, 
+positive="positive")
+The following confusion matrix shows the predictions from a much improved 
+model. From a mere 50% accuracy to a comfortable 80% and above is a good leap. 
+Let us check the ROC curves for this model to confirm that the accuracy is indeed 
+good enough:
+
+=== p.314 ===
+[ 303 ]
+To prepare the ROC curves, we will reuse our utility script performance_plot_
+utils.R from Chapter 6, Credit Risk Detection and Prediction – Predictive Analytics,  
+and pass the predictions from the optimized model to it:
+# plot best model evaluation metric curves
+svm.predictions.best <- predict(svm.model.best, test.dtMatrix, decision.
+values = T)
+svm.prediction.values <- attributes(svm.predictions.best)
+$decision.values
+predictions <- prediction(svm.prediction.values, true.labels)
+par(mfrow=c(1,2))
+plot.roc.curve(predictions, title.text="SVM ROC Curve")
+plot.pr.curve(predictions, title.text="SVM Precision/Recall Curve")
+
+=== p.315 ===
+[ 304 ]
+The ROC curves generated using the preceding code snippet are as follows:
+The ROC curves also confirm a well-learned model with an AUC of 0.89. We can 
+therefore use this model to classify tweets into positive or negative classes. We 
+encourage readers to try out ROC-based optimizations and observe if there are any 
+further improvements in the model.
+Ensemble methods
+Supervised Machine Learning algorithms, in a nutshell, are about learning the 
+underlying functions or patterns which help us predict accurately (within certain 
+bounds) based on historic data. Over the course of this book, we have come across 
+many such algorithms and, although R makes it easy to code and test these, it is 
+worth mentioning that learning a highly accurate function or pattern is not an 
+easy task. Building highly complex models leads us to issues of overfitting and 
+underfitting, to name a few. Amidst all this confusion, it is to be noted that it is 
+always easy to learn simple rules and functions.
+For example, to classify an email as spam or not spam there are multiple rules which 
+a machine learning algorithm would have to learn, rules such as:
+•	
+E-mails containing text such as buy now are spam
+•	
+E-mails containing more than five hyperlinks are spam
+•	
+E-mails from contacts in the address book are not spam
+
+=== p.316 ===
+[ 305 ]
+And many more such rules. Given a training dataset, say T of labeled emails, a 
+machine learning algorithm (specifically a classification algorithm) will generate a 
+classifier, C, which is a hypothesis of an underlying function or pattern. We then use 
+this classifier C to predict the labels for new emails.
+On the other hand, an ensemble of classifiers is defined as a set of classifiers whose 
+outputs are combined in some way to classify new examples. The main discovery in 
+the field of machine learning-based ensembles is that ensembles perform much better 
+than the individual classifiers they are made of.
+A necessary and sufficient condition for ensembles to be better than their 
+constituents is that they should be accurate and diverse. A classifier is termed accurate 
+if its predictions are better than random guessing (see weak learners ). While two 
+classifiers are termed as diverse if they make different errors on the same data points.
+We can define a weak learner as a learner whose predictions and decisions are at 
+least better than random guessing. Weak learners are also termed as base learners  
+or meta learners.
+The following block diagram visualizes the concept of ensemble classifiers:
+As seen in the preceding block diagram, the training dataset is split into n datasets 
+(the splitting or generation of such datasets is dependent upon the ensemble-ing 
+methodology) upon which weak learners (the same or different weak learners, again, 
+depends upon the ensemble methodology) build models. These models are then 
+combined based on weighted or unweighted voting to prepare a final model, which 
+is used for classification. The mathematical proofs of why ensembles work are fairly 
+involved and beyond the scope of this book.
+
+=== p.317 ===
+[ 306 ]
+Boosting
+There are various ways of constructing ensemble classifiers (or regressors) and 
+boosting is one of them. Boosting came out as an answer by Robert Schapire in his 
+pioneering paper in 1990 entitled The Strength of Weak Learnability, where he elegantly 
+describes the boosting ensemble while answering questions posed by Kearns and 
+Valiant in their paper published in 1989, which talks about multiple weak learners 
+that can create a single strong learner.
+The Strength of Weak Learnability: http://www.cs.princeton.
+edu/~schapire/papers/strengthofweak.pdf.
+Kearns and Valiant: Cryptographic limitations on learning 
+Boolean Learning and finite automata: http://dl.acm.org/
+citation.cfm?id=73049
+The original algorithm for boosting was revised by Freund and Schapire, and termed 
+as AdaBoost or Adaptive Boosting. This algorithm was practically implementable 
+and empirically improves generalization performance. The algorithm can be 
+mathematically presented as follows:
+(
+)
+(
+)
+{
+}
+( )
+( )
+( )
+( )
+(
+)
+1
+1
+1
+1
+Given :
+,
+,
+,
+,
+where
+,
+1, 1
+Initialize
+1/
+For
+1,
+,
+:
+Train baselearner usingdistribution
+Get baseclassifier
+:
+Choose
+Update:
+exp
+where
+isa normalization factor ch
+m
+m
+i
+i
+t
+t
+t
+t
+t
+i
+t
+i
+t
+t
+t
+x y
+x
+y
+x
+X y
+Y
+D i
+m
+t
+T
+D
+h
+X
+D i
+y h x
+D
+i
+Z
+Z
+α
+α
++
+∈
+∈
+= −+
+=
+=
+→
+∈
+−
+=
+…
+…
+i
+i
+
+i
+
+i
+(
+)
+( )
+( )
+1
+1
+osenso that
+willbea distribution
+Output thefinalclassifier :
+t
+T
+t
+t
+t
+D
+H x
+sign
+h x
+α
++
+=
+
+
+=
+
+
+
+
+∑
+Source: https://www.cs.princeton.edu/picasso/mats/schapire02boosting_
+schapire.pdf
+
+=== p.318 ===
+[ 307 ]
+Here:
+•	
+X is the training set
+•	
+Y is the label set
+•	
+Dt(i) is the weight distribution on training example i on iteration t
+•	
+ht is the classifier obtained in iteration t
+•	
+α is the strength parameter or weight of ht
+•	
+H is the final or combined classifier.
+In simple words, boosting, in general, begins by initially assigning equal weights to 
+all training examples. It then iterates over the hypothesis space to learn a hypothesis 
+ht on the weighted examples. After each such hypothesis is learned, the weights 
+are adjusted in such a manner that the weights of the examples that are correctly 
+classified are reduced. This update to weights helps weak learners, in coming 
+iterations, to concentrate more on wrongly classified data points. Finally, each of the 
+learned hypotheses is then passed through a weighted voting to come up with a final 
+model, H.
+Now that we have an overview of ensemble methods and boosting in general, let 
+us use the boosting implementation available from the RTextTools library in R to 
+classify tweets as positive or negative.
+We will reuse the training-testing document term matrices train.dtMatrix and 
+test.dtMatrix, and container objects train.container and test.container, 
+which we created for the SVM-based classification.
+For building a classifier based on a boosting ensemble, RTextTools provides an 
+easy-to-use utility function called train_model. It uses LogitBoosting internally to 
+build a classifier. We use 500 iterations for building our boosting ensemble.
+boosting.model <- train_model(train.container, "BOOSTING"
+            , maxitboost=500)
+boosting.classify <- classify_model(test.container, boosting.model)
+We then prepare a confusion matrix to see how our classifier performs on the test 
+dataset.
+predicted.labels <- boosting.classify[,1]
+true.labels <- as.factor(test.data[,1])
+confusionMatrix(data = predicted.labels, 
+                reference = true.labels, 
+                positive = "positive")
+
+=== p.319 ===
+[ 308 ]
+The following confusion matrix shows that our boosting-based classifier works with 
+an accuracy of 78.5%, which is fairly good given the fact that we did not perform any 
+performance tuning. Compare this to the initial iteration of SVM where we  
+got a dismal accuracy of just over 50%.
+As mentioned earlier, ensemble methods (specifically boosting) have improved 
+generalized performance, that is, they help achieve close to 0 training errors  
+without overfitting on the training data. To understand and evaluate our Boosting 
+classifier on these parameters, we will use a model-evaluation technique called 
+Cross-validation.
+
+=== p.320 ===
+[ 309 ]
+Cross-validation
+Cross-validation is a model-evaluation technique which is used to evaluate the 
+generalization performance of a model. It is also termed rotational estimation. 
+Cross-validation is a better measure to validate a model for generalization compared 
+to residual methods because, for conventional validation techniques, the error  
+(such as Root Mean Square Error/RMSE) for the training set and testing set  
+does not properly represent the model's performance. Cross-validation can be 
+performed using:
+•	
+Holdout method: The simplest cross-validation technique. Data is split into 
+training and testing sets. The model is fitted on the training set, and then the 
+testing set (which the model hasn't seen so far) is used to calculate the mean 
+absolute test error. This accumulated error is used to evaluate the model. 
+This technique suffers from high variance due to its dependency on how the 
+training-testing division was done.
+•	
+K-fold cross validation method: This is an improvement over the holdout 
+method. The dataset is divided into k subsets and then the holdout method 
+is applied k times using 1 of the k subsets as test and the rest, k-1, as training 
+sets. This method has a lower variance due to the fact that each data 
+point gets to be in the test set once and in the training set k-1 times. The 
+disadvantage is that more computation time is required due to the number 
+of iterations. An extreme form of K-fold cross validation is the Leave-Out 
+One cross-validation method where all data points except one are used for 
+training. The process is repeated N (size of dataset) times.
+We can easily perform K-fold cross validation on our boosting classifier using the 
+cross_validate function. In general, 10-fold cross validation is used:
+# Cross validation
+N=10
+set.seed(42)
+cross_validate(train.container,N,"BOOSTING"
+    , maxitboost=500)
+
+=== p.321 ===
+[ 310 ]
+The preceding code snippet produces the following cross validation summary:
+The results show that the classifier has generalized well enough, and has an overall 
+mean accuracy of 97.8%.
+Boosting is one of the methods to construct ensemble classifiers based on weak 
+learners. Methods such as bagging, bayes optimal classifier, bucketing, and stacking 
+are some of the variants with their own pros and cons.
+Constructing ensembles
+RTextTools is a robust library which provides functions 
+such as train_models and classify_models to prepare 
+ensembles by combining various base learners. It also provides 
+tools for generating analysis for evaluating the performance 
+of such ensembles in a very detailed manner. Check out the 
+detailed explanation at https://journal.r-project.org/
+archive/2013-1/collingwood-jurka-boydstun-etal.pdf.
+Summary
+Twitter is a goldmine for data science, with interesting patterns and insights spread 
+all across it. Its constant flow of user-generated content, coupled with unique, 
+interest-based relationships, present opportunities to understand human dynamics 
+up close. Sentiments Analysis is one such field where Twitter provides the right set 
+of ingredients to understand what and how we present and share opinions about 
+products, brands, people, and so on.
+
+=== p.322 ===
+[ 311 ]
+Throughout this chapter, we have looked at the basics of Sentiment Analysis,  
+key terms, and areas of application. We have also looked into the various  
+challenges posed while performing sentiment analysis. We have looked at various 
+commonly-used feature extraction methods such as tf-idf, Ngrams, POS, negation, 
+and so on for performing sentiment analysis (or textual analysis in general). We have 
+built on our code base from the previous chapter to streamline and structure utility 
+functions for reuse. We have performed polarity analysis using Twitter search terms 
+and have seen how public opinion about certain campaigns can be easily tracked and 
+analyzed. We then moved on to supervised learning algorithms for classification, 
+where we used SVM and Boosting to build sentiment classifiers using libraries such 
+as caret, RTextTools, ROCR, e1071 and so on. Before closing the final chapter we 
+also briefly touched upon the highly researched and widely used field of ensemble 
+methods, and also learned about cross-validation-based model evaluation.
+There are many other algorithms and analysis techniques which can be applied to 
+extract even more interesting insights from Twitter and other sources on the Internet. 
+Throughout this chapter (and this book), we have merely attempted to address the 
+tip of a huge iceberg! Data science is not just about applying algorithms to solve a 
+problem or derive insights. It requires creative thinking and a lot of due diligence 
+apart from domain understanding, feature engineering, and collecting data to try 
+and solve problems which are as yet unknown.
+To sum up things, ponder upon this quote by Donald Rumsfeld:
+"There are known knowns. These are things we know that we know. There are 
+known unknowns. That is to say, there are things that we know we don't know. 
+But there are also unknown unknowns. There are things we don't know we don't 
+know."
+Data science is a journey of learning the knowns and exploring the unknown 
+unknowns, and machine learning is a powerful tool to help accomplish it. 
+#KeepMining!
+
+=== p.323 ===
+[ 313 ]
+Index
+A
+active-user  132
+Adaptive Boosting (AdaBoost)  306
+algorithms
+family  56
+K-Nearest Neighbors (KNN)  63-65
+linear regression  58-63
+supervised learning algorithms  56, 57
+analytics
+about  144
+descriptive  144
+diagnostic  144
+predictive  145
+prescriptive  145
+apply function  34
+Apriori algorithm  74-77
+Area under curve (AUC)  196
+arrays and matrices
+about  9
+creating  10, 11
+Association for Computational Linguistics 
+(ACL)  282
+association rule mining
+about  106
+association rules, visualizing  111, 112
+dependencies and data, loading  106
+exploratory analysis  106, 107
+shopping trends, detecting  107-110
+shopping trends, predicting  107-110
+B
+blogs  275
+boosting  306-308
+C
+CART  218
+code flow
+controlling  29
+if  29
+if-else  29
+ifelse  29
+loops  31
+switch  30
+collaborative filters
+about  116, 117
+algorithm  118
+core concepts  117, 118
+item  117
+predictions  119, 120
+rating  117
+ratings matrix  117
+recommendations  121
+similarity measure  121
+sparse matrix  117
+user  117
+Comprehensive R Archive Network 
+(CRAN)  95
+constructs
+about  32
+apply function  34, 35
+lapply function  32, 33
+mapply function  37
+sapply function  32, 33
+tapply function  36
+content-based recommender engines  115
+cosine similarity measure  121
+
+=== p.324 ===
+[ 314 ]
+credit risk
+about  146
+predicting  189, 190
+crossTable  89
+cross-validation  309
+D
+D3
+URL  275
+data
+about  245
+getting  147, 148, 187, 197
+preprocessing  187
+reprocessing  197-199
+data analysis
+and transformation  152
+dataset, analyzing  156-180
+transformed dataset, saving  180
+utilities, building  152-156
+data frames
+about  21
+creating  22, 23
+operating on  23-26
+data mining
+about  242
+social network data, mining  243, 244
+data preprocessing
+about  149
+categorical variables  150
+datatype conversions  150, 151
+missing values, dealing with  149
+numeric variables  150
+dataset
+preparing  188
+URL  147
+decision trees
+used, for modeling  218-224
+dendrogram  268
+descriptive analytics  144, 145
+diagnostic analytics  144
+E
+Empirical Methods in Natural Language 
+Processing (EMNLP)  280-283
+ensemble methods  304, 305
+epoch  129
+error  124
+Euclidean norms  121
+F
+fall-out  195
+False Negative (FN)  193
+false negative rate  195
+False Positive (FP)  193
+false positive rate  195
+feature sets  181
+frequent itemset generation technique
+about  97, 98
+data retrieval and transformation  98
+itemset association matrix, building  99, 101
+shopping trends, detecting  104, 105
+workflow, creating  102
+Frequent Itemsets  75
+functions
+built-in functions  26
+passing, as arguments  28
+user-defined functions  27
+working with  26
+G
+ggvis
+URL  68
+gradient descent  124
+Graphical User Interface (GUI)  2
+H
+holdout method  309
+hybrid recommender engines  115
+I
+Integrated Development  
+Environment (IDE)  2
+International Space Station (ISS)  271
+Item-Based Collaborative  
+Filtering (IBCF)  115, 139
+
+=== p.325 ===
+[ 315 ]
+K
+K-fold cross validation method  309
+K-Means  77-80
+K-Nearest Neighbors (KNN)
+about  63
+data, collecting  65-68
+data, exploring  65-68
+data, normalizing  69
+data/training model  71
+model, evaluating  72, 73
+training and test data sets, creating  70
+kNN collaborative filtering  118
+Knowledge Discovery from  
+Data (KDD)  242
+Knowledge Mining  242
+L
+labeled tweets
+URL  296
+lapply function  32, 33
+left-hand side (LHS)  85
+linear regression  58-63
+lists
+about  18
+combining  20, 21
+converting  20, 21
+creating  18-20
+indexing  18-20
+logistic regression
+used, for modeling  202-207
+M
+machine learning
+about  40, 48, 49
+algorithms  49
+algorithms, supervised  43
+algorithms, types  42
+packages  45
+perceptron  50-55
+uses  41, 42
+machine learning algorithms
+about  182
+boosting algorithms  182
+decision trees  182
+ensemble learning methods  182
+linear classification algorithms  182
+neural networks  183
+supervised  43
+types  42
+unsupervised  44
+mapply function  37
+market basket analysis
+about  83, 84
+core concepts  84-88
+data driven decisions, making  89, 90
+techniques  88, 89
+matrix factorization  122-124
+matrix operations  13-17
+mean absolute error (MAE)  141
+mean squared error (MSE)  141
+miss rate  195
+model
+deployment  188
+evaluating  188
+tuning  188
+modeling
+comparison  236, 237
+decision trees used  218-224
+logistic regression used  202-207
+neural networks used  230-235
+random forests used  224-229
+selecting  236, 237
+support vector machines used  207-218
+Multivariate Adaptive Regression Splines 
+(MARS)  63
+N
+names and dimensions  11, 12
+natural language processing (NLP)  
+problem  286
+negation  282
+negative predictive value  195
+neighbour-based collaborative filtering  118
+neural networks
+used, for modeling  230-235
+n-Grams  281
+NPV  206
+
+=== p.326 ===
+[ 316 ]
+O
+Open Authentication (OAuth) protocol  250
+out of bag error (OOBE)  225
+P
+Parts of Speech (POS)  282
+Pearson correlation  121
+perceptron  50-55
+pixel-oriented maps  248
+Polarity  289-293
+positive predictive value  195
+precision  195
+prediction operation  118
+predictive analytics  145, 146, 187
+predictive models
+about  188, 190
+data, features  191
+data, observations  191
+data, preparing  191
+datasets  191
+data, testing  191
+data, training  191
+data, transformation  191
+predictive models, building  192
+predictive models, evaluating  193-196
+training data  191
+predictive models, building
+about  192
+cross validation  192
+hyperparameter optimization  192
+model, selecting  192
+model training  192
+predictive model  192
+predictive models, evaluating
+about  193
+confusion matrix  193-196
+prediction values  193
+prescriptive analytics  145
+Principal Component Analysis (PCA)  139
+product contingency matrix
+advanced  95-97
+data, analyzing  92-94
+data, getting  91
+data, visualizing  92-94
+evaluating  90, 91
+global recommendations  94
+R
+R
+basics  2
+data structures  7
+help  38, 39
+next steps  38
+packages, handling  40
+special values  6
+using, as scientific calculator  3
+vectors, operating on  4, 5
+radial basis function (RBF)  209
+radial bias kernel (rbf)  301
+random forests
+used, for modeling  224-229
+rate of descent  125
+ratings matrix  117
+Read-Evaluate-Print Loop (REPL)  2
+Receiver Operator Characteristic (ROC) 
+curve  196
+recommendation systems
+issues  115, 116
+offline-recommender engines  114
+online-recommender engines  114
+product ready  133
+types  115
+recommendation systems, types
+content-based recommender engines  115
+hybrid recommender engines  115
+user-based recommender engines  115
+recommender engine
+building  122
+extract, transform, and analyze  134-138
+implementing  127-131
+matrix factorization  122-126
+model evaluation  140, 141
+model, preparation and prediction  138, 139
+production ready  133, 134
+result interpretation  131, 132
+recommenderlab  133
+recommend operation  118
+
+=== p.327 ===
+[ 317 ]
+references  275
+regularization  126
+right-hand side (RHS)  85
+Root Mean Square Error (RMSE)  141, 309
+rotational estimation  309
+RTextTools  310
+S
+sapply function  32, 33
+sensitivity  194
+sentiment analysis
+about  278
+applications  285
+approaches  283, 284
+boosting  306-308
+challenges  286
+classification-based algorithms  295
+cross-validation  309, 310
+ensemble methods  304, 305
+feature extraction  280
+key concepts  279
+labeled dataset  295-299
+opinion summarization  280
+polarity analysis  289-294
+sentiment polarity  279
+subjectivity  279
+Support Vector Machines (SVM)  299-304
+upon Tweets  287-289
+sentiment analysis, abstraction
+document level  283
+sentence level  283
+social network
+about  240-242
+data mining, challenges  274
+sparse matrix  117
+Spearman rank correlation  121
+specificity  194
+squared error  124
+supervised learning algorithms
+about  56
+classification based machine learning  57
+problems  57
+regression based machine learning  57
+supervised machine learning algorithms
+about  43
+regression algorithms  43
+Support Vector Machines (SVM)
+about  57, 284, 299, 301-304
+used, for modeling  207-218
+T
+Tableau specific
+URL  275
+tag clouds  246
+tapply function  36
+Term Frequency-Inverse Document 
+Frequency (tf-idf)  280
+Treemaps  247
+trends
+detecting  82, 83
+predicting  82, 83
+true negative rate  194
+True Negative (TN)  193
+true positive rate  194
+True Positive (TP)  193
+Twitter APIs
+about  240, 241, 248, 249
+application, registering  250-252
+best practices, URL  249
+connect/authenticate  252, 253
+sample tweets, extracting  253
+URL  249
+Twitter data mining
+about  255-258
+frequent words and associations  258-265
+hierarchical clustering revisited  268, 269
+popular devices  266, 267
+topic modeling  270-274
+U
+unsupervised learning algorithms
+about  73
+Apriori algorithm  74-76
+association rule based machine learning  73
+clustering based machine learning  74
+K-Means  77-80
+
+=== p.328 ===
+[ 318 ]
+unsupervised machine learning algorithms
+about  44
+associate rule learning algorithms  44
+clustering algorithms  44
+user-based recommender engines  115
+user-user collaborative filtering  118
+V
+vectors
+about  7
+creating  7
+indexing  8, 9
+naming  8, 9
+visualizations  248
+W
+Web  239
+weighted average  119
+word clouds  246

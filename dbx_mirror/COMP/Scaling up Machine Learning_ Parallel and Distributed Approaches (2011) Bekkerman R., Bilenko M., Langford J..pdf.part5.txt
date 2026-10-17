@@ -1,0 +1,1845 @@
+
+=== p.146 ===
+7.1 problem formulation
+129
+of both classes that touch (or support) the margin planes. This results in the following
+quadratic optimization problem:
+min
+w,b,ξ
+1
+2∥w∥2 + C
+
+ξi
+: yi(w xi −b) ≥1 −ξi,
+with ξi being slack variables, allowing for soft errors, the penalty (sum) of which is
+controlled by the parameter C.
+A nonlinear classiﬁer is constructed by means of a nonlinear mapping function (x).
+The separation is still a linear hyperplane (see Figure 7.1c) but now in the nonlinear
+space given by the function  (often of higher or even inﬁnite dimensionality). Because
+the SVM only needs a dot product between two vectors, the dot product in the original
+(primal) space; xi · xj, becomes (xi) · (xj) in the nonlinear space and is called a
+kernel function K(xi, x j),1 whereas the nonlinear space is referred to as the kernel
+space.
+The dual SVM formulation – minimization of the objective function W(α) – is
+deﬁned as:
+W(α) = 1
+2
+⎡
+⎣
+n
+
+i=1
+αiyi
+⎡
+⎣
+n
+
+j=1
+α jyjK(xi, x j)
+⎤
+⎦
+⎤
+⎦−
+ n
+
+i=1
+αi
+
+under constraints : 0 ≤αi ≤C,
+ n
+
+i=1
+αiyi
+
+= 0
+Because we are going to use a gradient descent algorithm, it is beneﬁcial to rewrite
+the objective function in terms of gradients:
+Gi = ∂W(α)
+∂αi
+= yi
+⎡
+⎣
+n
+
+j=1
+α jyjK(xi, x j)
+⎤
+⎦−1,
+W(α) = 1
+2
+ n
+
+i=1
+αi(Gi −1)
+
+7.1.1 Solving the Quadratic Optimization Problem
+SVM implementations do not solve the QP problem (see Section 7.1) in one large
+optimization, because it tends to scale poorly, roughly with n3, where n is the number
+of training samples. Rather, the training set is divided into smaller working and active
+sets, with nw and na elements, respectively. The optimization is executed on a working
+set nw, and after each optimization a new working set is selected from the na elements
+of the active set. Every now and then, the training data are tested, to see if they all
+meet the KKT constraints and the ones that do not are added to the active set. Often
+it is actually the other way around, that ﬁrst all data are part of the active set and
+1 Most common kernel functions are linear: K(x, y) = x · y, rbf: K(x, y) = e−γ |x−y|2, Laplacian: K(x, y) =
+e−γ |x−y|, and so on. Kernel function parameters are often called meta parameters.
+
+=== p.147 ===
+130
+7 massive svm parallelization using hardware accelerators
+every so often the active set is checked, if any of the vectors can be set aside as likely
+candidates for not being support vectors. Various ways/heuristics of selecting the active
+and working sets have been developed, but this general structure is recognizable in most
+implementations.
+In our implementation (MiLDe, see Section 7.4.1) we have opted for the simplest
+case of nw = 2, which allows for the analytical solution (see 7.1.2), and na = n, avoiding
+memory fragmentation due to the caching of kernel columns of varying lengths.
+7.1.2 Deriving SMO
+Performing optimization on only two vectors (x1, x2) at a time is called SMO (Platt,
+1999) or Sequential Minimal Optimization. We can analytically solve the partial gra-
+dient descent problem involving only two vectors and their coefﬁcients (α1 and α2)
+while the rest of the α′ coefﬁcients remain constant:
+W(α) = W(α1 + d1, α2 + d2, α′) −W(α1, α2, α′)
+W(α) = d2
+1K(x1, x1) + d2
+2K(x2, x2) + 2y1y2d1d2K(x1, x2)
+2
++ d1y1
+⎡
+⎣
+n
+
+j=1
+yjα jK(x1, x j)
+⎤
+⎦+ d2y2
+⎡
+⎣
+n
+
+j=1
+yjα jK(x2, x j)
+⎤
+⎦−d1 −d2.
+We have two cases to consider, case 1: yi̸ = y2 meaning d1 = d2:
+0 = ∂W(α)
+∂d2
+= d2η + y1
+⎡
+⎣
+n
+
+j=1
+yjα jK(x1, x j)
+⎤
+⎦+ y2
+⎡
+⎣
+n
+
+j=1
+yjα jK(x2, x j)
+⎤
+⎦−2
+d2 = −1
+η
+⎡
+⎣
+⎛
+⎝y1
+⎡
+⎣
+n
+
+j=1
+yjα jK(x1, x j)
+⎤
+⎦−1
+⎞
+⎠+
+⎛
+⎝y2
+⎡
+⎣
+n
+
+j=1
+yjα jK(x2, x j)
+⎤
+⎦−1
+⎞
+⎠
+⎤
+⎦
+d2 = −G1 + G2
+η
+and the case 2: yi = y2 meaning d1 = −d2, which leads to the solution
+d2 = G1 −G2
+η
+,
+where η = K(x1, x1) + K(x2, x2) −2K(x1, x2), and G1 and G2 are the partial gradients
+of W(α) as deﬁned in Section 7.1.
+The speed of convergence heavily depends on the selection of the two vectors – the
+working set.
+7.1.3 Working Set Selection
+There are many ways to select a working set; however, not all of them guarantee
+convergence. One that does is the ﬁrst-order working set selection or maximal violating
+pair selection. However, because the objective function is quadratic, we can do even
+
+=== p.148 ===
+7.2 implementation of the smo algorithm
+131
+better by using the second-order working set selection. The only problem is, selecting
+the best second-order working set would require second-order inspection of all possible
+pairs. Hence, in practice, one uses ﬁrst-order selection to select the ﬁrst vector, whereas
+the second vector is selected (relative to the ﬁrst) using the second-order selection.
+Although it is computationally more expensive (roughly twice as much as the ﬁrst-
+order selection), in our experience, using the second-order selection results in about
+one-third of the iterations needed to reach the same convergence criteria as the ﬁrst-
+order selection. We refer the reader to the Fan et al. (2005) article for mathematical
+derivations and detailed discussion on working set selections.
+7.2 Implementation of the SMO Algorithm
+Here (Algorithm 15) we present the SMO algorithm (as implemented in MiLDe) in
+the lo, hi parametrized form. In a sequential version, the algorithm works on the full
+dataset; hence, lo = 1 and hi = n (lines 1,2). However, the algorithm is highly data
+independent and therefore embarrassingly parallel. It does not require shared memory
+and can be executed on multiple CPU(s)/core(s) as well as on a cluster of machines.
+When running in parallel, each CPU/core and/or machine in the cluster will work only
+on a subset of the data vectors indicated by the lo, hi parameters. The only thing we
+must take into consideration is merging of the locally found working sets into a global
+working set which adds an overhead of the parallelization.
+Algorithm 15: SMO: Main Loop
+1: lo ⇐1
+2: hi ⇐n
+3: αi ⇐0,
+i = 1 . . . n
+4: Gi ⇐−1,
+i = lo. . . hi
+5: Repeat
+6:
+(i, j) ⇐ﬁnd working set(lo, hi)
+7:
+(αi, α j) ⇐compute delta alphas(i, j)
+8:
+αi += αi
+9:
+α j += αj
+10:
+Gk += yiykαi K(xi, xk),
+k = lo. . . hi
+11:
+Gk += yjykα j K(xj, xk),
+k = lo. . . hi
+12: Until converged
+The algorithm starts with a feasible solution (all α-s being 0 and all gradients being
+−1, lines 3,4) and then iterates until some stopping convergence criterion has been
+met. Figure 7.2 depicts the data access pattern for one iteration, where we highlighted
+the two gradients (Gi, Gj) and four (actually three because of symmetry Ki,j = Kj,i)
+kernel values (Ki,i, Ki,j, Kj,j) that are directly involved in the analytic computation of
+the two alphas (αi, α j). In each iteration we select two vectors (line 6), compute the
+analytic solution of the gradient descent (lines 7–9), and update the gradients (lines
+10,11). Updating the gradients is the most costly part because it involves computing
+
+=== p.149 ===
+132
+7 massive svm parallelization using hardware accelerators
+Figure 7.2 SVM/SMO algorithm – one iteration data access pattern.
+two kernel columns and accessing all the training vectors in the process. The main loop
+repeats until the desired convergence criterion has been met.
+The speed of convergence depends on the selection of the two vectors of the working
+set (Algorithm 16) on which the gradient descent will be performed; see Section 7.1.3.
+The ﬁrst order working set selection is given in lines 2,3. The second-order selection
+(for the second vector only) is given in line 4.
+Algorithm 16: SMO: Working Set Selection, First and Second Order
+1: ﬁnd working set(lo,hi) ⇐
+2: i1st ⇐argmax
+k=lo...hi
+
+−Gk : yk > 0 & αk < C
++Gk : yk < 0 & αk > 0
+3: j1st ⇐argmax
+k=lo...hi
+
++Gk : yk > 0 & αk > 0
+−Gk : yk < 0 & αk < C
+4: j2nd ⇐argmax
+k=lo...hi
+
+b2
+i,k/η : yk > 0 & αk > 0 & b > 0
+b2
+i,k/η : yk < 0 & αk < C & b > 0
+5:
+where:
+bi,k = −yi Gi + yk Gk
+η = K(xi, xi) + K(xk, xk) −2 K(xi, xk)
+We compute (Algorithm 17) the analytical solution (Section 7.1.2) for the gradient
+descent (lines 2–8), but then we must correct it to satisfy the box constraints (line 9).
+7.3 Micro Parallelization: Related Work
+The trend toward ever faster microprocessors has essentially come to a halt. The land-
+scape has started to shift toward multicore and many-core architectures, the latter
+being championed by the GPUs. GPUs are many-core accelerators that have been
+
+=== p.150 ===
+7.4 previous parallelizations on multicore systems
+133
+Algorithm 17: SMO: Analytical Solution
+1: Compute delta alphas(i, j) ⇐
+2: η ⇐K(xi, xi) + K(x j, x j) −2K(xi, x j)
+3: If yi = y j then
+4:
+α j ⇐+(Gi −G j)/η
+5:
+αi ⇐−α j
+6: Else
+7:
+α j ⇐−(Gi + G j)/η
+8:
+αi ⇐+α j
+9: Box constraints(αi, α j)
+increasingly employed for general-purpose, especially scientiﬁc workloads with im-
+pressive performance (Owens et al., 2007; Seiler et al., 2008). Other parallel chip
+architectures include Taylor et al. (2002), Diamond et al. (2008) and more recently,
+Kelm et al. (2009), all of which have been targeted to general-purpose workloads.
+Although we borrow ideas from many of these, and our system is also easy to program
+within the speciﬁc domain for which it has been designed, it is not general purpose.
+As key architectural differences, our design uses loosely coupled processor-off-chip
+memory channels; supports several custom data access patterns, both from off-chip
+and on-chip memories; and has on-chip smart memory blocks to perform computa-
+tions in parallel with the processing elements. Being a programmable processor, we are
+more ﬂexible than custom FPGA implementations of individual algorithms such as the
+designs of Zhuo and Prasanna (2005); Rousseaux et al. (2007). Our design maintains
+considerable internal state information and yet operates on streaming inputs and out-
+puts. It combines elements of streaming and media architectures (Chatterji et al., 2003;
+Kapasi et al., 2003), such as banked off-chip memory and processor chain intercon-
+nection networks, with the internal smart memory blocks that hold state information. It
+also provides mechanisms to stall input and output streams when required by the smart
+memory blocks. We compare our work extensively to state-of-the-art multicore CPUs
+and also to GPUs.
+7.4 Previous Parallelizations on Multicore Systems
+In Durdanovic et al. (2007), we have analyzed the SVM/SMO algorithm on all levels:
+Starting with the sequential algorithm, we have systematically replaced naive “for
+loops” with equivalent BLAS2 function calls. This exposed all the data-independent
+aspects of the algorithm. For example: reordering vectors according to their labels
+allows us to simplify the gradient update loop (see Algorithm 15) by removing yiyj
+multiplication (or in/equality testing) from it. The gradient update loop now maps into
+a few efﬁcient BLAS axpy function calls (Figure 7.3).
+2 Basic Linear Algebra Subroutines (See www.netlib.org/blas/faq.html) is a library of highly optimized (linear
+algebra) routines that has been in development for decades. There are many free and commercial versions
+available. We mainly use Intel’s MKL (Math Kernel Library).
+
+=== p.151 ===
+134
+7 massive svm parallelization using hardware accelerators
+becomes :
+Figure 7.3 Data Reordering Effect.
+We then proceeded to parallelize all the data-independent parts, starting at the CPU
+instruction level. Modern ×86 (and x86 64) processors introduced extension instruc-
+tions to the original x86 instruction set, in particular MMX3 and SSE4 instructions
+that execute in SIMD5 fashion and allow us to hand-craft kernel functions for particu-
+lar data types like pixels, thus computing four or more identical multiply-accumulate
+operations simultaneously.6
+Next we employed multi-threading7 to make maximal use of modern multicore
+architectures. We noticed, however, that the memory subsystem is often unable to keep
+pace with the multicore processors: whereas on the dual-core CPUs we achieve 1.9×
+speedup, on the quadcore CPUs we achieve only 3× speedup.
+Our work culminated in the spread-kernel algorithm that runs with a super-linear
+speedup on a cluster. We have been able to solve a 4M MNIST problem8 (see Section
+7.6.1) in 18 hours on a 48 dual-core Athlon (1.5GHz, 2MB) cluster.
+The linear component of the speedup comes from linearly increasing the computing
+power when we add nodes into the parallel supercomputer (combined equivalent of a
+machine with a 150GHz CPU). The nonlinear component, the super-linear speedup,
+comes from linearly increasing the amount of memory (combined equivalent of a
+machine with 96GB of RAM) available for caching the kernel computation, thus
+avoiding re-computing more and more of the kernel matrix.
+We have implemented our own I/O library that utilizes the underlying network
+depending on its capabilities: half-duplex TCP/IP, full-duplex TCP/IP, and reliable
+UDP/MULTICAST. Less capable networks incur higher I/O costs (log time for one-
+to-all messages) compared to more capable networks (constant time for one-to-all
+messages).
+3 MMX – MultiMedia eXtension instructions.
+4 SSE – Streaming SIMD Extensions.
+5 SIMD is the Single Instruction Multiple Data mode of execution.
+6 Intel’s MKL automatically uses SIMD instructions.
+7 Modern BLAS implementations such as MKL are multi-threaded as well.
+8 Because our sequential version is capable of solving the standard 60K MNIST odd-versus-even problem in two
+minutes, we needed a much larger dataset in order to test the parallel version.
+
+=== p.152 ===
+7.4 previous parallelizations on multicore systems
+135
+Figure 7.4 Spread-Kernel Speedup Model.
+We have rigorously analyzed the parallel algorithm and developed a precise theo-
+retical model of the speedup and the parallelization overhead. Figure 7.4 depicts three
+cases: In region I, the problem size is too large for the cluster and only a linear speedup
+is achieved. As we increase the number of machines in the cluster – region II – the
+cluster (memorywise) starts to “match” the size of the problem: the active portion of
+the kernel matrix can be effectively cached and reused. Eventually, adding more and
+more machines, the problem becomes too small for the cluster, and the active portion
+of the kernel matrix is completely cached, at which point the logarithmic costs of the
+parallelization overhead become noticeable – as depicted in region III. The theoretical
+model has been validated experimentally (Figure 7.5).
+5 hours
+2 hours
+1 hour
+30 min
+5 min
+3 min.
+ 48
+ 32
+ 16
+ 8
+ 4
+ 2
+ 1
+ 90
+ 48
+ 32
+ 16
+ 8
+time
+(log-scale)
+speedup
+#machines
+training MNIST 220K samples
+odd vs. even
+speedup: linear
+measured
+time[s]
+Figure 7.5 Spread-Kernel Measured Speedup.
+
+=== p.153 ===
+136
+7 massive svm parallelization using hardware accelerators
+Our method does not pose any restriction either on the kernel or on the variant of
+the SVM problem that is being solved: support vector classiﬁcation, support vector
+regression, or support vector data description.
+It is worth noting the orthogonality and independence of each level of parallelization,
+their effects being compounded to a large extent when used simultaneously, resulting in
+very fast implementations even on standard ×86 architectures. For example, the two-
+class 60K MNIST odd-versus-even problem can be solved in about 2 minutes on a dual-
+core 2.2GHz Opteron machine, using these parallelizations, compared to the several
+hours it takes with a sequentially implemented SVM algorithm (e.g., LIBSVM9).
+7.4.1 MiLDe
+All our work is incorporated into MiLDe (Machine Learning and Development En-
+vironment10), consisting of C/C++ back-end libraries and a front-end using the Lua
+scripting language. This implementation of the SVM/SMO algorithm can be used for
+single-label per-class classiﬁcation, multilabel-per class classiﬁcation, epsilon regres-
+sion, and data description (minimal enclosing ball) problems; it also provides general
+math capabilities: vectors; matrices; tensors; and a plethora of common linear algebra
+(via interfaces to BLAS and LAPACK11), signal processing, and classical statistics
+algorithms. Using the kernel trick, many linear algebra algorithms can be made to
+work in the kernel space, greatly extending the range of potential applications.
+7.5 Micro Parallelization: Revisited
+The analysis of the SVM/SMO algorithm (see Figure 7.2) reveals the following com-
+plexities (per iteration) of each component of the algorithm:
+O(n)
+ﬁnd working set
+O(n*d)
+compute kernel column(s)
+O(n)
+update gradients
+When the dimensionality of the data d is large, computation of the kernel columns
+dominates the overall computation. In particular, machine vision deals with image
+pattern classiﬁcation problems, which often have d in the thousands (of pixels).
+We have already implemented micro-parallelization (see Section 7.4) on modern
+CPUs via SIMD extension instructions (Figure 7.6). However, the micro-parallelization
+support by general purpose processors is very limited, allowing for only four multiply-
+accumulate operations simultaneously.
+9 www.csie.ntu.edu.tw/∼cjlin/libsvm.
+10 MiLDe is a in-house-developed software. A Linux (source code) version is available at www.nec-labs.com/
+research/machine/ml website/main/software.php?project=milde.
+11 LAPACK is a Linear Algebra Package, a library of higher level linear algebra functions; see www.netlib
+.org/lapack/faq.html.
+
+=== p.154 ===
+7.6 massively parallel hardware accelerator
+137
+Figure 7.6 ×86 Vector Extension Instruction(s).
+Working with high-dimensional data such as images opens up the possibility of
+massive micro-parallelization, supported by a dedicated hardware accelerators capable
+of performing hundred(s) of multiply-accumulate operations at a time (Figure 7.7).
+Unlike the MMX/SSE version that is able to perform only four multiply-accumulate
+operations simultaneously, here we are dealing with hundreds of multiply-accumulate
+units. The matrix (data) is streamed into the accelerator one vector at a time (see
+long arrows in Figure 7.7) from the off-chip memory,12 while the other vector
+(see short arrows) is stored locally in the on-chip memory. Components of both vectors
+are multiplied and summed up into the dot product of the two vectors.
+However, we must point out that for a hardware accelerator to be successful, massive
+computational abilities of a custom processor must be accompanied by an equally
+massive memory bandwidth in order to sustain the computation. Accelerators of this
+type must be applied on problems that are of a sufﬁciently high dimension: d > number
+of PEs (processing elements or DSPs), or the accelerator will be underutilized.
+7.6 Massively Parallel Hardware Accelerator
+Our goal was to create and test a hardware accelerator that can be plugged into a variety
+of machines (desktops and laptops), to which we commonly refer as the HOST (see
+Figure 7.11) and speed up the most computationally intensive part(s) of the algorithm,
+in particular the computation of the kernel columns.
+The HOST machine runs the SVM/SMO algorithm while off-loading the compu-
+tation of the (linear) kernel to the hardware accelerator. The accelerator computes the
+12 “Off-chip” here refers to the memory system that is local to the co-processor. During training we assume/require
+that all the data ﬁt into the co-processor memory. During testing, we assume/require that all support vectors ﬁt
+into the co-processor memory, while the testing vectors (ideally) are streamed in a (semi) batch fashion; see
+Section 7.6.3.
+
+=== p.155 ===
+138
+7 massive svm parallelization using hardware accelerators
+Figure 7.7 Massive Parallel Hardware Acceleration.
+linear kernel column13 and DMA14-transfers the resulting vector to the HOST, which
+computes the real (nonlinear) kernel (rbf, Laplacian, etc.) on top of it. In order to
+maximize utilization of both the HOST CPU(s) and the hardware accelerator, the re-
+sulting vector is computed and transferred in chunks, allowing us to overlap the HOST
+(nonlinear) computation with the accelerator (linear) computation.
+We created a prototype of massively parallel hardware accelerator using the off-
+the-shelf AlphaData Virtex-5 FPGA board.15 The board has four independent DDR2
+banks capable of streaming 8.5 GB/s and 2 SDRAM banks, which we use for results.
+The architecture of the accelerator can be seen in Figure 7.8.
+7.6.1 Datasets
+We used two datasets for our experiments with the hardware accelerator. The ﬁrst was
+the MNIST dataset (Figure 7.9), consisting of handwritten digits (10 classes, used in
+two-class setting as odd vs. even) at a resolution of 784 pixels, containing 60K training
+and 10K test vectors. For our experiments with the accelerator card, we used both the
+standard 60K and an expanded (limited by the available memory of the accelerator
+card) dataset with 2 million samples.16 In our experiments we used RBF with kernel
+γ = 0.02
+2562 , C = 10.
+The other dataset was NORB (Figure 7.10), containing images of ﬁve different
+object classes (used in two-class setting as classes 0, 1 vs. classes 2, 3, 4) at a resolution
+13 Computation of a linear kernel column is a vector-matrix product. BLAS provides gemv (generalized matrix
+vector) functions that work on ﬂoating-point data. However, when dealing with image pattern recognition
+problems, our native data type is often a single-byte (gray-scale) pixel. Hence, we designed a pixel-gemv
+function for the hardware accelerator that works well on the pixel data.
+14 DMA or Direct Memory Access is the ability of the hardware to transfer data into/from memory without
+involvement of the CPU.
+15 The particular board used was ADM-XRC-5T2; see www.alpha-data.com/products.php?product=adm-xrc-5t2.
+The card was successfully used in Linux and Windows environments.
+16 Datasets are available at http://ml.nec-labs.com/download/data/milde/.
+
+=== p.156 ===
+7.6 massively parallel hardware accelerator
+139
+Figure 7.8 Hardware Accelerator Prototype.
+of 5184 pixels, consisting of 48560 training and 48560 test vectors. We used RBF
+kernel with γ = 0.024
+2562 , C = 100 in our experiments.
+We also used the Forest (cover-type) dataset (consisting of 522K training and 58K
+test vectors in two-class setting as class 2 versus the rest) with RBF kernel γ =
+4.1 × 10−5, C = 50 and the ADULT dataset (consisting of 32K training and 16K test
+vectors) with RBF kernel γ = 0.033, C = 3 to validate reduced numerical precision.
+However, they were not used in the experiments with the hardware accelerator, because
+Figure 7.9 MNIST (d = 784) Dataset.
+
+=== p.157 ===
+140
+7 massive svm parallelization using hardware accelerators
+Figure 7.10 NORB (d = 5184) Dataset.
+the FPGA was programmed to perform numerical computations on a different (pixel)
+data type that was incompatible with Forest (mixed ﬂoating-point and bit-set) and
+ADULT (bit-set) data types.
+7.6.2 Numerical Precision
+In order to minimize I/O overhead caused by the DMA transfer between the HOST and
+the hardware accelerator, we decided to truncate the ﬁxed-point value of the computed
+linear kernel vectors to only 16 bits (a more detailed timing analysis is presented
+in Section 7.7). We expected minimal effects of such numerical truncation, which
+was conﬁrmed with multiple experiments. Table 7.1 summarizes the effects that the
+kernel truncation has on the classiﬁer precision – expressed as the F-score – on various
+datasets. We used an RBF kernel, which is a dot-product based kernel, hence consisting
+Table 7.1. The effect of (linear, dot-product)
+truncation in RBF kernel on the overall precision.
+F-score:
+kernel:
+ﬂoat 32-bit
+ﬁxed 16-bit
+ADULT
+77.58%
+77.63%
+FOREST
+98.29%
+98.28%
+MNIST
+99.11%
+99.11%
+NORB
+93.34%
+93.26%
+
+=== p.158 ===
+7.6 massively parallel hardware accelerator
+141
+Figure 7.11 The functional layout of the HOST and the accelerator.
+of a linear part, the dot product, which can be off-loaded to FPGA, and a nonlinear
+part, the exponential, that is computed by the HOST.
+The second optimization was done to (functionally) increase the available memory
+bandwidth. Because the memory bandwidth is ﬁxed by the available hardware at 8.5
+GB/s, doubling the data rate really meant reducing or truncating the data – pixel values –
+from 8-bit to 4-bit. The effect of this numerical compromise is data dependent. Tasks
+that consist of nearly binary images (such as MNIST) are not affected by the quan-
+tization at all. Tasks that use the full dynamic range of gray-scale images (such as
+NORB) experience a small loss of precision. The truncation of the data was necessary
+to increase the memory bandwidth and sustain the massive computational power of
+128 DSP units. The effects of the data truncation on various datasets are expressed in
+terms of the F score in Table 7.2.
+7.6.3 HOST – Accelerator Timing
+We report here results for a particular HOST (dual 2.2GHz Opteron with 12GB RAM)
+and an FPGA (PCI-X) accelerator card. During training, all the training vectors are
+pre-loaded onto FPGA memory, and the only I/O from the HOST to the accelerator
+sends the index of the vectors for which the linear kernel column is to be computed.
+The only I/O from the accelerator to the HOST sends the computed kernel column
+back to the HOST. Note: in this setup, ofﬂoading the kernel computation and the data
+to an accelerator card leaves the HOST with more memory to use for caching of the
+Table 7.2. The effect of data truncation
+on the precision.
+F-score:
+kernel:
+ﬂoat 32-bit
+ﬁxed 16-bit
+data:
+8-bit
+4-bit
+MNIST
+99.11%
+99.11%
+99.11%
+NORB
+93.34%
+93.26%
+92.78%
+
+=== p.159 ===
+142
+7 massive svm parallelization using hardware accelerators
+FPGA: computes dot products
+HOST: computes kernel values
+Figure 7.12 FPGA and HOST: Chunk Size Timing.
+kernel columns, which might produce an additional improvement in the speed of the
+algorithm, as demonstrated by the super-linear speedup in Durdanovic, Cosatto, and
+Graf (2007).
+In order to overlap HOST and FPGA computation, the computed linear kernel
+column is not sent all at once, but in chunks. In that way, HOST can compute the real
+kernel on one chunk while the FPGA is computing the next chunk. The timing analysis
+in Figure 7.12 reveals two cases:
+1. HOST (computation) is slower than the FPGA. That happens only for tasks with vectors
+of a very small dimension. In such cases, FPGA accelerator is underutilized (there is
+not enough work per vector to utilize 128 processing elements) and we are better off
+computing the vector-matrix operation on the HOST itself, avoiding the high I/O costs
+compared to the amount of computation. Alternatively, we could port the whole SVM
+algorithm to the accelerator, thus avoiding I/O costs altogether.
+2. FPGA (computation) is slower than the HOST. That is usually the case with images,
+where the data dimension is in the thousands of pixels (MNIST d = 784, NORB d =
+5184).
+The timing (see Figure 7.12) reveals that the cost of chunking is the overhead of the
+last chunk. This overhead is usually just a few percentages (the last chunk versus all the
+chunks) for a large dataset, but can be signiﬁcant in the case of smaller datasets (small
+number of chunks). Therefore, it is desirable to minimize this overhead. The overhead
+consists of the DMA chunk transfer time and the time HOST needs to compute the real
+kernel. Both parts have ﬁxed (DMA setup time, thread synchronization) and dynamic
+costs (DMA transfer itself, thread-computation of the kernel), or more formally:
+Toverhead(c) = Tdma(c) + THOST (c)
+Tdma(c)
+= Tdma−setup + Tdma−trans fer(c)
+THOST (c)
+= Tthread−sync + Tthread−compute(c)
+
+=== p.160 ===
+7.6 massively parallel hardware accelerator
+143
+ 20
+ 30
+ 40
+ 50
+ 60
+ 70
+ 80
+ 90
+ 100
+ 110
+ 120
+ 128
+ 256
+ 512
+ 1024
+ 2048
+ 4096
+ 8192
+60K MNIST
+ 16384
+ 32768
+ 65536
+total time [seconds]
+chunk size [bytes*2]
+dma-setup & thread-sync
+  overhead dominates
+     last chunk
+overhead dominates
+optimum
+Figure 7.13 FPGA and HOST: Chunk Size Optimization.
+Figure 7.13 shows the nonlinear relation between chunk sizes and the overall com-
+putation (training) time for the MNIST (60K vectors) data set. Note: the same com-
+putation on the HOST alone takes about 120 seconds. For 2M vectors, the HOST
+computation takes about 88 hours, whereas the HOST + accelerator requires about
+28 hours.
+Accelerator Speedup
+The accelerator we developed does ﬁxed-point vector-matrix product very fast by un-
+rolling (parallelizing) the dot product between vectors. As such, its performance is
+strongly bound by the memory bandwidth available for streaming the matrix into the
+processing elements. The assumptions are that all the data (matrix) ﬁts into the internal
+accelerator memory, and that the dimensionality of the vectors is sufﬁciently large to
+utilize all processing elements.
+Because the acceleration is strongly bound by the available memory bandwidth, the
+only way we can increase the number of operations is via the ability to reduce data
+representation from 8 to 4 bits and/or compute more than one vector-matrix product
+(for different vectors, but the same matrix) at a time.
+This is achieved in two ways:
+r Double clocking – the co-processor can easily run at twice the speed of the data streaming
+to it. If we pre-load a second vector onto the co-processor, it can compute two columns
+at the same time.
+
+=== p.161 ===
+144
+7 massive svm parallelization using hardware accelerators
+r Double data computation – because our data is stored as nibbles, we are wasting the
+DSP ability to do a much wider multiplication-accumulation17 by feeding it only a
+pair of nibbles at a time. Instead, we can feed it two pairs of nibbles – properly zero
+separated. For example: given three vectors x = [x1, x2, x3, x4], y = [y1, y2, y3, y4], and
+z = [z1, z2, z3, z4], where x is streaming from the memory, and y and z are pre-loaded
+vectors, computation of dot(x, y) = x1y1 + x2y2 + x3y3 + x4y4 and dot(x, z) = x1z1 +
+x2z2 + x3z3 + x4z4 can be performed simultaneously if computed as x1(y1 ∗C + z1) +
+x2(y2 ∗C + z2) + x3(y3 ∗C + z3) + x4(y4 ∗C + z4). Note that generating (yi ∗C + zi)
+does not require any computation; it is a simple re-packing of the data during pre-loading
+of the vectors, where yi is properly shifted and zero separated from zi as yi00 . . . 00zi.
+During the training we can compute only one kernel column at a time if we use the
+second-order working set selection, two if we use the ﬁrst-order selection. Classiﬁcation
+is slightly different: all the support vectors are pre-loaded onto the FPGA memory
+(similar to the training), but the testing vectors are streamed from the HOST while
+the computed linear kernel values are streamed back. Such a setup (see Figure 7.11)
+is more suitable for (semi) batch testing than for the testing of individual vectors. In
+particular, during testing, if multiple test vectors are available, we can use the double
+clocking and the double data computation to compute two or four kernel columns in
+the time it would take to compute one.
+We have to note that both the double clocking and the double data computation,
+although having no effects on the computation time, have a large impact on the I/O
+because two (or four) vectors have to be transferred where previously we only had to
+transfer one. This soon leads to the saturation of the PCI bus.
+7.6.4 Other Parallelization
+A hardware accelerator providing massive micro parallelization of the vector-matrix
+is orthogonal to all other parallelization techniques already described in Durdanovic
+et al. (2007) (see Section 7.4), and they can all be used together in this heterogeneous
+many-core setting.
+We will mention only brieﬂy one other parallelization possibility: multiple hardware
+accelerator cards in one machine. As we have already noted in Section 7.6.3, the PCI
+bus will eventually become a bottleneck, so this technique can be justiﬁed only for
+problems of a very large dimension. Our analysis shows that MNIST with d = 784
+would saturate already for two cards, whereas NORB with d = 5184 would allow for
+four accelerator cards.
+7.6.5 Beyond SVM
+We have attempted to expand the hardware accelerator architecture presented here to
+encompass a wider variety of linear algebra operations and of variable precision (at the
+expense of available DSP units).
+17 DSP48e slice can perform S[48]+ = A[25] ∗B[18] + C[48] multiply-accumulate operation (bit widths of
+operands are given in brackets).
+
+=== p.162 ===
+7.7 results
+145
+The new version of massively parallel accelerator prototype is capable of accel-
+erating many machine learning algorithms that use linear algebra routines as their
+core computation. We have successfully demonstrated acceleration of algorithms such
+as NN (neural networks), CNN (convolutional neural networks), GLVQ (generalized
+learning vector quantization), SSI (supervised semantic indexing), k-means, and SVM.
+For more details, we refer readers to our papers: Cadambi et al. (2009, 2010).
+7.7 Results
+The experimental system consisted of the AlphaData Virtex5 board and a variety of
+desktops and laptops that served as HOSTs. Here we report results for a dual Opteron
+(2.2GHZ, 12GB RAM) HOST.
+To put results into perspective, the hardware accelerator prototype runs at only
+125MHz (compared to a couple of gigahertz for the HOST) and consumes about 7
+W (while the host consumes about 200 W). As a comparison, a GPU consumes about
+130 W.
+We used the MNIST dataset extended to 2M samples and the NORB dataset for
+comparing the performance of the accelerator prototype. The prototype is capable of
+sustained delivery of over 9G multiply-accumulate operations per second, which can be
+doubled and/or quadrupled by using the double clocking and double data computation
+(see Section 7.6.3) during mini-batch testing. The reported results in Table 7.3 are not
+the raw performance of the accelerator itself; rather, they reﬂect a more realistic overall
+speed of the HOST + accelerator system. The results are shown for four different
+implementations. For the FPU, all the computations were performed on the Opteron
+processor with two cores by the ﬂoating-point unit. For the MMX, the computation
+of the kernel values is done by the SIMD units of the Opteron processors. Table
+7.3 presents the results obtained with the architecture described in Section 7.6. For
+a comparison, we also show the results obtained with a GPU (NVIDIA 8800). For
+training – where the core operation is vector-matrix multiplication – the maximum
+speed is lower than that obtained with the FPGA, despite the fact that the FPGA is
+running at 125MHz, while the GPU is clocked at 1.35GHz and also has 128 processing
+Table 7.3. Performance in G OP/s.
+MNIST
+FPU
+MMX
+FPGA
+GPGPUa
+Training:
+0.5
+1.5
+8.6
+6.9
+Testing:
+0.67
+1.67
+14.5b
+163c
+a See Catanzaro, Sundaram, and Keutzer, (2008).
+b This is with the double clocking; the raw performance is over 20G
+OP/s.
+c The performance of NVIDIA 8800 is artiﬁcially high because all the
+test vectors were assumed to be known in advance and were pre-loaded
+into the GPGPU memory, allowing for the matrix-matrix (BLAS gemm)
+operation. The large increase in performance is a direct result of memory
+bandwidth not being the limiting factor: a matrix-matrix product requires
+O(n3) operations while using only O(n2) data.
+
+=== p.163 ===
+146
+7 massive svm parallelization using hardware accelerators
+units. For testing, all the test vectors were assumed to be known and were loaded
+onto the GPU board before starting the computation. More optimized matrix-matrix
+operations can then be used. Matrix-matrix products require O(n3) operations while
+using only O(n2) data, and therefore much higher speed can be achieved. Yet for real
+testing this is not realistic, because test vectors come in streaming mode and have to
+be transferred ﬁrst to the GPU board. This emphasizes the signiﬁcance of the data I/O
+for obtaining maximum performance. Ideally, for our architecture, the testing vectors
+would arrive in minibatches (of two or four) and could be computed in the same
+one-vector time.
+7.8 Conclusion
+We started with the SMO algorithm in its original form and have demonstrated how
+to scale it in various orthogonal ways: from massive macro to massive micro (custom
+processors) parallelization that scales to thousands of processing elements. Key for
+good performance is a balanced I/O speed versus compute speed. Distributed memory
+that is interleaved with the processing elements can reduce the required I/O bandwidth
+for many algorithms and is an effective way to increase performance.
+What we demonstrate here is optimized for the SVM, but the same principles
+generalize to a wide range of algorithms. We developed a low-power massively parallel
+prototype hardware accelerator on an FPGA for linear algebra operations, and a great
+speedup for a variety of machine learning algorithms has been demonstrated (Cadambi
+et al. 2009). Given enough demand, a cheap, low-power processor can be produced
+from this prototype that would perform an order of magnitude better than the FPGA
+solution demonstrated here at a fraction of its cost.
+References
+Cadambi, S., Durdanovic, Igor, Jakkula, Venkata, Sankaradass, Murugan, Cosatto, Eric, Chakradhar,
+Srimat, and Graf, Hans Peter. 2009. A Massively Parallel FPGA-Based Coprocessor for Support
+Vector Machines. Field-Programmable Custom Computing Machines, Annual IEEE Symposium
+on, 0, 115–122.
+Cadambi, S., Majumdar, A., Becchi, M., Chakradhar, S. T., and Graf, H. P. 2010. A Programmable
+Parallel Accelerator for Learning and Classiﬁcation.
+Catanzaro, B., Sundaram, N., and Keutzer, K. 2008. Fast Support Vector Machine Training and
+Classiﬁcation on Graphics Processors. Pages 104–111 of: Proceedings of the 25th International
+Conference on Machine Learning (ICML 2008).
+Chatterji, S., Narayanan, M., Duell, J., and Oliker, L. 2003. Performance Evaluation of Two Emerging
+Media Processors: VIRAM and Imagine. Page 229 of: IPDPS.
+D’Apuzzo, M., and Marino, M. 2003. Parallel computational issues of an interior point method for
+solving large bound-constrained quadratic programming problems. Parallel Computing, 29(4),
+467–483.
+Diamond, J. R., Robatmili, B., Keckler, S. W., van de Geijn, R. A., Goto, K., and Burger, D. 2008.
+High Performance Dense Linear Algebra on a Spatially Distributed Processor. Pages 63–72 of:
+PPOPP.
+
+=== p.164 ===
+references
+147
+Durdanovic, I., Cosatto, E., and Graf, H. P. 2007. Large Scale Parallel SVM Implementation. In: Bot-
+tou, L., Chapelle, O., DeCoste, D., and Weston, J. (eds), Large Scale Kernel Machines. Cambridge,
+MA: MIT Press.
+Fan, R.-E., Chen, P.-H., and Lin, C.-J. 2005. Working Set Selection Using Second Order Information
+for Training Support Vector Machines. Journal of Machine Learning Research, 6, 1889–1918.
+Graf, H. P., Cosatto, E., Bottou, L., Durdanovic, I., and Vapnik, V. 2005. Parallel Support Vector
+Machines: The Cascade SVM. Pages 521–528 of: Saul, L. K., Weiss, Y., and Bottou, L. (eds),
+Advances in Neural Information Processing Systems 17. Cambridge, MA: MIT Press.
+Kapasi, U. J., Rixner, S., Dally, W. J., Khailany, B., Ahn, J. H., Mattson, P. R., and Owens, J. D. 2003.
+Programmable Stream Processors. IEEE Computer, 36(8), 54–62.
+Kelm, J. H., Johnson, D. R., Johnson, M. R., Crago, N. C., Tuohy, W., Mahesri, A., Lumetta, S. S.,
+Frank, M. I., and Patel, S. J. 2009. Rigel: An Architecture and Scalable Programming Interface for
+a 1000-Core Accelerator. Pages 140–151 of: ISCA.
+Owens, J. D., Luebke, D., Govindaraju, N., Harris, M., Krueger, J., Lefohn, A. E., and Purcell, T. J.
+2007. A Survey of General-Purpose Computation on Graphics Hardware. Computer Graphics
+Forum, 26(1), 80–113.
+Platt, J. 1999. Fast Training of Support Vector Machines Using Sequential Minimal Optimization.
+Pages 185–208 of: Sch¨olkopf, B., Burges, C. J. C., and Smola, A. J. (eds), Advances in Kernel
+Methods – Support Vector Learning. Cambridge, MA: MIT Press.
+Rousseaux, S., Hubaux, D., Guisset, P., and Legat, J. 2007. A High Performance FPGA-Based
+Accelerator for BLAS Library Implementation. In: Proceedings of the Third Annual Reconﬁgurable
+Systems Summer Institute (RSSI’07).
+Seiler, L., Carmean, D., Sprangle, E., Forsyth, T., Abrash, M., Dubey, P., Junkins, S., Lake, A.,
+Sugerman, J., Cavin, R., Espasa, R., Grochowski, E., Juan, T., and Hanrahan, P. 2008. Larrabee: A
+Many-Core x86 Architecture for Visual Computing. ACM Transactions on Graphics, 27(3).
+Taylor, M. B., Kim, J. S., Miller, J. E., Wentzlaff, D., Ghodrat, F., Greenwald, B., Hoffmann, H.,
+Johnson, P., Lee, J.-W., Lee, W., Ma, A., Saraf, A., Seneski, M., Shnidman, N., Strumpen, V.,
+Frank, M., Amarasinghe, S. P., and Agarwal, A. 2002. The Raw Microprocessor: A Computational
+Fabric for Software Circuits and General-Purpose Programs. Institute of Electrical and Electronics
+Engineers Micro, 22(2), 25–35.
+Zanghirati, G., and Zanni, L. 2003. A Parallel Solver for Large Quadratic Programs in Training
+Support Vector Machines. Parallel Computing, 29(4), 535–551.
+Zanni, L., Seraﬁni, T., and Zanghirati, G. 2006. Parallel Software for Training Large Scale Support
+Vector Machines on Multiprocessor Systems. Journal of Machine Learning Research, 1467–1492.
+Zhuo, L., and Prasanna, V. K. 2005. High Performance Linear Algebra Operations on Reconﬁgurable
+Systems. Page 2 of: SC.
+
+=== p.165 ===
+CHAPTER 8
+Large-Scale Learning to Rank
+Using Boosted Decision Trees
+Krysta M. Svore and Christopher J. C. Burges
+The web search ranking task has become increasingly important because of the rapid
+growth of the internet. With the growth of the web and the number of web search
+users, the amount of available training data for learning web ranking models has also
+increased. We investigate the problem of learning to rank on a cluster using web
+search data composed of 140,000 queries and approximately 14 million URLs. For
+datasets much larger than this, distributed computing will become essential, because
+of both speed and memory constraints. We compare a baseline algorithm that has been
+carefully engineered to allow training on the full dataset using a single machine, in
+order to evaluate the loss or gain incurred by the distributed algorithms we consider. The
+underlying algorithm we use is a boosted tree ranking algorithm called LambdaMART,
+where a split at a given vertex in each decision tree is determined by the split criterion
+for a particular feature. Our contributions are twofold. First, we implement a method for
+improving the speed of training when the training data ﬁts in main memory on a single
+machine by distributing the vertex split computations of the decision trees. The model
+produced is equivalent to the model produced from centralized training, but achieves
+faster training times. Second, we develop a training method for the case where the
+training data size exceeds the main memory of a single machine. Our second approach
+easily scales to far larger datasets, that is, billions of examples, and is based on data
+distribution. Results of our methods on a real-world web dataset indicate signiﬁcant
+improvements in training speed.
+With the growth of the web, large datasets are becoming increasingly common –
+a typical commercial search engine may gather several terabytes per day of queries
+and web search interaction information. This opens a wide range of new opportunities,
+both because the best algorithm for a given problem may change dramatically as more
+data becomes available (Banko and Brill, 2001) and because such a wealth of data
+promises solutions to problems that could not be previously approached. In addition,
+powerful clusters of computers are becoming increasingly affordable. In light of these
+developments, the research area of understanding how to most effectively use both of
+these kinds of resources is rapidly developing. An example of a goal in this area might
+be to train a web search ranker on billions of documents, using user-clicks as labels, in
+148
+
+=== p.166 ===
+8.1 related work
+149
+a few minutes. Here, we concentrate on training a web search ranker on approximately
+14 million labeled URLs, and our methods can scale to billions of URLs.
+In this chapter, we investigate two synchronous approaches for learning to rank on
+a distributed computer that target different computational scenarios. In both cases, the
+base algorithm we use is LambdaMART (Wu et al., 2010; Burges, 2010), which we
+describe in more detail later. LambdaMART is a linear combination of regression trees
+and as such lends itself to parallelization in various ways. Our ﬁrst method applies
+when the full training dataset ﬁts in main memory on a single machine. In this case, our
+approach distributes the tree split computations, but not the data. Note that although
+this approach gives a speed-up due to parallelizing the computation, it is limited in the
+amount of data that can be used because all of the training data must be stored in main
+memory on every node.
+This limitation is removed in our second approach, which applies when the full
+training dataset is too large to ﬁt in main memory on a single machine. In this case, our
+approach distributes the training data samples and corresponding training computations
+and is scalable to very large amounts of training data. We develop two methods of
+choosing the next regression tree in the ensemble for our second approach and compare
+and contrast the resulting evaluation accuracy and training speed. In order to accurately
+investigate the beneﬁts and challenges of our techniques, we compare to a stand-
+alone, centralized version that can train on the full training dataset on a single node.
+To this end, the stand-alone version has been carefully engineered (e.g., memory
+usage is aggressively trimmed by using different numbers of bits to encode different
+features).
+Our primary contributions are:
+r A boosted decision tree ranking algorithm with the computations for determining the
+best feature and value to split on at a given vertex in the tree distributed across cluster
+nodes, designed to increase the speed of training when the full training dataset ﬁts in
+main memory. The model produced is equivalent to the centralized counterpart, but the
+speed is dramatically faster.
+r A ranking algorithm with the training data and training computations distributed, de-
+signed to exploit the full training dataset, and to yield accuracy gains over training on
+the subset of training data that can be stored in main memory on a single machine.
+The model produced is not equivalent to the centralized counterpart. We assume in this
+case that a single machine can store only a small subset of the entire training dataset,
+and correspondingly assume that the centralized model cannot be trained on all of the
+training data.
+r An investigation of two techniques for selecting the next regression tree in the ensemble.
+r An investigation of using disjoint versus overlapping training datasets.
+r A comprehensive study of the trade-offs in speed and accuracy of our distribution
+methods.
+8.1 Related Work
+There have been several approaches to distributed learning ranging from data sampling
+to software parallelization. A survey of approaches is given by Provost and Fayyad
+
+=== p.167 ===
+150
+8 large-scale learning to rank using boosted decision trees
+(1999). Many distributed learning techniques have been motivated by the increasing
+size of datasets and their inability to ﬁt into main memory on a single machine. A
+distributed learning algorithm produces a model that is either equivalent to the model
+produced by training on the complete dataset on a single node, or comparable but not
+equivalent.
+We ﬁrst review previous work on algorithms where the output model is equivalent.
+Caragea, Silvescu, and Honavar (2004) present a general strategy for transforming
+machine learning algorithms into distributed learning algorithms. They determine con-
+ditions for which a distributed approach is better than a centralized approach in training
+time and communication time. In van Uyen and Chung (2007), a synchronous, dis-
+tributed version of AdaBoost is presented where subsets of the data are distributed to
+nodes. Exact equivalence is obtained by passing complete statistics about each sample
+to all other nodes. In Panda et al. (2009), a scalable approach to learning tree ensembles
+is presented. The approach uses the MapReduce model (Dean and Ghemawat, 2004)
+and can run on commodity hardware. The split computations are distributed, rather
+than the data samples, and are converted into Map and Reduce jobs. A challenge with
+the approach is that the communication cost is linear in the number of training samples,
+which may lead to prohibitively expensive communication costs for extremely large
+datasets.
+The following distributed algorithms produce a model that is not equivalent to the
+model produced from training on a centralized dataset. In Domingos and Hulten (2000,
+2001), learning algorithms, in particular k-means clustering, are scaled to arbitrarily
+large datasets by minimizing the number of data samples used at each step of the
+algorithm and by guaranteeing that the model is not signiﬁcantly different from one
+obtained with inﬁnite data. The training speed improvements come from sampling
+the training data; explicit distribution methods detailing communication costs are not
+presented. Fan, Stolfo, and Zhang (1999) present a distributed version of AdaBoost,
+where each node contains a subset of the training data. During each iteration, a classiﬁer
+is built on a selected sample of training data. Two sampling methods are examined:
+r-sampling, where a set of samples are randomly chosen from the weighted training
+set, and d-sampling, where the weighted training set is partitioned into disjoint subsets,
+and a given subset is taken as a d-sample. After each round of boosting, the weights
+of all training samples are updated according to a global weight vector. The speed
+improvements are obtained through data sampling, whereas the communication cost
+scales with the number of training samples. The results indicate that their approach is
+comparable to boosting over the complete data set in only some cases. An extension of
+the work has been developed (Lazarevic, 2001; Lazarevic and Obradovic, 2002). Rather
+than add a classiﬁer into the ensemble built from a single disjoint d-sample or r-sample,
+classiﬁers built from all distributed sites are combined into the ensemble. Several
+combination methods, including weighted voting and conﬁdence-based weighting, are
+considered. Experimental results indicate that accuracy is the same or slightly better
+than boosting on centralized data. However, the large number of classiﬁers combined
+to form the ensemble and the communication of the global weight vector may be
+prohibitively expensive for practical use.
+We present two methods of distributing LambdaMART. Our feature-distributed
+method is similar to the approach in Panda et al. (2009), except that our method has
+
+=== p.168 ===
+8.2 lambdamart
+151
+a communication cost that is constant in the number of training samples. Our data-
+distributed method differs from the previous methods in that (1) we aim to produce
+a comparable, but not equivalent, model; (2) we engineer our methods for a ranking
+task with billions of training samples; and (3) we use a minimal communication cost
+that is constant in the number of training samples. Previous methods have required
+communication of global statistics to achieve both exact and approximate models,
+and in each case the communication requirements scale with the number of training
+samples. Because our second approach distributes by data sample, the amount of
+training data (rather than the number of features) can scale with cluster size, which is
+usually more desirable than scaling with the number of features because the number of
+training samples tends to far exceed the number of features. Each tree in the ensemble
+is trained using a small subset of the data, and the best tree at a given iteration is
+chosen using the complement of its training data as a validation set, so the model
+is well regularized. In the remainder of this chapter, we describe our experiences
+with developing a distributed version of LambdaMART. We detail the beneﬁts and
+challenges of our two approaches, including the communication costs, training times,
+and scalability to terabyte-size datasets.
+8.2 LambdaMART
+We use the LambdaMART algorithm for our boosted tree ranker (Wu et al., 2010;
+Burges, 2010). LambdaMART combines MART (Friedman, 2001) and LambdaRank
+(Burges et al., 2006; Burges, 2010). LambdaMART and LambdaRank were the primary
+components of the winning ranking system in the recent Yahoo! Learning to Rank
+Challenge for Web search (Yahoo! Learning to Rank Challenge, 2010; Burges et al.,
+2011). We brieﬂy describe these algorithms here.
+LambdaRank is a general method for learning to rank given an arbitrary cost func-
+tion, and it circumvents the problem that most information retrieval measures have
+ill-posed gradients. It has been shown empirically that LambdaRank can optimize gen-
+eral Information Retrieval measures (Donmez, Svore, and Burges, 2009). A key idea in
+LambdaRank is to deﬁne the derivatives (of the cost with respect to the model scores)
+after the documents have been sorted by the current model scores, which circumvents
+the problem of deﬁning a derivative of a measure whose value depends on the sorted
+order of a set of documents. These derivatives are called λ-gradients. A second key
+observation in LambdaRank is to note that many training algorithms (e.g., neural net-
+work training and MART) do not need to know the cost directly; they only need the
+derivatives of the cost with respect to the model scores.
+For example, the λ-gradient for NDCG (Jarvelin and Kekalainen, 2000) for a pair of
+documents Di and Dj, where Di is more relevant to query q than D j, can be deﬁned as
+the product of the derivative of a convex cost Cij and the NDCG gained by swapping
+the two documents:
+λij ≡
+NDCGδCij
+δoij
+
+(8.1)
+
+=== p.169 ===
+152
+8 large-scale learning to rank using boosted decision trees
+where oij is the difference in the model scores of the two documents. The λ-
+gradient for a single document is computed by marginalizing over the pairwise λ-
+gradients: λi = 
+j∈P λij, where the sum is over all pairs P for query q that contain
+document i.
+MART is a class of boosting algorithms that may be viewed as performing gradient
+descent in function space, using regression trees. The ﬁnal model maps an input
+feature vector x ∈Rd to a score f (x) ∈R. MART is a class of algorithms, rather than
+a single algorithm, because it can be trained to minimize general costs (to solve, e.g.,
+classiﬁcation, regression, or ranking problems). The ﬁnal score f can be written as
+f (x, N) =
+N
+
+n=1
+αn fn(x) ,
+where each fn(x) ∈R is a function modeled by a single regression tree and the αn ∈R
+are weights. Both the fn and the αn are learned during training. We refer to αn fn as
+the weak hypothesis hn. A given fn maps a given x to a real value by passing x down
+the tree, where the path (left or right) at a given node in the tree is determined by the
+value of a particular feature xj, j = 1, . . . , d, and where the output of the tree is taken
+to be a ﬁxed value associated with each leaf, vℓn, ℓ= 1, . . . , L, n = 1, . . . , N, where
+L is the number of leaves and N is the number of trees. For a given task (in our case,
+ranking), given training and validation sets, the user-chosen parameters of the training
+algorithm are the number of trees N, a ﬁxed learning rate η (that multiplies every vℓn
+for every tree), and the number of leaves1 L. The binary decision functions at each node
+of each tree, and the vℓn are learned during training; the decision functions are chosen
+to minimize a least-squares loss.
+Clearly, since MART models derivatives and LambdaRank works by specifying the
+derivatives at any point during training, the two algorithms are well suited to each
+other. LambdaMART is the marriage of the two, and we refer the reader to Burges
+et al. (2006) and Burges (2010) for details. The set of M scores (one for each training
+sample) is computed, and the λ-gradient λm, m = 1, . . . , M, of the cost function with
+respect to each model score is computed. Thus a single number is associated with each
+training sample, namely, the gradient of the cost with respect to the score that the model
+assigns to that sample. Tree fn is then only a least-squares regression tree that models
+this set of gradients (so each leaf models a single value of the gradient). The overall cost
+is then reduced by taking a step along the gradient. This is often done by computing a
+Newton step vℓn for each leaf, where the vℓn can be computed exactly for some costs.
+Every leaf value is then multiplied by a learning rate η. Taking a step that is smaller
+than the optimal step size (i.e., the step size that is estimated to maximally reduce
+the cost) acts as a form of regularization for the model that can signiﬁcantly improve
+test accuracy. The LambdaMART algorithm is outlined in Algorithm 18, where we
+have added the notion that the ﬁrst model trained can be any previously trained model
+(step 3), which is useful for model adaptation tasks.
+1 One can also allow the number of leaves to vary at each iteration, but we do not consider such models here.
+
+=== p.170 ===
+8.3 approaches to distributing lambdamart
+153
+Algorithm 18: LambdaMART
+1: Input: Training Data: {xm, ym}, m = 1, . . . , M;
+Number of Trees: N;
+Number of Leaves: L;
+Learning Rate: η;
+2: Output: Model: f (x, N);
+3: f (x, 0) = BaseModel(x) // BaseModel may be empty
+4: For n = 1 to N do
+5:
+For m = 1 to M do
+6:
+λm = G(q, x, y, m) // Calculate λ-gradient for sample m as a function of the
+query q and the documents and labels x, y associated with q
+7:
+wm =
+∂λm
+∂f (xm) // Calculate derivative of λ-gradient for sample m
+8:
+{Rℓn}L
+ℓ=1 // Create L-leaf regression tree on {xm, λm}M
+m=1
+9:
+For ℓ= 1 to L do
+10:
+vℓn =
+
+xm∈Rℓn λm
+
+xm∈Rℓn wm // Find the leaf values based on approximate Newton step
+11:
+f (xm, n) = f (xm, n −1) + η 
+ℓvℓn1(xm ∈Rℓn) // Update model based on
+approximate Newton step and learning rate
+8.3 Approaches to Distributing LambdaMART
+As previously noted, we focus on the task of ranking, in particular web search ranking,
+by learning boosted tree ensembles produced using LambdaMART. This means that the
+ﬁnal model f is an ensemble deﬁned as the sum f (x, N) = N
+n=1 hn(x), where each hn
+is a weak hypothesis. Moreover, f is constructed incrementally as weak hypotheses are
+added one by one. In this section, we present two approaches for distributed learning
+using LambdaMART:
+1. Our ﬁrst approach attempts to decrease training time by distributing the vertex split
+computations across the nodes and results in a solution that is equivalent to the solution
+resulting from training on all of the data on a single node (called the centralized model).
+We call this approach feature-distributed LambdaMART.
+2. Our second approach distributes the training data across the nodes and does not produce
+a model equivalent to the centralized model. Rather, it attempts to dramatically reduce
+communication requirements without sacriﬁcing accuracy and yields the possibility of
+training on billions of samples. We call this approach data-distributed LambdaMART.
+Within our second approach, we consider two weak hypothesis selection methods:
+r The master picks the weak hypothesis that maximizes the evaluation score (referred
+to as full selection)
+r The master picks a weak hypothesis at random, in order to decrease communication
+costs (referred to as sample selection)
+Throughout the chapter, we assume that our distributed computer (cluster) has K + 1
+nodes, one of which may be designated as master, while the others are workers. We
+denote the workers by W1, . . . ,WK and use [K] to denote the set {1, . . . , K}.
+
+=== p.171 ===
+154
+8 large-scale learning to rank using boosted decision trees
+8.3.1 A Synchronous Approach Based on Feature Distribution
+In this section, we present feature-distributed LambdaMART, a synchronous distributed
+algorithm similar to the approach in Panda et al. (2009) that distributes the vertex split
+computations in the boosted decision trees. Our method differs from that in Panda
+et al. (2009) because the communication cost of our method is constant in the number
+of training samples (as opposed to linear). In addition, our method is based on MPI
+communication and does not use the MapReduce framework.
+Recall that this approach targets the scenario where each node can store the full
+training dataset in main memory. Due to extensive engineering and optimization, we
+have been able to store a dataset with several thousand features and more than 14 million
+samples in main memory on a single machine. Our goal is to train on such a large dataset
+on a cluster more quickly than on a single machine, while outputting the same model
+as the centralized counterpart.
+Our algorithm, detailed in Algorithm 19, proceeds as follows. Let there be K workers
+and no master. We are given a training set S of M instance-label pairs. Each node
+stores the full training set S in memory. Let A be the set of features. The features are
+partitioned into K subsets, A1, . . . , AK, such that each subset is assigned to one of the
+K workers. Every worker maintains a copy of the ensemble f (x, n) and updates it after
+Algorithm 19: Feature-Distributed LambdaMART
+1: Input: Training Data: {xm, ym}, m = 1, . . . , M;
+Number of Trees: N;
+Number of Leaves: L;
+Learning Rate: η;
+Number of Workers: K;
+2: Output: Model: f (x, N);
+3: For k = 1 to K do
+4:
+f (x, 0) = BaseModel(x) // BaseModel may be empty
+5:
+For n = 1 to N do
+6:
+For m = 1 to M do
+7:
+λm = G(q, x, y, m) // Calculate λ-gradient for sample m as a function of
+the query q and the documents and labels x, y associated with q
+8:
+wm =
+∂λm
+∂f (xm) // Calculate derivative of λ-gradient for sample m
+9:
+For ℓ= 1 to L −1 do
+10:
+ϕk // Compute the optimal feature and split, ϕk, over features Ak on
+worker k
+11:
+Broadcast(ϕk) // Broadcast ϕk to all other workers
+12:
+ϕ∗= {arg maxk(ϕk)}K
+k=1 // Find optimal ϕ∗across all ϕk’s
+13:
+Rℓn // Create regression tree on ϕ∗and {xm, λm}M
+m=1
+14:
+For ℓ= 1 to L do
+15:
+vℓn =
+
+xm∈Rℓn λm
+
+xm∈Rℓn wℓ// Find the leaf values based on approximate Newton step
+16:
+f (xm, n) = f (xm, n −1) + η 
+ℓvℓn1(xm ∈Rℓn) // Update model based on
+approximate Newton step and learning rate
+
+=== p.172 ===
+8.3 approaches to distributing lambdamart
+155
+each boosting iteration n. During each boosting iteration, a regression tree {Rℓn}L
+ℓ=1 is
+constructed. Each vertex in the tree is described by an optimal feature, corresponding
+split threshold, and change in loss, collectively denoted by ϕ. Each worker k computes
+the optimal feature and corresponding split threshold among its set of features Ak and
+sends the optimal feature, threshold, and change in loss, denoted by ϕk, to all other
+workers.
+Every worker, after it has received all of the ϕk’s, determines the ϕk with the
+smallest loss, denoted by ϕ∗, creates the two new children for the model, and then
+computes which samples go left and which go right. Note that ϕ∗is the same for all
+workers, resulting in equivalent ensembles f (x, n) across all workers. The algorithm is
+synchronized as follows: each worker must wait until it receives all ϕk, k = 1, . . . , K,
+before determining ϕ∗. Some workers will be idle while others are still computing
+their ϕk’s.
+The challenge of this approach is that it requires that every worker contain a copy
+of the full training dataset. A beneﬁt is the corresponding reduction in communication:
+each worker sends only a limited amount of information about a single feature for
+each vertex split computation. The total communication cost depends on the number
+of leaves L in a tree and the number of workers K in the cluster, but does not depend
+on the number of training samples or on the number of features.
+8.3.2 A Synchronous Approach Based on Data Distribution
+Previous techniques of distributed boosted tree learning have focused on producing an
+ensemble that is equivalent to the ensemble produced by centralized training (Caragea
+et al., 2004; van Uyen and Chung, 2007; Panda et al., 2009). These approaches require
+that sufﬁcient global statistics of the data be communicated among the master and the
+workers. Let there be a single master and K workers. The training set S is partitioned into
+K subsets, S1, . . . , SK, and each subset resides on one of the workers of our distributed
+computer. For simplicity, assume that the subsets are equal in size, although this is not
+required in our derivation. However, we make no assumptions on how S is split, and
+speciﬁcally we do not require the subsets to be statistically equivalent.
+Let data subset Sk reside on node k. To achieve a model equivalent to the centralized
+model, we could, for each vertex in the tree, send from each worker k to the master the
+split information for each feature, which includes which samples in Sk go left or right
+when split on that feature. The master then determines the best feature and split values
+based on S. In this case, the communication cost per regression tree is dependent on
+the number of vertices in the tree, the range of split values considered, the number of
+features, and the number of data samples. The communication resources per vertex
+have a linear dependence on the number of training samples, precluding the use of
+the approach when the number of samples is in the billions. We would like to devise
+an algorithm that achieves comparable accuracy but requires far less communication
+resources, namely, a communication cost that is independent of the number of training
+samples. We now describe our approach.
+Assume that we have already performed N −1 iterations of our algorithm and
+therefore the master already has an ensemble f (x, N −1) composed of N −1 weak
+
+=== p.173 ===
+156
+8 large-scale learning to rank using boosted decision trees
+hypotheses. The task is now to choose a new weak hypothesis to add to the ensemble.
+Each worker has a copy of f (x, N −1) and uses its portion of the data to train a
+candidate weak hypothesis. Namely, worker k uses ensemble f (x, N −1) and dataset
+Sk to generate the weak hypothesis hN,k(x) and sends it to all other workers.
+Each worker now evaluates all of the candidates constructed by the other workers.
+Namely, worker k evaluates the set {hN,k(x)}[K]\{k}, where fk(x, N) = f (x, N −1) +
+hN,k(x), and calculates the set of values {Ck( fk(x, N))}[K]\{k} and returns these values
+to the master, where C is the evaluation measure.
+The master then chooses the candidate with the largest evaluation score C on the
+entire training set S. This step of cross-validation adds a further regularization compo-
+nent to the training. We call this method the full selection method. Letting V denote
+the set of indices of candidates, the master calculates
+C( fk(x, N)) =
+
+i∈V
+Ci( fk(x, N)) ,
+for each candidate k. Finally, the master chooses the candidate with the largest average
+score, and sets
+f (x, N) = arg max fk(x, N) C( fk(x, N)) .
+The master sendsthe index k of the selectedweakhypothesistoall workers. Eachworker
+then updates the model: f (x, N) = f (x, N −1) + hN,k(x). On the next iteration, all of
+the workers attempt to add another weak learner to f (x, N). This procedure is shown
+in Algorithm 20.
+The intuition behind our approach is that if the hypotheses are sufﬁciently diverse,
+then the hypotheses will exhibit dramatically different evaluation scores. The cross-
+validation ideally results in an ensemble of weak hypotheses that is highly regularized;
+we test this hypothesis through experiments in Section 8.4.
+The communication cost of our approach is dependent on the size of the weak
+hypothesis and the number of workers, but is not dependent on the size of the training
+data. In addition, communication occurs only once per boosting iteration, removing
+the need to communicate once per vertex split computation. Each weak hypothesis
+must be communicated to all other workers, and the resulting evaluation scores must
+be communicated from each worker to the master. Essentially, the scores are an array
+of doubles, where the length of the array is the number of weak hypotheses evaluated.
+Once the master has determined the best weak hypothesis to add to the ensemble, the
+master need only communicate the index of the best model back to the workers. Each
+worker updates its model accordingly.
+8.3.3 Adding Randomization
+The straightforward data-distributed approach presented in Section 8.3.2 has the work-
+ers performing two different types of tasks: constructing candidate weak hypotheses
+and evaluating candidate ensembles that were constructed by others. If the training
+data size is ﬁxed, and as the number of workers K increases, each worker trains on a
+smaller portion of the training data, namely |S|
+K , then the task of constructing candidates
+can be completed faster. On the other hand, assuming that evaluation time is linear in
+
+=== p.174 ===
+8.3 approaches to distributing lambdamart
+157
+the number of samples, the total time spent evaluating other candidates stays roughly
+constant. To see this, note that each worker has to evaluate K −1 candidates on |S|
+K
+samples, for a total evaluation time on the order of |S| K−1
+K . To resolve this problem,
+we need to reduce the number of evaluations; we accomplish this using the power of
+sampling. We call this method the sample selection method.
+The algorithm proceeds as before: all of the workers are given the same ensem-
+ble f (x, N −1) and use their datasets to construct candidates. Worker k constructs
+fk(x, N). Rather than the master receiving K candidate weak hypotheses, it chooses
+a random worker k among the set and the chosen worker communicates hN,k(x) to
+all other workers (replacing steps 13–15 in Algorithm 20 with random selection of a
+hypothesis). The randomized selection of a candidate removes the need for extensive
+evaluation and requires only communicating the chosen candidate weak hypothesis
+from the master to the workers. This rough estimate may be enough to offer addi-
+tional regularization over always choosing the same data sample to construct the weak
+hypothesis. It eliminates the expensive evaluation step previously required for each
+candidate at each boosting iteration in the full selection method and will work well if
+the hypotheses in fact exhibit very little diversity.
+Algorithm 20: Data-Distributed LambdaMART
+1: Input: Training Data: {xm, ym}, m = 1, . . . , M;
+Number of Trees: N;
+Number of Leaves: L;
+Learning Rate: η;
+Number of Workers: K;
+2: Output: Model: f (x, N);
+3: For k = 1 to K do
+4:
+f (x, 0) = BaseModel(x) // BaseModel may be empty
+5:
+For n = 1 to N do
+6:
+For each m ∈Sk do
+7:
+λm = G(q, x, y, m) // Calculate λ-gradient for sample m as a function of
+the query q and the documents and labels x, y associated with q,
+where m is in the fraction of training data Sk on worker k
+8:
+wm =
+∂λm
+∂f (xm) // Calculate derivative of λ-gradient for sample m
+9:
+{Rℓn}L
+ℓ=1 // Create L-leaf regression tree {Rℓnk}L
+ℓ=1 on {xm, λm}, m ∈Sk
+10:
+For ℓ= 1 to L do
+11:
+vℓn =
+
+xm∈Rℓn λm
+
+xm∈Rℓn wm // Find the leaf values based on approximate Newton step
+12:
+fk(xm, n) = f (xm, n −1) + η 
+ℓvℓn1(xm ∈Rℓnk) // Update model based on
+approximate Newton step and learning rate
+13:
+{Ck( fk(x, n))}[K]\{k} // Compute candidate weak hypotheses cost values
+14:
+C( fk(x, n)) = 
+i∈V Ci( fk(x, n)) // Evaluate candidate weak hypotheses
+from all other workers
+15:
+f (x, n) = arg max fk(x, n) C( fk(x, n)) // Choose best weak hypothesis and
+update model
+
+=== p.175 ===
+158
+8 large-scale learning to rank using boosted decision trees
+8.4 Experiments
+In this section, we evaluate our proposed methods on a real-world web dataset. We ran
+all of our experiments on a 40-node MPI cluster, running Microsoft HPC Server 2008.
+One node serves as the cluster scheduler, and the remaining 39 are compute nodes.
+Each node has two 4-core Intel Xeon 5550 processors running at 2.67GHz and 48GB
+of RAM. Each node is connected to two 1Gb Ethernet networks: a private network
+dedicated to MPI trafﬁc and a public network. Each network is provided by a Cisco
+3750e Ethernet switch. The communication layer between nodes on our cluster was
+written using MPI.NET.
+Total train time was measured as the time in seconds between the completion of
+the loading of the data on the cluster nodes and the completion of the ﬁnal round of
+boosting. The time does not include loading data or testing the ﬁnal model. To mitigate
+effects of varying cluster conditions, we ran each experimental setting three times and
+plot all three values.
+We swept a range of parameter values for each experiment: we varied the learning
+rate η from 0.05 to 0.5 and the number of leaves L from 20 to 220, and trained for
+N = 1000 boosting iterations. We determined the best iteration and set of parameter
+values based on the evaluation accuracy of the model on a validation set.
+8.4.1 Data
+Our real-world web data collection contains queries sampled from query log ﬁles of
+a commercial search engine and corresponding URLs. All queries are English queries
+and contain up to 10 query terms. We perform some stemming on queries. Each query is
+associated with on average 150–200 documents (URLs), each with a vector of several
+thousand feature values extracted for the query–URL pair and a human-generated
+relevance label l ∈{0, 1, 2, 3, 4}, with 0 meaning document d is not relevant to query
+q and 4 meaning d is highly relevant to q. The dataset contains 140,000 queries and
+corresponding URLs (14,533,212 query-URL pairs). We refer to the dataset size in
+terms of the number queries, where an n-query dataset means a dataset consisting of
+all query-URL pairs for those n queries.
+We divide the dataset into train, valid, and test sets by selecting a random 80% of
+samples for training, a random 10% for validation, and a random 10% for test. We
+require that for a given query, all corresponding URLs (samples) reside in the same
+data split. In some experiments, we reduce the amount of training data by 1
+k, k =
+{2, 4, 8, 16, 32}. The resulting change in accuracy will indicate the sensitivity of the
+algorithms to the training data size.
+8.4.2 Evaluation Measure
+We evaluate using Normalized Discounted Cumulative Gain (NDCG) (Jarvelin and
+Kekalainen, 2000), a widely used measure for search metrics. It operates on multilevel
+relevance labels; in our work, relevance is measured on a ﬁve-level scale. NDCG for a
+
+=== p.176 ===
+8.4 experiments
+159
+given query q is deﬁned as follows:
+NDCG@T (q) = 100
+Z
+T
+
+r=1
+2l(r) −1
+log(1 + r)
+(8.2)
+where l(r) ∈{0, . . . , 4} is the relevance label of the document at rank position r and T
+is the truncation level to which NDCG is computed. Z is chosen such that the perfect
+ranking would result in NDCG@T (q) = 100. Mean NDCG@T is the normalized
+sum over all queries:
+1
+Q
+Q
+q=1 NDCG@T (q). NDCG is particularly well suited for
+web search applications because it accounts for multilevel relevance labels, and the
+truncation level can be set to model user behavior. In our studies, we evaluate our results
+using mean NDCG@1, 3, 10. For brevity, we write NDCG@1, 3, 10. We also perform
+a signiﬁcance t-test with a signiﬁcance level of 0.05. A signiﬁcant difference should
+be read as signiﬁcant at the 95% conﬁdence level. All accuracy results are reported on
+the same 14K-query test set.
+8.4.3 Time Complexity Comparison
+We ﬁrst examine the speed improvements and communication requirements of our
+distributed LambdaMART algorithms compared to the centralized LambdaMART al-
+gorithm. A major advantage of training a distributed learning algorithm over a central-
+ized learning algorithm, in addition to being able to take advantage of more data, is the
+decrease in training time.
+The total training time complexities of centralized LambdaMART, feature-
+distributed LambdaMART, and data-distributed LambdaMART are O(|S||A|),
+O(|S||Ak|), and O(|Sk||A|), respectively, where |S| is the size of the training data, |A| is
+the number of features, and k indexes the node. Sample data-distributed LambdaMART
+requires only a constant additional communication cost and no evaluation cost. When
+the number of features is large, the feature-distributed algorithm is signiﬁcantly more
+efﬁcient than the centralized algorithm. When |A| ≪|S|, which is commonly the case,
+the sample data-distributed algorithm is signiﬁcantly more efﬁcient than both the cen-
+tralized and feature-distributed algorithms.
+Figures 8.1a–d show the difference in total training time between centralized
+LambdaMART and feature-distributed LambdaMART. We vary the number of workers
+K from 1 to 32, and the number of features |A| from 500 to 4,000. For feature-distributed
+LambdaMART, |A|
+K features are assigned to each node. We employ the same set of pa-
+rameters for each algorithm to provide fair training time comparisons; the parameters
+are set to η = 0.1, N = 500, and L = 200. We evaluated the total train time of feature-
+distributed LambdaMART on two types of clusters. The ﬁrst cluster is as previously
+described, and we denote it as type I. Each node in the second cluster, denoted as
+type II, has 32.0 GB RAM and two quad-core Intel Xeon 5430 processors running at
+2.67 GHz.
+As shown in Figure 8.1, feature-distributed LambdaMART (solid lines) achieves
+signiﬁcantly faster training times than centralized LambdaMART (dotted lines) on both
+clusters. When trained on type II with 500 features, feature-distributed LambdaMART
+with 8 workers achieves almost a two-fold speed-up over centralized LambdaMART
+
+=== p.177 ===
+160
+8 large-scale learning to rank using boosted decision trees
+1 2
+4
+8
+16
+32
+5000
+6000
+7000
+8000
+9000
+10000
+11000
+Number of Workers K
+Total Train Time (sec)
+Type I
+Type II
+1 2
+4
+8
+16
+32
+0.4
+0.6
+0.8
+1
+1.2
+1.4
+1.6
+1.8 x 10
+4
+Number of Workers K
+Total Train Time (sec)
+Type I
+Type II
+.s
+e
+r
+u
+t
+a
+e
+F
+0
+0
+0
+1
+.s
+e
+r
+u
+t
+a
+e
+F
+0
+0
+5
+(a)
+(c)
+(d)
+(b)
+1 2
+4
+8
+16
+32
+0.5
+1
+1.5
+2
+2.5
+3
+3.5 x 10
+4
+Number of Workers K
+Total Train Time (sec)
+Type I
+Type II
+1 2
+4
+8
+16
+32
+0
+1
+2
+3
+4
+5
+6
+7 x 10
+4
+Number of Workers K
+Total Train Time (sec)
+Type I
+Type II
+.s
+e
+r
+u
+t
+a
+e
+F
+0
+0
+0
+4
+.s
+e
+r
+u
+t
+a
+e
+F
+0
+0
+0
+2
+Figure 8.1 Number of workers K versus total training time in seconds for centralized (dotted)
+and feature-distributed (solid) LambdaMART, for 500–4,000 features and two cluster types.
+Centralized was trained on the full dataset for all K. Each experimental setting was run three
+times; times are shown by the bars around each point. Invisible bars indicate that times are
+roughly equivalent.
+(Figure 8.1a). When the number of features is small, as the number of workers increases,
+the cost of communication among the workers outweighs the speed-ups due to feature
+distribution, as seen by the increase in time when K ≥8 for type II (Figure 8.1a, b).
+However, as the number of features increases, communication occupies a smaller
+percentage of the training time, resulting in decreasing training times. For example,
+feature-distributed LambdaMART on type II with 4000 features (Figure 8.1d) exhibits
+decreasing training times as the number of workers increases and achieves a factor
+of 6 speed-up over centralized LambdaMART when trained on 32 workers. When
+trained on type I, feature-distributed LambdaMART exhibits decreasing training times
+as the number of workers grows; with 32 workers training on 4000 features, roughly a
+three-fold speed-up is obtained.
+Our full data-distributed algorithm incurs an additional cost for the evaluation of
+weak hypotheses and the communication of the evaluation results and the chosen
+weak hypothesis. The evaluation cost is linear in the number of training samples |S|,
+but unlike previous methods, the communication cost is independent of the number of
+
+=== p.178 ===
+8.4 experiments
+161
+1 2
+4
+8
+16
+32
+0
+2500
+5000
+7500
+10000
+12500
+15000
+Number of Workers K
+Total Train Time (sec)
+Figure 8.2 Number of workers K: total data used = 3,500K queries versus training time in sec-
+onds for centralized (dotted), full data-distributed (solid), and sample data-distributed (dashed)
+LambdaMART with L = 20 leaves. Each experimental setting was run three times; times are
+shown by the bars around each point. Invisible bars indicate that times are roughly equivalent.
+training samples; therefore, network communication is not a bottleneck as |S| increases
+to billions of samples. The communication cost scales linearly with the number of nodes
+and is dependent on the size of the weak learner being broadcast, which is dependent
+on the number of leaves and the precision of the split thresholds (and is relatively small
+in practice). Previous approaches consider passing the weight vectors or passing data
+samples; these approaches are much more expensive in communication time.
+The bottleneck of our full data-distributed approach is the cost of evaluation. Our
+sample data-distributed approach has only the additional cost of communicating the
+randomly chosen weak hypothesis to all nodes and does not require evaluation. Both
+data-distributed algorithms result in shorter training times than the centralized algo-
+rithm because the training data per worker k is smaller, |S|
+k .
+Figure 8.2 shows the number of workers versus the total training time in seconds,
+for weak hypotheses with varying numbers of leaves, for centralized and for full and
+sample data-distributed LambdaMART. The same parameter settings are used for the
+three approaches: L = 20, N = 1,000, and η = 0.1. The x-axis indicates the number of
+workers K, where each worker trains on |S|
+32 ≈3,500 queries; with respect to centralized
+LambdaMART, the x-axis indicates the number of training queries residing on the
+single worker, |S|
+32K. The point at K = 1 represents training centralized LambdaMART
+on |S|
+32 ≈3,500 queries. As K increases, the total train time increases because the
+communication costs grow with the number of workers K. Because the evaluation and
+communication costs are almost negligible in sample data-distributed LambdaMART,
+the total train time is roughly equivalent to training on a single node, even though the
+amount of training data across the cluster increases with K.
+
+=== p.179 ===
+162
+8 large-scale learning to rank using boosted decision trees
+1 2
+4
+8
+16
+32
+0
+0.5
+1
+1.5
+2
+2.5 x 10
+4
+Number of Workers K
+Total Train Time (sec)
+100 Leaves
+200 Leaves
+Figure 8.3 Number of workers K versus training time in seconds for centralized (dotted), full
+data-distributed (solid), and sample data-distributed (dashed) LambdaMART on 14 million
+samples (query–URL pairs). Each experimental setting was run three times; times are shown
+by the bars around each point.
+We next evaluate the time required to train on |S| queries, where the queries are
+split among K workers. For the centralized algorithm, a single worker trains on |S|
+queries. We set η = 0.1, L = {100, 200}, and N = 1000. Figure 8.3 plots the number
+of workers K versus the total train time in seconds; every point represents a model
+trained on all |S| queries. For the data-distributed algorithms, the training data S is
+split among K workers: as K increases, the number of queries on a single worker ( |S|
+K )
+decreases, but the total number of queries across all nodes remains constant (|S|). The
+two points at K = 1 represent the training times of centralized LambdaMART trained
+on fourteen million URLs. The central model at K = 1 is plotted at all K values for
+reference (shown by the dotted lines). When K > 1, the train times of full and sample
+data-distributed LambdaMART are signiﬁcantly less than those of the centralized
+algorithm. Particularly notable is the reduction in train time obtained by the sample
+data-distributed LambdaMART algorithm.
+8.4.4 Accuracy Comparison
+In this section, we evaluate the prediction accuracy of our data-distributed algorithm
+using the full and sample selection strategies.2 We consider the case where the training
+data S cannot ﬁt in the main memory of a single machine. We compare the accuracy
+of our data-distributed algorithms and the accuracy of the centralized algorithm on a
+separate test set consisting of 14K queries, while varying the number of nodes K and
+2 Recall that the feature-distributed algorithm outputs the same model as the centralized algorithm and thus has
+the same prediction accuracy.
+
+=== p.180 ===
+8.4 experiments
+163
+Table 8.1. The learning rate η and the number of leaves L for centralized LambdaMART, and
+full and sample data-distributed LambdaMART, respectively. The ﬁrst set of columns are the
+parameters when training on 3,500 queries per worker; in the central case, a single worker
+trains on 3,500K queries. The second set of columns are the parameters when training on
+7,000 overlapping queries per worker; in the central case, a single worker trains on 7,000K
+queries. The ﬁnal columns contain the parameters when training on |S|
+K queries per worker; in
+the central case, a single worker trains on |S|
+K queries.
+3500
+7000
+All
+K
+η
+L
+η
+L
+η
+L
+1
+0.1, 0.1, 0.1
+20, 20, 20
+0.1, 0.1, 0.1
+80, 80, 80
+0.1, 0.1, 0.1
+20, 20, 20
+2
+0.1, 0.05, 0.05
+80, 80, 80
+0.1, 0.1, 0.1
+180, 180, 180
+0.1, 0.1, 0.1
+80, 190, 200
+4
+0.1, 0.1, 0.05
+180, 80, 80
+0.1, 0.05, 0.05
+200, 200, 200
+0.1, 0.05, 0.05
+180, 170, 200
+8
+0.1, 0.05, 0.05
+200, 120, 120
+0.1, 0.05, 0.05
+200, 200, 200
+0.05, 0.05, 0.05
+200, 180, 200
+16
+0.1, 0.05, 0.05
+200, 140, 140
+0.1, 0.05, 0.05
+200, 200, 200
+0.1, 0.05, 0.05
+200, 170, 160
+32
+0.1, 0.05, 0.05
+200, 140, 140
+0.1, 0.05, 0.05
+200, 140, 140
+0.1, 0.05, 0.05
+200, 100, 140
+the amount of training data. Table 8.1 lists for each experimental setting the model
+parameters that produced the best validation accuracy.
+The ﬁrst experiment evaluates the change in accuracy of our data-distributed al-
+gorithms as the number of workers increases. We simulate memory constraints by
+assuming one worker can store at most 3,500 queries – in order to exploit more training
+data, the data must reside on separate workers. As the number of workers increases,
+it simulates the case where more and more training data is available, but the memory
+capacity of a single worker remains the same. The training set S is randomly parti-
+tioned into 32 disjoint subsets, and each subset resides on one of the 32 nodes in our
+cluster. Each partition contains roughly 3,500 queries and corresponding URLs. When
+K = 1, a single worker trains on 3,500 queries, when K = 2, two workers train on
+3,500 queries each, and so on.
+Figure 8.4 plots the number of workers K versus NDCG for full and sample data-
+distributed LambdaMART.3 The training data distributed among the workers in the
+cluster acts as additional validation data because it is used for the evaluation and
+selection of the weak hypothesis. Full and sample selection strategies result, for each
+K, in similar NDCG scores, and exhibit NDCG accuracy increases as K increases.
+Having 3,500K queries in the cluster, for K = {8, 16, 32}, yields signiﬁcant gains
+in NDCG@3 and 10 over training on 3,500 queries (K = 1). Thus, additional data,
+although mostly used for validation, signiﬁcantly increases NDCG accuracy.
+In Figure 8.4d, we analyze the effect of lifting the memory constraint and plot the
+centralized algorithm accuracy trained on 3,500K queries (dotted line) on a single
+worker, for increasing values of K. For K = {4, 8, 16, 32}, the resulting model is
+signiﬁcantly better than the corresponding data-distributed models trained on 3,500K
+queries, indicating that when it is possible to use additional data directly for training,
+it is preferable to using it for cross-validation.
+Somewhat surprisingly, as the amount of data increases, even though the data is
+highly distributed, the optimal values of the learning rate η and number of leaves L
+change dramatically for data-distributed LambdaMART (see Table 8.1). Even though
+3 The corresponding training time plots were given in Figure 8.2.

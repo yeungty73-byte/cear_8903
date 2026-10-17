@@ -1,0 +1,2188 @@
+
+=== p.105 ===
+86
+Chapter 5  Cloud AI Development with Amazon Web Services
+Main use it to serve as a 'plugins' utility so that functions can be:
+    * registered
+    * discovered
+    * documented
+ 
+"""
+ 
+import importlib
+ 
+from sensible.loginit import logger
+ 
+log = logger(__name__)
+ 
+def appliable_functions():
+    """Returns a list of appliable functions
+        to be used in GroupBy Operations"""
+ 
+    from . import appliable
+    module_items = dir(appliable)
+    #Filter out special items __
+    func_list = list(
+         filter(lambda x: not x.startswith("__"),
+         module_items))
+    return func_list
+ 
+ 
+def plugins_map():
+    """Create a dictionary of callable functions
+ 
+    In [2]: plugins = utils.plugins_map()
+Loading appliable functions/plugins: npmedian
+Loading appliable functions/plugins: npsum
+Loading appliable functions/plugins: numpy
+Loading appliable functions/plugins: tanimoto
+ 
+    In [3]: plugins
+    Out[3]: 
+    {'npmedian': <function nlib.appliable.npmedian>,
+    'npsum': <function nlib.appliable.npsum>,
+    'numpy': <module 'numpy' from site-packages...>,
+    'tanimoto': <function nlib.appliable.tanimoto>}
+ 
+    In [4]: plugins['npmedian']([1,3])
+    Out[4]: 2.0
+    """
+ 
+    plugins = {}
+    funcs = appliable_functions()
+
+=== p.106 ===
+87
+Building Augmented Reality and Virtual Reality Solutions on AWS
+    for func in funcs:
+        plugin_load_msg =\
+          "Loading appliable functions/plugins:\
+          {func}".format(func=func)
+        log.info(plugin_load_msg)
+        plugins[func] = getattr(
+        importlib.import_module("nlib.appliable"), func
+        )
+    return plugins
+The appliable.py file is where custom functions can be created. These functions are “applied” to 
+column in a Pandas DataFrame and could be completely customized to do anything that 
+can be done to a column.
+"""Appliable Functions to a Pandas GroupBy Operation (I.E Plugins)"""
+ 
+import numpy
+ 
+ 
+def tanimoto(list1, list2):
+    """tanimoto coefficient
+ 
+    In [2]: list2=['39229', '31995', '32015']
+    In [3]: list1=['31936', '35989', '27489', 
+        '39229', '15468', '31993', '26478']
+    In [4]: tanimoto(list1,list2)
+    Out[4]: 0.1111111111111111
+ 
+    Uses intersection of two sets to determine numerical score
+ 
+    """
+ 
+    intersection = set(list1).intersection(set(list2))
+    return float(len(intersection))\
+         /(len(list1) + len(list2) - len(intersection))
+ 
+def npsum(x):
+    """Numpy Library Sum"""
+ 
+    return numpy.sum(x)
+ 
+def npmedian(x):
+    """Numpy Library Median"""
+ 
+    return numpy.median(x)
+Finally, the cvops module deals with csv ingest and operations as shown.
+ 
+"""
+
+=== p.107 ===
+88
+Chapter 5  Cloud AI Development with Amazon Web Services
+CSV Operations Module:
+See this for notes on I/O Performance in Pandas:
+    http://pandas.pydata.org/pandas-docs/stable/io.html#io-perf
+"""
+ 
+from sensible.loginit import logger
+import pandas as pd
+ 
+log = logger(__name__)
+log.debug("imported csvops module")
+ 
+ 
+def ingest_csv(data):
+    """Ingests a CSV using Pandas CSV I/O"""
+ 
+    df = pd.read_csv(data)
+    return df
+ 
+def list_csv_column_names(data):
+    """Returns a list of column names from csv"""
+ 
+    df = ingest_csv(data)
+    colnames = list(df.columns.values)
+    colnames_msg = "Column Names: {colnames}".\
+        format(colnames=colnames)
+    log.info(colnames_msg)
+    return colnames
+ 
+def aggregate_column_name(data,
+         groupby_column_name, apply_column_name):
+    """Returns aggregated results of csv by column name as json"""
+ 
+    
+    df = ingest_csv(data)
+    res = df.groupby(groupby_column_name)[apply_column_name].sum()
+    return res
+ 
+def group_by_operations(data, 
+        groupby_column_name, apply_column_name, func):
+    """
+    
+    Allows a groupby operation to take arbitrary functions
+    
+    In [14]: res_sum = group_by_operations(data=data, 
+        groupby_column_name="last_name", columns="count",
+        func=npsum)
+    In [15]: res_sum
+    Out[15]: 
+
+=== p.108 ===
+89
+Building Augmented Reality and Virtual Reality Solutions on AWS
+    last_name
+    eagle    34
+    lee       3
+    smith    27
+    Name: count, dtype: int64
+    """
+ 
+    df = ingest_csv(data)
+    grouped = df.groupby(groupby_column_name)[apply_column_name]
+    #GroupBy with filter to specific column(s)
+    applied_data = grouped.apply(func)
+    return applied_data
+Command-line Tool
+In yet another “get off my lawn” moment, I am going to create a command-line tool because I 
+believe they are useful in just about any project. Despite how powerful Jupyter Notebooks are, there 
+things that command-line tools just do better. 
+Here is what cvscli.py looks like. At the start, boilerplate documentation and imports are created.
+#!/usr/bin/env python
+"""
+Commandline Tool For Doing CSV operations:
+ 
+    * Aggregation
+    * TBD
+ 
+"""
+ 
+import sys
+ 
+import click
+from sensible.loginit import logger
+ 
+import nlib
+from nlib import csvops
+from nlib import utils
+ 
+log = logger(__name__)
+Next, the meat of the command-line tool does the same thing as the HTTP API. There is docu-
+mentation enclosed and a sample file in ext/input.csv that allows the tool be tested. The output is 
+included in the docstring to be helpful to a user of the tool.
+@click.version_option(nlib.__version__)
+@click.group()
+def cli():
+    """CSV Operations Tool
+ 
+    """
+
+=== p.109 ===
+90
+Chapter 5  Cloud AI Development with Amazon Web Services
+@cli.command("cvsops")
+@click.option('--file', help='Name of csv file')
+@click.option('--groupby', help='GroupBy Column Name')
+@click.option('--applyname', help='Apply Column Name')
+@click.option('--func', help='Appliable Function')
+def agg(file,groupby, applyname, func):
+    """Operates on a groupby column in a csv file
+ and applies a function
+ 
+    Example Usage:
+   ./csvcli.py cvsops --file ext/input.csv –groupby\
+ last_name --applyname count --func npmedian
+    Processing csvfile: ext/input.csv and groupby name:\
+ last_name and applyname: count
+    2017-06-22 14:07:52,532 - nlib.utils - INFO - \
+Loading appliable functions/plugins: npmedian
+    2017-06-22 14:07:52,533 - nlib.utils - INFO - \
+Loading appliable functions/plugins: npsum
+    2017-06-22 14:07:52,533 - nlib.utils - INFO - \
+Loading appliable functions/plugins: numpy
+    2017-06-22 14:07:52,533 - nlib.utils - INFO - \
+Loading appliable functions/plugins: tanimoto
+    last_name
+    eagle    17.0
+    lee       3.0
+    smith    13.5
+    Name: count, dtype: float64
+ 
+    """
+    if not file and not groupby and not applyname and not func:
+        click.echo("--file and --column and –applyname\
+ --func are required")
+        sys.exit(1)
+ 
+    click.echo("Processing csvfile: {file} and groupby name:\
+ {groupby} and applyname: {applyname}".\
+            format(file=file, groupby=groupby, applyname=applyname))
+    #Load Plugins and grab correct one
+    plugins = utils.plugins_map()
+    appliable_func = plugins[func]
+    res = csvops.group_by_operations(data=file, 
+            groupby_column_name=groupby, apply_column_name=applyname,
+            func=appliable_func)
+    click.echo(res)
+Finally, just the web api, the command-line tool allows a user to list the plugins that are available.
+@cli.command("listfuncs")
+def listfuncs():
+    """Lists functions that can be applied to a GroupBy Operation
+ 
+
+=== p.110 ===
+91
+Building Augmented Reality and Virtual Reality Solutions on AWS
+    Example Usage:
+ 
+    ./csvcli.py listfuncs
+    Appliable Functions: ['npmedian', 'npsum', 'numpy', 'tanimoto']
+    """
+ 
+    funcs = utils.appliable_functions()
+    click.echo("Appliable Functions: {funcs}".format(funcs=funcs))
+ 
+ 
+if __name__ == "__main__":
+    cli()
+Benchmarking and Testing the API
+When creating production APIs in the real world, it would be shameful to not do some 
+ benchmarking before putting them into production. Here is what that looks like via a Makefile 
+command.
+  pai-aws git:(master) make benchmark-web-sum
+#very simple benchmark of api on sum operations
+ab -n 1000 -c 100 -T 'application/json' -u ext/input_base64.txt\ 
+http://0.0.0.0:5001/api/npsum\?column=count\&group_by=last_name
+This is ApacheBench, Version 2.3 <$Revision: 1757674 $>
+……
+Benchmarking 0.0.0.0 (be patient)
+Completed 100 requests
+Finished 1000 requests
+ 
+ 
+Server Software:        Werkzeug/0.14.1
+Server Hostname:        0.0.0.0
+Server Port:            5001
+ 
+Document Path:          /api/npsum?column=count&group_by=last_name
+Document Length:        31 bytes
+ 
+Concurrency Level:      100
+Time taken for tests:   4.105 seconds
+Complete requests:      1000
+Failed requests:        0
+Total transferred:      185000 bytes
+Total body sent:        304000
+HTML transferred:       31000 bytes
+Requests per second:    243.60 [#/sec] (mean)
+Time per request:       410.510 [ms] (mean)
+In this case, the application has a reasonable performance for what it does, and it will scale 
+reasonably well behind an Elastic Load Balancer (ELB) with multiple Nginx nodes. However, it 
+should be pointed out that yes, this is one of those examples of how powerful and fun Python 
+is to code with, but also how languages like C++, Java, C#, and Go blow it away in terms of 
+
+=== p.111 ===
+92
+Chapter 5  Cloud AI Development with Amazon Web Services
+performance. It isn’t uncommon for an Erlang or Go application to be doing something similar 
+and getting thousands of requests per second.
+In this case, though, the speed of what was developed and the specific data science use case make 
+it a reasonable tradeoff, for now. Version two ideas include switching this over to AWS Chalice 
+and using something like Spark and/or Redis to cache requests and store results in memory. Note 
+that AWS Chalice also has the ability to do API request caching by default, so adding several layers 
+of caching would be fairly trivial.
+Ideas for Deploying into EFS
+The final thing to do to deploy this into production is have a build server that mounts several 
+EFS mount points: one for the development environment, one for production, etc. When code 
+is pushed out to a branch, a build job rsyncs it to the correct mount point. One way to add some 
+smarts into code to ensure it knows where the correct environments are is to use the EFS name as 
+a way to route to an environment. Here is what that could look like with a file called env.py.
+By hacking the df command on Linux, the code can always be sure it is running in the right spot. 
+A further improvement could be to store the ENV data in the AWS Systems Manager Parameter 
+Store (https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-
+paramstore.html).
+"""
+Environmental Switching Code:
+ 
+    Assumptions here are that EFS is essentially a key to map off of
+"""
+ 
+from subprocess import Popen, PIPE
+ 
+ENV = {
+    "local": {"file_system_id": "fs-999BOGUS",\ 
+        "tools_path": ".."}, #used for testing
+    "dev": {"file_system_id": "fs-203cc189"}, 
+    "prod": {"file_system_id": "fs-75bc4edc"} 
+}
+ 
+def df():
+    """Gets df output"""
+    
+    p = Popen('df', stdin=PIPE, stdout=PIPE, stderr=PIPE)
+    output, err = p.communicate()
+    rc = p.returncode
+    if rc == 0:
+        return output
+    return rc,err
+ 
+def get_amazon_path(dfout):
+    """Grab the amazon path out of a disk mount"""
+    
+
+=== p.112 ===
+93
+Summary
+    for line in dfout.split():
+        if "amazonaws" in line:
+            return line
+    return False
+ 
+def get_env_efsid(local=False):
+    """Parses df to get env and efs id"""
+    
+    if local:
+        return ("local", ENV["local"]["file_system_id"]) 
+    dfout = df()
+    path = get_amazon_path(dfout)
+    for key, value in ENV.items():
+        env = key
+        efsid = value["file_system_id"]
+        if path:
+            if efsid in path:
+                return (env, efsid)
+    return False
+ 
+def main():
+    env, efsid = get_env_efsid()
+    print "ENVIRONMENT: %s | EFS_ID: %s" % (env,efsid)
+ 
+if __name__ == '__main__':
+    main()%
+Summary
+AWS is a very reasonable choice around which to base the technology decisions for a company. 
+Just from looking at the market cap alone of Amazon, it will be innovating and lowering costs for 
+quite some time. If you look at what they have done with serverless technology, it becomes very 
+exciting.
+It is easy to get caught up in being deeply worried about vendor lock-in, but using Erlang on 
+DigitalOcean or your data center doesn’t mean you aren’t locked into a vendor. You are locked 
+into your small, exotic development team, or your systems admins. 
+This chapter showed real-world APIs and solutions based on problems I have solved in consulting 
+on AWS. Many of the other ideas in chapters in this book could be hooked into ideas from this 
+chapter, and the marriage could be a production solution.
+
+=== p.113 ===
+This page intentionally left blank 
+
+=== p.114 ===
+III
+Creating Practical AI 
+Applications from 
+Scratch
+
+=== p.115 ===
+This page intentionally left blank 
+
+=== p.116 ===
+6
+Predicting Social-Media 
+Influence in the NBA
+Talent wins games, but teamwork and intelligence wins championships.
+Michael Jordan
+Sports is a fascinating topic for data scientists because there is always a story behind every number. 
+Just because an NBA player scores more points than another player, it doesn’t necessarily mean he 
+adds more value to the team. As a result, there has been a recent explosion in individual statistics 
+that try to measure a player’s impact. ESPN created the Real Plus-Minus, FiveThirtyEight came up 
+with the CARMELO NBA Player Projections, and the NBA has the Player Impact Estimate. Social 
+media is no different; there is more to the story than just a high follower count. 
+This chapter will explore the numbers behind the numbers using ML and then creating an API to 
+serve out the ML model. All of this will be done in the spirit of solving real-world problems in a 
+real-world way. This means covering details like setting up your environment, deployment, and 
+monitoring, in addition to creating models on clean data.
+Phrasing the Problem
+Coming from a cold start in looking at social media and the NBA, there many interesting 
+ questions to ask. Here are some examples.
+
+Does individual player performance impact a team’s wins?
+
+Does on-the-court performance correlate with social-media influence?
+
+Does engagement on social media correlate with popularity on Wikipedia?
+
+Is follower count or social-media engagement a better predictor of popularity on Twitter?
+
+Does salary correlate with on-the-field performance?
+
+Does winning bring more fans to games?
+
+What drives the valuation of teams more: attendance or the local real estate market?
+
+=== p.117 ===
+98
+Chapter 6  Predicting Social-Media Influence in the NBA
+To get the answers to these questions and others, data will need to be collected. As previously 
+discussed, the 80/20 rule applies here. Eighty percent of this problem is collecting the data and 
+then transforming the data. The other 20 percent is ML- and data science–related tasks like 
+finding the right model, doing EDA, and feature engineering.
+Gathering the Data
+In Figure 6.1, there is a list of data sources to extract and transform.
+Social Power
+Influence and 
+Performance NBA
+Arena Attendance
+Local Engagement & 
+Willingness To Pay
+Wikipedia
+Global Popularity
+NBA
+On The Court
+Performance
+Wikipedia
+Global Engagement
+& Influence
+Salary
+Pay For
+Performance
+Figure 6.1 NBA Social Power Data Sources
+Gathering this data represents a nontrivial software engineering problem. There are many obsta-
+cles to overcome, such as finding a good data source, writing code to extract it, abiding by the 
+limitations of the API, and finally getting the data into the correct shape. The first step to collect-
+ing all of the data is to figure out which data source to collect first, and where to get it.
+Knowing that the ultimate goal is to compare the social-media influence and power of NBA 
+players, a great place to start is with the roster of the NBA players in the 2016–2017 season. In 
+theory, this would be an easy task, but there are a few traps to collecting NBA data. The intuitive 
+place to start would be to go to the official web site at nba.com. For some reason, however, many 
+sports leagues make it difficult to download raw data from their sites. The NBA is no exception, 
+and grabbing stats from their official web site is doable but challenging.
+This brings up an interesting point about how to collect data. Often it is easy to collect data 
+ manually, that is, downloading from a web site and cleaning it up manually in Excel, Jupyter 
+Notebook, or RStudio. This can be a very reasonable way to get started with a data science problem. 
+If collecting one data source and cleaning it starts to take a few hours, however, it is probably best 
+to look at writing code to solve the problem. There is no hard and fast rule, but experienced people 
+figure out how to continuously make progress on a problem without getting blocked.
+
+=== p.118 ===
+99
+Phrasing the Problem
+Collecting the First Data Sources
+Instead of starting with a thorny data source such as the official NBA web site, which actively 
+prevents you from downloading its data, we are going to start with something relatively easy. 
+To collect a first data source from basketball, you can download it directly from this book’s 
+GitHub project (https://github.com/noahgift/pragmaticai) or from Basketball Reference 
+(https://www.basketball-reference.com/leagues/NBA_2017_per_game.html).
+Doing ML in the real world is beyond just finding the right model for clean data; it means 
+ understanding how to set up your local environment as well. 
+To start running the code, a few steps are needed.
+1. Create a virtual environment (based on Python 3.6).
+2. Install a few packages that we will use for this chapter: i.e., Pandas, Jupyter.
+3. Run this all through a Makefile.
+Listing 6.1 shows a setup command that creates a virtual environment for Python 3.6 and installs 
+the packages listed in the requirements.txt file in Listing 6.2. This can be executed all at once 
+with this one liner.
+make setup && install
+Listing 6.1 Makefile Contents
+setup:
+         python3 -m venv ~/.pragai6
+install:
+         pip install -r requirements.txt
+Listing 6.2 requirements.txt Contents
+pytest
+nbval
+ipython
+requests
+python-twitter
+pandas
+pylint
+sensible
+jupyter
+matplotlib
+seaborn
+statsmodels
+sklearn
+wikipedia
+spacy
+ggplot
+
+=== p.119 ===
+100
+Chapter 6  Predicting Social-Media Influence in the NBA
+ 
+Note
+Another handy trick in dealing with Python virtual environments is to create an alias in your 
+.bashrc or .zshrc file that automatically activates the environment and changes into the 
+ directory all in one operation. The way I typically do this is by adding this snippet.
+alias pragai6top="cd ~/src/pragai/chapter6\
+&& source ~/. Pragai6 /bin/activate"
+To work on this chapter’s project, type pragai6top into the shell, and you will cd into the correct 
+project checkout and start your virtual environment. This is the power of using shell aliases 
+in action. There are other tools that automatically do this for you, like pipenv; it may be worth 
+exploring them as well.
+ 
+To inspect the data, start a Jupyter Notebook using the command: jupyter notebook. Running 
+this will launch a web browser that will allow you to explore existing notebooks or create new 
+ones. If you have checked out the source code for this book’s GitHub project, you will see a file 
+named basketball_reference.ipynb. 
+This is a simple, hello world–type notebook with the data loaded into it. Loading a data set into 
+Jupyter Notebook, or in the case of R, RStudio, is often the most convenient way to do initial vali-
+dation and exploration of a data set. Listing 6.3 shows how you can also explore the data from a 
+regular IPython shell in addition to or instead of Jupyter.
+Listing 6.3 Jupyter Notebook Basketball Reference Exploration
+import pandas as pd
+nba = pd.read_csv("data/nba_2017_br.csv")
+nba.describe()
+ 
+Note
+Another useful technique is to get in the habit of ensuring Jupyter Notebooks are runnable 
+using the nbval plugin for pytest. You can add a Makefile command test that will run all of your 
+notebooks by issuing
+make test
+You can see what that would look like in a Makefile in the snippet below.
+test:
+      py.test --nbval notebooks/*.ipynb
+ 
+Loading a CSV file into Pandas is easy if the CSV file has names for the columns and if the rows of 
+each column are of equal length. If you are dealing with prepared data sets, then it is often if not 
+always the case that the data will be in a suitable shape to load. In the real world, things are never 
+this easy, and it is a battle to get the data into the correct shape as we will see later in this chapter.
+Figure 6.2 shows the output in Jupyter Notebook of the describe command. The describe function 
+on a Pandas DataFrame provides descriptive statistics, including the number of columns, in this 
+
+=== p.120 ===
+101
+Phrasing the Problem
+case 27, and median (this is the 50 percent row), for each column. At this point, it might be a good 
+idea to play around with the Jupyter Notebook that was created and see what other insights you 
+can observe. One of the things this data set doesn’t have, however, is a single metric to rank both 
+offensive and defensive performance in a single statistic. To get this, we will need to combine this 
+data set with other sources from ESPN and the NBA. This will raise the difficulty of the project 
+significantly from simply using data to finding it, and then transforming it. One approach that 
+is reasonable is to use a scraping tool like Scrapy, but in our situation, we can use a more ad hoc 
+method. By going to the ESPN and NBA web sites, it is possible to cut and paste the data and put it 
+into Excel. Then the data can be manually cleaned up and saved as a CSV file. For a small data set, 
+this is often much quicker than trying to write a script to perform the same tasks.
+Figure 6.2 Basketball Reference DataFrame Describe Output Jupyter
+Later, if this data needs to turn into a bigger project, this approach becomes a poor idea—but for 
+prototyping, it is one of the strongest options. A key takeaway for messy data science problems is 
+to continue to make forward progress without getting bogged down in too much detail. It is very 
+easy to spend a lot of time automating a messy data source only to realize later that the signals are 
+not helpful.
+
+=== p.121 ===
+102
+Chapter 6  Predicting Social-Media Influence in the NBA
+Grabbing the data from ESPN is a similar process as FiveThirtyEight, so I won’t describe how to 
+collect it again. A couple of other data sources to collect are salary and endorsements. ESPN has 
+the salary information, and Forbes has a small subset of the endorsement data for eight players. 
+Table 6.1 describes the shape of the data sources, summarizes their content, and defines their 
+source. Mostly accomplished through manual work, there is a fairly impressive list of data sources. 
+Table 6.1 NBA Data Sources
+Data Source
+Filename
+Rows
+Summary
+Basketball Reference
+nba_2017_attendance.csv
+30
+Stadium attendance
+Forbes
+nba_2017_endorsements.csv
+8
+Top players
+Forbes
+nba_2017_team_valuations.csv
+30
+All teams
+ESPN
+nba_2017_salary.csv
+450
+Most players
+NBA
+nba_2017_pie.csv
+468
+All players
+ESPN
+nba_2017_real_plus_minus.csv
+468
+All players
+Basketball Reference
+nba_2017_br.csv
+468
+All players
+FiveThirtyEight
+nba_2017_elo.csv
+30
+Team rank
+Basketball Reference
+nba_2017_attendance.csv
+30
+Stadium attendance
+Forbes
+nba_2017_endorsements.csv
+8
+Top players
+Forbes
+nba_2017_team_valuations.csv
+30
+All teams
+ESPN
+nba_2017_salary.csv
+450
+Most players
+There is still a lot of work left to get the rest of the data, mainly from Twitter and Wikipedia, and 
+transform it into a unified data set. A couple of initially interesting possibilities are exploring the 
+top eight player’s endorsements and exploring the valuation of the teams themselves.
+Exploring First Data Sources: Teams
+The first thing to do is to use a new Jupyter Notebook. In the GitHub repository, this has already 
+been done for you, and it is called exploring_team_valuation_nba. Next, import a common set of 
+libraries that are typically used in exploring data in a Jupyter Notebook. This is shown in Listing 6.4.
+Listing 6.4 Jupyter Notebook Common Initial Imports
+import pandas as pd
+import statsmodels.api as sm
+import statsmodels.formula.api as smf
+import matplotlib.pyplot as plt
+import seaborn as sns
+color = sns.color_palette()
+%matplotlib inline
+
+=== p.122 ===
+103
+Phrasing the Problem
+Next, create a Pandas DataFrame for each source, as shown in Listing 6.5.
+Listing 6.5 Create DataFrame for Sources
+attendance_df = pd.read_csv("../data/nba_2017_attendance.csv")
+endorsement_df = pd.read_csv("../data/nba_2017_endorsements.csv")
+valuations_df = pd.read_csv("../data/nba_2017_team_valuations.csv")
+salary_df = pd.read_csv("../data/nba_2017_salary.csv")
+pie_df = pd.read_csv("../data/nba_2017_pie.csv")
+plus_minus_df = pd.read_csv("../data/nba_2017_real_plus_minus.csv")
+br_stats_df = pd.read_csv("../data/nba_2017_br.csv")
+elo_df = pd.read_csv("../data/nba_2017_elo.csv")
+In Figure 6.3, a chain of DataFrames are created—a common practice when collecting data in 
+the wild.
+Figure 6.3 Multiple DataFrames Output in Jupyter
+
+=== p.123 ===
+104
+Chapter 6  Predicting Social-Media Influence in the NBA
+Here is a merge of attendance data with valuation data and a look at the first few rows.
+In [14]: attendance_valuation_df =\
+ attendance_df.merge(valuations_df, how="inner", on="TEAM")
+ 
+In [15]: attendance_valuation_df.head()
+Out[15]: 
+               TEAM  GMS  PCT  TOTAL_MILLIONS  AVG_MILLIONS
+0     Chicago Bulls   41  104        0.888882      0.021680
+1  Dallas Mavericks   41  103        0.811366      0.019789
+2  Sacramento Kings   41  101        0.721928      0.017608
+3        Miami Heat   41  100        0.805400      0.019643
+4   Toronto Raptors   41  100        0.813050      0.019830
+Perform a pairplot using Seaborn, which is shown in Figure 6.4.
+In [15]: from IPython.core.display import display, HTML
+    ...: display(HTML("<style>.\
+container{ width:100% !important; }</style>"));\
+sns.pairplot(attendance_valuation_
+    ...: df, hue="TEAM")
+Figure 6.4 Attendance/Valuation Pairplot
+
+=== p.124 ===
+105
+Phrasing the Problem
+In looking at the plots there appears to be a relationship between attendance, either average or 
+total, and the valuation of the team. Another way to dig deeper into this relationship is to create 
+a correlation heatmap, shown in Figure 6.5.
+In [16]: corr = attendance_valuation_df.corr()
+    ...: sns.heatmap(corr, 
+    ...:             xticklabels=corr.columns.values,
+    ...:             yticklabels=corr.columns.values)
+    ...: 
+Out[16]: <matplotlib.axes._subplots.AxesSubplot at 0x111007ac8>
+Figure 6.5 Attendance/Valuation Correlation Heatmap
+The relationship visible in the pairplot is now more quantifiable. The heatmap shows a medium 
+correlation between valuation and attendance, hovering around 50 percent. Another heatmap 
+shows average attendance numbers versus valuation for every team in the NBA. To generate this 
+type of heatmap in Seaborn, it is necessary to convert the data into a pivot table first. The plot can 
+then be seen in Figure 6.5.
+In [18]: valuations = attendance_valuation_df.\
+pivot("TEAM", "TOTAL_MILLIONS", "VALUE_MILLIONS")
+In [19]: plt.subplots(figsize=(20,15))
+    ...: ax = plt.axes()
+    ...: ax.set_title("NBA Team AVG Attendance vs\
+ Valuation in Millions:  2016-2017 Season")
+    ...: sns.heatmap(valuations,linewidths=.5, annot=True, fmt='g')
+    ...: 
+Out[19]: <matplotlib.axes._subplots.AxesSubplot at 0x114d3d080>
+In Figure 6.6, a heatmap shows that there may be some interesting patterns to graph further, 
+perhaps in a 3D plot. There are outliers in New York and Los Angles.
+
+=== p.125 ===
+106
+Chapter 6  Predicting Social-Media Influence in the NBA
+Figure 6.6 NBA Teams Attendance versus Valuation Heatmap
+Exploring First Data Sources with Regression
+Figure 6.5 shows some fascinating outliers, for example, the Brooklyn Nets are valued at 1.8 billion 
+dollars, yet they have one of the lowest attendance rates in the NBA. Something is going on here 
+that is worth looking at. One way to further investigate is to use linear regression to try to explain 
+the relationship. There are a few different ways to do this if you include both Python and R. In 
+Python, two of the more common approaches are the StatsModels package and scikit-learn. 
+Let’s explore both approaches.
+With StatsModels, there is a great diagnostic output about performing a linear regression, and it 
+has the feel of classic linear regression software like Minitab and R.
+In [24]: results = smf.ols(
+         'VALUE_MILLIONS ~TOTAL_MILLIONS',
+         data=attendance_valuation_df).fit()
+ 
+
+=== p.126 ===
+107
+Phrasing the Problem
+In [25]: print(results.summary())
+                            OLS Regression Results                   
+===============================================================
+Dep. Variable:         VALUE_MILLIONS   R-squared:           0.282
+Model:                            OLS   Adj. R-squared:      0.256
+Method:                 Least Squares   F-statistic:         10.98
+Date:                Thu, 10 Aug 2017   Prob (F-statistic):0.00255
+Time:                        14:21:16   Log-Likelihood:    -234.04
+No. Observations:                  30   AIC:                 472.1
+Df Residuals:                      28   BIC:                 474.9
+Df Model:                           1                                
+Covariance Type:            nonrobust                                
+================================================================
+                     coef    std err          t  P>|t|[0.025 0.975]
+------------------------------------------------------------------
+.....
+Warnings:
+[1] Standard Errors assume that the covariance matrix of the errors 
+is correctly specified.
+In looking at the results of the regression, it does appear that the variable TOTAL_MILLIONS, which 
+is total attendance in millions is statistically significant (measured in a P value of less than .05) in 
+predicting changes in attendance. The R-squared value of .282 (or 28 percent) shows a “goodness of 
+fit”; that is, how well the regression line perfectly fits the data.
+Doing a bit more plotting and diagnostics will show how well this model is able to predict. 
+Seaborn has a built in and very useful residplot that plots the residuals. This is shown in 
+Figure 6.7. Having randomly distributed residuals is the ideal scenario; if there are patterns in the 
+plot, it could indicate issues with the model. In this case, there doesn’t seem to be a uniformly 
+random pattern.
+In [88]: sns.residplot(y="VALUE_MILLIONS", x="TOTAL_MILLIONS", 
+    ...: data=attendance_valuation_df)
+    ...: 
+Out[88]: <matplotlib.axes._subplots.AxesSubplot at 0x114d3d080>
+ 
+Figure 6.7 NBA Teams Attendance versus Valuation Residual Plot
+
+=== p.127 ===
+108
+Chapter 6  Predicting Social-Media Influence in the NBA
+A common way to measure the accuracy of an ML or statistics prediction is to look at the root 
+mean squared error (RMSE). Here is how to do it with the StatsModels.
+In [92]: import statsmodels
+    ...: rmse = statsmodels.tools.eval_measures.rmse(
+         attendance_valuation_predictions_df["predicted"],
+         attendance_valuation_predict
+    ...: ions_df["VALUE_MILLIONS"])
+    ...: rmse
+    ...: 
+Out[92]: 591.33219017442696
+The lower the RMSE, the better the prediction. To get a better prediction accuracy, we need to 
+figure out a way to lower this RMSE. In addition, having a larger set of data such that the model 
+could be split into test versus training data would ensure better accuracy and reduce the chance of 
+overfitting. A further diagnostic step is to plot the predicted values of the linear regression versus 
+the actual values. In Figure 6.8, an lmplot of the predicted and actual is shown, and it is obvious 
+that this isn’t that great a prediction model. It is a good start though, and often this is how ML 
+models are created— by finding correlations and/or statistically significant relationships, then 
+deciding it is worth the effort to collect more data.
+Figure 6.8 Predicted versus Actual Plot of Team Valuation
+An initial conclusion is that while there is a relationship between attendance and valuation of an 
+NBA team, there are missing or latent variables. An initial hunch is that population of the region, 
+
+=== p.128 ===
+109
+Phrasing the Problem
+median real estate prices, and how good the team is (ELO ranking and winning percentage) all 
+could play a role here.
+In [89]: attendance_valuation_predictions_df =\
+         attendance_valuation_df.copy()
+ 
+In [90]: attendance_valuation_predictions_df["predicted"] =\
+         results.predict()
+ 
+In [91]: sns.lmplot(x="predicted", y="VALUE_MILLIONS",\
+         data=attendance_valuation_predictions_df)
+Out[91]: <seaborn.axisgrid.FacetGrid at 0x1178d2198>
+Unsupervised Machine Learning: Clustering First Data Sources 
+A next step in learning more about NBA teams is to use unsupervised ML to cluster the data to 
+find more insights. I was able to manually find median home price data for a county on 
+https://www.zillow.com/research/ and the population for each county from the census on 
+https://www.census.gov/data/tables/2016/demo/popest/counties-total.html. 
+All this new data can be loaded with a new DataFrame.
+In [99]: val_housing_win_df = 
+pd.read_csv("../data/nba_2017_att_val_elo_win_housing.csv")
+In [100]: val_housing_win_df.columns
+Out[100]: 
+Index(['TEAM', 'GMS', 'PCT_ATTENDANCE', 'WINNING_SEASON',
+       'TOTAL_ATTENDANCE_MILLIONS', 'VALUE_MILLIONS',
+        'ELO', 'CONF', 'COUNTY',
+        'MEDIAN_HOME_PRICE_COUNTY_MILLONS', 
+        'COUNTY_POPULATION_MILLIONS'],
+      dtype='object')
+k-nearest neighbors (kNN) clustering works by determining the Euclidean distance between 
+points. Attributes being clustered needed to be scaled so one attribute doesn’t have a different 
+scale than another, which would distort the clustering. In addition, clustering is more art than 
+science, and picking the correct number of clusters can be a trial-and-error process. Here is how 
+scaling works in practice.
+In [102]: numerical_df = val_housing_win_df.loc[:,\
+["TOTAL_ATTENDANCE_MILLIONS", "ELO", "VALUE_MILLIONS",
+ "MEDIAN_HOME_PRICE_COUNT
+     ...: Y_MILLONS"]]
+In [103]: from sklearn.preprocessing import MinMaxScaler
+     ...: scaler = MinMaxScaler()
+     ...: print(scaler.fit(numerical_df))
+     ...: print(scaler.transform(numerical_df))
+MinMaxScaler(copy=True, feature_range=(0, 1))
+[[ 1.         0.41898148  0.68627451  0.08776879]
+ [ 0.72637903  0.18981481  0.2745098   0.11603661]
+ [ 0.41067502  0.12731481  0.12745098  0.13419221]…
+
+=== p.129 ===
+110
+Chapter 6  Predicting Social-Media Influence in the NBA
+In this example, MinMaxScaler is being used from scikit-learn. It converts all numerical values to 
+a value between 0 and 1. Next, sklearn.cluster is performed against the scaled data, and then the 
+cluster results are attached to a new column.
+In [104]: from sklearn.cluster import KMeans
+     ...: k_means = KMeans(n_clusters=3)
+     ...: kmeans = k_means.fit(scaler.transform(numerical_df))
+     ...: val_housing_win_df['cluster'] = kmeans.labels_
+     ...: val_housing_win_df.head()
+     ...: 
+Out[104]: 
+               TEAM  GMS  PCT_ATTENDANCE  WINNING_SEASON  \
+0     Chicago Bulls   41             104               1   
+1  Dallas Mavericks   41             103               0   
+2  Sacramento Kings   41             101               0   
+3        Miami Heat   41             100               1   
+4   Toronto Raptors   41             100               1   
+   TOTAL_ATTENDANCE_MILLIONS  VALUE_MILLIONS   ELO  CONF
+0                   0.888882            2500  1519  East
+1                   0.811366            1450  1420  West 
+2                   0.721928            1075  1393  West 
+3                   0.805400            1350  1569  East 
+4                   0.813050            1125  1600  East 
+   MEDIAN_HOME_PRICE_COUNTY_MILLONS  cluster  
+0                          269900.0    1  
+1                          314990.0    1  
+2                          343950.0    0  
+3                          389000.0    1  
+4                          390000.0    1
+At this point, there is enough of a solution to provide instant value to a company, and the begin-
+ning of a data pipeline is forming. Next let’s use R and ggplot to plot the clusters. In order to bring 
+this data set into R, we can write this out to a CSV file.
+In [105]: val_housing_win_df.to_csv(
+"../data/nba_2017_att_val_elo_win_housing_cluster.csv"
+)  
+Plotting kNN Clustering in 3D with R 
+A highlight of the R language is the ability to create advanced plots with meaningful text. Being 
+capable of coding solutions in R and Python opens up a wider variety of solutions in ML. In 
+this particular situation, we are going to use the R 3D scatter plot library along with RStudio to 
+make a sophisticated plot of the relationships we have learned about using kNN cluster. In the 
+GitHub project for this chapter, there is R markdown notebook that has the code and plot; you 
+can also follow along by using the preview function in RStudio for notebooks.
+To get started in the console in RStudio (or an R shell), import the scatterplot3d library and load 
+the data using the following commands.
+> library("scatterplot3d", 
+        lib.loc="/Library/Frameworks/R.framework/\
+        Versions/3.4/Resources/library")
+
+=== p.130 ===
+111
+Phrasing the Problem
+> team_cluster <- read_csv("~/src/aibook/src/chapter7/data/\
+nba_2017_att_val_elo_win_housing_cluster.csv", 
++                          col_types = cols(X1 = col_skip()))
+Next, a function is created to convert the data types into a format that the scatterplot3d library is 
+expecting.
+> cluster_to_numeric <- function(column){
++     converted_column <- as.numeric(unlist(column))
++     return(converted_column)
++ }
+A new column is created to hold color data about each cluster.
+> team_cluster$pcolor[team_cluster$cluster == 0] <- "red"
+> team_cluster$pcolor[team_cluster$cluster == 1] <- "blue"
+> team_cluster$pcolor[team_cluster$cluster == 2] <- "darkgreen"
+A skeleton 3D plot is created.
+> s3d <- scatterplot3d(
++     cluster_to_numeric(team_cluster["VALUE_MILLIONS"]),
++     cluster_to_numeric(
+        team_cluster["MEDIAN_HOME_PRICE_COUNTY_MILLIONS"]),
++     cluster_to_numeric(team_cluster["ELO"]),
++     color = team_cluster$pcolor, 
++     pch=19,
++     type="h", 
++     lty.hplot=2,
++     main="3-D Scatterplot NBA Teams 2016-2017:
+  Value, Performance, Home Prices with kNN Clustering",
++     zlab="Team Performance (ELO)",
++     xlab="Value of Team in Millions",
++     ylab="Median Home Price County Millions"
++ )
+>
+To plot the text in the correct location on the 3D space requires a little bit of work.
+s3d.coords <- s3d$xyz.convert(
+cluster_to_numeric(team_cluster["VALUE_MILLIONS"]),
+                              cluster_to_numeric(
+team_cluster["MEDIAN_HOME_PRICE_COUNTY_MILLIONS"]),
+                cluster_to_numeric(team_cluster["ELO"]))
+ 
+#plot text
+text(s3d.coords$x, s3d.coords$y,     # x and y coordinates
+     labels=team_cluster$TEAM,       # text to plot
+     pos=4, cex=.6)                  # shrink text)
+The plot shown in Figure 6.9 shows some unusual patterns. The New York Knicks and the Los 
+Angeles Lakers are two of the worst teams in basketball, yet are the most valuable. In addition, you 
+can see that they are in cities that have some of the highest median home prices, which is playing 
+a role in their high valuation. As a result of all of this, they are in their own cluster.
+
+=== p.131 ===
+112
+Chapter 6  Predicting Social-Media Influence in the NBA
+Figure 6.9 3D Scatter Plot of NBA Teams: 2016-2017 with kNN
+
+=== p.132 ===
+113
+Phrasing the Problem
+The blue cluster is mostly a collection of the best teams in the NBA. They also tend to be in cities 
+with higher median home prices but a wide variation of actual value. This makes me suspect that 
+real estate plays a bigger role in team valuation than actual performance (which lines up with 
+previous linear regressions). 
+The red cluster shows teams that are generally below average in performance, have below-average 
+valuation, and have below-average real estate prices. The exception is the Brooklyn Nets, which 
+is on its way to being a Los Angeles Lakers– and New York Knicks–type team: low performing, yet 
+highly valued. 
+R has yet one more way to visualize these relationships in multiple dimensions. Next, we are 
+going to create a plot using ggplot in R. 
+The first thing to do in plotting the relationship in the new graph is to make a logical name for 
+the clusters. The 3D plot gave us some great ideas about how to name clusters. Cluster 0 appears 
+to be a low valuation/low performance cluster, Cluster 1 is a medium valuation/high performance 
+cluster, and Cluster 2 is a high valuation/low performance cluster. One note to add is that cluster 
+number selection is a complex subject. (See Appendix B for more information on the topic.)
+> team_cluster <- read_csv("nba_cluster.csv", 
++                          col_types = cols(X1 = col_skip()))
+> library("ggplot2")
+> 
+> #Name Clusters
+> team_cluster$cluster_name[team_cluster$cluster == 0] <- "Low" 
+Unknown or uninitialised column: 'cluster_name'. 
+> team_cluster$cluster_name[team_cluster$
+        cluster == 1] <- "Medium Valuation/High Performance"
+> team_cluster$cluster_name[team_cluster$
+        cluster == 2] <- "High Valuation/Low Performance"
+Next, we can use these cluster names to facet (create multiple plots in each plot). In addition, 
+ggplot has the ability to create many other dimensions, and we are going to use them all: color 
+to show winning team percentages and losing team percentages, size to show the differences in 
+median home prices in the county, and the shape to represent the Eastern or Western Conference 
+of the NBA.
+> p <- ggplot(data = team_cluster) +
++     geom_point(mapping = aes(x = ELO,
++                              y = VALUE_MILLIONS, 
++                              color =
+factor(WINNING_SEASON, labels=
+c("LOSING","WINNING")), 
++size = MEDIAN_HOME_PRICE_COUNTY_MILLIONS,
++                              shape = CONF)) +
++     facet_wrap(~ cluster_name) +
++     ggtitle("NBA Teams 2016-2017 Faceted Plot") +
+
+=== p.133 ===
+114
+Chapter 6  Predicting Social-Media Influence in the NBA
++     ylab("Value NBA Team in Millions") +
++     xlab("Relative Team Performance (ELO)") +
++     geom_text(aes(x = ELO, y = VALUE_MILLIONS, 
++ label=ifelse(VALUE_MILLIONS>1200,
++ as.character(TEAM),'')),hjust=.35,vjust=1)
+Notice that geom_text only prints the name of the team if the valuation is over 1200. This allows 
+the plot to be more readable and not overwhelmed with overlapping text. In the final snippet, 
+the legend titles are changed. Note also the color is changed to be a factor with one of two values, 
+versus the default of 0, .25, .50, 1. The output of the plot appears in Figure 6.10. The faceting 
+feature of ggplot really shows how clustering has added value to the exploration of data. Using 
+R to do advanced plotting is a great idea even if you are an expert at another ML language like 
+Python or Scala. The results speak for themselves.
+#Change legends
+p + 
+    guides(color = guide_legend(title = "Winning Season")) +
+    guides(size = guide_legend(
++ title = "Median Home Price County in Millions" )) +
+    guides(shape = guide_legend(title = "NBA Conference"))
+
+=== p.134 ===
+115
+Phrasing the Problem
+Figure 6.10 ggplot Faceted Plot of NBA Teams: 2016-2017 with kNN
+
+=== p.135 ===
+116
+Chapter 6  Predicting Social-Media Influence in the NBA
+Collecting Challenging Data Sources
+With a good set of data around teams already collected, it is time to get into more  challenging 
+data sources. This is where things start to get more real. There are some huge issues with  collecting 
+random data sources: API limits, undocumented APIs, dirty data, and more. 
+Collecting Wikipedia Pageviews for Athletes
+Here are a few of the problems to solve.
+1. How to reverse engineer the Wikipedia system to get pageviews (or find hidden API 
+documentation)
+2. How to find a way to generate Wikipedia handles (they may not be the same name as their 
+NBA name)
+3. How to join the DataFrame with the rest of the data
+Here is how to accomplish this in Python. The entire source for this example is in the GitHub 
+repo for the book, but it will be analyzed in these sections. Below is the example URL for 
+Wikipedia pageviews and the four modules needed. The requests library will make the HTTP 
+calls, Pandas will convert the results into a DataFrame, and the Wikipedia library will be used for 
+a heuristic around detecting the proper Wikipedia URL for an athlete.
+"""
+Example Route To Construct:
+ 
+https://wikimedia.org/api/rest_v1/ +
+metrics/pageviews/per-article/ +
+en.wikipedia/all-access/user/ +
+LeBron_James/daily/2015070100/2017070500 +
+ 
+"""
+import requests
+import pandas as pd
+import time
+import wikipedia
+ 
+BASE_URL =\
+ "https://wikimedia.org/api/rest_v1/\
+metrics/pageviews/per-article/en.wikipedia/all-access/user"
+Next, the following code constructs a URL that has the data range and username.
+def construct_url(handle, period, start, end):
+    """Constructs a URL based on arguments
+ 
+    Should construct the following URL:
+    /LeBron_James/daily/2015070100/2017070500 
+    """
+ 
+    
+
+=== p.136 ===
+117
+Collecting Challenging Data Sources
+    urls  = [BASE_URL, handle, period, start, end]
+    constructed = str.join('/', urls)
+    return constructed
+ 
+def query_wikipedia_pageviews(url):
+ 
+    res = requests.get(url)
+    return res.json()
+ 
+def wikipedia_pageviews(handle, period, start, end):
+    """Returns JSON"""
+ 
+    constructed_url = construct_url(handle, period, start,end)
+    pageviews = query_wikipedia_pageviews(url=constructed_url)
+    return pageviews
+The following function automatically populates a query for 2016. This could later be made more 
+abstract, but for now, this is “hacker” code where hard coding things for speed may be worth 
+the technical debt. Notice as well that a sleep is set to 0 but may need to be enabled if we hit API 
+limits. This is a common pattern when first hitting APIs; they could behave in unexpected ways, 
+so sleeping at some interval can often work around this issue, again, as a temporary hack.
+def wikipedia_2016(handle,sleep=0):
+    """Retrieve pageviews for 2016""" 
+    
+    print("SLEEP: {sleep}".format(sleep=sleep))
+    time.sleep(sleep)
+    pageviews = wikipedia_pageviews(handle=handle, 
+            period="daily", start="2016010100", end="2016123100")
+    if not 'items' in pageviews:
+        print("NO PAGEVIEWS: {handle}".format(handle=handle))
+        return None
+    return pageviews
+Next, the results are converted into a Pandas DataFrame.
+def create_wikipedia_df(handles):
+    """Creates a Dataframe of Pageviews"""
+ 
+    pageviews = []
+    timestamps = []    
+    names = []
+    wikipedia_handles = []
+    for name, handle in handles.items():
+        pageviews_record = wikipedia_2016(handle)
+        if pageviews_record is None:
+            continue
+        for record in pageviews_record['items']:
+            pageviews.append(record['views'])
+            timestamps.append(record['timestamp'])
+
+=== p.137 ===
+118
+Chapter 6  Predicting Social-Media Influence in the NBA
+            names.append(name)
+            wikipedia_handles.append(handle)
+    data = {
+        "names": names,
+        "wikipedia_handles": wikipedia_handles,
+        "pageviews": pageviews,
+        "timestamps": timestamps 
+    }
+    df = pd.DataFrame(data)
+    return df  
+A trickier section of the code begins here because some heuristics are needed to guess the right 
+handle. For a first pass, a guess is made that most handles are simply first_last. A second pass 
+appends “(basketball)” to the name, which is a common Wikipedia strategy for disambiguation.
+def create_wikipedia_handle(raw_handle):
+    """Takes a raw handle and converts it to a wikipedia handle"""
+ 
+    wikipedia_handle = raw_handle.replace(" ", "_")
+    return wikipedia_handle
+ 
+def create_wikipedia_nba_handle(name):
+    """Appends basketball to link"""
+ 
+    url = " ".join([name, "(basketball)"])
+    return url
+ 
+def wikipedia_current_nba_roster():
+    """Gets all links on wikipedia current roster page"""
+ 
+    links = {}
+    nba = wikipedia.page("List_of_current_NBA_team_rosters")
+    for link in nba.links:
+        links[link] = create_wikipedia_handle(link)
+    return links
+This code runs both heuristics and returns verified handles and guesses.
+def guess_wikipedia_nba_handle(data="data/nba_2017_br.csv"):
+    """Attempt to get the correct wikipedia handle"""
+ 
+    links = wikipedia_current_nba_roster() 
+    nba = pd.read_csv(data)
+    count = 0
+    verified = {}
+    guesses = {}
+    for player in nba["Player"].values:
+        if player in links:
+            print("Player: {player}, Link: {link} ".\
+        format(player=player,
+                 link=links[player]))
+
+=== p.138 ===
+119
+Collecting Challenging Data Sources
+            print(count)
+            count += 1
+            verified[player] = links[player] #add wikipedia link
+        else:
+            print("NO MATCH: {player}".format(player=player))
+            guesses[player] = create_wikipedia_handle(player)
+    return verified, guesses
+Next, the Wikipedia Python library is used to convert failed initial guesses of first and last name 
+and looks for “NBA” in the page summary. This is another decent hack to get a few more matches.
+def validate_wikipedia_guesses(guesses):
+    """Validate guessed wikipedia accounts"""
+ 
+    verified = {}
+    wrong = {}
+    for name, link in guesses.items():
+        try:
+            page = wikipedia.page(link)
+        except (wikipedia.DisambiguationError, 
+        wikipedia.PageError) as error:
+            #try basketball suffix
+            nba_handle = create_wikipedia_nba_handle(name)
+            try:
+                page = wikipedia.page(nba_handle)
+                print("Initial wikipedia URL Failed:\
+                 {error}".format(error=error))
+            except (wikipedia.DisambiguationError, 
+                 wikipedia.PageError) as error:
+                print("Second Match Failure: {error}".\
+            format(error=error))
+                wrong[name] = link
+                continue
+        if "NBA" in page.summary:
+            verified[name] = link
+        else:
+            print("NO GUESS MATCH: {name}".format(name=name))
+            wrong[name] = link
+    return verified, wrong
+At the end of the script, everything is run and the output is used to create a new CSV file.
+def clean_wikipedia_handles(data="data/nba_2017_br.csv"):
+    """Clean Handles"""
+ 
+    verified, guesses = guess_wikipedia_nba_handle(data=data)
+    verified_cleaned, wrong = validate_wikipedia_guesses(guesses)
+    print("WRONG Matches: {wrong}".format(wrong=wrong))
+    handles = {**verified, **verified_cleaned}
+    return handles
+
+=== p.139 ===
+120
+Chapter 6  Predicting Social-Media Influence in the NBA
+def nba_wikipedia_dataframe(data="data/nba_2017_br.csv"):
+    handles = clean_wikipedia_handles(data=data)
+    df = create_wikipedia_df(handles)    
+    return df
+ 
+def create_wikipedia_csv(data="data/nba_2017_br.csv"):
+    df = nba_wikipedia_dataframe(data=data)
+    df.to_csv("data/wikipedia_nba.csv")
+ 
+if __name__ == "__main__":
+    create_wikipedia_csv() 
+All together, something like this can take anywhere from a few hours to a few days and represents 
+the realism of slogging through random data sources to solve a problem.
+Collecting Twitter Engagement for Athletes
+Collection of data from Twitter has elements that are a bit easier. For one thing, there is a great 
+library in Python, aptly named twitter. There are still some challenges as well, however. Here they 
+are laid out.
+1. Summarizing engagement using descriptive statistics
+2. Finding the right Twitter handles (handle names on Twitter are even harder to find than on 
+Wikipedia)
+3. Joining the DataFrame with the rest of the data
+First, create a config file config.py and put credentials for the Twitter API inside of it. Then the 
+.import config will create a namespace to use these credentials. Also, Twitter error handling 
+is imported as well as Pandas and NumPy.
+import time
+ 
+import twitter
+from . import config
+import pandas as pd
+import numpy as np
+from twitter.error import TwitterError
+The following code talks to Twitter and grabs 200 tweets and converts them into a Pandas 
+DataFrame. Note how this pattern is used frequently in talking with APIs; the columns are put 
+into a list, then the list of columns is used to create a DataFrame. 
+def api_handler():
+    """Creates connection to Twitter API"""
+    
+    api = twitter.Api(consumer_key=config.CONSUMER_KEY,
+    consumer_secret=config.CONSUMER_SECRET,
+    access_token_key=config.ACCESS_TOKEN_KEY,
+    access_token_secret=config.ACCESS_TOKEN_SECRET)
+    return api
+ 
+
+=== p.140 ===
+121
+Collecting Challenging Data Sources
+def tweets_by_user(api, user, count=200):
+    """Grabs the "n" number of tweets. Defaults to 200"""
+ 
+    tweets = api.GetUserTimeline(screen_name=user, count=count)
+    return tweets
+ 
+def stats_to_df(tweets):
+    """Takes twitter stats and converts them to a dataframe"""
+ 
+    records = []
+    for tweet in tweets:
+        records.append({"created_at":tweet.created_at,
+            "screen_name":tweet.user.screen_name, 
+            "retweet_count":tweet.retweet_count,
+            "favorite_count":tweet.favorite_count})
+    df = pd.DataFrame(data=records)
+    return df
+ 
+def stats_df(user):
+    """Returns a dataframe of stats"""
+ 
+    api = api_handler()
+    tweets = tweets_by_user(api, user)
+    df = stats_to_df(tweets)
+    return df
+The last function stats_df, can now be used to interactively explore the results of a Twitter 
+API call. Here is an example of LeBron James’ descriptive statistics.
+df = stats_df(user="KingJames")
+In [34]: df.describe()
+Out[34]: 
+       favorite_count  retweet_count
+count      200.000000     200.000000
+mean     11680.670000    4970.585000
+std      20694.982228    9230.301069
+min          0.000000      39.000000
+25%       1589.500000     419.750000
+50%       4659.500000    1157.500000
+75%      13217.750000    4881.000000
+max     128614.000000   70601.000000
+ 
+In [35]: df.corr()
+Out[35]: 
+                favorite_count  retweet_count
+favorite_count        1.000000       0.904623
+retweet_count         0.904623       1.000000
+
+=== p.141 ===
+122
+Chapter 6  Predicting Social-Media Influence in the NBA
+In the following code, the Twitter API is called with a slight sleep to avoid running into API 
+throttling. Notice that the Twitter handles are being pulled from a CSV file. Basketball Reference 
+also keeps a large selection of Twitter accounts. Another option would have been to find them 
+manually.
+def twitter_handles(sleep=.5,data="data/twitter_nba_combined.csv"):
+    """yield handles"""
+ 
+    nba = pd.read_csv(data) 
+    for handle in nba["twitter_handle"]:
+        time.sleep(sleep) #Avoid throttling in twitter api
+        try:
+            df = stats_df(handle)
+        except TwitterError as error:
+            print("Error {handle} and error msg {error}".format(
+                handle=handle,error=error))
+            df = None
+        yield df
+ 
+def median_engagement(data="data/twitter_nba_combined.csv"):
+    """Median engagement on twitter"""
+ 
+    favorite_count = []
+    retweet_count = []
+    nba = pd.read_csv(data)
+    for record in twitter_handles(data=data):
+        print(record)
+        #None records stored as Nan value
+        if record is None:
+            print("NO RECORD: {record}".format(record=record))
+            favorite_count.append(np.nan)
+            retweet_count.append(np.nan)
+            continue
+        try:
+            favorite_count.append(record['favorite_count'].median())
+            retweet_count.append(record["retweet_count"].median())
+        except KeyError as error:
+            print("No values found to append {error}".\
+        format(error=error))
+            favorite_count.append(np.nan)
+            retweet_count.append(np.nan)
+        
+    print("Creating DF")
+    nba['twitter_favorite_count'] = favorite_count
+    nba['twitter_retweet_count'] = retweet_count
+    return nba
+At the end of all of this, a new CSV file is created.
+def create_twitter_csv(data="data/nba_2016_2017_wikipedia.csv"):
+    nba = median_engagement(data)
+    nba.to_csv("data/nba_2016_2017_wikipedia_twitter.csv")    
+
+=== p.142 ===
+123
+Collecting Challenging Data Sources
+Exploring NBA Athlete Data
+To explore the athlete data, a new Jupyter Notebook will be created. This notebook is called 
+nba_player_power_influence_performance. To begin, import a few libraries that are 
+commonly used.
+In [106]: import pandas as pd
+     ...: import numpy as np
+     ...: import statsmodels.api as sm
+     ...: import statsmodels.formula.api as smf
+     ...: import matplotlib.pyplot as plt
+     ...: import seaborn as sns
+     ...: from sklearn.cluster import KMeans
+     ...: color = sns.color_palette()
+     ...: from IPython.core.display import display, HTML
+     ...: display(HTML("<style>.container\
+ { width:100% !important; }</style>"))
+     ...: %matplotlib inline
+     ...: 
+<IPython.core.display.HTML object>
+Next, load the data files in the project and rename the columns.  
+In [108]: attendance_valuation_elo_df =\
+ pd.read_csv("../data/nba_2017_att_val_elo.csv")
+In [109]: salary_df = pd.read_csv("../data/nba_2017_salary.csv")
+In [110]: pie_df = pd.read_csv("../data/nba_2017_pie.csv")
+In [111]: plus_minus_df =\
+ pd.read_csv("../data/nba_2017_real_plus_minus.csv")
+In [112]: br_stats_df = pd.read_csv("../data/nba_2017_br.csv")
+In [113]: plus_minus_df.rename(
+        columns={"NAME":"PLAYER", "WINS": "WINS_RPM"}, inplace=True)
+     ...: players = []
+     ...: for player in plus_minus_df["PLAYER"]:
+     ...:     plyr, _ = player.split(",")
+     ...:     players.append(plyr)
+     ...: plus_minus_df.drop(["PLAYER"], inplace=True, axis=1)
+     ...: plus_minus_df["PLAYER"] = players
+     ...: 
+There are some duplicate sources, so these can also be dropped. 
+In [114]: nba_players_df = br_stats_df.copy()
+     ...: nba_players_df.rename(
+        columns={'Player': 'PLAYER','Pos':'POSITION', 
+        'Tm': "TEAM", 'Age': 'AGE', "PS/G": "POINTS"}, i
+     ...: nplace=True)
+     ...: nba_players_df.drop(["G", "GS", "TEAM"], 
+        inplace=True, axis=1)
+     ...: nba_players_df =\
+ nba_players_df.merge(plus_minus_df, how="inner", on="PLAYER")
+     ...: 
+ 
+
+=== p.143 ===
+124
+Chapter 6  Predicting Social-Media Influence in the NBA
+In [115]: pie_df_subset = pie_df[["PLAYER", "PIE",
+          "PACE", "W"]].copy()
+     ...: nba_players_df = nba_players_df.merge(
+        pie_df_subset, how="inner", on="PLAYER")
+     ...: 
+ 
+In [116]: salary_df.rename(columns={'NAME': 'PLAYER'}, inplace=True)
+     ...: salary_df["SALARY_MILLIONS"] =\
+         round(salary_df["SALARY"]/1000000, 2)
+     ...: salary_df.drop(["POSITION","TEAM", "SALARY"],
+         inplace=True, axis=1)
+     ...: 
+ 
+In [117]: salary_df.head()
+Out[117]: 
+            PLAYER  SALARY_MILLIONS
+0     LeBron James            30.96
+1      Mike Conley            26.54
+2       Al Horford            26.54
+3    Dirk Nowitzki            25.00
+4  Carmelo Anthony            24.56
+The salary information is missing for 111 NBA players, so these will be players we will drop as well 
+when we do an analysis. 
+In [118]: diff = list(set(
+        nba_players_df["PLAYER"].values.tolist()) – 
+set(salary_df["PLAYER"].values.tolist()))
+ 
+In [119]: len(diff)
+Out[119]: 111
+ 
+In [120]: nba_players_with_salary_df =\
+ nba_players_df.merge(salary_df);
+What’s left is a Pandas DataFrame with 38 columns.
+In [121]: nba_players_with_salary_df.columns
+Out[121]: 
+Index(['Rk', 'PLAYER', 'POSITION', 'AGE', 'MP', 
+        'FG', 'FGA', 'FG%', '3P',
+       '3PA', '3P%', '2P', '2PA', '2P%', 'eFG%',
+         'FT', 'FTA', 'FT%', 'ORB',
+       'DRB', 'TRB', 'AST', 'STL', 'BLK', 'TOV',
+         'PF', 'POINTS', 'TEAM', 'GP',
+       'MPG', 'ORPM', 'DRPM', 'RPM', 'WINS_RPM', 
+        'PIE', 'PACE', 'W',
+       'SALARY_MILLIONS'],
+      dtype='object')
+ 
+
+=== p.144 ===
+125
+Collecting Challenging Data Sources
+In [122]: len(nba_players_with_salary_df.columns)
+Out[122]: 38
+Next, the DataFrame can be merged with Wikipedia data. The data is collapsed into a median field 
+so it can be represented as one row in a column.
+In [123]: wiki_df = pd.read_csv(
+        "../data/nba_2017_player_wikipedia.csv")
+In [124]: wiki_df.rename(columns=\
+        {'names': 'PLAYER', "pageviews": "PAGEVIEWS"}, inplace=True)
+In [125]: median_wiki_df = wiki_df.groupby("PLAYER").median()
+In [126]: median_wiki_df_small = median_wiki_df[["PAGEVIEWS"]]
+In [127]: median_wiki_df_small.reset_index(
+        level=0, inplace=True);median_wiki_df_sm.head()
+Out[127]: 
+           PLAYER  PAGEVIEWS
+0    A.J. Hammons         1.0
+1    Aaron Brooks        10.0
+2    Aaron Gordon       666.0
+3    Aaron Harrison     487.0
+4    Adreian Payne      166.0
+In [128]: nba_players_with_salary_wiki_df =\
+ nba_players_with_salary_df.merge(median_wiki_df_small)
+The final columns to add are values from the Twitter data.
+In [129]: twitter_df = pd.read_csv(
+        "../data/nba_2017_twitter_players.csv")
+ 
+In [130]: nba_players_with_salary_wiki_twitter_df=\
+        nba_players_with_salary_wiki_df.merge(twitter_df)
+There are total of 41 attributes to work with now.
+In [132]: len(nba_players_with_salary_wiki_twitter_df.columns)
+Out[132]: 41
+A logical next step in exploring the data is to create a correlation heatmap.
+In [133]: plt.subplots(figsize=(20,15))
+     ...: ax = plt.axes()
+     ...: ax.set_title("NBA Player Correlation Heatmap")
+     ...: corr = nba_players_with_salary_wiki_twitter_df.corr()
+     ...: sns.heatmap(corr, 
+     ...:             xticklabels=corr.columns.values,
+     ...:             yticklabels=corr.columns.values)
+     ...:             
+Out[133]: <matplotlib.axes._subplots.AxesSubplot at 0x111e665c0>
+<matplotlib.figure.Figure at 0x111e66780> 
+Figure 6.11 shows some fascinating correlations. Twitter engagement and Wikipedia pageviews 
+are highly correlated. Wins attributed to player, or WINS_RPM, is also correlated with Twitter and 
+Wikipedia. Salary and points are highly correlated as well. 
+
+=== p.145 ===
+126
+Chapter 6  Predicting Social-Media Influence in the NBA
+Figure 6.11 NBA Players Correlation Heatmap: 2016–2017
+Unsupervised Machine Learning on NBA Players
+With a diverse data set and many useful attributes, performing unsupervised ML on NBA players 
+could prove to be very informative. A first step is scale the data and select the attributes against 
+which to cluster (dropping rows with any missing values).
+
+=== p.146 ===
+127
+Unsupervised Machine Learning on NBA Players
+In [135]: numerical_df =\
+ nba_players_with_salary_wiki_twitter_df.loc[:,\
+["AGE", "TRB", "AST", "STL", "TOV", "BLK", "PF", "POINTS",\
+ "MPG", "WINS_RPM", "W", "SALARY_MILLIONS", "PAGEVIEWS", \
+"TWITTER_FAVORITE_COUNT"]].dropna()
+In [142]: from sklearn.preprocessing import MinMaxScaler
+     ...: scaler = MinMaxScaler()
+     ...: print(scaler.fit(numerical_df))
+     ...: print(scaler.transform(numerical_df))
+     ...: 
+MinMaxScaler(copy=True, feature_range=(0, 1))
+[[  4.28571429e-01   8.35937500e-01   9.27927928e-01 ...,
+    2.43447079e-01   1.73521746e-01]
+ [  3.80952381e-01   6.32812500e-01   1.00000000e+00 ...,
+    1.86527023e-01   7.89216485e-02]
+ [  1.90476190e-01   9.21875000e-01   1.80180180e-01 ...,
+    4.58206449e-03   2.99723082e-02]
+ ..., 
+ [  9.52380952e-02   8.59375000e-02   2.70270270e-02 ...,
+    1.52830350e-02   8.95911386e-04]
+ [  2.85714286e-01   8.59375000e-02   3.60360360e-02 ...,
+    1.19532117e-03   1.38459032e-03]
+ [  1.42857143e-01   1.09375000e-01   1.80180180e-02 ..., 
+    7.25730711e-03   0.00000000e+00]]
+Next, let’s cluster again and write out a CSV file to do faceted plotting in R.
+In [149]: from sklearn.cluster import KMeans
+     ...: k_means = KMeans(n_clusters=5)
+     ...: kmeans = k_means.fit(scaler.transform(numerical_df))
+     ...: nba_players_with_salary_wiki_twitter_df['cluster'] = kmeans.labels_
+     ...: 
+In [150]: nba_players_with_salary_wiki_twitter_df.to_csv(
+        "../data/nba_2017_players_social_with_clusters.csv")
+Faceting Cluster Plotting in R on NBA Players
+First, import the CSV file and use the ggplot2 library.
+> player_cluster <- read_csv(
++ "nba_2017_players_social_with_clusters.csv", 
++                          col_types = cols(X1 = col_skip()))
+ 
+> library("ggplot2")
+Next, give all four clusters meaningful names. 
+> #Name Clusters
+> player_cluster$cluster_name[player_cluster$
+
+=== p.147 ===
+128
+Chapter 6  Predicting Social-Media Influence in the NBA
++ cluster == 0] <- "Low Pay/Low" 
+> player_cluster$cluster_name[player_cluster$
++ cluster == 1] <- "High Pay/Above Average Performance"
+> player_cluster$cluster_name[player_cluster$
++ cluster == 2] <- "Low Pay/Average Performance"
+> player_cluster$cluster_name[player_cluster$
++ cluster == 3] <- "High Pay/High Performance"
+> player_cluster$cluster_name[player_cluster$
++ cluster == 4] <- "Medium Pay/Above Average Performance"
+Create facets with the cluster names.
+> #Create faceted plot
+> p <- ggplot(data = player_cluster) +
++     geom_point(mapping = aes(x = WINS_RPM,
++                              y = POINTS, 
++                              color = SALARY_MILLIONS, 
++                              size = PAGEVIEWS))+
++     facet_wrap(~ cluster_name) +
++     ggtitle("NBA Players Faceted") +
++     ylab("POINTS PER GAME") +
++     xlab("WINS ATTRIBUTABLE TO PLAYER (WINS_RPM)") + 
++     geom_text(aes(x = WINS_RPM, y = POINTS,
+There is a bit of work to figure plot text in each facet, and this is accomplished by R and/or 
+ statements below. There is also the use of three colors in the salary, which allows for a much 
+clearer view of the differences.
+label=ifelse(
++ PAGEVIEWS>10000|TOV>5|AGE>37|WINS_RPM>15|cluster
++ == 2 & WINS_RPM > 3,
++                                                          
+as.character(PLAYER),'')),hjust=.8, check_overlap = FALSE)    
+> 
+> #Change legends
+> p + 
++     guides(color = guide_legend(title = "Salary Millions")) +
++     guides(size = guide_legend(
++ title = "Wikipedia Daily Pageviews" ))+
++     scale_color_gradientn(colours = rainbow(3))
+>     geom_text(aes(x = ELO, y = VALUE_MILLIONS, label=ifelse(
+VALUE_MILLIONS>1200,as.character(TEAM),'')),hjust=.35,vjust=1) 
+The final result is a nifty, faceted plot as shown in Figure 6.12. The main labels that have been 
+discovered are the differences between popularity, salary, and performance. The cluster with 
+LeBron James and Russell Westbrook has the “best of the best,” but they also command the 
+highest salaries.
+
+=== p.148 ===
+129
+Unsupervised Machine Learning on NBA Players
+Figure 6.12 ggplot Faceted Plot NBA Players: 2016–2017 with kNN
+Putting it All Together: Teams, Players, Power, and Endorsements
+With all the data collected, there are some interesting new plots to test out. By combining the 
+endorsement, team, and player data, it is possible to make a couple of fascinating plots. First, the 
+endorsement data can be shown in a correlation heatmap in Figure 6.13. You can see the “copper” 
+color adds an interesting twist to this plot.
+In [150]: nba_players_with_salary_wiki_twitter_df.to_csv(
+"../data/nba_2017_players_social_with_clusters.csv")
+ 
+In [151]: endorsements = pd.read_csv(
+"../data/nba_2017_endorsement_full_stats.csv")
+ 
+In [152]: plt.subplots(figsize=(20,15))
+     ...: ax = plt.axes()
+     ...: ax.set_title("NBA Player Endorsement, \
+Social Power, On-Court Performance, \
+Team Valuation Correlation Heatmap:  2016-2017 
+     ...: Season")
+     ...: corr = endorsements.corr()
+     ...: sns.heatmap(corr, 
+     ...:             xticklabels=corr.columns.values,
+     ...:             yticklabels=corr.columns.values, cmap="copper")
+     ...:             
+Out[152]: <matplotlib.axes._subplots.AxesSubplot at 0x1124d90b8>
+<matplotlib.figure.Figure at 0x1124d9908>
+
+=== p.149 ===
+130
+Chapter 6  Predicting Social-Media Influence in the NBA
+Figure 6.13 Endorsements Correlation Heatmap
+Next, in an accent plot, the totality of the work is showcased in Figure 6.14. The code for that is
+In [153]: from matplotlib.colors import LogNorm
+     ...: plt.subplots(figsize=(20,15))
+     ...: pd.set_option('display.float_format', lambda x: '%.3f' % x)
+     ...: norm = LogNorm()
+     ...: ax = plt.axes()
+     ...: grid = endorsements.select_dtypes([np.number])
+     ...: ax.set_title("NBA Player Endorsement,\
+ Social Power, On-Court Performance,\
+ Team Valuation Heatmap:  2016-2017 Season")
+     ...: sns.heatmap(grid,annot=True,
+ yticklabels=endorsements["PLAYER"],fmt='g',
+ cmap="Accent", cbar=False, norm=norm)
+     ...: 
+Out[153]: <matplotlib.axes._subplots.AxesSubplot at 0x114902cc0>
+<matplotlib.figure.Figure at 0x114902048>
+
+=== p.150 ===
+131
+Further Pragmatic Steps and Learnings
+Figure 6.14 Endorsements for Players, Accent Plot
+Note that a huge part of making the accent plot readable is converting the colors to LogNorm. 
+This allows relative changes to be the catalyst for boundaries between cells.
+Further Pragmatic Steps and Learnings
+One of the key reasons for this book to exist is to show how to create complete working solutions 
+deployable to production. One way to get this solution out of a notebook would be to explore 
+some of the solutions in other chapters that go over techniques to get projects shipped into 
+production, for example, creating an NBA Team Valuation prediction API, or an API that showed 
+the social power of NBA superstars. A Y combinator (YC) pitch deck might be just a few more lines 
+of code away.
+In addition to that, a Kaggle notebook can be forked (https://www.kaggle.com/noahgift/ 
+social-power-nba), and that could be starting point for even more exploration. Finally, a video 
+and slides on this topic can be found on the Strata Data Conference 2018 San Jose schedule: 
+https://conferences.oreilly.com/strata/strata-ca/public/schedule/detail/63606.
+
+=== p.151 ===
+132
+Chapter 6  Predicting Social-Media Influence in the NBA
+Summary
+This chapter looked at a real-world ML problem, starting with questions and then moving into 
+techniques on how to collect data from all over the internet. Many of the smaller data sets 
+were cut and pasted from web sites that may or may not have been friendly to their collection. 
+The larger data sources Wikipedia and Twitter required a different approach—a more software 
+ engineering–centric approach. 
+Next, the data was explored in both a statistical fashion and using unsupervised ML and data 
+visualization. In the final section, several solutions were created using cloud providers, including 
+a scalable API, a serverless application, and a data visualization framework (Shiny). 
+
+=== p.152 ===
+7
+Creating an Intelligent 
+Slackbot on AWS 
+The man who can drive himself further once the effort gets painful is the man who will win.
+Roger Bannister
+It has long been a dream to create “artificial life.” One of the most common ways to accomplish 
+this has been to create bots. Bots are increasingly becoming part of our everyday life, especially 
+with the rise of Apple’s Siri and Amazon’s Alexa. In this chapter, the mysteries of how to create 
+bots are revealed.
+Creating a Bot
+To create a bot, use the Python Slack library (https://github.com/slackapi/python-slackclient). 
+To do anything with Slack, a token first needs to be generated. Generally, a good idea for dealing 
+with tokens like this is to export an environmental variable. I often do this inside of a virtualenv; 
+that way, when it is sourced, I automatically have access to it. This is accomplished by “hacking” 
+the virtualenv by editing the activate script.
+To edit the virtualenv with the Slack variable, it would look like this if you edit the activate script 
+in ~/.env/bin/activate.
+Just for reference, there is a new Python official recommended env management tool 
+(https://github.com/pypa/pipenv) on the market, if you want to cover the latest. 
+  _OLD_VIRTUAL_PATH="$PATH"                                                        
+  PATH="$VIRTUAL_ENV/bin:$PATH"                                                    
+  export PATH                                                                      
+  SLACK_API_TOKEN=<Your Token Here>                                                                  
+  export SLACK_API_TOKEN 
+
+=== p.153 ===
+134
+Chapter 7  Creating an Intelligent Slackbot on AWS 
+A good way to check whether the environmental variable is set is to use the printenv command 
+on OS X or Linux. Next, to test sending a message, the following short script should work.
+import os
+from slackclient import SlackClient
+ 
+slack_token = os.environ["SLACK_API_TOKEN"]
+sc = SlackClient(slack_token)
+ 
+sc.api_call(
+  "chat.postMessage",
+  channel="#general",
+  text="Hello from my bot! :tada:"
+)
+It is also worth noting that pipenv is a recommended solution that can combine both pip and 
+virtualenv as one component. In addition, it has become a new standard, so it is also worth 
+exploring for package management.
+Converting the Library into a Command-Line Tool
+Often, as in other examples in this book, it is a great idea to convert this code into a command-
+line utility so it is easy to iterate on ideas. It is worth pointing out that many new developers are 
+often opposed to command-line tools in lieu of other solutions like simply working in Jupyter 
+Notebook. To play devil’s advocate for a second, a question might come from a reader such as, 
+“Why do we want to introduce command-line tools to a Jupyter Notebook–based project? Isn’t 
+the point of Jupyter Notebook to eliminate the need to use the shell and command-line?” The 
+nice thing about adding a command-line tool to your project, however, is it gives you the ability 
+to quickly iterate on concepts with “alternative inputs.” Jupyter Notebook code blocks don’t take 
+input, so in a sense they are hard-coded scripts.  
+There is a reason why both GCP and AWS have extensive command-line tools throughout their 
+platforms: they add flexibility and power that GUIs just cannot match. A great essay on the 
+subject written by the science fiction author Neal Stephenson is called, “In the Beginning…Was 
+the Command Line.” In it, Stephenson states, “GUIs tend to impose a large overhead on every 
+single piece of software, even the smallest, and this overhead completely changes the program-
+ming environment.” He finishes the essay with the statement, “[L]ife is a very hard and compli-
+cated thing; that no interface can change that; that anyone who believes otherwise is a sucker…” 
+Pretty harsh, but in my experience it’s true. Life is better with the command-line. If you give it a 
+try, you won’t look back.
+To accomplish this, the click framework is used, as shown, and the new interface makes it straight-
+forward to send new messages.
+./clibot.py send --message "from cli"
+sending message from cli to #general
+Figure 7.1 shows the default value set and a customized message from the cli utility.
+#!/usr/bin/env python
+ 
+
+=== p.154 ===
+135
+Converting the Library into a Command-Line Tool
+import os
+import click
+from slackclient import SlackClient
+ 
+SLACK_TOKEN = os.environ["SLACK_API_TOKEN"]
+ 
+def send_message(channel="#general", 
+                 message="Hello from my bot!"):
+    """Send a message to a channel"""
+ 
+    slack_client = SlackClient(SLACK_TOKEN)
+    res = slack_client.api_call(
+      "chat.postMessage",
+      channel=channel,
+      text=message
+    )
+    return res
+ 
+@click.group()
+@click.version_option("0.1")
+def cli():
+    """
+    Command line utility for slackbots
+    """
+ 
+@cli.command("send")
+@click.option("--message", default="Hello from my bot!", 
+                help="text of message")
+@click.option("--channel", default="#general", 
+                help="general channel")
+def send(channel, message):
+    click.echo(f"sending message {message} to {channel}")
+    send_message(channel, message=message)
+ 
+if __name__ == '__main__':
+    cli()
+Figure 7.1 Slackbot Command-Line Tool
+
+=== p.155 ===
+136
+Chapter 7  Creating an Intelligent Slackbot on AWS 
+Taking the Bot to the Next Level with 
+AWS Step Functions
+With the communication pathways created to send messages to Slack, you can take this code 
+to the next level by running it on a schedule and making it do something useful. AWS Step 
+Functions are a powerful way to accomplish this. In the next section, the Slackbot will perform 
+the following actions: scrape Yahoo! sports pages of NBA players, fetch their birthplaces, and then 
+send the information to Slack.
+Figure 7.2 shows the finished step function in action. The first step is to fetch URLs of NBA player 
+profiles, and the second step is use Beautiful Soup to find the birthplaces of each player. When 
+this step function is finished, it will then be triggered to send the results to Slack. 
+AWS Lambda and chalice can be used to coordinate the individual portions of work inside the 
+step function. Lambda (https://aws.amazon.com/lambda/) allows a user to run functions in AWS, 
+and chalice (http://chalice.readthedocs.io/en/latest/) is a framework for building serverless appli-
+cations in Python. Some prerequisites to get started are as follows.
+
+The user must have an AWS account.
+
+The user needs API credentials.
+
+The Lambda role (that chalice creates) must have a policy associated with privileges 
+necessary to call appropriate AWS services, such as S3.
+Getting IAM Credentials Set Up
+For detailed instructions on setting up AWS credentials, go to http://boto3.readthedocs.io/en/
+latest/guide/configuration.html. For details about exporting AWS variables on Windows and 
+Linux, visit https://docs.aws.amazon.com/amazonswf/latest/awsrbflowguide/set-up-creds.html. 
+There are many ways configure credentials, but for users of virtualenv, one trick is to put your 
+AWS credentials into your local virtualenv inside /bin/activate.
+#Add AWS Keys
+AWS_DEFAULT_REGION=us-east-1
+AWS_ACCESS_KEY_ID=xxxxxxxx
+AWS_SESSION_TOKEN=xxxxxxxx
+ 
+#export Keys
+export AWS_DEFAULT_REGION
+export AWS_ACCESS_KEY_ID
+export AWS_DEFAULT_REGION
+Working with Chalice
+Chalice has a command-line tool that has many subcommands, as shown.
+Usage: chalice [OPTIONS] COMMAND [ARGS]...
+ 
+
+=== p.156 ===
+137
+Getting IAM Credentials Set Up
+Options:
+  --version             Show the version and exit.
+  --project-dir TEXT    The project directory.  Defaults to CWD
+  --debug / --no-debug  Print debug logs to stderr.
+  --help                Show this message and exit.
+ 
+Commands:
+  delete
+  deploy
+  gen-policy
+  generate-pipeline  Generate a cloudformation template for a...
+  generate-sdk
+  local
+  logs
+  new-project
+  package
+  url
+Inside of the skeleton app.py file, code will be replaced with several Lambda functions. One of the 
+nice things about AWS Chalice is that it not only handles creating web services, but it allows for 
+the creation of “standalone” Lambda functions. This functionality will allow for the creation of 
+multiple Lambda functions that can be associated with the step function and plugged together 
+like LEGO blocks.
+For example, to create timed Lambda that does something, it is straightforward.
+@app.schedule(Rate(1, unit=Rate.MINUTES))
+def every_minute(event):
+    """Scheduled event that runs every minute"""
+ 
+    #send message to slackbot here
+    
+To wire up the web-scraping bot, you need to create a few functions. At the top of the file, some 
+imports are created along with a few variables.
+import logging
+import csv
+from io import StringIO
+ 
+import boto3
+from bs4 import BeautifulSoup
+import requests
+from chalice import (Chalice, Rate)
+ 
+APP_NAME = 'scrape-yahoo' 
+app = Chalice(app_name=APP_NAME)
+app.log.setLevel(logging.DEBUG)
+It might be useful for the bot to store some data in S3. This function uses Boto to store the results 
+into a CSV file.
+
+=== p.157 ===
+138
+Chapter 7  Creating an Intelligent Slackbot on AWS 
+def create_s3_file(data, name="birthplaces.csv"):
+ 
+    csv_buffer = StringIO()
+    app.log.info(f"Creating file with {data} for name")
+    writer = csv.writer(csv_buffer)
+    for key, value in data.items():
+        writer.writerow([key,value])
+    s3 = boto3.resource('s3')
+    res = s3.Bucket('aiwebscraping').\
+        put_object(Key=name, Body=csv_buffer.getvalue())
+    return res
+The Fetch page function uses Beautiful Soup (https://www.crummy.com/software/BeautifulSoup) 
+to parse the NBA stats URL and return a soup object.
+def fetch_page(url="https://sports.yahoo.com/nba/stats/"):
+    """Fetchs Yahoo URL"""
+ 
+    #Download the page and convert it into a beautiful soup object
+    app.log.info(f"Fetching urls from {url}")
+    res = requests.get(url)
+    soup = BeautifulSoup(res.content, 'html.parser')
+    return soup
+The get_player_links function and the fetch_player_urls function grab links to player 
+profile URLs.
+ 
+def get_player_links(soup):
+    """Gets links from player urls
+        
+   Finds urls in page via the 'a' tag and 
+filter for nba/players in urls
+    """
+    
+    nba_player_urls = []
+    for link in soup.find_all('a'):
+        link_url = link.get('href')
+        #Discard "None"
+        if link_url:
+            if "nba/players" in link_url:
+                print(link_url)
+                nba_player_urls.append(link_url)
+    return nba_player_urls
+ 
+ 
+def fetch_player_urls():
+    """Returns player urls"""
+ 
+    soup = fetch_page()
+    urls = get_player_links(soup)
+    return urls
+
+=== p.158 ===
+139
+Getting IAM Credentials Set Up
+Next, birthplaces are extracted from the URLs in the find_birthplaces function.
+def find_birthplaces(urls):
+    """Get the Birthplaces From Yahoo Profile NBA Pages"""
+ 
+    birthplaces = {}
+    for url in urls:
+        profile = requests.get(url)
+        profile_url = BeautifulSoup(profile.content, 'html.parser')
+        lines = profile_url.text
+        res2 = lines.split(",")
+        key_line = []
+        for line in res2:
+            if "Birth" in line:
+                #print(line)
+                key_line.append(line)
+        try:
+            birth_place = key_line[0].split(":")[-1].strip()
+            app.log.info(f"birth_place: {birth_place}")
+        except IndexError:
+            app.log.info(f"skipping {url}")
+            continue
+        birthplaces[url] = birth_place
+        app.log.info(birth_place)
+    return birthplaces
+The next section gets into the chalice functions. Note that chalice requires that a default route be 
+created.
+#These can be called via HTTP Requests
+@app.route('/')
+def index():
+    """Root URL"""
+ 
+    app.log.info(f"/ Route: for {APP_NAME}")
+    return {'app_name': APP_NAME}
+The next Lambda is a route that wires up an HTTP URL with the function written earlier. 
+@app.route('/player_urls')
+def player_urls():
+    """Fetches player urls""" 
+ 
+    app.log.info(f"/player_urls Route: for {APP_NAME}")
+    urls = fetch_player_urls()
+    return {"nba_player_urls": urls}
+The following Lambdas are “standalone” Lambdas, which can be called within the step function.
+#This a standalone lambda
+@app.lambda_function()
+def return_player_urls(event, context):
+    """Standalone lambda that returns player urls"""
+ 
+
+=== p.159 ===
+140
+Chapter 7  Creating an Intelligent Slackbot on AWS 
+    app.log.info(f"standalone lambda 'return_players_urls'\
+ {APP_NAME} with {event} and {context}")
+    urls = fetch_player_urls()
+    return {"urls": urls}
+ 
+#This a standalone lambda 
+@app.lambda_function()
+def birthplace_from_urls(event, context):
+    """Finds birthplaces"""
+ 
+    app.log.info(f"standalone lambda 'birthplace_from_urls'\
+ {APP_NAME} with {event} and {context}")
+    payload = event["urls"]
+    birthplaces = find_birthplaces(payload)
+    return birthplaces
+ 
+#This a standalone lambda 
+@app.lambda_function()
+def create_s3_file_from_json(event, context):
+    """Create an S3 file from json data"""
+ 
+    app.log.info(f"Creating s3 file with event data {event}\
+ and context {context}")
+    print(type(event))
+    res = create_s3_file(data=event)
+    app.log.info(f"response of putting file: {res}")
+    return True
+Running the chalice app locally shows the following output.
+  scrape-yahoo git:(master)  chalice local
+Serving on 127.0.0.1:8000
+scrape-yahoo - INFO - / Route: for scrape-yahoo
+127.0.0.1 - - [12/Dec/2017 03:25:42] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2017 03:25:42] "GET /favicon.ico"
+scrape-yahoo - INFO - / Route: for scrape-yahoo
+127.0.0.1 - - [12/Dec/2017 03:25:45] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2017 03:25:45] "GET /favicon.ico"
+scrape-yahoo - INFO - /player_urls Route: for scrape-yahoo
+scrape-yahoo - INFO - https://sports.yahoo.com/nba/stats/
+https://sports.yahoo.com/nba/players/4563/
+https://sports.yahoo.com/nba/players/5185/
+https://sports.yahoo.com/nba/players/3704/
+https://sports.yahoo.com/nba/players/5012/
+https://sports.yahoo.com/nba/players/4612/
+https://sports.yahoo.com/nba/players/5015/
+https://sports.yahoo.com/nba/players/4497/
+https://sports.yahoo.com/nba/players/4720/
+https://sports.yahoo.com/nba/players/3818/
+https://sports.yahoo.com/nba/players/5432/
+https://sports.yahoo.com/nba/players/5471/
+
+=== p.160 ===
+141
+Getting IAM Credentials Set Up
+https://sports.yahoo.com/nba/players/4244/
+https://sports.yahoo.com/nba/players/5464/
+https://sports.yahoo.com/nba/players/5294/
+https://sports.yahoo.com/nba/players/5336/
+https://sports.yahoo.com/nba/players/4390/
+https://sports.yahoo.com/nba/players/4563/
+https://sports.yahoo.com/nba/players/3704/
+https://sports.yahoo.com/nba/players/5600/
+https://sports.yahoo.com/nba/players/4624/
+127.0.0.1 - - [12/Dec/2017 03:25:53] "GET /player_urls"
+127.0.0.1 - - [12/Dec/2017 03:25:53] "GET /favicon.ico"
+To deploy the app, run chalice deploy.
+  scrape-yahoo git:(master)  chalice deploy 
+Creating role: scrape-yahoo-dev
+Creating deployment package.
+Creating lambda function: scrape-yahoo-dev
+Initiating first time deployment.
+Deploying to API Gateway stage: api
+https://bt98uzs1cc.execute-api.us-east-1.amazonaws.com/api/
+Using the HTTP CLI (https://github.com/jakubroztocil/httpie), the HTTP route is now called from 
+AWS to retrieve the links available at /api/player_urls.
+  scrape-yahoo git:(master)  http \
+https://<a lambda route>.amazonaws.com/api/player_urls
+HTTP/1.1 200 OK
+Connection: keep-alive
+Content-Length: 941
+Content-Type: application/json
+Date: Tue, 12 Dec 2017 11:48:41 GMT
+Via: 1.1 ba90f9bd20de9ac04075a8309c165ab1.cloudfront.net (CloudFront)
+X-Amz-Cf-Id: ViZswjo4UeHYwrc9e-5vMVTDhV_Ic0dhVIG0BrDdtYqd5KWcAuZKKQ==
+X-Amzn-Trace-Id: sampled=0;root=1-5a2fc217-07cc12d50a4d38a59a688f5c
+X-Cache: Miss from cloudfront
+x-amzn-RequestId: 64f24fcd-df32-11e7-a81a-2b511652b4f6
+ 
+{
+    "nba_player_urls": [
+        "https://sports.yahoo.com/nba/players/4563/", 
+        "https://sports.yahoo.com/nba/players/5185/", 
+        "https://sports.yahoo.com/nba/players/3704/", 
+        "https://sports.yahoo.com/nba/players/5012/", 
+        "https://sports.yahoo.com/nba/players/4612/", 
+        "https://sports.yahoo.com/nba/players/5015/", 
+        "https://sports.yahoo.com/nba/players/4497/", 
+        "https://sports.yahoo.com/nba/players/4720/", 
+        "https://sports.yahoo.com/nba/players/3818/", 
+        "https://sports.yahoo.com/nba/players/5432/", 
+        "https://sports.yahoo.com/nba/players/5471/", 
+        "https://sports.yahoo.com/nba/players/4244/", 
+
+=== p.161 ===
+142
+Chapter 7  Creating an Intelligent Slackbot on AWS 
+        "https://sports.yahoo.com/nba/players/5464/", 
+        "https://sports.yahoo.com/nba/players/5294/", 
+        "https://sports.yahoo.com/nba/players/5336/", 
+        "https://sports.yahoo.com/nba/players/4390/", 
+        "https://sports.yahoo.com/nba/players/4563/", 
+        "https://sports.yahoo.com/nba/players/3704/", 
+        "https://sports.yahoo.com/nba/players/5600/", 
+        "https://sports.yahoo.com/nba/players/4624/"
+    ]
+}
+Another convenient way to interact with the Lambda functions is to call it directly via click and 
+the Python Boto library. A new command-line tool can be created called wscli.py (short for 
+“web-scraping command-line interface”). The first part of the code sets up logging and imports 
+the libraries.
+#!/usr/bin/env python
+ 
+import logging
+import json
+ 
+import boto3
+import click
+from pythonjsonlogger import jsonlogger
+ 
+#intialize logging
+log = logging.getLogger(__name__)
+log.setLevel(logging.INFO)
+LOGHANDLER = logging.StreamHandler()
+FORMMATTER = jsonlogger.JsonFormatter()
+LOGHANDLER.setFormatter(FORMMATTER)
+log.addHandler(LOGHANDLER)
+Next, the three functions are used to connect to the Lambda function via invoke_lambda.
+### Lambda Boto API Calls
+def lambda_connection(region_name="us-east-1"):
+    """Create Lambda Connection"""
+ 
+    lambda_conn = boto3.client("lambda", region_name=region_name)
+    extra_msg = {"region_name": region_name, "aws_service": "lambda"}
+    log.info("instantiate lambda client", extra=extra_msg)    
+    return lambda_conn
+ 
+def parse_lambda_result(response):
+    """Gets the results from a boto json response"""
+    
+    body = response['Payload']
+    json_result = body.read()
+    lambda_return_value = json.loads(json_result)
+    return lambda_return_value
+ 

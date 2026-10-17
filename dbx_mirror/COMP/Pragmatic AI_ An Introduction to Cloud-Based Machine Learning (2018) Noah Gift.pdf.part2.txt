@@ -1,0 +1,2053 @@
+
+=== p.55 ===
+36
+Chapter 2  AI and ML Toolchain 
+In [4]: csv_file = download(resource=resource, 
+   ...:                     bucket="gdelt-open-data", 
+   ...:                     key="events/1979.csv",
+   ...:                     filename="1979.csv")
+   ...:                     
+2017-09-03 11:57:35,162 - Paws - INFO - Attempting 
+events/1979.csv, 1979.csv
+Because the data is irregularly shaped, a trick to fit it into the data frame is used: 
+names=range(5). Also, at 100MB, the file is too big to fit into a Git repo as a test data set. It will 
+be truncated and saved back out.
+In [7]: #Load the file, truncate it and save.
+   ...: df = pd.read_csv(csv_file, names=range(5))
+   ...: df = df.head(100)
+   ...: df.to_csv(csv_file)
+   ...:
+Next the file is read back in and described.
+In [8]: df = pd.read_csv("1979.csv", names=range(5))
+   ...: df.head()
+   ...: 
+Out[8]: 
+   Unnamed: 0                                                  
+0         NaN                                                     
+1         NaN                                                     
+2         0.0  0\t19790101\t197901\t1979\t1979.0027\t\t\t\t\t...    
+3         1.0  1\t19790101\t197901\t1979\t1979.0027\t\t\t\t\t...   
+4         2.0  2\t19790101\t197901\t1979\t1979.0027\t\t\t\t\t... 
+ 
+     3    4  
+0    3    4  
+1    3    4  
+2  NaN  NaN  
+3  NaN  NaN  
+4  NaN  NaN  
+ 
+In [9]: df.describe()
+Out[9]: 
+       Unnamed: 0
+count   98.000000
+mean    48.500000
+std     28.434134
+min      0.000000
+25%     24.250000
+50%     48.500000
+75%     72.750000
+max     97.000000
+
+=== p.56 ===
+37
+DevOps on AWS
+With this basic notebook set up, it can also be integrated into the Makefile build system by using 
+the pytest plugin nbval and adding it to the requirements.txt file. The lines below should be 
+commented out (so the S3 file won’t be downloaded on each run, and then the notebook can be 
+saved and closed).
+#csv_file = download(resource=resource, 
+#                    bucket="gdelt-open-data", 
+#                    key="events/1979.csv",
+#                    filename="1979.csv")
+#Load the file, truncate it and save.
+#df = pd.read_csv(csv_file, names=range(5))
+#df = df.head(100)
+#df.to_csv(csv_file)
+In the Makefile, a new line can be added to also test the notebooks.
+test:
+    PYTHONPATH=. && pytest -vv --cov=paws tests/*.py
+    PYTHONPATH=. && py.test --nbval-lax notebooks/*.ipynb
+The output of the notebook test run looks like this now.
+PYTHONPATH=. && py.test --nbval-lax notebooks/*.ipynb
+=================================================================== 
+test session starts 
+====================================================================
+platform darwin -- Python 3.6.2, pytest-3.2.1, py-1.4.34
+rootdir: /Users/noahgift/src/pragai-aws, inifile:
+plugins: cov-2.5.1, nbval-0.7
+collected 8 items
+ 
+notebooks/paws.ipynb ........
+ 
+======================================================= 
+warnings summary ======================================
+notebooks/paws.ipynb::Cell 0
+  /Users/noahgift/.pragia-aws/lib/python3.6/site-
+packages/jupyter_client/connect.py:157: RuntimeWarning: 
+'/var/folders/vl/sskrtrf17nz4nww5zr1b64980000gn/T': 
+'/var/folders/vl/sskrtrf17nz4nww5zr1b64980000gn/T'
+    RuntimeWarning,
+ 
+-- Docs: http://doc.pytest.org/en/latest/warnings.html
+========================================================
+8 passed, 1 warnings in 4.08 seconds 
+========================================================
+There is a now a repeatable and testable structure for adding notebooks to the project and sharing 
+the common library that has been created. Additionally, this structure can be used for a continuous-
+delivery environment, which will be shown later in the chapter. By testing the Jupyter Notebooks as 
+they are built, it also serves a useful double purpose of integration testing an ML project.
+
+=== p.57 ===
+38
+Chapter 2  AI and ML Toolchain 
+Integrating Command-Line Tools
+An often-overlooked tool in both traditional software engineering projects and ML projects is 
+the addition of command-line tools. Some interactive exploration is much more conducive 
+to a command-line tool. For cloud architecture, creating a command-line prototype of say, an 
+SQS-based application, is often much quicker than only using a traditional technique like an IDE. 
+To get started with building a command-line tool, the requirements.txt file will be updated with 
+the Click library and make install will be run.
+(.pragia-aws)   tail -n 2 requirements.txt
+click
+Next, a command-line script is created in the root.
+(.pragia-aws)   pragai-aws git:(master) touch pcli.py
+The script will perform a set of actions similar to those of the Jupyter Notebook, except that it will 
+be more flexible and allow the user to pass in the arguments to the function from the command 
+line. In Listing 2.4, the click framework is used to create a wrapper around the Python library 
+created previously.
+Listing 2.4 pcli Command-Line Tool 
+#!/usr/bin/env python
+ 
+"""
+Command-line Tool for Working with PAWS library
+"""
+import sys
+ 
+import click
+import paws
+from paws import s3
+ 
+@click.version_option(paws.__version__)
+@click.group()
+def cli():
+    """PAWS Tool"""
+ 
+@cli.command("download")
+@click.option("--bucket", help="Name of S3 Bucket")
+@click.option("--key", help="Name of S3 Key")
+@click.option("--filename", help="Name of file")
+def download(bucket, key, filename):
+    """Downloads an S3 file
+    ./paws-cli.py --bucket gdelt-open-data --key \
+        events/1979.csv --filename 1979.csv
+    """
+ 
+
+=== p.58 ===
+39
+DevOps on AWS
+    if not bucket and not key and not filename:
+        click.echo("--bucket and --key and --filename are required")
+        sys.exit(1)
+    click.echo(
+        "Downloading s3 file with: bucket-\
+        {bucket},key{key},filename{filename}".\
+        format(bucket=bucket, key=key, filename=filename))
+    res = s3.download(bucket, key,filename)
+    click.echo(res)
+ 
+if __name__ == "__main__":
+    cli()
+To get this script to be executable, it needs to have a Python shebang line added to the top of the 
+script. 
+#!/usr/bin/env python
+It also needs to be made executable, as follows.
+(.pragia-aws)   pragai-aws git:(master) chmod +x pcli.py 
+Finally, a good trick is to create a __version__ variable inside of the __init__.py portion 
+of a library and set it to a version number that is a string. It can then be called in a script or a 
+command-line tool.
+To get this script to run help, the following commands are run.
+(.pragia-aws)   ./pcli.py --help
+Usage: paws-cli.py [OPTIONS] COMMAND [ARGS]...
+ 
+  PAWS Tool
+ 
+Options:
+  --version  Show the version and exit.
+  --help     Show this message and exit.
+ 
+Commands:
+  download  Downloads an S3 file ./pcli.py --bucket...
+To get the script to run the download, the commands and output are
+(.pragia-aws)   ./pcli.py download –bucket\
+         gdelt-open-data --key events/1979.csv \
+         --filename 1979.csv
+ 
+Downloading s3 file with: bucket-gdelt-open-data,
+keyevents/1979.csv,filename1979.csv
+2017-09-03 14:55:39,627 - Paws - INFO - Attempting download:
+ gdelt-open-data, events/1979.csv, 1979.csv
+1979.csv
+
+=== p.59 ===
+40
+Chapter 2  AI and ML Toolchain 
+This is all it takes to start adding powerful command-line tools to an ML project. One last step 
+is to integrate this into the test infrastructure. Fortunately, Click has great support for testing as 
+well (http://click.pocoo.org/5/testing/). A new file is created with this command: touch tests/
+test_paws_cli.py In Listing 2.5, the test code is written that verifies the __version__ variable 
+flows through the command-line tool.
+Listing 2.5 Click Command-line Testing of pcli
+import pytest
+import click
+from click.testing import CliRunner
+ 
+from pcli import cli
+from paws import __version__
+ 
+@pytest.fixture
+def runner():
+    cli_runner = CliRunner()
+    yield cli_runner
+ 
+ 
+def test_cli(runner):
+    result = runner.invoke(cli, ['--version'])
+    assert __version__ in result.output   
+The Makefile needs to be altered to allow coverage reporting to show for the newly created 
+command-line tool. This is shown below in the output of the make command make test. By 
+adding –cov=pli, everything just works, and the code coverage is computed.
+(.pragia-aws)   make test
+PYTHONPATH=. && pytest -vv --cov=paws --cov=pcli tests/*.py
+===========================================================
+test session starts 
+===========================================================
+platform darwin -- Python 3.6.2, pytest-3.2.1, py-1.4.34,
+/Users/noahgift/.pragia-aws/bin/python3
+cachedir: .cache
+rootdir: /Users/noahgift/src/pragai-aws, inifile:
+plugins: cov-2.5.1, nbval-0.7
+collected 2 items
+ 
+tests/test_paws_cli.py::test_cli PASSED
+tests/test_s3.py::test_download PASSED
+ 
+---------- coverage: platform darwin, python 3.6.2-final-0 
+Name               Stmts   Miss  Cover
+--------------------------------------
+paws/__init__.py       1      0   100%
+
+=== p.60 ===
+41
+DevOps on AWS
+paws/s3.py            12      2    83%
+pcli.py               19      7    63%
+--------------------------------------
+TOTAL                 32      9    72%
+Integrating AWS CodePipeline
+A rich project skeleton for working on AWS projects is working, tested, and building. A next step 
+is to integrate the AWS CodePipeline toolchain. AWS CodePipeline is a very powerful collection 
+of tools on AWS that acts like a Swiss Army Knife of continuous delivery. It has the flexibility 
+to be extended in many different directions. In this example, a basic build server configura-
+tion will be set up that triggers on changes to GitHub. First, a new file touch buildspec.yml 
+is created; then, it is populated with the same make commands that are run locally, as seen in 
+Listing 2.6.
+To get this building, a new CodePipeline will be created in the AWS Console (https://us-west-
+2.console.aws.amazon.com/codepipeline/home?region=us-west-2#/create/Name [user must be 
+logged in to access]). Note, in the buildspec.yml, that a “fake” set of credentials is created in the 
+docker container that CodeBuild uses. This is for the Moto library that mocks out Python 
+Boto calls.
+Listing 2.6 Click Command-line Testing of pcli
+version: 0.2
+ 
+phases:
+  install:
+    commands:
+      - echo "Upgrade Pip and install packages"
+      - pip install --upgrade pip
+      - make install
+            # create the aws dir
+      - mkdir -p ~/.aws/
+      # create fake credential file
+      - echo "[default]\naws_access_key_id = \
+        FakeKey\naws_secret_access_key = \
+        FakeKey\naws_session_token = FakeKey" >\
+        ~/.aws/credentials
+ 
+  build:
+    commands:
+      - echo "Run lint and test"
+      - make lint
+      - PYTHONPATH=".";make test
+  post_build:
+    commands:
+      - echo Build completed on `date`
+
+=== p.61 ===
+42
+Chapter 2  AI and ML Toolchain 
+In the console for AWS CodePipeline, there are few steps to get the build working. First, in Figure 2.1, 
+the pipeline name “paws” is created.
+AWS CodePipeline
+Step 2: Source
+Step 1: Name
+Step 3: Build
+Step 4: Deploy
+Step 5: Service Role
+Step 6: Review
+Create pipeline
+These steps will help you set up your first pipeline. Begin by giving your pipeline a name.
+Getting started with AWS CodePipeline
+Next step
+Cancel
+Pipeline name*
+* Required
+paws
+?
+Figure 2.1 Representation of Creating a CodePipeline Name
+In Figure 2.2, GitHub is selected as a source from which to pull, and a GitHub repository name 
+and branch is selected. In this case, it triggers a change every time the master branch is updated. 
+AWS CodePipeline
+Step 2: Source
+Step 1: Name
+Step 3: Build
+Step 4: Deploy
+Step 5: Service Role
+Step 6: Review
+Create pipeline
+Specify where your source code is stored. Choose the provider, and then provide connection details
+for that provider.
+Choose a repository from the list of repositories, and then select the branch you want to use. You
+must have, at minimum, read-only access to the repository. Learn more
+Source location
+Connect to GitHub
+Advanced
+Source provider*
+Next step
+Previous
+Cancel
+* Required
+GitHub
+Repository*
+noahgift/pragi-aws
+Branch*
+master
+?
+Figure 2.2 Representation of Creating a CodePipeline Source
+
+=== p.62 ===
+43
+DevOps on AWS
+The next step is the build step, which has more going on than any other step (see Figure 2.3). 
+The most important part to pay attention to is the use of a custom docker image, which shows the 
+power of CodePipeline. Additionally, the build step is told to look for a buildspec.yml file in the 
+root of the GitHub repository. This is the file that was created in Listing 2.5. 
+AWS CodePipeline
+Step 2: Source
+Step 1: Name
+Step 3: Build
+Step 4: Deploy
+Step 5: Service Role
+Step 6: Review
+Create pipeline
+Choose the build provider that you want to use or that you are already using.
+Build
+AWS CodeBuild is a fully managed build service that builds and tests code in the cloud. CodeBuild
+scales continuously. You only pay by the minute. Learn more
+AWS CodeBuild
+Configure your project
+Build provider*
+AWS CodeBuild
+Project name*
+paws
+Description
+Build server job for paws
+255 characters max
+Remove description
+Select an existing build project
+Create a new build project
+?
+i
+x
+Environment: How to build
+Custom image type*
+Environment image*
+Other
+Use an image managed by AWS CodeBuild
+Specify a Docker image
+Build specification
+Use the buildspec.ymi in the source code root directory
+Insert build commands
+Custom image ID
+python:3.6.2-stretch
+Figure 2.3 Representation of Creating a CodePipeline Build
+Figure 2.4 is the deploy step, which is not something that will be set up. This step could deploy 
+the project to, say, Elastic Beanstalk.
+
+=== p.63 ===
+44
+Chapter 2  AI and ML Toolchain 
+AWS CodePipeline
+Step 2: Source
+Step 1: Name
+Step 3: Build
+Step 4: Deploy
+Step 5: Service Role
+Step 6: Review
+Create pipeline
+Choose how you deploy to instances. Choose the provider, and then provide the configuration
+details for that provider.
+You are creating the pipeline without a deployment stage. You can edit your pipeline later to add one
+or more deployment stages.
+Deploy
+Next step
+Previous
+Cancel
+Deployment provider*
+No deployment
+* Required
+No Deployment
+?
+Figure 2.4 Representation of Creating a CodePipeline Deploy
+Figure 2.5 shows the final screen of the wizard to create a pipeline, and Figure 2.6 shows a success-
+ful build after a trigger from GitHub. This completes a basic setup of CodePipeline for a project, 
+but there is much more that can be done. Lambda functions can be triggered, SNS messages can 
+be sent, and multiple simultaneous builds can be triggered that test, say, multiple versions of your 
+code base on different versions of Python.
+AWS CodePipeline
+Step 2: Source
+Step 1: Name
+Step 3: Build
+Step 4: Deploy
+Step 5: Service Role
+Step 6: Review
+Create pipeline
+We will create your pipeline with the following resources.
+Review your pipeline
+Source Stage
+Source provider
+GitHub
+Repository
+noahgift/pragai-aws
+Branch
+master
+Build Stage
+Build provider
+AWS CodeBuild
+Project name*
+paws
+View project details
+Staging Stage
+Deployment provider
+Would you like to create this pipeline?
+To save this configuration with these resources, choose Create pipeline.
+No Deployment
+Pipeline settings
+Pipeline name
+paws
+Role name
+AWS-CodePipeline-Service
+Artifact location
+s3://codepipeline-us-west-2-862037486407/
+AWS CodePipeline will use this existing S3 bucket to store artifacts for this
+pipeline. Depending on the size of your artifacts, you might be charged for
+storage costs. For more information, see Amazon S3 storage pricing.
+Create pipeline
+Previous
+Cancel
+?
+Figure 2.5 Representation of a CodePipeline Review
+
+=== p.64 ===
+45
+Basic Docker Setup for Data Science
+AWS CodeBuild
+Build ARN
+arn:aws:codebuild:us-west-2:561744971673:build/paws:8fed00e0-da6d-4254-9539-6a7b0b11b
+f6d
+Build project
+paws
+Initiator
+paws
+Source provider
+Repository
+AWS CodePipeline
+Build
+Build logs
+paws:8fed00e0-da6d-4254-9539-6a7b0b11bf6d
+Succeeded
+?
+Build history
+Build details
+Showing the last 20 lines of build log below. View entire log
+Name
+Status
+Duration
+Completed
+Build projects
+Review your build details as it progresses.
+Start time
+44 minutes ago
+End time
+43 minutes ago
+Status
+Succeeded
+SUBMITTED
+44 minutes ago
+Succeeded
+PROVISIONING
+44 minutes ago
+Succeeded
+DOWNLOAD_SOURCE
+44 minutes ago
+Succeeded
+INSTALL
+43 minutes ago
+Succeeded
+PRE_BUILD
+43 minutes ago
+Succeeded
+BUILD
+43 minutes ago
+Succeeded
+POST_BUILD
+43 minutes ago
+Succeeded
+UPLOAD_ARTIFACTS
+43 minutes ago
+Succeeded
+FINALIZING
+43 minutes ago
+Succeeded
+7 secs
+7 secs
+4 secs
+42 secs
+5 secs
+COMPLETED
+Succeeded
+Phase details
+Figure 2.6 Representation of a Successful CodePipeline Build
+Basic Docker Setup for Data Science
+In dealing with students new to data science, there is a constant stream of questions about the 
+same topic: their environment doesn’t work anymore. This is a huge problem that is slowly 
+getting much better due to tools like Docker. At least for Mac users, there are similarities in the 
+Mac Unix environment and a production Linux environment, but Windows is a completely 
+foreign world. This is why Docker on Windows is such a powerful tool for data scientists who use 
+that platform.
+To install Docker on OS X, Linux, or Windows, you can refer to the instructions on https://www.
+docker.com/. A good place to experiment with a default data science stack is to use the jupyter/
+datascience-notebook (https://hub.docker.com/r/jupyter/datascience-notebook/). One you have 
+Docker installed and you do a “docker pull,” to launch the notebook it is a one-line command.
+docker run -it --rm -p 8888:8888 jupyter/datascience-notebook
+To run batch jobs with AWS Batch, a production team could develop against a dockerfile on the 
+team’s laptop, check it into source code, then register it against the AWS private Docker registry. 
+Then when batch jobs are run, there would be a guarantee they are executed in exactly the same way 
+as they were on the team’s laptop. This is absolutely the future, and pragmatic-minded teams would 
+be advised to get up to speed with Docker. Not only does it save a ton of time in local development, 
+but for many real-world problems with running jobs, Docker isn’t just optional, it is required.
+
+=== p.65 ===
+46
+Chapter 2  AI and ML Toolchain 
+Other Build Servers: Jenkins, CircleCI, and Travis
+Although CodePipeline was covered in this chapter, it is an AWS-specific product. Other services 
+that are very good as well include Jenkins (https://jenkins.io/), CircleCI (https://circleci.com/), 
+Codeship (https://codeship.com/), and Travis (https://travis-ci.org/). They all have strengths and 
+weaknesses, but in general they are also Docker-based build systems. This is yet another reason to 
+get a strong foundation around Docker.
+For further inspiration, you can look at a sample project I created that builds on CircleCI: 
+https://github.com/noahgift/myrepo. There is also a video you can watch from a workshop I 
+taught where I go over the details step by step.
+Summary
+This chapter covered the fundamentals of DevOps as it relates to ML. A sample continuous-delivery 
+pipeline and project structure was created that could be used as the building blocks of an ML 
+pipeline. It’s easy to get months down the road on a project and realize that a lack of fundamental 
+infrastructure is going to eventually cause an existential threat to the project’s long-term viability.
+Finally, Docker was covered in detail because, frankly, it is the future. All data teams need to know 
+about it. And for truly large problems, like building a large-scale production AI system, it will 
+absolutely part of the deployed solution.
+
+=== p.66 ===
+3
+Spartan AI Lifecycle
+I’m going to go out there and be ridiculous and see what happens. I’ve got nothing to lose.
+Wayde Van Niekerk
+In building software, many things may seem unimportant but later turn out to be critical. 
+Alternately, many things seem important that could be a false path. One heuristic that I have 
+found useful is to think of things in terms of a feedback loop. At a task, is the thing you are doing 
+speeding up the feedback loop(s) or blocking it?
+The Spartan AI lifecycle is the spirit of this heuristic. Either you are speeding things up and 
+making them more efficient, or you are not. If one inner ring of feedback loop needs to be 
+ optimized, say getting better unit tests or more reliable extract, transform, and load (ETL) services, 
+then it should be done in a way that it doesn’t block other feedback loops. 
+In this chapter, approaches to thinking in this manner are discussed in real-world problems, like 
+building your own ML model versus calling an API, or being “vendor locked in” versus building it 
+yourself. Thinking like a Spartan AI warrior means not working on things that don’t improve the 
+efficiency of the entire system and each subsystem. Having a heuristic to live by is refreshing and 
+empowering. Ultimately, some things matter more than others, which is another way of saying 
+no to nonsense.
+Pragmatic Production Feedback Loop
+In Figure 3.1, the technology feedback loop describes the thought process behind creating 
+ technology. Technology, whether it is creating ML models or web applications, has a feedback 
+loop that needs to be accounted for. If the feedback loop is slow, broken, or not interconnected, 
+there will be hell to pay. A few examples of broken feedback loops at places I have worked are 
+presented in this chapter.
+
+=== p.67 ===
+48
+Chapter 3  Spartan AI Lifecycle
+Feedback Loop
+Feedback Loop
+Feedback Loop
+Figure 3.1 Technology Feedback Loop
+Developers committing code infrequently is a common problem for startups and other companies. 
+A ratio I have created in an open source project devml called Active Ratio looks at the percentage 
+of time a developer checks in code on average. For example, are developers checking in code on 
+average 4 out of 5 days per week, or are they checking in code about once a week, or in extreme 
+situations, once every three months?
+A common misconception is for developers and managers to smugly talk about how source code 
+metrics are misleading, as in, the number of lines of code per day doesn’t mean anything. Just 
+because it is hard to reason about source code metrics doesn’t mean the information isn’t valu-
+able. Active Ratio looks at the behavioral aspects of source code, which are much more interesting 
+than vanity metrics. A good example of this would be to look in the physical world. If a painter 
+is subcontracted to paint a house and only spend 25 percent of his time painting, what is going 
+on? There are a few options that come to mind, and the obvious ones are that the painter may be 
+doing a bad job or is taking advantage of the client. Less obvious, but possible, is that the project 
+may be horribly managed. What if the main contractor keeps blocking the main road to the 
+house with cement trucks and the painter cannot get to the worksite several days in a row? This is 
+a broken feedback loop.
+It is true that software developers can be abused into working horrible conditions by asking devel-
+opers to work 12-hour days, 7 days a week, but there are ways to look at behavioral signals in a 
+company in a way that sanely optimizes performance and helps teams deliver more efficiently. 
+In an ideal situation, a painter paints Monday through Friday, and a software team writes code 
+Monday through Friday. With software, there is an “invention” aspect to it that makes it different 
+from physical labor, and this also needs to be accounted for; this means that burning the candle 
+at both ends can lead to poor “inventions,” i.e., software. This is why I am not encouraging people 
+to look at the Active Ratio and encourage developers to work 7 days a week and commit every day, 
+nor to encourage developers to go on epic 400-day commit streak binges where they commit code 
+to GitHub every day.
+Instead, what behavioral metrics around the feedback loops do is encourage sophisticated teams 
+to look at what is really going on. Maybe there is a lack of effective project management in the 
+software team that is committing code only a couple of days per week. I have absolutely seen 
+
+=== p.68 ===
+49
+Pragmatic Production Feedback Loop
+companies that let a “scrum master” or the “founder” suck developers into all-day or  frequent-day 
+meetings that just waste everyone’s time. In fact, the company most certainly will fail if this 
+doesn’t get fixed. The road to the worksite is quite definitely dropped. These are the types of situa-
+tions that can be spotted by diving into the metrics around feedback loops.
+Another feedback loop is the data science feedback loop. How does a company really solve 
+data-related problems, and what is the feedback loop? Ironically, many data science teams are 
+not really adding value to organizations because the feedback loop is broken. How is it broken? 
+Mainly because there is no feedback loop. Here are a few questions to ask.
+
+Can the team run experiments at will on the production system? 
+
+Is the team running experiments in Jupyter Notebook and Pandas on small, unrealistic data 
+sets only?
+
+How often does the data science team ship trained models to production?
+
+Is the company unwilling to use or unaware of pretrained ML models like the Google Cloud 
+Vision API or Amazon Rekognition? 
+One of the open secrets about ML is that often the tools that are taught—Pandas, scikit-learn, 
+R DataFrames, etc.—don’t work well in production workflows by themselves. Instead, a balanced 
+approach of using Big Data tools such as PySpark and propriety tools like AWS SageMaker, 
+Google TPUs (TensorFlow Processing Units), and others are a necessary part of creating pragmatic 
+solutions.
+A great example of a broken feedback loop is a production SQL database that wasn’t designed to 
+account for an ML architecture. The developers are happily coding away, while the data engineer-
+ing tasks are at the mercy of transforming the tables in the SQL database to something useful 
+using home-grown Python scripts that convert files into CSV files, which are analyzed with 
+Pandas in an ad-hoc manner with scikit-learn. What is the feedback loop here?
+It is a dead end, because even though the data eventually gets turned into something marginally 
+useful, it is analyzed with tools that cannot be used in production, and the ML model doesn’t 
+get deployed to production. As a manager, I have seen many data scientists who are not all that 
+concerned about getting the ML model shipped into production, but they should be, because it 
+completes the feedback loop. There is a pragmatism that is missing in the industry, and one of the 
+solutions is a focus on making sure there is an ML feedback loop that gets code into production.
+Through 2017 and 2018 there has been incredible progress made in tools that complete this feed-
+back loop. A few of these tools mentioned in this chapter—such as AWS SageMaker, which focuses 
+on rapid iteration on training ML models and deploying them to API endpoints—are aiming to 
+solve this. Another AWS tool, AWS Glue, manages ETL processes by connecting data sources, like 
+an SQL database, performing ETL on them and writing them back to another data source like S3 
+or another SQL database. 
+Google also toolchains like this, including BigQuery, which is one of the crown jewels of produc-
+tion ML in that it handles just about any performance workload that can be thrown at it. Other 
+parts of the Google ecosystem also allow an efficient ML/AI feedback loop, such as TPUs (https://
+cloud.google.com/tpu/), Datalab (https://cloud.google.com/datalab/), and AI APIs.
+
+=== p.69 ===
+50
+Chapter 3  Spartan AI Lifecycle
+There is an expression that data is the new oil; to stick with that analogy, you cannot put oil in 
+an internal combustion engine. A petroleum-based feedback loop is necessary for that. It starts 
+with finding and extracting oil with industrial-strength machines (i.e., what cloud providers are 
+starting to expose), and then the oil has to be transported and refined before it is delivered to gas 
+stations. Imagine a situation in which a bunch of engineers are drilling holes into a pit, and with 
+an ad hoc laboratory, trying to refine oil, then putting batches of gas into cars that somehow 
+found their way to the drilling site. This is what data science is currently in many companies and 
+why it is going to rapidly change. 
+Recognizing this challenge and opportunity and doing something about it is going to be a fork 
+in the road for many organizations. The status quo of tinkering with data just isn’t going to cut 
+it, and the laboratory will need to be converted into a refinery capable of delivering high-quality, 
+high-volume quantities back into production. Creating bespoke batches of high-octane fuel by a 
+dig site is just as practical as doing data science in a vacuum.
+AWS SageMaker
+SageMaker is an exciting piece of technology coming out of Amazon that tackles a big problem—
+in fact, the problem discussed earlier in this chapter. It closes one of the loops for ML in the 
+real world. Figure 3.2 highlights the process: First an EDA and/or model training is performed 
+via a notebook instance. Next, a job is kicked off on a machine, a model is trained, and then an 
+endpoint is deployed…potentially to production.
+Amazon SageMaker
+Dashboard
+Overview
+Notebook instance
+Jobs
+Models
+Endpoint
+Explore AWS data in your
+notebooks, and, use algorithms
+to create models via training
+jobs.
+Track training jobs at your desk
+or remotely. Leverage high-
+performance AWS algorithms.
+Create models for hosting from 
+job outputs, or import
+externally trained models into
+Amazon SageMaker.
+Deploy endpoints for
+developers to use in production.
+A/B Test model variants via an
+endpoint.
+View jobs
+View models
+View endpoints
+Create notebook
+instance
+Hide
+Figure 3.2 Representation of a Sagemaker Feedback Loop
+Finally, what makes this incredibly powerful is by using Boto; this can be easily put into an API 
+using chalice or raw AWS Lambda, or even the endpoint itself, as seen in Figure 3.3.
+
+=== p.70 ===
+51
+AWS Glue Feedback Loop
+kmeans-2018-02-23-23-35-07-844
+Endpoint settings
+Delete
+Name
+kmeans-2018-02-23-23-35-07-844
+URL
+https://runtime.sagemaker.us-east-
+1.amazonaws.com/endpoints/kmeans-2018-02-23-23-35-07-
+844/invocations
+Learn more about the API
+ARN
+arn:aws:sagemaker:us-east-1:561744971673:endpoint/kmeans-
+2018-02-23-23-35-07-844
+Creation time
+Fri Feb 23 2018 15:42:47 GMT-0800 (PST)
+Last updated
+Fri Feb 23 2018 15:52:16 GMT-0800 (PST)
+Status
+     InService
+Figure 3.3 Representation of Sagemaker
+How does this look in practice from Boto? It’s pretty simple.
+import boto3
+sm_client = boto3.client('runtime.sagemaker')
+response = sm_client.invoke_endpoint(EndpointName=endpoint_name, 
+                                   ContentType='text/x-libsvm', 
+                                   Body=payload)
+result = response['Body'].read()
+result = result.decode("utf-8")
+print(result)
+SageMaker also has built-in ML models that it maintains such as k-means, Neural Topic Model, 
+principal component analysis, and more. The SageMaker algorithms are packaged as Docker 
+images, and it is possible to use almost any algorithm. What is powerful about this approach is 
+that by using SageMaker k-means implementation, there are going to be reasonable guarantees 
+about performance and compatibility in generating repeatable production workflows. At the same 
+time, though, highly optimized custom algorithms can be generated as repeatable Docker builds. 
+AWS Glue Feedback Loop
+AWS Glue is a great example of a feedback loop inside of the main feedback loop. There is a crisis 
+of legacy SQL and NoSQL databases being internally “crawled” by bad scripts. AWS Glue goes a 
+long way in solving this problem. It is a fully managed ETL service that mitigates much of the 
+typical nastiness of ETL.
+
+=== p.71 ===
+52
+Chapter 3  Spartan AI Lifecycle
+How does it work? Figure 3.4 shows what it does.
+Python
+Scripts
+Crawler
+Classifier
+Catalog
+Redshift
+JDBC
+S3
+RDS
+Transform
+Back
+Figure 3.4 AWS Glue ETL Pipeline
+One example of how AWS Glue works is as follows. You have a legacy PostgreSQL database that 
+stores the customer database for your startup. You connect AWS Glue to this database and it 
+“infers” that schema for you. You can see what this looks like in Figure 3.5.
+Schema
+1
+updated_at
+timestamp
+Column name
+Data type
+Key
+2
+name
+string
+3
+created_at
+timestamp
+4
+id
+int
+5
+locale
+string
+Figure 3.5 Representation of AWS Glue
+Next, a job is created that can be a Python or Scala script that will translate the schema into 
+another format and destination. These scripts look something like this (abbreviated for space). 
+You can accept these default scripts, which are stored in S3, or tweak them.
+import sys
+from awsglue.transforms import *
+from awsglue.utils import getResolvedOptions
+from pyspark.context import SparkContext
+from awsglue.context import GlueContext
+from awsglue.job import Job
+## @params: [JOB_NAME]
+args = getResolvedOptions(sys.argv, ['JOB_NAME'])
+####abbreviated
+
+=== p.72 ===
+53
+AWS Glue Feedback Loop
+sc = SparkContext()
+glueContext = GlueContext(sc)
+spark = glueContext.spark_session
+job = Job(glueContext)
+job.init(args['JOB_NAME'], args)
+####abbreviated
+## @inputs: [frame = applymapping1]
+datasink2 = glueContext.write_dynamic_frame.\
+        from_options(frame = applymapping1, 
+        connection_type = "s3", 
+        connection_options =\
+        {"path": "s3://dev-spot-etl-pg/tables/scrummaster"},
+        format = "csv", transformation_ctx = "datasink2")
+job.commit()
+After that, these jobs can be scheduled via triggers: events or cron jobs. Of course, this can also 
+be scripted via Python using Boto. The best part of this service? There is business continuity. If a 
+developer quits or is fired, the service is easily maintained by the next developer. This is a reliable 
+feedback loop that doesn’t hinge on the individual strength of a specific key hire.
+AWS Glue is also a good fit as part of a larger pipeline of data processing. Beyond just connecting 
+to a relational database, AWS Glue can do ETL on data stored in S3. One potential source of this 
+data is the Amazon Kinesis service, which could be dumping a stream of data into an S3 bucket. 
+Here is an example of what that pipeline could look like with some async firehose events 
+getting sent to S3. First, a connection to the Boto3 Firehose client is created and an asyncio 
+event is made.
+import asyncio
+import time
+import datetime
+import uuid
+import boto3
+import json
+ 
+ 
+LOG = get_logger(__name__)
+ 
+def firehose_client(region_name="us-east-1"):
+    """Kinesis Firehose client"""
+ 
+    firehose_conn = boto3.client("firehose", region_name=region_name)
+    extra_msg = {"region_name": region_name,\ 
+        "aws_service": "firehose"}
+    LOG.info("firehose connection initiated", extra=extra_msg)
+    return firehose_conn
+ 
+async def put_record(data,
+            client,
+            delivery_stream_name="test-firehose-nomad-no-lambda"):
+    """
+
+=== p.73 ===
+54
+Chapter 3  Spartan AI Lifecycle
+    See this:
+        http://boto3.readthedocs.io/en/latest/reference/services/
+        firehose.html#Firehose.Client.put_record
+    """
+    extra_msg = {"aws_service": "firehose"}
+    LOG.info(f"Pushing record to firehose: {data}", extra=extra_msg)
+    response = client.put_record(
+        DeliveryStreamName=delivery_stream_name,
+        Record={
+            'Data': data
+        }
+    )
+    return response
+Next, a unique user ID (UUID) is created, which will be used for the events that get sent in the 
+async stream.
+def gen_uuid_events():
+    """Creates a time stamped UUID based event"""
+ 
+    current_time = 'test-{date:%Y-%m-%d %H:%M:%S}'.\
+    format(date=datetime.datetime.now())
+    event_id = str(uuid.uuid4())
+    event = {event_id:current_time}
+    return json.dumps(event)
+Finally, an async event loop fires these messages into Kinesis, which again, will eventually put 
+them into S3 for AWS Glue to transform. Completing the loop then requires hooking up the Glue 
+S3 Crawler, as shown in Figure 3.6, which will “inspect” the schema and create tables that can 
+then be turned into an ETL job that later runs.
+def send_async_firehose_events(count=100):
+    """Async sends events to firehose"""
+ 
+    start = time.time() 
+    client = firehose_client()
+    extra_msg = {"aws_service": "firehose"}
+    loop = asyncio.get_event_loop()
+    tasks = []
+    LOG.info(f"sending aysnc events TOTAL {count}",extra=extra_msg)
+    num = 0
+    for _ in range(count):
+        tasks.append(asyncio.ensure_future(
+                 put_record(gen_uuid_events(), client)))
+        LOG.info(f"sending aysnc events: COUNT {num}/{count}")
+        num +=1
+    loop.run_until_complete(asyncio.wait(tasks))
+    loop.close()
+    end = time.time()  
+    LOG.info("Total time: {}".format(end - start))
+
+=== p.74 ===
+55
+AWS Batch
+s3crawler
+Data store
+Crawl data in
+All folders and files contained in the include path are crawled. For example, type
+s3://MyBucket/MyFolder/ to crawl all objects in MyFolder within MyBucket.
+Crawler info
+Data store
+IAM Role
+Schedule
+Output
+Review all steps
+Add a data store
+Exclude patterns (optional)
+S3
+s3://bucket-name/folder-name/file-name
+Add crawler
+Next
+Back
+Include path
+Specified path in my account
+Specified path in another account
+Figure 3.6 Representation of AWS Glue S3 Crawler
+AWS Batch
+AWS Batch is another service that frees companies and data science teams from writing meaning-
+less code. It is very common to need to run batch jobs that do things like k-means clustering or 
+preprocessing parts of a data pipeline. Again, often this is a broken feedback loop teetering on the 
+verge of collapse when a couple of key employees quit.
+In Figure 3.7, an example AWS Batch pipeline shows how piecing prebuilt services can create a 
+very reliable service that uses “off-the-shelf image classification” with AWS Recognition and 
+“off-the-shelf” batch and event processing tools from AWS.
+Dockerfile
+(Job uses AWS 
+Docker Registry)
+S3
+AWS Batch
+Jobs
+Lambda Invoke
+Batch
+Object
+Creation
+Event
+Images
+AWS
+Lambda
+AWS Elastic
+Search
+Image Labels
+Indexed
+AWS
+Rekognition
+Figure 3.7 AWS Batch Image Classification ML Pipeline
+
+=== p.75 ===
+56
+Chapter 3  Spartan AI Lifecycle
+Similar to other parts of the pipeline, AWS Batch can be invoked via Python and Boto; with AWS 
+Lambda, it could mean something like the AWS chalice framework. AWS Batch solves a pretty 
+big problem that used to involve either extremely complicated home-grown messes or a less 
+complicated orchestration of low-level AWS services like Simple Queue Service (SQS) and Simple 
+Notification Service (SNS), which while powerful, can get complicated as well. 
+def batch_client():
+    """Create AWS Batch Client
+    {"message": "Create AWS Batch Connection"}
+    {"message": "Found credentials in shared credentials file:
+          ~/.aws/credentials"}
+    """
+ 
+    log.info(f"Create AWS Batch Connection")
+    client = boto3.client("batch")
+    return client
+ 
+def submit_job(job_name="1", job_queue="first-run-job-queue",
+                job_definition="Rekognition", 
+                command="uname -a"):
+    """Submit AWS Batch Job"""
+ 
+    client = batch_client()
+    extra_data = {"jobName":job_name, 
+                "jobQueue":job_queue, 
+                "jobDefinition":job_definition,
+                "command":command}
+    log.info("Submitting AWS Batch Job", extra=extra_data)
+    submit_job_response = client.submit_job(
+        jobName=job_name,
+        jobQueue=job_queue,
+        jobDefinition=job_definition,
+        containerOverrides={'command': command}
+    )
+    log.info(f"Job Response: {submit_job_response}", 
+          extra=extra_data)
+    return submit_job_response
+Docker-based Feedback Loops
+Many techniques listed in this book, at the core, have Docker files included. This is an extremely 
+powerful “micro” feedback loop. With both AWS and Google Cloud Platform (GCP), there is also 
+the ability to package your own Docker containers and serve them out of their registry services. 
+Up until recently, Docker was fairly fragile, but today there is very little reason to doubt that it is 
+game-changing technology.
+
+=== p.76 ===
+57
+Docker-based Feedback Loops
+There are many reasons to use Docker for ML. Starting at the most micro level, dealing with 
+ packaging hell on a laptop is just a waste of time when you can have a file that can be invoked in 
+a clean sandbox that gives you a clean environment.
+Why get lost in pip install and conda package management tools conflicting and fighting with 
+themselves all over your organization, when you can declare a Dockerfile with exactly the envi-
+ronment that is guaranteed to work in both production and on OS X, Linux, and Windows 
+machines?
+Additionally, look at this example Dockerfile for testing a Lambda-based application. It is both 
+short (because it builds off the Amazon Linux Dockerfile) and descriptive.
+FROM amazonlinux:2017.09
+ 
+RUN yum -y install python36 python36-devel gcc \
+     procps libcurl-devel mod_nss crypto-utils \
+     unzip
+ 
+RUN python3 --version
+ 
+# Create app directory and add app
+ENV APP_HOME /app
+ENV APP_SRC $APP_HOME/src
+RUN mkdir "$APP_HOME"
+RUN mkdir -p /artifacts/lambda
+RUN python3 -m venv --without-pip ~/.env && \
+ curl https://bootstrap.pypa.io/get-pip.py | \
+     ~/.env/bin/python3
+ 
+#copy all requirements files
+COPY requirements-testing.txt requirements.txt ./
+ 
+#Install both using pip
+RUN source ~/.env/bin/activate && \
+    pip install --install-option="--with-nss" pycurl && \
+    pip install -r requirements-testing.txt && \
+        source ~/.env/bin/activate && \
+            pip install -r requirements.txt
+COPY . $APP_HOME
+To integrate this with the AWS container registry, you would need to log in.
+AWS_PROFILE=metamachine
+AWS_DEFAULT_REGION=us-east-1
+export AWS_PROFILE
+export AWS_DEFAULT_REGION
+ 
+aws ecr get-login --no-include-email --region us-east
+Then build this image locally.
+docker build -t metamachine/lambda-tester .
+
+=== p.77 ===
+58
+Chapter 3  Spartan AI Lifecycle
+Next, it gets tagged.
+docker tag metamachine/lambda-tester:latest\
+ 907136348507.dkr.ecr.us-east-1.amazonaws.com\
+/metamachine/myorg/name:latest
+Then it gets pushed to the AWS registry.
+docker push 907136348507.dkr.ecr.us-east-1.amazonaws.com\
+/metamachine/lambda-tester:latest
+At this point, other members of the organization can run this image by pulling it down locally.
+docker pull 907136348507.dkr.ecr.us-east-1.amazonaws.com\
+/metamachine/lambda-tester:latest
+Next, running the image is pretty straightforward. So here is an example of you running the 
+image and mounting your local filesystem as well.
+docker run -i -t -v `pwd`:/project 907136348507.\
+dkr.ecr.us-east-1.amazonaws.com/ \
+metamachine/lambda-tester /bin/bash
+This is just one example of how to use Docker, but essentially service in this book can somehow 
+interact with Docker—from running batch jobs to running customized Jupyter Notebook data 
+science workflows.
+Summary
+Feedback loops are essential to moving past the laboratory mentality of data science in organiza-
+tions. In a way, data science as a term may be the wrong way to classify solving ML problems in 
+an organization. Pragmatically solving AI problems involves looking at the results more than the 
+technique. Ultimately, spending months on selecting the best ML algorithm for something that 
+never makes it to production is just an exercise in futility and a waste of money.
+One way to ship more ML to production is to quit working so hard. Using off-the-shelf solutions 
+from cloud providers is a powerful technique to accomplish this. Moving past “hero-driven devel-
+opment” and moving into an organizational behavior that encourages business continuity and 
+shipping solutions is good for everyone: good for individual contributors, good for the business, 
+and good for the dawn of AI.
+
+=== p.78 ===
+II
+AI in the Cloud
+
+=== p.79 ===
+This page intentionally left blank 
+
+=== p.80 ===
+4
+Cloud AI Development with 
+Google Cloud Platform
+There are no shortcuts to building a team each season. You build the foundation brick by brick.
+Bill Belichick
+For both developers and data scientists, there is a lot to like about the GCP. Many of their 
+services are targeted toward making the development experience fun and powerful. In some 
+ways, Google has been a leader in several aspects of the cloud that AWS has only recently started 
+to address in a serious way. App Engine was way ahead of its time, released in 2008 as a Python-
+based Platform as a Service (PAAS) with access to Google Cloud Datastore, a fully managed 
+NoSQL database service.
+In other ways, Amazon has created considerable moats in directly addressing the needs of the 
+customer as their top priority. Amazon has customer obsession as one of its core values, as well as 
+frugality. This combination has led to an onslaught of low-cost cloud services and features that 
+Google at first seemed unwilling or unable to compete with. For years it was impossible to even 
+find a phone number for any Google service, and even early innovations like Google App Engine 
+were left to almost die on the vine through neglect. The real driver of revenue at Google has 
+always been advertising, where at Amazon it has been products. The result has been for AWS to 
+create a crushing lead of around 30 to 35 percent market share of the cloud worldwide.
+The explosion of interest in AI and “applied” Big Data has created opportunities for the Google 
+Cloud, and it has pounced on them. Google has arguably been an ML and Big Data company 
+from Day 1, which creates considerable weapons to attack the cloud market leader, AWS. While 
+Google has been behind the curve on some of its cloud offerings, it has also been ahead on some 
+its ML and AI offerings. A new battleground in cloud ML and AI services has emerged, and GCP is 
+poised to be one of the strongest competitors in this arena.
+
+=== p.81 ===
+62
+Chapter 4  Cloud AI Development with Google Cloud Platform
+GCP Overview
+Google cleared about approximately 74 billion dollars in net digital ad sales, but only about 
+4 billion dollars from cloud services in 2017. The upside to this disparity is that there is plenty 
+of money to subsidize research and development on new innovations in cloud services. A good 
+example of this is TPUs, which are 15 to 30 times faster (https://cloud.google.com/blog/
+big-data/2017/05/an-in-depth-look-at-googles-first-tensor-processing-unit-tpu) than contempo-
+rary GPUs and CPUs. 
+Beyond building dedicated chips for AI, Google has also been busy creating useful AI services with 
+out-of-the-box pretrained models like the Cloud Vision API, Cloud Speech API, and the Cloud 
+Translation API. One theme in this book is the concept of pragmatism. There is no shortage of 
+companies in the San Francisco Bay Area stacked full of engineers and data scientists working on 
+things that don’t matter. They busily toil away at Jupyter Notebooks that may never add real value 
+to an organization. 
+This is as real a problem as the front-end developer who keeps rewriting the web site from back-
+bone to Angular to Vue.js on a predictable 6-month cadence. For the developer, yes, there is some 
+value in doing this because it means they can update their resume with that framework. They are 
+also hurting themselves because they are failing to learn how to create useful production solu-
+tions from what they have.
+Here is where pretrained models and high-level tools from GCP come into play. Many companies 
+would benefit from calling these APIs versus doing the data science equivalent of porting their 
+front-end to the Javascript framework of the month. This could also serve to add some buffer to 
+teams in allowing them to deliver results quickly and simultaneously work on harder problems.
+Other high-level services that GCP provides can add a lot of value to a data science team. One of 
+these services is Datalab, which has a similar “free” product associated with it called Colaboratory 
+(https://colab.research.google.com/). These services create incredible value right out of the gate 
+by eliminating package management hell. Additionally, because they have easy integration with 
+the GCP platform, it becomes much easier to test out services and prototype solutions. Moreover, 
+with the purchase of Kaggle (http://kaggle.com/), there is a much deeper integration with the 
+Google Suite of tools, which may make it easier to hire data scientists who understand how to use 
+BigQuery, for example. This was a smart move on the part of Google. 
+One direction the GCP platform has taken that also distinguishes it from AWS is the exposure of 
+high-level PaaS services, like Firebase (https://firebase.google.com/).
+Colaboratory
+Colaboratory is a research project out of Google that requires no setup and runs in the cloud 
+(https://colab.research.google.com/). It is based on Jupyter Notebook, is free to use, and has a lot 
+of packages preinstalled like Pandas, matplotlib, and TensorFlow. There are some extremely useful 
+features right out of the box that make it interesting for many use cases. 
+The features that I found the most interesting are as follows.
+
+Easy integration with Google Sheets, Google Cloud Storage, and your local filesystem with 
+the ability to convert them to Pandas DataFrames
+
+=== p.82 ===
+63
+Colaboratory
+
+Support for both Python 2 and 3
+
+Ability to upload notebooks
+
+Notebooks are stored in Google Drive and can piggyback on the same sharing features that 
+make Google Drive documents easy to work with
+
+Ability for two users to edit the notebook at the same time
+One of the more fascinating parts of Colaboratory is the ability to create a shared training lab for 
+Jupyter Notebook–based projects. Several incredibly tricky problems are solved right away like 
+sharing, dealing with data sets, and having libraries installed. An additional use case would be to 
+programmatically create Colaboratory notebooks that have hooks into the AI pipeline of your 
+organization. A directory of notebooks could be prepopulated with access to a BigQuery query or 
+an ML model that is a template for a future project.
+Here is a hello-world workflow. You can refer to this notebook in GitHub: https://github.com/
+noahgift/pragmaticai-gcp/blob/master/notebooks/dataflow_sheets_to_pandas.ipynb. In 
+Figure 4.1, a new notebook is created. 
+Figure 4.1 Colaboratory Notebook Creation
+Next, the gspread library is installed.
+!pip install --upgrade -q gspread
+
+=== p.83 ===
+64
+Chapter 4  Cloud AI Development with Google Cloud Platform
+Authentication is necessary to write to a spreadsheet as shown, and a “gc” object is created as 
+a result.
+from google.colab import auth
+auth.authenticate_user()
+ 
+import gspread
+from oauth2client.client import GoogleCredentials
+ 
+gc = gspread.authorize(GoogleCredentials.get_application_default())
+The gc object is now used to create a spreadsheet that has one column populated with values from 
+1 to 10.
+sh = gc.create('pramaticai-test')
+worksheet = gc.open('pramaticai-test').sheet1
+cell_list = worksheet.range('A1:A10')
+ 
+import random
+count = 0
+for cell in cell_list:
+  count +=1
+  cell.value = count
+worksheet.update_cells(cell_list)
+Finally, the spreadsheet is converted to a Pandas DataFrame: 
+worksheet = gc.open('pramaticai-test').sheet1
+rows = worksheet.get_all_values()
+import pandas as pd
+df = pd.DataFrame.from_records(rows)
+Datalab
+The next stop on the tour of GCP is Datalab (https://cloud.google.com/datalab/docs/quickstart). 
+The entire gcloud ecosystem requires the software development kit (SDK) be installed from  
+https://cloud.google.com/sdk/downloads. Another option to install is to use the terminal as 
+follows.
+curl https://sdk.cloud.google.com | bash
+exec -l $SHELL 
+gcloud init
+gcloud components install datalab
+Once the gcloud environment is initialized, a Datalab instance can be launched. There are a few 
+interesting things to note. Docker is an incredible technology for running isolated versions of 
+Linux that will run the same on your laptop as it will in a data center, or some other laptop of a 
+future collaborator. 
+Extending Datalab with Docker and Google Container Registry
+You can run Datalab locally in Docker by referring to the getting-started guide here: 
+https://github.com/googledatalab/datalab/wiki/Getting-Started. Just having a local, friendly 
+
+=== p.84 ===
+65
+Datalab
+version of Datalab you can run free of charge is useful, but what is even more powerful is the ability 
+to extend this Datalab base image, store it in your own Google Container Registry, then launch 
+it with a more powerful instance than your workstation or laptop, like an n1-highmem-32, for 
+example, which has 16 cores and 104GB of memory. 
+All of a sudden, problems that were just not addressable from your local laptop become pretty 
+straightforward. The workflow to extend the Datalab Docker core image is covered in the guide 
+mentioned in this section. The main takeaway is that after cloning the repository, a change will 
+need to be made to Dockerfile.in.
+Launching Powerful Machines with Datalab
+To launch one of these mega instances of Jupyter Notebook, it looks like this, as seen in Figure 4.2.
+  pragmaticai-gcp git:(master) datalab create\
+ --machine-type n1-highmem-16 pragai-big-instance
+Creating the instance pragai-big-instance
+Created [https://www.googleapis.com/compute/v1
+/projects/cloudai-194723/zones/us-central1-f/
+instances/pragai-big-instance].
+Connecting to pragai-big-instance.
+This will create an SSH tunnel and may prompt you 
+to create an rsa key pair. To manage these keys, see 
+https://cloud.google.com/compute/docs/instances/\
+adding-removing-ssh-keys
+Waiting for Datalab to be reachable at http://localhost:8081/
+Updating project ssh metadata...-     
+Figure 4.2 Datalab Instance Running in GCP Console
+To make the instance do something useful, Major League Baseball game logs from 1871 to 2016 
+that were found at data.world (https://data.world/dataquest/mlb-game-logs) are synced to a 
+bucket in GCP. Figure 4.3 shows that 171,000 rows were loaded into Pandas DataFrame via the 
+describe command.
+gsutil cp game_logs.csv gs://pragai-datalab-test
+Copying file://game_logs.csv [Content-Type=text/csv]...
+- [1 files][129.8 MiB/129.8 MiB] 
+ 628.9 KiB/s                                   
+Operation completed over 1 objects/129.8 MiB.      
+
+=== p.85 ===
+66
+Chapter 4  Cloud AI Development with Google Cloud Platform
+Figure 4.3 171,000 Rows in DataFrame from GCP Bucket
+The entire notebook can be found in GitHub (https://github.com/noahgift/pragmaticai-gcp/
+blob/master/notebooks/pragai-big-instance.ipynb), and the commands are as follows. First, some 
+imports.
+Import pandas as pd
+pd.set_option('display.float_format', lambda x: '%.3f' % x)
+import seaborn as sns
+from io import BytesIO
+Next, a special Datalab command assigns the output to a variable called game_logs.
+%gcs read --object gs://pragai-datalab-test/game_logs.csv\
+          --variable game_logs
+A new DataFrame is now created.
+df = pd.read_csv(BytesIO(game_logs))
+Finally, the DataFrame is plotted as shown in Figure 4.4.
+%timeit
+ax = sns.regplot(x="v_score", y="h_score", data=df)
+The takeaway from this exercise is that using Datalab to spin up ridiculously powerful 
+machines to do exploratory data analysis (EDA) is a good idea. Billing is by the second, and it 
+can save hours to do heavy crunching and EDA. Another takeaway is that GCP is leading this 
+section of cloud services versus AWS because the developer experience does a quite nice job in 
+moving large sets of data into a notebook and using familiar “small data” tools like Seaborn 
+and Pandas.
+Another takeaway is that Datalab is a great foundation for building production ML pipelines. 
+GCP buckets can be explored, BigQuery has straightforward integration, and other parts of the 
+GCP ecosystem can be integrated like ML Engine, TPUs, and the container registry.
+
+=== p.86 ===
+67
+BigQuery
+Figure 4.4 Timed Seaborn Plot Takes 17 seconds to Plot 171,000 Rows on 32 Core Machine 
+with 100GB of Memory
+BigQuery
+BigQuery is one of crown jewels of the GCP ecosystem and an excellent service around which 
+to build pragmatic production ML and AI pipelines. In many ways, this too has some developer 
+usability advantages over AWS. While AWS is stronger on complete end-to-end solutions, GCP 
+seems to cater to the tools and paradigms developers are already used to. It is trivial to move data 
+in and out in a variety of different ways, from the command line on a local machine to GCP 
+buckets to API calls.
+Moving Data into BigQuery from the Command Line
+Speaking of moving data into BigQuery, a straightforward way to do this is to use the bq 
+command-line tool. Here is the recommended approach. 
+First, check whether the default project has any existing data sets.
+  pragmaticai-gcp git:(master) bq ls 
+In this case, there isn’t an existing data set in the default project, so a new data set will be created.
+  pragmaticai-gcp git:(master) bq mk gamelogs
+Dataset 'cloudai:gamelogs' successfully created.
+Next, bq ls is used to verify the data set was created.
+  pragmaticai-gcp git:(master) bq ls         
+  datasetId  
+ ----------- 
+  gamelogs
+
+=== p.87 ===
+68
+Chapter 4  Cloud AI Development with Google Cloud Platform
+Next, a local CSV file that is 134MB and has 171,000 records is uploaded with the flag - autodetect. 
+This flag enables a lazier way to upload data sets with many columns since you don’t have to define 
+the schema up front. 
+  pragmaticai-gcp git:(master)  bq load\
+ --autodetect gamelogs.records game_logs.csv
+Upload complete.
+Waiting on bqjob_r3f28bca3b4c7599e_00000161daddc035_1 
+        ... (86s) Current status: DONE   
+  pragmaticai-gcp git:(master)  du -sh game_logs.csv 
+134M    game_logs.csv
+Now that the data has been loaded, it can be queried easily from Datalab as shown in Figure 4.5.
+Figure 4.5 BigQuery to Pandas to Seaborn Pipeline
+First, imports are created. Note the google.datalab.bigquery import, which allows for easy access 
+to BigQuery.
+import pandas as pd
+import google.datalab.bigquery as bq
+pd.set_option('display.float_format', lambda x: '%.3f' % x)
+import seaborn as sns
+from io import BytesIO
+
+=== p.88 ===
+69
+Google Cloud AI Services
+Next, a query is turned into a DataFrame. There are 171,000 rows, but for this query, it is limited to 
+10 rows.
+some_games = bq.Query('SELECT * FROM `gamelogs.records` LIMIT 10000')
+df = some_games.execute(output_options=\
+        bq.QueryOutput.dataframe()).result()
+Finally, that DataFrame is converted into a Seaborn visualization that facets the plots by day of 
+the week.
+g = sns.FacetGrid(df, col="day_of_week", size=4, aspect=.5)
+g = g.map(plt.hist, "attendance")
+The takeaway from this pipeline example is that BigQuery and Datalab are very impressive and 
+facilitate the creation of easy ML pipelines. Within minutes, it is possible to upload gigantic data 
+sets to BigQuery, fire up a “God” Jupyter workstation to do EDA, and then convert it into action-
+able notebooks. 
+This toolchain could next plug right into the ML services of Google or plug into training custom 
+classification models using TPUs. As mentioned before, one of the more powerful differences 
+from the AWS platform is the workflow that encourages the use of the common open-source 
+libraries like Seaborn and Pandas. On one hand, it is true that these tools will eventually fall over 
+under large enough data sets; however, it does add a layer of convenience to be able to reach for 
+familiar tools.
+Google Cloud AI Services
+As mentioned in the title of this book, pragmatism in AI is heavily encouraged. Why not use 
+ off-the-shelf tools when they are available? Fortunately, GCP includes quite a few services, 
+ranging from wild experiments to legitimate “build your company around them” services. Here is 
+brief list of some of the highlights.
+
+Cloud AutoML (https://cloud.google.com/automl/)
+
+Cloud TPU (https://cloud.google.com/tpu/)
+
+Cloud Machine Learning Engine (https://cloud.google.com/ml-engine/)
+
+Cloud Job Discovery (https://cloud.google.com/job-discovery/)
+
+Cloud Dialogflow Enterprise Edition (https://cloud.google.com/dialogflow-enterprise/)
+
+Cloud Natural Language (https://cloud.google.com/natural-language/)
+
+Cloud Speech-to API (https://cloud.google.com/speech/)
+
+Cloud Translation API (https://cloud.google.com/translate/)
+
+Cloud Vision API (https://cloud.google.com/vision/)
+
+Cloud Video Intelligence (https://cloud.google.com/video-intelligence/)
+
+=== p.89 ===
+70
+Chapter 4  Cloud AI Development with Google Cloud Platform
+Another use case for the AI services is to supplement your existing data center or cloud. Why 
+not try the Cloud Natural Language service on your AWS data sets and compare how both work 
+instead of, God forbid, training your own natural language model? Pragmatic AI teams are wise 
+to pick these off-the-shelf solutions, put them into production, and focus on doing bespoke ML 
+training for areas where it really matters to be different. 
+To use these services, the recommended workflow would be much like other examples in this 
+chapter: fire up a Datalab instance, upload some data, and play around with the API. Another way 
+to explore the API, though, is by just uploading data in the API explorer for each of these services. 
+In many situations, this is the ideal way to start.
+Classifying my Crossbreed Dog with the Google Vision API
+To use the Computer Vision API via the API explorer, https://cloud.google.com/vision/docs/
+quickstart contains a quickstart example. To test it out, I uploaded a picture of my dog into a 
+bucket pragai-cloud-vision and called it titan_small.jpg.
+Next, in Figure 4.6 an API call is formulated to that bucket/file. In Figure 4.7, it’s Titan the 
+family dog.
+Figure 4.6 Google Vision API Request in Browser
+
+=== p.90 ===
+71
+Google Cloud AI Services
+Figure 4.7 Titan’s Cute Stare Didn’t Fool Google’s AI
+So, what did the image classification system discover about the family dog? It turns out our dog 
+has a greater then 50% chance of being a Dalmatian. It also looks like our dog is a crossbreed.
+{
+  "responses": [
+    {
+      "labelAnnotations": [
+        {
+          "mid": "/m/0bt9lr",
+          "description": "dog",
+          "score": 0.94724846,
+          "topicality": 0.94724846
+        },
+        {
+          "mid": "/m/0kpmf",
+          "description": "dog breed",
+          "score": 0.91325045,
+          "topicality": 0.91325045
+        },
+
+=== p.91 ===
+72
+Chapter 4  Cloud AI Development with Google Cloud Platform
+        {
+          "mid": "/m/05mqq3",
+          "description": "snout",
+          "score": 0.75345945,
+          "topicality": 0.75345945
+        },
+        {
+          "mid": "/m/01z5f",
+          "description": "dog like mammal",
+          "score": 0.7018985,
+          "topicality": 0.7018985
+        },
+        {
+          "mid": "/m/02rjc05",
+          "description": "dalmatian",
+          "score": 0.6340561,
+          "topicality": 0.6340561
+        },
+        {
+          "mid": "/m/02xl47d",
+          "description": "dog breed group",
+          "score": 0.6023531,
+          "topicality": 0.6023531
+        },
+        {
+          "mid": "/m/03f5jh",
+          "description": "dog crossbreeds",
+          "score": 0.51500386,
+          "topicality": 0.51500386
+        }
+      ]
+    }
+  ]
+}
+Cloud TPU and TensorFlow
+An emerging trend in 2018 is the appearance of custom ML accelerators. In February 2018, 
+Google put TPUs into beta release, but they have been in use internally at Google on products 
+such as Google Image Search, Google Photos, and Google Cloud Vision API. A more technical 
+read of TPUs can be found by reading In-Datacenter Performance of a Tensor Processing Unit 
+(https://drive.google.com/file/d/0Bx4hafXDDq2EMzRNcy1vSUxtcEk/view). This mentions the 
+“Cornucopia Corollary” to Amdah’s Law: Low utilization of a huge cheap resource can still deliver 
+high, cost-effective performance.
+
+=== p.92 ===
+73
+Cloud TPU and TensorFlow
+TPUs, like some of the other AI services coming out of Google, have the ability to be game- 
+changing technological moats. TPU, in particular, is an interesting bet. If Google can make it easy 
+to train deep learning models with the TensorFlow SDK and enable significant efficiencies by 
+utilizing dedicated hardware AI accelerators, it could have a massive advantage over other clouds.
+Ironically though, although Google has made incredible strides at making parts of its cloud 
+ecosystem ridiculously developer friendly, the TensorFlow SDK continues to be problematic. It is 
+very low level, complex, and seemingly designed for Math PhDs who prefer to write in Assembly 
+and C++. There are some solutions that help mitigate this though, like PyTorch. As much as I 
+am personally excited about TPUs, I do think there needs to be a “come to Jesus” moment on 
+the complexity of TensorFlow. It probably will happen, but it is worth noting, HBD… “Here Be 
+Dragons.”
+Running MNIST on Cloud TPUs
+This tutorial is going to piggyback off an existing tutorial for the TPUs that are in beta at the 
+time of this book’s publishing. That tutorial can be found at https://cloud.google.com/tpu/docs/ 
+tutorials/mnist. To get started, not only is it necessary to have the gcloud SDK installed, but the 
+beta components are needed as well.
+gcloud components install beta
+Next, a virtual machine (VM) is needed that will be the job controller. The gcloud cli is used to 
+create a 4-core VM in the central region.
+(.tpu)   google-cloud-sdk/bin/gcloud compute instances\
+    create tpu-demo-vm \
+  --machine-type=n1-standard-4 \
+  --image-project=ml-images \
+  --image-family=tf-1-6 \
+  --scopes=cloud-platform
+Created [https://www.googleapis.com/compute/v1/\
+        projects/cloudai-194723/zones/us-central1-f/\
+        instances/tpu-demo-vm].
+NAME         ZONE           MACHINE_TYPE   
+STATUS
+tpu-demo-vm  us-central1-f  n1-standard-4  _             
+RUNNING
+After the VM is created, a TPU instance needs to be provisioned.
+google-cloud-sdk/bin/gcloud beta compute tpus create demo-tpu \ 
+  --range=10.240.1.0/29 --version=1.6
+Waiting for [projects/cloudai-194723/locations/us-central1-f/\
+operations/operation-1518469664565-5650a44f569ac-9495efa7-903
+9887d] to finish...done.
+Created [demo-tpu].
+ 
+google-cloud-sdk/bin/gcloud compute ssh tpu-demo-vm -- -L \
+        6006:localhost:6006
+
+=== p.93 ===
+74
+Chapter 4  Cloud AI Development with Google Cloud Platform
+Next, some data for the project is downloaded and then uploaded to Cloud Storage. Note that my 
+bucket is called tpu-research, but your bucket will be different.
+python /usr/share/tensorflow/tensorflow/examples/how_tos/\
+        reading_data/convert_to_records.py --directory=./data
+gunzip ./data/*.gz
+export GCS_BUCKET=gs://tpu-research
+gsutil cp -r ./data ${STORAGE_BUCKET}
+Finally, the TPU_NAME variable needs to match the name of the TPU instance created earlier.
+export TPU_NAME='demo-tpu'
+The last step is to train the model. In this example, the iterations are pretty low, and since the 
+TPUs are powerful, it may make sense to experiment with adding a few zeros to the iterations.
+python /usr/share/models/official/mnist/mnist_tpu.py \
+  --tpu_name=$TPU_NAME \
+  --data_dir=${STORAGE_BUCKET}/data \
+  --model_dir=${STORAGE_BUCKET}/output \
+  --use_tpu=True \
+  --iterations=500 \
+  --train_steps=1000
+The model will then print out the loss value, and it is also possible to look at the tensorboard, 
+which has many interesting graphical features. However, a final bit of cleanup will need to be 
+done. Cleaning up the TPUs is necessary to eliminate further charges, as shown.
+noahgift@tpu-demo-vm:~$ gcloud beta compute tpus delete demo-tpu
+Your TPU [demo-tpu] will be deleted.
+Do you want to continue (Y/n)?  y
+Waiting for [projects/cloudai-194723/locations/us-central1-f/\
+operations/operation-1519805921265-566416410875e-018b840b
+-1fd71d53] to finish...done.                     
+Deleted [demo-tpu].
+Summary
+GCP is a legitimate contender for building pragmatic AI solutions. It has some advantages and 
+unique offerings over AWS, mainly around the hyper-focus on the developer experience and the 
+off-the-shelf, high-level AI services.
+Recommended next steps for the curious AI practitioner would be to go through some of the 
+AI APIs and see how they can be wired together to create solutions that “just work.” One of the 
+opportunities and challenges that Google has created is the TPU and TensorFlow ecosystem. On 
+one hand, it is extremely complex to get started with; on the other hand, the power is seductive. 
+Being an expert at TPUs, at the very least, seems like a wise course of action for any company 
+trying to be a leader in the AI space.
+
+=== p.94 ===
+5
+Cloud AI Development with 
+Amazon Web Services
+Your love makes me strong. Your hate makes me unstoppable.
+Ronaldo
+FANG stocks (i.e., Facebook, Amazon, Netflix, and Google) have been growing at an unchecked 
+pace in the last several years. Amazon alone in the last three years, from March 2015 to March 
+2018, has risen 300 percent. Netflix runs its operations on top of AWS as well. From a career 
+perspective, there is a lot of momentum and money going into the AWS cloud. Understanding 
+the platform and what it provides is crucial to the success of many AI applications in the 
+coming years.
+A takeaway from this large shift in capital is that the cloud is not only here to stay but is chang-
+ing fundamental paradigms for the development of software. In particular, AWS has made a bet 
+on serverless technology. The crown jewel of this stack is the Lambda technology, which allows 
+functions in multiple languages—Go, Python, Java, C#, and Node—to be executed as events 
+inside of a larger ecosystem. One way to think about this is that the cloud itself is a new 
+operating system.
+Python is famous for having some severe limitations for scalability because of the nature of the 
+language. Despite the inspired, wrong, and almost convincing, arguments that the global inter-
+preter lock (GIL) doesn’t matter and performance of Python doesn’t matter, it does in the real 
+world at scale. What makes Python easy to use has historically also cursed it in terms of perfor-
+mance. In particular, the GIL effectively puts the brakes on efficient parallelization compared 
+to other languages like Java at scale. Sure, there are workarounds on a Linux target host, but this 
+often results in a lot of wasted engineering time rewriting the Erlang language concurrency ideas 
+within Python poorly, or it results in idle cores. 
+
+=== p.95 ===
+76
+Chapter 5  Cloud AI Development with Amazon Web Services
+With AWS Lambda, that weakness becomes irrelevant because the operating system is AWS itself. 
+Instead of using threads or processes to parallelize code, a cloud developer can use SNS, SQS, 
+Lambda, and other building-block technologies. These primitives then take the place of threads, 
+processes, and other traditional operating system paradigms. Further proof of the problems 
+with scaling traditional Python on Linux center around deep investigation about supposed high 
+scaling Python projects. 
+If you dig deep, you will find that what actually is doing the hard work is something like 
+RabbitMQ and/or Celery (written in Erlang), or Nginx, written in highly optimized C. But before 
+you get too excited about Erlang (I ran a company that extensively used it), it is almost impossible 
+to hire anyone who can write in it. The Go language does start to address some of these same scale 
+problems, and you can actually hire Go developers. On the other hand, maybe the best of both 
+worlds is to kick the concurrency can into the back yard of the cloud OS and let them deal with 
+it for you. Then when your expensive Go or Erlang developer quits, it doesn’t destroy your entire 
+company.
+Fortunately, though, with serverless technology, the weakness of Python on the Linux operat-
+ing system suddenly becomes accidently irrelevant. A good example of this comes from my days 
+running engineering at the Big Data company Loggly. We attempted to write a highly performant 
+async-based Python log ingestion system in Python, and yes, running on one core it was pretty 
+impressive, getting 6,000 to 8,000 requests per second. The problem, though, was that other cores 
+sat idle, and the solution to start scaling that “async” Python collector to multiple cores ulti-
+mately wasn’t worth the engineering ROI. With the creation of serverless components from AWS, 
+however, writing the entire system in Python is an excellent idea because the scalability is inher-
+ent to their platform.
+There is more to consider than just this with these new cloud operating systems. Many tech-
+nologies like web frameworks are abstractions built on abstractions from decades previous. 
+The relational database was invented in the 1970s, and yes, it is a solid technology—but in 
+the early 2000s, web framework developers took this technology, which evolved in a PC and 
+data center era, and slapped a bunch of web frameworks on top of it using object-relational 
+mappers and code-generation tools. Almost by design, building web applications is an invest-
+ment into legacy thought processes. They can absolutely solve problems, and they are power-
+ful, but are they the future, especially within the context of large-scale AI projects? I would 
+say no.
+Serverless technology is a completely different way of thinking. Databases can be self-scalable, 
+and the schemas can be both flexible and efficient to manage. Instead of running web front ends 
+like Apache or Nginx, which proxy down to code, there are stateless application servers that only 
+run in response to events. 
+Complexity isn’t free. With the complexity increasing with ML and AI applications, something 
+has to give, and one way of decreasing complexity in an application is to no longer have servers 
+that need to be maintained. This may also mean doing an rm -rf to traditional web frameworks. 
+This won’t happen overnight though, so this chapter covers both a traditional web application, 
+Flask, but with a cloud operating system twist to it. Other chapters have many examples of pure 
+serverless architectures, specifically with AWS Chalice.
+
+=== p.96 ===
+77
+Building Augmented Reality and Virtual Reality Solutions on AWS
+Building Augmented Reality and Virtual Reality 
+Solutions on AWS
+Working in the film industry and at Caltech gave me an appreciation for high-performance Linux 
+file servers that were mounted across all workstations in the organization. It is very powerful to 
+have thousands of machines and thousands of users all use a central mount point to configure 
+the operating system, distribute data, and share disk I/O. 
+A little known fact is that many film companies are ranked in the Top 500 list of supercom-
+puters, and have been for years (https://www.top500.org/news/new-zealand-to-join-petaflop-
+club/). This is because render farms, which point to high-performance centralized file servers, 
+use tremendous computing and disk I/O resources. When I was at Weta Digital in New Zealand 
+working on Avatar back in 2009 (https://www.geek.com/chips/the-computing-power-that-
+created-avatar-1031232/), they had 40,000 processors with 104TB of memory. They were 
+processing up to 1.4 million tasks per day, so many film veterans laugh a little at current Spark 
+and Hadoop-based workloads.
+The point in bringing up this story—outside of saying, “Get off my lawn!” to newcomers to Big 
+Data—is that a centralized file server is a thing of beauty in large-scale computing. Historically, 
+though, these “Ferrari” file servers took a whole crew of specialized “mechanics” to keep them 
+running. With the cloud era, all of a sudden, you just point and click to get a Ferrari-based 
+file server.
+Computer Vision: AR/VR Pipelines with EFS and Flask
+AWS has a service Elastic File System (EFS), which is exactly that—a point-and-click “Ferrari” file 
+server. One of the ways I have used it in the past was to create centralized file server for a virtual 
+reality(VR)–based computer vision pipeline on AWS. The assets, code, and produced artifacts were 
+all stored on EFS. In Figure 5.1, this is what a VR pipeline on AWS could look like using EFS. The 
+camera stations could involve 48 or 72 or more cameras all generating large frames that will later 
+be ingested into a VR scene-stitching algorithm.
+One subtle but powerful point is that EFS also makes deployment of Python application code a 
+breeze because an EFS mount point can be created for each environment, say DEV, STAGE, and 
+PRODUCTION. Then a “deployment” is an rsync of code, which can be done subsecond from 
+the build server to the EFS mount point depending on the branch; say the DEV EFS mount point 
+is the master branch, and the STAGE EFS mount point is the staging branch, etc. Then Flask will 
+always have the latest version of code on disk, making deployment a trivial issue. An example of 
+what that could look like in is Figure 5.2.
+
+=== p.97 ===
+78
+Chapter 5  Cloud AI Development with Amazon Web Services
+High-Level Overview Virtual Reality Pipeline
+AWS Cloud
+Shoot Location
+Node(s)
+Computer Vision
+Software
+Job Orchestration
+Node(s)
+Computer Vision
+Software
+Node(s)
+Computer Vision
+Software
+Render
+Software
+EFS
+Recording
+Software
+Ingest Frames
+Camera
+Stations
+WAN to
+AWS EFS
+(Large Scale
+Data Transfer)
+Figure 5.1 AWS VR Pipeline with EFS
+The ability to use serverless technology when it helps make things easier, plus EFS and Flask 
+together is a powerful tool for building AI products of all kinds. In the examples shown, this was 
+for a computer vision/VR/AR pipeline, but another place EFS comes in handy is for data engineer-
+ing for traditional ML as well. 
+Finally, one reason I know this architecture worked is that I wrote it from scratch for a VR/AR 
+company, and it was so popular we quickly burned through 100,000 in credits from AWS in just a 
+few months, spinning up giant multi-hundred-node jobs. Sometimes success does burn a hole in 
+your pocket.
+
+=== p.98 ===
+79
+Building Augmented Reality and Virtual Reality Solutions on AWS
+AWS Lambda (Serverless) Microservices
+Serverless Jobs Architecture with EFS
+SNS
+Event
+Notification
+Slack
+Bot
+Key Events
+Propagated
+to Slack Bot
+Code Deployed to EFS in
+Seconds and Sourced via Environment
+SQS
+Work
+Delegation
+Chalice
+Job Control
+Web Application
+Job 
+Submission
+API
+DynamoDB
+Job State Management
+Historical Job Performance
+Instance
+Spot Instance
+Cluster Management
+Flask
+Internal Admin API
+(Controls EFS File
+System Operations)
+Continuous
+Deployment
+Command-line Management Tools
+All Services Additionally
+Manageable via Command-line Tools
+Arbitration Services
+Dynamic Resizing
+of Tasks/Instances
+Ratio
+Instance Tagging
+Service
+Queue/Job
+Cleanup Service
+Instance
+Shutdown Service
+Elastic
+FileSystem
+Figure 5.2 Detailed Serverless and Flask Architecture
+Data Engineering Pipeline with EFS, Flask, and Pandas
+In building a production AI pipeline, data engineering can often be the biggest challenge. The 
+following section will describe in detail how the start of a production API could be created in a 
+company, like say, Netflix, AWS, or a unicorn startup. Data teams often need to build libraries and 
+services to make it easier to work with data on the platform at their organization. 
+
+=== p.99 ===
+80
+Chapter 5  Cloud AI Development with Amazon Web Services
+In this example, there is a need to create a proof of concept aggregation of CSV data. A REST API 
+that will accept a CSV file, a column to group on, and a column to aggregate returns the result. 
+A further note on this example is that it is very real world in the sense that little details like API 
+documentation, testing, continuous integration, plugins, and benchmarking are all included.
+The input to the problem should look like this.
+first_name,last_name,count
+chuck,norris,10
+kristen,norris,17
+john,lee,3
+sam,mcgregor,15
+john,mcgregor,19
+When run against the API, it would then be
+norris,27
+lee,3
+mcgregor,34
+The code for this entire project can be found here: https://github.com/noahgift/pai-aws. Because 
+using Makefiles and virtualenv are covered extensively in other chapters, this chapter will get 
+right into the code. This project will contain five major pieces: the Flask app, a library “nlib,” 
+notebooks, tests, and a command-line tool.
+Flask App
+The Flask app is composed of three components: static directory, which has a favicon.ico in it; a 
+templates directory, which contains an index.html; and the core web application, which is about 
+150 lines of code. Here is a walkthrough of the core Flask app.
+This initial section imports Flask and flasgger (a swagger API doc generator; https://github.com/
+rochacbruno/flasgger), and defines logging and the Flask app.
+import os
+import base64
+import sys
+from io import BytesIO
+ 
+from flask import Flask
+from flask import send_from_directory
+from flask import request
+from flask_api import status
+from flasgger import Swagger
+from flask import redirect
+from flask import jsonify
+ 
+from sensible.loginit import logger
+from nlib import csvops
+from nlib import utils
+ 
+log = logger(__name__)
+ 
+
+=== p.100 ===
+81
+Building Augmented Reality and Virtual Reality Solutions on AWS
+app = Flask(__name__)
+Swagger(app)
+A helper function is created to do Base64 decoding of payloads.
+def _b64decode_helper(request_object):
+    """Returns base64 decoded data and size of encoded data"""
+ 
+    size=sys.getsizeof(request_object.data)
+    decode_msg = "Decoding data of size: {size}".format(size=size)
+    log.info(decode_msg)
+    decoded_data = BytesIO(base64.b64decode(request.data))
+    return decoded_data, size
+Next, a couple of routes are created that are really boilerplate routes that serve out the favicon and 
+redirect to the main docs.
+@app.route("/")
+def home():
+    """/ Route will redirect to API Docs: /apidocs"""
+ 
+    return redirect("/apidocs")
+ 
+ 
+@app.route("/favicon.ico")
+def favicon():
+    """The Favicon"""
+ 
+    return send_from_directory(os.path.join(app.root_path, 'static'),
+                    'favicon.ico', 
+                    mimetype='image/vnd.microsoft.icon')
+Things start to get more interesting with the /api/funcs route. This lists dynamically installable 
+plugins. These could be custom algorithms. This will be described in more detail in the library 
+section.
+@app.route('/api/funcs', methods = ['GET'])
+def list_apply_funcs():
+    """Return a list of appliable functions
+ 
+ 
+        GET /api/funcs
+        ---
+        responses:
+            200:
+                description: Returns list of appliable functions.
+ 
+ 
+    """
+ 
+    appliable_list = utils.appliable_functions()
+    return jsonify({"funcs":appliable_list})
+
+=== p.101 ===
+82
+Chapter 5  Cloud AI Development with Amazon Web Services
+This section creates a groupby route and it contains detailed docstring documentation, so that 
+swagger API docs can be dynamically created.
+@app.route('/api/<groupbyop>', methods = ['PUT'])
+def csv_aggregate_columns(groupbyop):
+    """Aggregate column in an uploaded csv
+    
+    ---
+        consumes:  application/json
+        parameters:
+            -   in: path
+                name:  Appliable Function (i.e.  npsum, npmedian)
+                type:  string
+                required: true
+                description:  appliable function, 
+                 which must be registered (check /api/funcs)
+            -   in: query
+                name: column
+                type: string
+                description:  The column to process in an aggregation
+                required:  True
+            -   in: query    
+                name: group_by
+                type: string
+                description:\
+                   The column to group_by in an aggregation
+                required:  True
+            -   in: header
+                name:  Content-Type
+                type:  string
+                description: \
+                   Requires "Content-Type:application/json" to be set
+                required:  True
+            -   in: body
+                name: payload
+                type:  string
+                description:  base64 encoded csv file
+                required: True
+ 
+        responses:
+            200:
+                description: Returns an aggregated CSV.
+ 
+    """
+Finally, the meat of the API call is created below. Note that many “messy” real-world problems 
+are addressed here, like ensuring the correct content type, looking for a specific HTTP method, 
+logging dynamically loading plugins, and returning a correct JSON response with a 200 Status 
+Code if things are correct, but returning other HTTP status codes if they are incorrect.
+    content_type = request.headers.get('Content-Type')
+    content_type_log_msg =\
+
+=== p.102 ===
+83
+Building Augmented Reality and Virtual Reality Solutions on AWS
+         "Content-Type is set to:  {content_type}".\
+        format(content_type=content_type)
+    log.info(content_type_log_msg)
+    if not content_type == "application/json":
+        wrong_method_log_msg =\
+             "Wrong Content-Type in request:\
+          {content_type} sent, but requires application/json".\
+            format(content_type=content_type)
+        log.info(wrong_method_log_msg)
+        return jsonify({"content_type": content_type, 
+                "error_msg": wrong_method_log_msg}), 
+status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+ 
+    #Parse Query Parameters and Retrieve Values
+    query_string = request.query_string
+    query_string_msg = "Request Query String: 
+{query_string}".format(query_string=query_string)
+    log.info(query_string_msg)
+    column = request.args.get("column")
+    group_by = request.args.get("group_by")
+    
+    #Query Parameter logging and handling
+    query_parameters_log_msg =\
+        "column: [{column}] and group_by:\
+        [{group_by}] Query Parameter values".\
+        format(column=column, group_by=group_by) 
+    log.info(query_parameters_log_msg)
+    if not column or not group_by:
+        error_msg = "Query Parameter column or group_by not set"
+        log.info(error_msg)
+        return jsonify({"column": column, "group_by": group_by, 
+                "error_msg": error_msg}), status.HTTP_400_BAD_REQUEST
+ 
+    #Load Plugins and grab correct one
+    plugins = utils.plugins_map()
+    appliable_func = plugins[groupbyop]
+ 
+    #Unpack data and operate on it
+    data,_ = _b64decode_helper(request)
+    #Returns Pandas Series
+    res = csvops.group_by_operations(data, 
+        groupby_column_name=group_by, \
+        apply_column_name=column, func=appliable_func)
+    log.info(res)
+    return res.to_json(), status.HTTP_200_OK
+This code block sets flags like debug and includes boilerplate code to run a Flask app as a script.
+if __name__ == "__main__": # pragma: no cover
+    log.info("START Flask")
+
+=== p.103 ===
+84
+Chapter 5  Cloud AI Development with Amazon Web Services
+    app.debug = True
+    app.run(host='0.0.0.0', port=5001)
+    log.info("SHUTDOWN Flask")
+Next to run the app, I created a Makefile command as shown.
+(.pia-aws)   pai-aws git:(master) make start-api 
+#sets PYTHONPATH to directory above, 
+#would do differently in production
+cd flask_app && PYTHONPATH=".." python web.py
+2018-03-17 19:14:59,807 - __main__ - INFO - START Flask
+ * Running on http://0.0.0.0:5001/ (Press CTRL+C to quit)
+ * Restarting with stat
+2018-03-17 19:15:00,475 - __main__ - INFO - START Flask
+ * Debugger is active!
+ * Debugger PIN: 171-594-84
+In Figure 5.3, the swagger documentation conveniently lets a user list the available funcs, that 
+is, plugins from nlib. The output shows that there is a npmedian, npsum, numpy, and tanimoto 
+function loaded. In Figure 5.4, there is a useful web form that allows a developer to fully complete 
+the API call without using curl or a programming language. The really powerful thing about this 
+system is that the core web app was only 150 lines of code, yet is real world and about ready for 
+production!
+Figure 5.3 Listing of Plugins Available
+
+=== p.104 ===
+85
+Building Augmented Reality and Virtual Reality Solutions on AWS
+Figure 5.4 Using the API
+Library and Plugins
+Inside of the nlib directory there are four files: __init__.py, applicable.py, csvops.py, and utils.py. 
+Here is a breakdown of each file.
+The __init__.py is very simple, it contains a version variable.
+__version__ = 0.1
+Next is the utils.py file, which is a plugin loader and it finds “appliable” functions from 
+appliable.py file.
+"""Utilities
+ 
+ 

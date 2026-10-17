@@ -1,0 +1,2173 @@
+
+=== p.371 ===
+//get a reference to the node at the given node index
+const graph_type::NodeType& node = G.GetNode(CurrentNodeIdx);
+//if the extra info field is pointing to a giver-trigger, test to make sure
+//it is active and that it is of the correct type.
+if ((node.ExtraInfo() != NULL) &&
+node.ExtraInfo()->isActive() &&
+(node.ExtraInfo()->EntityType() == target) )
+{
+bSatisfied = true;
+}
+return bSatisfied;
+}
+};
+Armed with this termination condition and the customized Dijkstra search
+algorithm, it’s a simple matter to find the path with the least cost to an
+active item of a specific type. Let’s say you want to find the closest health
+pack to the graph node with index 6. Here’s how:
+typedef FindActiveTrigger<Trigger<Raven_Bot> > term_con;
+typedef Graph_SearchDijkstra_TS<RavenMap::NavGraph, term_con> SearchDij;
+//instantiate the search
+SearchDij dij(G,
+//the graph
+6,
+//the source node
+type_health);
+//the item type we are searching for
+//grab the path
+std::list<int> path = dij.GetPathToTarget();
+where type_health is an enumerated value.
+ 3D NOTE
+By now I hope you understand there is no difference between
+pathfinding in 3D and pathfinding in 2D. Sure, for an agent to get around in
+most 3D environments it might have to do stuff like jump ravines and use lifts,
+but these considerations should be transparent to a path planner. They simply
+manifest themselves as edge cost adjustments so that the search algorithm can
+account for the cost of doing the jump, traversing the ledge, using a lift, or
+doing whatever when it is searching for the least cost path to a target position.
+If this is still not evident, I strongly recommend you backtrack and reread Chap-
+ter 5 while keeping in mind that a graph may exist in any number of
+dimensions.
+Paths as Nodes or Paths as Edges?
+So far we’ve been thinking about paths as a series of position vectors, or
+waypoints. Often though, paths comprised of graph edges give the AI pro-
+grammer additional flexibility. As an example, let’s consider a game with
+NPCs that must have their movement between certain points in the envi-
+ronment constrained to a specific type such as “tiptoe across here,” “crawl
+under here,” or “run quickly here.” You may think that the game’s relevant
+navgraph nodes could be annotated with flags indicating the desired
+348 |
+Chapter 8
+Paths as Nodes or Paths as Edges?
+TLFeBOOK
+
+=== p.372 ===
+behavior (for example, a node could be tagged with the “tiptoe” behavior
+to make an agent start tiptoeing as soon as it reaches that node), but in
+practice there are problems with this approach.
+For example, Figure 8.10 shows part of a navgraph where one of the
+edges, A - B, traverses a river. The game design requires that agents must
+change to the “swim” behavior when traveling from A to B (or vice versa),
+so the nodes A and B are annotated to reflect this. Let’s say an agent is fol-
+lowing the path e - A - B - h. When the agent reaches node A its behavior
+will change to swimming and it can cross the edge to B safely. So far so
+good, but unfortunately at this point it runs into problems. When it reaches
+node B, which is also annotated with the swim behavior, it will continue
+swimming along the edge B - h. Not good. If this isn’t bad enough, let’s say
+an agent wants to follow the path e - A - c. As soon as it reaches A it will
+still start swimming even though it has no intention of crossing the river!
+This problem can easily be resolved, however, if the graph edges are anno-
+tated instead of the nodes. This way an agent can easily query the edge
+information as it follows the path and change behavior accordingly. Given
+the previous example this means that the edge A - B is annotated with the
+instruction to swim and all the other edges with the instruction to walk (or
+whatever else might be appropriate). Now, when an agent follows the path
+e - A - B - h its movement will be correct.
+ TIP
+Using annotation you can easily specify edge behavior that is modified dur-
+ing gameplay. For instance, you could design a map that has a makeshift bridge
+— like a fallen log — crossing a stream, which agents traverse normally until
+the bridge is destroyed or moved. When the bridge is removed, the annotation
+of the edge is changed to “swim” and its cost increased to reflect the additional
+amount of time required to move along it. In this way, agents still consider the
+Practical Path Planning | 349
+Paths as Nodes or Paths as Edges?
+Figure 8.10. A navgraph spanning a river
+TLFeBOOK
+
+=== p.373 ===
+edge when planning paths and will modify their animation appropriately when
+they traverse it. (You could even remove/disable the edge to represent condi-
+tions making the stream impassable, like a flood.)
+An Annotated Edge Class Example
+An annotated edge is easily created by deriving from GraphEdge and adding
+an additional data member to represent the flag (or flags, depending on
+what sort of information you’d like the edge to represent). Here’s an
+example:
+class NavGraphEdge : public GraphEdge
+{
+public:
+//enumerate some behavior flags
+enum BehaviorType
+{
+normal
+= 1 << 0,
+tippy_toe = 1 << 1,
+swim
+= 1 << 2,
+crawl
+= 1 << 3,
+creep
+= 1 << 4
+};
+protected:
+//the behavior associated with traversing this edge
+BehaviorType
+m_iBehavior;
+/* EXTRANEOUS DETAIL OMITTED */
+};
+ TIP
+If your game design requires edge and/or node annotation you will often
+find that the extra fields in the node/edge classes are unused (or set to “nor-
+mal”) for the majority of instances in the navgraph. This can be a significant
+waste of memory if your graph is large. In such cases I recommend you use a
+hash-map type lookup table or, in the case where there is a large amount of
+annotation per instance, create a special data structure that each edge or node
+can store a pointer to.
+Modifying the Path Planner Class to Accommodate
+Annotated Edges
+To accommodate edge annotation, the path planner and search algorithm
+classes must be modified to return paths that contain the additional infor-
+mation. To facilitate this, Raven makes use of the PathEdge class — a
+simple data structure that stores node position and edge annotation infor-
+mation. Here is its listing:
+class PathEdge
+{
+private:
+350 |
+Chapter 8
+Paths as Nodes or Paths as Edges?
+TLFeBOOK
+
+=== p.374 ===
+//positions of the source and destination nodes this edge connects
+Vector2D m_vSource;
+Vector2D m_vDestination;
+//the behavior associated with traversing this edge
+int
+m_iBehavior;
+public:
+PathEdge(Vector2D Source,
+Vector2D Destination,
+int
+Behavior):m_vSource(Source),
+m_vDestination(Destination),
+m_iBehavior(Behavior)
+{}
+Vector2D Destination()const;
+void
+SetDestination(Vector2D NewDest);
+Vector2D Source()const;
+void
+SetSource(Vector2D NewSource);
+int
+Behavior()const;
+};
+The Raven_PathPlanner::CreatePath methods and the corresponding search
+algorithms are altered slightly to create std::lists of PathEdges. Here’s the
+listing of the modified CreatePathToPosition method with the changes in
+bold.
+bool Raven_PathPlanner::CreatePathToPosition(Vector2D TargetPos,
+std::list<PathEdge>& path)
+{
+//if the target is unobstructed from the bot's position, a path does not need
+//to be calculated, and the bot can ARRIVE directly at the destination.
+if (!m_pOwner()->GetWorld()->isPathObstructed(m_pOwner->Pos(),
+TargetPos,
+m_pOwner->BRadius()))
+{
+//create an edge connecting the bot's current position and the
+//target position and push it on the path list (flagged to use the
+//"normal" behavior)
+path.push_back(PathEdge(m_pOwner->Pos(), TargetPos, NavGraphEdge::normal));
+return true;
+}
+//find the closest unobstructed node to the bot's position.
+int ClosestNodeToBot = GetClosestNodeToPosition(m_pOwner->Pos());
+if (ClosestNodeToBot == no_closest_node_found)
+{
+//no path possible
+return false;
+}
+Practical Path Planning | 351
+Paths as Nodes or Paths as Edges?
+TLFeBOOK
+
+=== p.375 ===
+//find the closest visible unobstructed node to the target position
+int ClosestNodeToTarget = GetClosestNodeToPosition(TargetPos);
+if (ClosestNodeToTarget == no_closest_node_found)
+{
+//no path possible
+return false;
+}
+//create an instance of the A* search class.
+typedef Graph_SearchAStar<Raven_Map::NavGraph, Heuristic_Euclid> AStar;
+AStar search(m_NavGraph, ClosestNodeToBot, ClosestNodeToTarget);
+//grab the path as a list of PathEdges
+path = search.GetPathAsPathEdges();
+//if the search has been successful add the first and last edges manually to
+//the path
+if (!path.empty())
+{
+path.push_front(PathEdge(m_pOwner->Pos(),
+path.front().GetSource(),
+NavGraphEdge::normal));
+path.push_back(PathEdge(path.back().GetDestination(),
+TargetPos,
+NavGraphEdge::normal));
+return true;
+}
+else
+{
+//no path found by the search
+return false;
+}
+}
+A bot can now easily query the annotation of path edges and make appro-
+priate behavior adjustments. In pseudocode, each time a bot pops a new
+edge of the list it does something like this:
+if (Bot.PathPlanner.CreatePathToPosition(destination, path))
+{
+PathEdge next = GetNextEdgeFromPath(path)
+switch(next.Behavior)
+{
+case behavior_stealth:
+set stealth mode
+break
+case behavior_swim
+set swim mode
+break
+etc
+352 |
+Chapter 8
+Paths as Nodes or Paths as Edges?
+TLFeBOOK
+
+=== p.376 ===
+}
+Bot.MoveTo(NavGraph.GetNodePosition(next.To))
+}
+You can assume from here onward that any demos using the Raven frame-
+work will use edge paths instead of waypoint paths.
+ TIP
+Some game worlds include teleporters or “portals” that agents can use to
+move magically and instantaneously between locations. If your game makes use
+of such devices, you will not be able to use the A* search algorithm to accu-
+rately plan paths because it’s impossible to accommodate them within the
+heuristic. Instead you must utilize an alternative search algorithm such as
+Dijkstra’s.
+Path Smoothing
+Quite often, and especially if a game’s navigation graph is in the shape of a
+grid, the paths created by the path planner tend to contain unnecessary
+edges, producing kinks like those shown in Figure 8.11. These look unnat-
+ural to the human eye — after all, a human wouldn’t zigzag needlessly like
+this, so it looks bad when a game agent does it. (Of course this is perfectly
+acceptable if you are modeling domestic cats, which appear to have their
+own secret agenda when moving from A to B .)
+Using A* and a grid-based navgraph, better-looking paths can be created
+using the Manhattan distance heuristic in combination with a function that
+penalizes each change in direction. (The Manhattan distance, remember, is
+the sum of the number of tiles displaced horizontally and vertically
+between the nodes under consideration.) However, the paths produced are
+still far from ideal due to the graph’s topology restricting turns to incre-
+ments of 45 degrees. This method also fails with another common problem.
+Practical Path Planning | 353
+Paths as Nodes or Paths as Edges?
+Figure 8.11. A kinky path
+TLFeBOOK
+
+=== p.377 ===
+As we have seen, before a path planner can search for a path it must find
+the graph nodes closest to the start and destination positions, and these will
+not always be the ones that give a natural-looking path. The solution to
+both these problems is to post-process paths to “smooth” out the unwanted
+kinks. There are a couple of methods for doing this — one rough and one
+precise.
+Path Smoothing Rough but Quick
+A reasonably quick method for smoothing a path works by checking the
+“passability” between adjacent edges. If one of the edges is superfluous,
+the two edges are replaced with one. See Figure 8.12.
+The algorithm proceeds as follows: First, two iterators, E1 and E2, are
+positioned at the first and second path edges respectively. Then these steps
+are followed:
+1. Grab the source position of E1.
+2. Grab the destination position of E2.
+3. If the agent can move between these two positions unobstructed by
+the world geometry, assign the destination of E1 to that of E2 and
+remove E2 from the path. Reassign E2 to the new edge following E1.
+(Note that this is not a simple line-of-sight test as an entity’s size must
+be taken into consideration — it must be able to move between the
+two positions without bumping into any walls.)
+4. If the agent cannot move unobstructed between the two positions,
+assign E2 to E1 and advance E2.
+5. Repeat steps until the destination of E2 is equal to the destination of
+the path.
+354 |
+Chapter 8
+Paths as Nodes or Paths as Edges?
+Figure 8.12
+TLFeBOOK
+
+=== p.378 ===
+Let’s see this algorithm in action and smooth the path shown in Figure
+8.13. First, E1 is pointed at the first edge in the path and E2 to the second.
+E1 is the edge S - 1 and E2 the edge 1 - 2. We can see that an agent is able
+to move unobstructed between E1->Source (S) and E2->Destination (2) so
+the position of node index 2 is assigned to E1->Destination, the edge 1 - 2
+is removed from the path, and E2 is advanced to point to the edge 2 - 3.
+See Figure 8.14. (Notice the edge pointed to by E1 is now linking S - 2.)
+Practical Path Planning | 355
+Paths as Nodes or Paths as Edges?
+Figure 8.13
+Figure 8.14
+TLFeBOOK
+
+=== p.379 ===
+Once again we can see that an agent is able to move unobstructed between
+E1->Source (S) and E2->Destination (3), so again the path and iterators are
+updated, giving the situation shown in Figure 8.15.
+This time, however, the positions E1->Source (S) and E2->Destination (4)
+are obstructed. Therefore, E1 and E2 are both advanced one edge. See Fig-
+ure 8.16.
+Again, the path between nodes 3 and 5 is obstructed so E1 and E2 are
+advanced. This time, as the path between 4 and T is passable, the edges are
+356 |
+Chapter 8
+Paths as Nodes or Paths as Edges?
+Figure 8.15
+Figure 8.16
+TLFeBOOK
+
+=== p.380 ===
+updated to reflect this, giving the final smoothed path shown in Figure
+8.17.
+The source code to smooth a path using this algorithm looks like this:
+void Raven_PathPlanner::SmoothPathEdgesQuick(std::list<PathEdge>& path)
+{
+//create a couple of iterators and point them at the front of the path
+std::list<PathEdge>::iterator e1(path.begin()), e2(path.begin());
+//increment e2 so it points to the edge following e1.
+++e2;
+//while e2 is not the last edge in the path, step through the edges, checking
+//to see if the agent can move without obstruction from the source node of
+//e1 to the destination node of e2. If the agent can move between those
+//positions then the two edges are replaced with a single edge.
+while (e2 != path.end())
+{
+//check for obstruction, adjust and remove the edges accordingly
+if ( m_pOwner->canWalkBetween(e1->Source(), e2->Destination()) )
+{
+e1->SetDestination(e2->Destination());
+e2 = path.erase(e2);
+}
+else
+{
+e1 = e2;
+++e2;
+}
+}
+}
+Practical Path Planning | 357
+Paths as Nodes or Paths as Edges?
+Figure 8.17. The finished path
+TLFeBOOK
+
+=== p.381 ===
+Path Smoothing Precise but Slow
+Alas, the previous algorithm is not perfect. If you examine Figure 8.17
+again you can see that the last two edges could have easily been replaced
+with just one as shown in Figure 8.18.
+The algorithm missed this because it only checked the passability between
+adjacent edges. A more precise smoothing algorithm must iterate through
+all the edges from E1 to the final edge each time E1 is advanced. However,
+although precise, this method is much slower because many additional
+intersection tests have to be made. Of course, which smoothing algorithm
+you use, or whether you decide to use smoothing at all, depends on how
+much processor time you have available and the requirements of your
+game.
+The code to smooth a path more precisely looks like this:
+void Raven_PathPlanner::SmoothPathEdgesPrecise(std::list<PathEdge>& path)
+{
+//create a couple of iterators
+std::list<PathEdge>::iterator e1, e2;
+//point e1 to the beginning of the path
+e1 = path.begin();
+while (e1 != path.end())
+{
+//point e2 at the edge immediately following e1
+e2 = e1;
+++e2;
+//while e2 is not the last edge in the path, step through the edges,
+//checking to see if the agent can move without obstruction from the
+358 |
+Chapter 8
+Paths as Nodes or Paths as Edges?
+Figure 8.18. A better path
+TLFeBOOK
+
+=== p.382 ===
+//source node of e1 to the destination node of e2. If the agent can move
+//between those positions then any edges between e1 and e2 are
+//replaced with a single edge.
+while (e2 != path.end())
+{
+//check for obstruction, adjust and remove the edges accordingly
+if ( m_pOwner->canWalkBetween(e1->Source(), e2->Destination()) )
+{
+e1->SetDestination(e2->Destination());
+e2 = path.erase(++e1, ++e2);
+e1 = e2;
+--e1;
+}
+else
+{
+++e2;
+}
+}
+++e1;
+}
+}
+You can see both of these algorithms in action by running the
+Raven_PathSmoothing demo.
+ NOTE
+If your map makes use of graph edges annotated with special behav-
+iors or if your agents have other constraints like a restricted turning circle, the
+smoothing algorithms must be modified to prevent deletion of important edges.
+See the Raven project source for an example.
+Methods for Reducing CPU Overhead
+Load spikes take place when the amount of processor cycles required by a
+game engine is in excess of the number of cycles available. If a game has
+oodles of AI controlled agents running around, all able to request paths at
+any time, then load spikes can occur when too many of them simulta-
+neously request searches. When this happens, the fluid flow of the game
+will be interrupted as the CPU attempts to keep up with the demands put on
+it, thus creating a jerky, stuttering motion. Obviously this is a bad thing and
+should be avoided wherever possible. The next few pages will be devoted
+to methods that lessen the likelihood of load spikes by reducing the
+per-update overhead of path planning requests.
+Precalculated Paths
+If your game environment is static and you have memory to spare, a good
+option for lessening the CPU load is to use precalculated lookup tables,
+enabling paths to be determined extremely quickly. These may be calcu-
+lated at any convenient time, such as when a map is read from file or
+Practical Path Planning | 359
+Paths as Nodes or Paths as Edges?
+TLFeBOOK
+
+=== p.383 ===
+created by the map editor and stored along with the map data. A lookup
+table must include routes from every node in the navgraph to every other
+node in the navgraph. This can be calculated using Dijkstra’s algorithm to
+create the shortest paths tree (SPT) for every node in the graph. (Remem-
+ber, the SPT is a sub-tree of the navgraph rooted at the target node that
+contains the shortest path to every other node.) The information is then
+extracted and stored in a two-dimensional array of integers.
+For example, given the graph shown in Figure 8.19, the corresponding
+lookup table is as shown in Figure 8.20. The entries in the table show the
+next node the agent should travel to on the path from start to destination.
+For instance, to determine the least cost path from C to E, we cross-
+reference C with E, giving node B. Node B is then cross-referenced with
+the destination to give D, and so on, until the table entry is equivalent to
+the target node. In this instance, we get the path C - B - D - E, which is the
+shortest path from C to E.
+360 |
+Chapter 8
+Paths as Nodes or Paths as Edges?
+Figure 8.19. A simple graph
+Figure 8.20. The shortest paths lookup table
+for the graph shown in Figure 8.19
+TLFeBOOK
+
+=== p.384 ===
+The source code to create such a table can be found in the file common/
+graph/HandyGraphFunctions.h. It will create an all-pairs lookup table for
+any graph type with an interface similar to SparseGraph. It looks like this:
+template <class graph_type>
+std::vector<std::vector<int> > CreateAllPairsTable(const graph_type& G)
+{
+enum {no_path = -1};
+//create a 2D table of elements all set to the enumerated value no_path
+std::vector<int> row(G.NumNodes(), no_path);
+std::vector<std::vector<int> > shortest_paths(G.NumNodes(), row);
+for (int source=0; source<G.NumNodes(); ++source)
+{
+//calculate the SPT for this node
+Graph_SearchDijkstra<graph_type> search(G, source);
+std::vector<const GraphEdge*> spt = search.GetSPT();
+//now that we have the SPT it's easy to work backward through it to find
+//the shortest paths from each node to this source node
+for (int target = 0; target<G.NumNodes(); ++target)
+{
+if (source == target)
+{
+shortest_paths[source][target] = target;
+}
+else
+{
+int nd = target;
+while ((nd != source) && (spt[nd] != 0))
+{
+shortest_paths[spt[nd]->From][target]= nd;
+nd = spt[nd]->From;
+}
+}
+}//next target node
+}//next source node
+return shortest_paths;
+}
+Precalculated Costs
+Sometimes it’s necessary for a game agent to calculate the cost of traveling
+from one place to another. For example, together with other features, an
+agent may factor in the cost of a game object when deciding if it wants to
+pick up that item. A search to determine these costs for each item type each
+AI update step will be very expensive if the navigation graph is large
+Practical Path Planning | 361
+Paths as Nodes or Paths as Edges?
+TLFeBOOK
+
+=== p.385 ===
+and/or there are many items of the same type. In situations like this a pre-
+calculated costs table may prove invaluable. This is constructed in a similar
+way to the all-pairs route table discussed in the last section, except this
+time the elements of the table represent the total cost to follow the shortest
+path from one node to any other. See Figure 8.21.
+The code to create such a table is as follows:
+template <class graph_type>
+std::vector<std::vector<double> > CreateAllPairsCostsTable(const graph_type& G)
+{
+std::vector<double> row(G.NumNodes(), 0.0);
+std::vector<std::vector<double> > PathCosts(G.NumNodes(), row);
+for (int source=0; source<G.NumNodes(); ++source)
+{
+//do the search
+Graph_SearchDijkstra<graph_type> search(G, source);
+//iterate through every node in the graph and grab the cost to travel to
+//that node
+for (int target = 0; target<G.NumNodes(); ++target)
+{
+if (source != target)
+{
+PathCosts[source][target]= search.GetCostToNode(target);
+}
+}//next target node
+362 |
+Chapter 8
+Paths as Nodes or Paths as Edges?
+Figure 8.21. The path cost lookup table for the
+graph shown in Figure 8.19
+TLFeBOOK
+
+=== p.386 ===
+}//next source node
+return PathCosts;
+}
+The Raven bots will make use of cost lookup tables to evaluate goals later
+in the book.
+ TIP
+If you look closely at the path cost lookup table shown in Figure 8.21 you
+will notice that it is symmetrical about the top-left to bottom-right diagonal. Pro-
+vided your graphs are not directed (the cost of traveling from A to B is always
+the same as from B to A), you can make the table much more efficient by
+storing the table as a one-dimensional array of size
+i
+i =
+i = n-
+1
+(
+1)
+ , where n is the
+number of nodes in the graph. (The  symbol, by the way, is the Greek capital
+letter Sigma and indicates summation. In this example the Sigma symbol indi-
+cates that you should sum all the integers between i=1 and i=(n-1). In other
+words, if n is 5, the result of
+i
+i =
+i = n-
+1
+(
+1)
+ would be 1+2+3+4=10).
+Time-Sliced Path Planning
+An alternative to precalculating lookup tables to lighten the CPU load is to
+allocate a fixed amount of CPU resources per update step for all the search
+requests and to distribute these resources evenly between the searches. This
+is achieved by dividing up the searches over multiple time steps, a tech-
+nique known as time slicing. A considerable amount of extra work is
+required to get this idea working but it’s worth the effort for some games
+because the load on the CPU from the graph searches is guaranteed to be
+constant, no matter how many agents are making requests.
+ NOTE
+I’d like to make it clear that time-sliced pathfinding is overkill for a
+game with only a handful of agents such as Raven, but it’s a great technique to
+consider if your game has dozens or hundreds of agents, and especially if you’re
+developing for a console platform, because it helps you to live within the con-
+straints of the hardware.
+First of all, the Dijkstra and A* searches must be modified in such a way
+that they can search a graph over multiple update steps. Then, as agents
+request searches, their path planners create instances of the relevant
+searches (A* or Dijkstra) and register themselves with a path manager
+class. The path manager keeps a list of pointers to all active path planners,
+which it iterates through each time step, evenly sharing the available CPU
+resources between them. When a search is either completed successfully or
+a path is not located, the path planner notifies its owner by sending it a
+message. Figure 8.22 shows a UML type sequence diagram of the process.
+Practical Path Planning | 363
+Paths as Nodes or Paths as Edges?
+TLFeBOOK
+
+=== p.387 ===
+It’s time to take a detailed look at the modifications required to effect this
+process. Let’s start by examining how the A* and Dijkstra’s search algo-
+rithm classes are adapted.
+Modifying the Search Algorithms to Accommodate
+Time-Slicing
+The A* and Dijkstra’s search algorithms contain a loop that repeats the fol-
+lowing steps:
+1. Grab the next node from the priority queue.
+2. Add the node to the shortest paths tree.
+3. Test to see if the node is the target.
+4. If the node is not the target, examine the nodes it is connected to, plac-
+ing them on the priority queue when appropriate. If the node is the
+target, return success.
+We’ll refer to a single iteration of these steps as a search cycle. Because
+repeated iterations will eventually complete a search, search cycles can be
+used to divide a search over multiple time steps. Consequently, the A* and
+Dijkstra’s search algorithm classes are modified to contain a method called
+CycleOnce, which contains the code required to undertake a single search
+364 |
+Chapter 8
+Paths as Nodes or Paths as Edges?
+Figure 8.22. The process sequence for a time-sliced A* search
+TLFeBOOK
+
+=== p.388 ===
+cycle. This is relatively easy to do by instantiating the priority queue as a
+class member and initializing it with the source node index in the construc-
+tor. In addition the algorithm must be modified slightly so that CycleOnce
+returns an enumerated value indicating the status of the search. The status
+can be one of the following: target_found, target_not_found, or
+search_incomplete. A client is then able to call CycleOnce repeatedly until
+the return value indicates completion of the search.
+Here is the listing of the time-sliced A* algorithm’s CycleOnce method.
+template <class graph_type, class heuristic>
+int Graph_SearchAStar_TS<graph_type, heuristic>::CycleOnce()
+{
+//if the PQ is empty the target has not been found
+if (m_pPQ->empty())
+{
+return target_not_found;
+}
+//get lowest cost node from the queue
+int NextClosestNode = m_pPQ->Pop();
+//put the node on the SPT
+m_ShortestPathTree[NextClosestNode] = m_SearchFrontier[NextClosestNode];
+//if the target has been found exit
+if (NextClosestNode == m_iTarget)
+{
+return target_found;
+}
+//now to test all the edges attached to this node
+Graph::ConstEdgeIterator EdgeItr(m_Graph, NextClosestNode);
+for (const GraphEdge* pE=EdgeItr.beg(); !EdgeItr.end(); pE=EdgeItr.nxt())
+{
+/* SAME AS IN PREVIOUS A* ALGORITHM */
+}
+//there are still nodes to explore
+return search_incomplete;
+}
+ TIP
+If your game utilizes agents deployed in squads or platoons, you don’t need
+to plan a path for each member of the platoon every time the platoon needs to
+move from A to B; just plan a single path for the platoon leader and make all
+the other members of the platoon follow that leader (using an appropriate
+steering behavior).
+Creating a Common Interface for the Search Algorithms
+Given that it’s possible for both A* and Dijkstra’s searches to be used by
+the path planner (to search for positions or items respectively), it’s conve-
+nient for them to share a common interface. As a result, both the
+Practical Path Planning | 365
+Paths as Nodes or Paths as Edges?
+TLFeBOOK
+
+=== p.389 ===
+time-sliced A* class and the time-sliced Dijkstra’s class derive from a vir-
+tual class named Graph_SearchTimeSliced.
+Here is the declaration of the interface:
+template <class edge_type>
+class Graph_SearchTimeSliced
+{
+public:
+enum SearchType{AStar, Dijkstra};
+private:
+SearchType m_SearchType;
+public:
+Graph_SearchTimeSliced(SearchType type):m_SearchType(type){}
+virtual ~Graph_SearchTimeSliced(){}
+//When called, this method runs the algorithm through one search cycle. The
+//method returns an enumerated value (target_found, target_not_found,
+//search_incomplete) indicating the status of the search
+virtual int
+CycleOnce()=0;
+//returns the vector of edges that the algorithm has examined
+virtual std::vector<const edge_type*> GetSPT()const=0;
+//returns the total cost to the target
+virtual double
+GetCostToTarget()const=0;
+//returns the path as a list of PathEdges
+virtual std::list<PathEdge>
+GetPathAsPathEdges()const=0;
+SearchType
+GetType()const{return m_SearchType;}
+};
+The path planner class is now able to instantiate either kind of search and
+assign it to a single pointer. The following listing is the updated version of
+the Raven_PathPlanner class and illustrates the extra data and methods
+required to facilitate the creation of time-sliced path requests.
+class Raven_PathPlanner
+{
+private:
+//a pointer to an instance of the current graph search algorithm.
+Graph_SearchTimeSliced*
+m_pCurrentSearch;
+/* EXTRANEOUS DETAIL OMITTED */
+public:
+366 |
+Chapter 8
+Paths as Nodes or Paths as Edges?
+TLFeBOOK
+
+=== p.390 ===
+//creates an instance of the A* time-sliced search and registers it with
+//the path manager
+bool
+RequestPathToItem(unsigned int ItemType);
+//creates an instance of the Dijkstra's time-sliced search and registers
+//it with the path manager
+bool
+RequestPathToTarget(Vector2D TargetPos);
+//the path manager calls this to iterate once though the search cycle
+//of the currently assigned search algorithm. When a search is terminated
+//the method messages the owner with either the msg_NoPathAvailable or
+//msg_PathReady messages.
+int
+CycleOnce()const;
+//called by an agent after it has been notified that a search has terminated
+//successfully. The method extracts the path from m_pCurrentSearch, adds
+//additional edges appropriate to the search type and returns it as a list of
+//PathEdges.
+Path
+GetPath();
+};
+The Raven_PathPlanner::CycleOnce method calls the CycleOnce method of
+the currently instantiated search and checks the result. If the result indicates
+success or failure, a message is dispatched to the owner of the class to
+enable any appropriate action to be taken. To clarify, here is the listing of
+that method:
+int Raven_PathPlanner::CycleOnce()const
+{
+assert (m_pCurrentSearch &&
+"<Raven_PathPlanner::CycleOnce>: No search object instantiated");
+int result = m_pCurrentSearch->CycleOnce();
+//let the bot know of the failure to find a path
+if (result == target_not_found)
+{
+Dispatcher->DispatchMsg(SEND_MSG_IMMEDIATELY,
+SENDER_ID_IRRELEVANT,
+m_pOwner->ID(),
+Msg_NoPathAvailable,
+NO_ADDITIONAL_INFO);
+}
+//let the bot know a path has been found
+else if (result == target_found)
+{
+//if the search was for an item type then the final node in the path will
+//represent a giver trigger. Consequently, it's worth passing the pointer
+//to the trigger in the extra info field of the message. (The pointer
+//will just be NULL if no trigger)
+void* pTrigger =
+m_NavGraph.GetNode(m_pCurrentSearch->GetPathToTarget().back()).ExtraInfo();
+Practical Path Planning | 367
+Paths as Nodes or Paths as Edges?
+TLFeBOOK
+
+=== p.391 ===
+Dispatcher->DispatchMsg(SEND_MSG_IMMEDIATELY,
+SENDER_ID_IRRELEVANT,
+m_pOwner->ID(),
+Msg_PathReady,
+pTrigger);
+}
+return result;
+}
+Let’s now examine the class that manages all the search requests.
+The Path Manager
+The path manager is a class template called, not surprisingly, PathManager.
+When a bot makes a path request via its path planner, the planner creates an
+instance of the correct type of search (A* for positions, Dijkstra’s for
+types) and registers itself with the path manager. The path manager keeps a
+list of all active search requests, which it updates each time step.
+Here is its definition:
+template <class path_planner>
+class PathManager
+{
+private:
+//a container of all the active search requests
+std::list<path_planner*>
+m_SearchRequests;
+//this is the total number of search cycles allocated to the manager.
+//Each update step these are divided equally among all registered path
+//requests
+unsigned int
+m_iNumSearchCyclesPerUpdate;
+public:
+PathManager(unsigned int NumCyclesPerUpdate);
+//every time this is called, the total amount of search cycles available will
+//be shared out equally between all the active path requests. If a search
+//completes successfully or fails, the method will notify the relevant bot
+void UpdateSearches();
+//a path planner should call this method to register a search with the
+//manager. (The method checks to ensure the path planner is only registered
+//once)
+void Register(path_planner* pPathPlanner);
+//an agent can use this method to remove a search request.
+void UnRegister(path_planner* pPathPlanner);
+};
+The path manager is allocated a number of search cycles it can use to
+update all active searches each update step. When UpdateSearches is called,
+the allocated cycles are shared equally between the registered path planners
+368 |
+Chapter 8
+Paths as Nodes or Paths as Edges?
+TLFeBOOK
+
+=== p.392 ===
+and each active search’s CycleOnce method is called the appropriate num-
+ber of times. When a search ends in success or failure the path manager
+removes the search request from its list.
+Here is the listing of the method for your perusal.
+template <class path_planner>
+inline void PathManager<path_planner>::UpdateSearches()
+{
+int NumCyclesRemaining = m_iNumSearchCyclesPerUpdate;
+//iterate through the search requests until either all requests have been
+//fulfilled or there are no search cycles remaining for this update step.
+std::list<path_planner*>::iterator curPath = m_SearchRequests.begin();
+while (NumCyclesRemaining-- && !m_SearchRequests.empty())
+{
+//make one search cycle of this path request
+int result = (*curPath)->CycleOnce();
+//if the search has terminated remove from the list
+if ( (result == target_found) || (result == target_not_found) )
+{
+//remove this path from the path list
+curPath = m_SearchRequests.erase(curPath);
+}
+//move on to the next
+else
+{
+++curPath;
+}
+//the iterator may now be pointing to the end of the list. If this is so,
+// it must be reset to the beginning.
+if (curPath == m_SearchRequests.end())
+{
+curPath = m_SearchRequests.begin();
+}
+}//end while
+}
+ NOTE
+Instead of restricting the path manager to a number of search cycles,
+you may prefer to allocate a specific amount of time to use each update for the
+path searches. This is easily accomplished by adding code to exit the
+PathPlanner::UpdateSearches method when the allotted time has been
+exceeded.
+Creating and Registering a Search
+As we have seen, each Raven bot owns an instance of the Raven_Path-
+Planner class. To permit the creation of time-sliced path requests, this class
+has been modified to own a pointer to an instance of a time-sliced search
+algorithm (an instance of the Graph_SearchDijkstra_TS class when a bot
+requests a path to an item type and an instance of the Graph_SearchAStar_
+Practical Path Planning | 369
+Paths as Nodes or Paths as Edges?
+TLFeBOOK
+
+=== p.393 ===
+TS class if a bot requests a path to a target position). These instances are
+created and registered with the search manager in the methods Request-
+PathToTarget or RequestPathToItem.
+Here is how the request for an item search is made:
+bool Raven_PathPlanner:: RequestPathToItem(unsigned int ItemType)
+{
+//clear the waypoint list and delete any active search
+GetReadyForNewSearch();
+//find the closest visible node to the bot's position
+int ClosestNodeToBot = GetClosestNodeToPosition(m_pOwner->Pos());
+//remove the destination node from the list and return false if no visible
+//node found. This will occur if the navgraph is badly designed or if the bot
+//has managed to get itself *inside* the geometry (surrounded by walls)
+//or an obstacle
+if (ClosestNodeToBot == no_closest_node_found)
+{
+return false;
+}
+//create an instance of the Dijkstra search class
+typedef FindActiveTrigger<Trigger<Raven_Bot> > term_con;
+typedef Graph_SearchDijkstra_TS<Raven_Map::NavGraph, term_con> DijSearch;
+m_pCurrentSearch = new DijSearch(m_pWorld->GetNavigationGraph(),
+ClosestNodeToBot,
+ItemType);
+//and register the search with the path manager
+m_pWorld->GetPathManager()->Register(this);
+return true;
+}
+Once registered, the path manager will call the CycleOnce method of the
+relevant algorithm each update step until the search terminates in success
+or failure. When an agent is notified that a path has been found, it grabs the
+path from the path planner by calling the Raven_PathPlanner::GetPath
+method.
+Preventing the Twiddling of Thumbs
+One consequence of time-sliced path planning is that there will be a delay
+from the time an agent requests a path to the time it receives notification
+that the search has been successful or unsuccessful. This delay is propor-
+tional to the size of the navigation graph, the number of search cycles per
+update allocated to the search manager, and the number of active search
+requests. The delay may be very small, just a few update steps, or it may be
+large, even as much as a couple of seconds. For some games it may be
+okay for an agent to sit around twiddling its thumbs during this period, but
+for many it will be important that the agent responds immediately in some
+370 |
+Chapter 8
+Paths as Nodes or Paths as Edges?
+TLFeBOOK
+
+=== p.394 ===
+way. After all, when a game player clicks on an NPC and then clicks on a
+location for that NPC to move to, he expects it to react without delay and
+will not be impressed with the game if this does not happen. So what is our
+poor little game agent to do in this situation? It must start moving before a
+path has been formulated, but where to?
+A simple option, and the one I have used for Raven, is for the agent to
+seek toward its goal until it receives notification from the search manager
+that a path is ready, at which time it follows the path. However, if the bot
+requests a search to an item type, then the goal location is unknown until a
+search is completed (because there may be many instances of that item). In
+this situation the bot simply wanders until it receives notification. This
+works fine in most cases but it does present another problem: By the time a
+path is formulated, an agent may have moved quite a distance from the
+position where the search was initially requested. Consequently, the first
+few nodes of the path returned from the planner will be located in such a
+way that the agent will need to backtrack to follow them. For an example
+of this, examine Figure 8.23. In A the bot has requested a path from the
+path planner and during the delay is seeking toward the target. Figure 8.23
+B shows the position at the time when the bot receives notification that a path
+has been formulated. As you can see, left to its own devices the bot will turn
+around and backtrack to follow the waypoints. Bad bot! Naughty bot!
+Fortunately, we already have a solution to this problem. When the smooth-
+ing algorithm described earlier is used on the path, all the excess waypoints
+are automatically deleted, resulting in the more natural-looking path shown
+in Figure 8.24. Time-sliced path planning therefore should always be used
+in conjunction with some sort of path smoothing.
+Practical Path Planning | 371
+Paths as Nodes or Paths as Edges?
+Figure 8.23. A bot seeks, then backtracks (bot shown at increased scale for clarity).
+TLFeBOOK
+
+=== p.395 ===
+You can observe these effects firsthand by running the Raven_TimeSlicing
+demo and watching the bots navigate the environment with smoothing
+turned on or off. (The number of search cycles available to the search man-
+ager per update has been made extremely small to highlight the effect.)
+ TIP
+If you see that your agents are often following each other in single file to
+reach a location or item, and you are utilizing A* to generate the paths, you can
+vary the path produced by the search algorithm by adding some noise to the
+heuristic. This will result in slightly different paths for the same search. An exam-
+ple of such a heuristic can be found in the file common/graph/AStarHeuristic-
+Policies.h.
+Hierarchical Pathfinding
+Another technique available to cut down the CPU overhead of graph
+searches is named hierarchical pathfinding. It works in a similar way to
+how humans move around their environment. (Well, not really, but it
+makes for a good example .) For instance, let’s say you wake up in the
+middle of the night and decide to fetch a glass of milk. At one level of
+awareness you will probably follow a path that traverses a series of rooms
+(e.g., bedroom to top of stairs to bottom of stairs to hallway to dining room
+to kitchen) but at another you will be planning the paths between the rooms
+as you reach them. For instance, when you arrive at the dining room your
+brain will automatically calculate a path into the kitchen that may involve
+walking around the dining table, avoiding a dresser full of plates, opening a
+door, and trying not to kick the dog’s water bowl. As such your mind is
+planning paths on several different levels — at different granularities.
+Another way of looking at it is that at one level the path is planned using a
+series of areas (dining room, kitchen, etc.), and at the lower level it is
+planned using a series of points through those areas.
+372 |
+Chapter 8
+Paths as Nodes or Paths as Edges?
+Figure 8.24. Result after smoothing
+TLFeBOOK
+
+=== p.396 ===
+This concept can be replicated in a computer by designing a path plan-
+ner that utilizes two superimposed navgraphs of different granularities —
+one coarse, one fine. For example, imagine a strategy game based upon the
+American Civil War. A hierarchical path planner for this game could utilize
+a coarsely granulated graph to represent connectivity information at the
+state level and a finely granulated one at the level of towns and roads.
+When a military unit requests a path from Atlanta to Richmond, the path
+planner determines what states these towns lie in — Georgia and Virginia
+— and calculates a path between them using the state navgraph: Georgia to
+South Carolina to North Carolina to Virginia. This path can be calculated
+extremely quickly as the graph only contains a few dozen nodes, one for
+each state represented in the game. The planner then uses the finely grained
+navgraph to calculate paths between the states as and when the unit
+requires them. In this way searches of the finely grained graph are kept
+shallow, and therefore quick.
+ NOTE
+Although the use of two graph layers is the most typical implementa-
+tion of hierarchical pathfinding, there’s nothing to prevent you from using more
+layers if your game environment is complex enough to warrant it.
+Applying the same idea to the Raven_DM1 map, the path planner could
+use the graphs shown in Figure 8.25. The graph on the left can be used to
+quickly determine paths at the “room” level and the one on the right to
+determine the paths between the rooms, at the “point” level.
+Of course, this is a trivial example; you should only consider hierarchical
+pathfinding when a game requires path planning over large and/or complex
+environments.
+Practical Path Planning | 373
+Paths as Nodes or Paths as Edges?
+Figure 8.25. Hierarchical path planning
+TLFeBOOK
+
+=== p.397 ===
+ NOTE
+It’s worth mentioning that a kind of two-tiered hierarchical path-
+finding is implicit when a world is partitioned using a navmesh. (Note how
+the high-level graph in Figure 8.25 closely resembles the navmesh shown in
+Figure 8.3).
+Getting Out of Sticky Situations
+A problem players of computer games witness far too regularly is that of
+NPCs getting stuck. This can happen for all sorts of reasons. In particular,
+it occurs frequently when an environment contains lots of agents and the
+geometry has bottlenecks. A bottleneck could be a small space between
+two obstacles, a narrow doorway, or a tight corridor. If too many agents
+simultaneously attempt to navigate a bottleneck, then some of them may be
+pushed backward and end up wedged against a wall or obstacle. Let’s have
+a look at this happening with a simple example.
+Figure 8.26 shows a bot — we’ll call him Eric — following the path A
+to B to C. It also shows a number of other bots traveling in the opposite
+direction. Eric is in for a nasty surprise.
+In Figure 8.27, Eric has reached waypoint A so it’s removed from the list
+and B assigned as the next waypoint. Unfortunately, as this happens, the
+other bots arrive and start to jostle Eric back through the doorway.
+In Figure 8.28, Eric has been pushed all the way back out of the doorway,
+but he still keeps seeking to waypoint B. Silly old Eric.
+374 |
+Chapter 8
+Getting Out of Sticky Situations
+Figure 8.26
+Figure 8.27
+TLFeBOOK
+
+=== p.398 ===
+Finally Eric ends up wedged against the wall, struggling furiously, still
+hopelessly trying to seek to his next waypoint as shown in Figure 8.29.
+Tsk, tsk.
+Obviously we don’t want this sort of thing to happen, so any AI worth its
+salt should make regular tests for such situations and plan accordingly. But
+how to do this? Well, one way is for the agent to calculate the distance to
+its current waypoint each update step. If this value remains about the same
+or consistently increases, then it’s a fair bet the agent is either stuck or
+being pushed backward by the separation force from neighboring agents.
+Another way is to calculate an expected arrival time for each waypoint and
+replan if the current time exceeds the expected. This is the approach
+adopted in Raven. It is very simple to implement. Whenever a new edge is
+pulled off the path, the expected time to traverse it is calculated as follows
+(in pseudocode):
+Edge next = GetNextEdgeFromPath(path)
+//in a simple navgraph the edge cost is the length of the edge
+ExpectedTimeToReachPos = next.cost / Bot.MaxSpeed
+//factor in a margin of error
+MarginOfError = 2.0;
+ExpectedTimeToReachPos += MarginOfError;
+Practical Path Planning | 375
+Getting Out of Sticky Situations
+Figure 8.28
+Figure 8.29
+TLFeBOOK
+
+=== p.399 ===
+The margin of error is used to take into account any reactive behavior the
+bot undertakes during its journey, such as veering to the side to avoid
+another bot or jostling in doorways and narrow passages. This margin
+should be small enough to prevent your agents from looking dumb, yet
+large enough to prevent the agents from frequently requesting new paths
+from the path planner.
+ NOTE
+You can observe bots getting stuck if you run the Raven_BotsGetting-
+Stuck demo. In the demo several bots are exploring the map. An arrow is drawn
+from their current position to their current destination. As they jostle around the
+doorways some of them will get stuck, a few of them permanently.
+Summing Up
+This chapter has presented many methods and techniques related to path
+planning. Most of the ideas have been incorporated into the Raven game
+framework so you can see them working in situ and examine the code to
+see how it all works together. Please note that this is only by way of exam-
+ple. You wouldn’t normally use all these techniques at one time. Just use
+whatever your game demands and no more.
+Practice Makes Perfect
+When moving to a target position, the Raven bots fill the gap created by the
+time required to undertake a graph search by seeking to that position. This
+is cheap and easy to implement, but in games with hundreds of agents or
+huge navgraphs the delay may be too long for this approach to be effective.
+Given too long a delay, the agents will start walking stupidly into walls and
+other obstacles. Also there are times when the best path to a position
+involves walking away from, or perpendicular to, the target before bending
+back around to face it. See Figure 8.30.
+376 |
+Chapter 8
+Summing Up
+Figure 8.30. Problem situations
+TLFeBOOK
+
+=== p.400 ===
+Seeking in situations like this for any length of time is a definite no-no.
+What agents must do instead is determine a partial path to the target posi-
+tion. That is to say, the A* algorithm must be modified to return the path to
+the node closest to the target after a user-defined number of search cycles
+or search depth has been reached. The agent can then follow this path until
+the complete path is created. This will produce much better-looking behav-
+ior and reduce the chances of making the agent look stupid.
+Your mission, should you choose to accept it, is to modify the
+PathPlanner project to produce partial paths between the source and target
+nodes.
+Practical Path Planning | 377
+Summing Up
+TLFeBOOK
+
+=== p.401 ===
+This page intentionally left blank.
+TLFeBOOK
+
+=== p.402 ===
+Chapter 9
+Goal-Driven Agent Behavior
+S
+o far, we’ve examined agents utilizing a finite state machine-based
+architecture where behavior is decomposed into several states, each of
+which contains the logic to enable transitions to other states. This chapter
+introduces a subtly different approach. Instead of states, an agent’s behav-
+ior is defined as a collection of hierarchical goals.
+Goals are either atomic or composite in nature. Atomic goals define a
+single task, behavior, or action, such as seek to position or reload weapon,
+whereas composite goals are comprised of several subgoals, which in turn
+may be either atomic or composite, thereby defining a nested hierarchy.
+Composites usually describe more complex tasks than their atomic breth-
+ren such as build weapons factory or retreat and find cover. Both types
+of goals are able to monitor their status and have the capability to replan if
+they fail.
+This hierarchical architecture provides the AI programmer with an intu-
+itive mechanism for defining agent behavior because it shares many
+similarities with the human thought process. Humans select high-level
+abstract goals based upon their needs and desires and then recursively
+decompose them into a plan of action that can be followed. For instance,
+on a rainy day you might decide to visit the cinema. This is an abstract
+goal that cannot be acted upon until it’s decomposed into smaller subgoals
+such as leave house, travel to cinema, and enter cinema. In turn, each of
+these is abstract and must be broken down further. This process is usually
+transparent of course, but we occasionally become conscious of it when the
+decomposition involves choice. For example, the subgoal travel to cinema
+can be satisfied in any number of ways — you may travel there by car,
+public transport, cycle, or on foot — and you may find yourself spending a
+few moments deliberating your choice. (This is especially true if you are
+collaborating with several other humans to satisfy a goal — think back to
+the last time you visited a video/DVD rental store with your friends. Argh!)
+This process continues until the goals have been decomposed into basic
+motor actions your body is able to execute. The leave house goal, for
+example, can be broken down into these component goals: walk to closet,
+open closet door, remove coat from coat hook, put coat on, walk to
+kitchen, put shoes on, open door, walk outside, and so on. Furthermore,
+humans don’t like to squander energy so we generally don’t waste precious
+379
+TLFeBOOK
+
+=== p.403 ===
+calories thinking about a goal until it is absolutely necessary. For instance,
+you wouldn’t decide how to open a can of beans until you have it in your
+hand or how to tie your shoelaces until your shoes are on your feet.
+A goal-directed agent mimics this behavior. Each think update the agent
+examines the game state and selects from a set of predefined high-level
+goals, or strategies — the one it believes will most likely enable it to sat-
+isfy its strongest desire (usually, to win the game). The agent will then
+attempt to follow this goal by decomposing it into any constituent
+subgoals, satisfying each one in turn. It will continue doing this until the
+goal is either satisfied or has failed, or until the game state necessitates a
+change of strategy.
+The Return of Eric the Brave
+Let’s walk through an example using our favorite game agent Eric, who
+has recently found employment in the RPG “Dragon Slayer 2.” Eric’s AI
+programmer has created several strategies for him to select from including
+Defend from Dragon, Attack Dragon, Buy Sword, Get Food, and Get
+Drunk. These strategies represent high-level abstract goals that are com-
+prised of smaller subgoals such as Create Path, Follow Path, Traverse
+Path Edge, Stab Dragon, Slice Dragon, Run Away, and Hide. Therefore,
+to complete a strategy Eric must decompose it into its relevant subgoals
+and satisfy each in turn (decomposing them further if necessary).
+Eric has just entered the game world and since he’s not carrying a
+weapon and is therefore feeling vulnerable, his strongest desire is to find
+some sort of pointy stick before a dragon spots him. His “brain” (a special
+type of goal capable of making decisions) considers all the strategies avail-
+able and finds that Buy Sword fits the bill admirably, so this is assigned as
+the goal to pursue until he elects otherwise. See Figure 9.1.
+Eric cannot act upon this goal though because at this level it’s too abstract
+and needs to be decomposed — or expanded, if you prefer to think of it
+that way — into its constituent subgoals. For the purposes of this example
+we’ll assume Buy Sword consists of the subgoals shown in Figure 9.2. To
+380 |
+Chapter 9
+The Return of Eric the Brave
+Figure 9.1. The Buy Sword goal slotted into Eric’s brain
+TLFeBOOK
+
+=== p.404 ===
+obtain a sword Eric must first find some gold, then walk to the smithy
+where the blacksmith will gladly accept it as payment.
+Agents satisfy goals consecutively so Go To Smithy will not be evaluated
+until Get Gold has been completed. This is another composite goal, how-
+ever, so to complete it Eric must expand the hierarchy further. Get Gold
+consists of the subgoals Plan Path (Goldmine), Follow Path, and Pick
+Up Nugget. See Figure 9.3.
+The Plan Path (Goldmine) goal is satisfied by sending a request to the
+path planner to plan a path to the gold mine. It is then removed from the
+goal list. The next one Eric considers is Follow Path, which can be further
+decomposed into several atomic Traverse Edge goals, each of which con-
+tain the logic required to follow an edge of the path leading to the gold
+mine. See Figure 9.4.
+Goal-Driven Agent Behavior | 381
+The Return of Eric the Brave
+Figure 9.2. The Buy Sword goal is expanded into its constituent parts.
+Figure 9.3. Expansion of the Get Gold goal
+TLFeBOOK
+
+=== p.405 ===
+This process of decomposing and satisfying goals continues until the entire
+hierarchy has been traversed and Eric is left with a gleaming new sword in
+his hands.
+Well, that’s the what; let’s now look at the how.
+Implementation
+Nested object hierarchies, such as those required to implement hierarchical
+goal-based agents, are commonly found in software. For instance, word
+processors like the one I’m using to write this book store documents as col-
+lections of atomic and composite components. The smallest components,
+alphanumeric characters, are grouped together into increasingly complex
+collections. For example, the word “philosophy” is a composite component
+comprised of several atomic components, and the sentence “I think there-
+fore I am” is a composite component comprised of three composite and
+two atomic objects. In turn, sentences can be grouped together into para-
+graph objects, which can be grouped into pages and so on. I’m sure you get
+the idea. The important point to note is that the application is able to handle
+composite and atomic objects uniformly, regardless of their size or com-
+plexity — it’s just as easy to cut and paste a word as it is several pages of
+text. This is exactly the property required by hierarchical goals. But how do
+we code it?
+The composite design pattern provides a solution. It works by defining
+an abstract base class that represents both composite and atomic objects.
+This enables clients to manipulate all goals identically, no matter how sim-
+ple or complex they may be. See Figure 9.5.
+382 |
+Chapter 9
+Implementation
+Figure 9.4. Expanding the Follow Path goal
+TLFeBOOK
+
+=== p.406 ===
+The figure clearly shows how Composite objects aggregate instances of
+Components, which in turn may be either Composite or Atomic. Notice how
+Composite objects forward client requests to their children. In this arche-
+typal example requests are forwarded to all children. However, other
+designs may require a slightly different implementation, as is the case with
+goals.
+Figure 9.6 shows the composite pattern applied to the design of hierar-
+chical goals. Subgoals are added by pushing them onto the front of the
+subgoal container and are processed in LIFO (last in, first out) order in the
+same way as a stack-like data structure. Notice how client requests are only
+forwarded to the frontmost subgoal, ensuring that subgoals are evaluated in
+sequence.
+Goal-Driven Agent Behavior | 383
+Implementation
+Figure 9.5 The archetypal composite design pattern
+Figure 9.6. The composite pattern applied to goals
+TLFeBOOK
+
+=== p.407 ===
+Goal objects share a lot of similarities with the State class. They have a
+method for handling messages just like State, and Activate, Process, and
+Terminate methods, which share similarities with the Enter, Execute, and
+Exit methods of State.
+The Activate method contains initialization logic and represents the
+planning phase of the goal. Unlike the State::Enter method though, which
+is only called once when a state first becomes current, a Goal is able to call
+its Activate method any number of times to replan if the situation
+demands.
+Process, which is executed each update step, returns an enumerated
+value indicating the status of the goal. This can be one of four values:
+ inactive: The goal is waiting to be activated.
+ active: The goal has been activated and will be processed each
+update step.
+ completed: The goal has completed and will be removed on the next
+update.
+ failed: The goal has failed and will either replan or be removed on
+the next update.
+The Terminate method undertakes any necessary tidying up before a goal is
+exited and is called just before a goal is destroyed.
+In practice, a chunk of the logic implemented by composite goals is
+common to all composites and can be abstracted out into a Goal_Composite
+class, which all concrete composite goals can inherit from, resulting in the
+final design fleshed out in Figure 9.7.
+The UML diagrams do an adequate job of describing the Goal class hier-
+archy so I won’t waste paper listing their declarations, but I think it will be
+helpful if I list the source for a couple of the Goal_Composite methods.
+384 |
+Chapter 9
+Implementation
+TLFeBOOK
+
+=== p.408 ===
+Goal_Composite::ProcessSubgoals
+All composite goals call this method each update step to process their
+subgoals. The method ensures that all completed and failed goals are
+removed from the list before processing the next subgoal in line and return-
+ing its status. If the subgoal list is empty, completed is returned.
+template <class entity_type>
+int Goal_Composite<entity_type>::ProcessSubgoals()
+{
+//remove all completed and failed goals from the front of the subgoal list
+while (!m_SubGoals.empty() &&
+(m_SubGoals.front()->isComplete() || m_SubGoals.front()->hasFailed()))
+{
+m_SubGoals.front()->Terminate();
+delete m_SubGoals.front();
+m_SubGoals.pop_front();
+Goal-Driven Agent Behavior | 385
+Implementation
+Figure 9.7. The final design. The figure shows three examples of concrete classes used
+by the Raven bots.
+TLFeBOOK
+
+=== p.409 ===
+}
+//if any subgoals remain, process the one at the front of the list
+if (!m_SubGoals.empty())
+{
+//grab the status of the frontmost subgoal
+int StatusOfSubGoals = m_SubGoals.front()->Process();
+//we have to test for the special case where the frontmost subgoal
+//reports "completed" and the subgoal list contains additional goals.
+//When this is the case, to ensure the parent keeps processing its
+//subgoal list,the "active" status is returned
+if (StatusOfSubGoals == completed && m_SubGoals.size() > 1)
+{
+return active;
+}
+return StatusOfSubGoals;
+}
+//no more subgoals to process - return "completed"
+else
+{
+return completed;
+}
+}
+Goal_Composite::RemoveAllSubgoals
+This method clears the subgoal list. It ensures that all subgoals are
+destroyed cleanly by calling each one’s Terminate method before deletion.
+template <class entity_type>
+void Goal_Composite<entity_type>::RemoveAllSubgoals()
+{
+for (SubgoalList::iterator it = m_SubGoals.begin();
+it != m_SubGoals.end();
+++it)
+{
+(*it)->Terminate();
+delete *it;
+}
+m_SubGoals.clear();
+}
+ NOTE
+Some of you might be wondering how atomic goals implement the
+AddSubgoal method. After all, this method is meaningless in this context
+(because an atomic goal cannot by definition aggregate child goals), but it still
+has to be implemented in order to provide the common interface we require.
+Since clients should know if a goal is composite or not and therefore
+shouldn’t ever call AddSubgoal on an atomic goal, I’ve chosen for the method
+to throw an exception.
+386 |
+Chapter 9
+Implementation
+TLFeBOOK
+
+=== p.410 ===
+Examples of Goals Used by Raven Bots
+The Raven bots utilize the goals listed in Table 9.1 to define their behavior.
+Table 9.1 Goals used by Raven bots
+Composite Goals
+Atomic Goals
+Goal_Think
+Goal_Wander
+Goal_GetItem
+Goal_SeekToPosition
+Goal_MoveToPosition
+Goal_TraverseEdge
+Goal_FollowPath
+Goal_DodgeSideToSide
+Goal_AttackTarget
+Goal_Explore
+Goal_HuntTarget
+Goal_Think is the highest-level goal of all. Each bot instantiates a copy of
+this goal, which persists until the bot is destroyed. Its task is to select
+between other high-level (strategy) goals according to their suitability to
+the current game state. We’ll be taking a closer look at Goal_Think shortly,
+but first I think it will be a good idea to examine the code of a few of the
+other goals so you get a feel for how they work.
+Goal_Wander
+This is the easiest goal to understand and the simplest in a Raven bot’s pal-
+ette. It is an atomic goal that activates the wander steering behavior. Here
+is its declaration.
+class Goal_Wander : public Goal<Raven_Bot>
+{
+public:
+Goal_Wander(Raven_Bot* pBot):Goal<Raven_Bot>(pBot, goal_wander){}
+//must be implemented
+void Activate();
+int
+Process();
+void Terminate();
+};
+As you can see, the declaration is very straightforward. The class inherits
+from Goal and has methods that implement Goal’s interface. Let’s take a
+look at each method in turn.
+void Goal_Wander::Activate()
+{
+m_Status = active;
+Goal-Driven Agent Behavior | 387
+Examples of Goals Used by Raven Bots
+TLFeBOOK
+
+=== p.411 ===
+m_pOwner->GetSteering()->WanderOn();
+}
+The Activate method simply turns on the wander steering behavior (see
+Chapter 3 if you need a refresher) and sets the goal’s status to active.
+int Goal_Wander::Process()
+{
+//if status is inactive, call Activate() and set status to active
+ActivateIfInactive();
+return m_Status;
+}
+Goal_Wander::Process is just as straightforward. ActivateIfInactive is
+called at the beginning of every goal’s Process logic. If a goal’s status is
+inactive (as it always will be the first time Process is called because
+m_Status is set to inactive in the constructor), the Activate method is
+called, thereby initializing the goal.
+Finally, the Terminate method switches the wander behavior off.
+void Goal_Wander::Terminate()
+{
+m_pOwner->GetSteering()->WanderOff();
+}
+Now let’s examine a more complex atomic goal.
+Goal_TraverseEdge
+This directs a bot along a path edge and continuously monitors its progress
+to ensure it doesn’t get stuck. To facilitate this, along with a local copy of
+the path edge, it owns data members for recording the time the goal is acti-
+vated and the time the bot is expected to take to traverse the edge. It also
+owns a Boolean data member to record whether the edge is the last in the
+path. This value is needed to determine what steering behavior should be
+used to traverse the edge (seek for normal path edges, arrive for the last).
+Here’s its declaration:
+class Goal_TraverseEdge : public Goal<Raven_Bot>
+{
+private:
+//the edge the bot will follow
+PathEdge
+m_Edge;
+//true if m_Edge is the last in the path.
+bool
+m_bLastEdgeInPath;
+//the estimated time the bot should take to traverse the edge
+double
+m_dTimeExpected;
+//this records the time this goal was activated
+double
+m_dStartTime;
+388 |
+Chapter 9
+Examples of Goals Used by Raven Bots
+TLFeBOOK
+
+=== p.412 ===
+//returns true if the bot gets stuck
+bool
+isStuck()const;
+public:
+Goal_TraverseEdge(Raven_Bot* pBot,
+PathEdge
+edge,
+bool
+LastEdge);
+//the usual suspects
+void Activate();
+int
+Process();
+void Terminate();
+};
+Prior to determining the estimated time required to traverse it, the Activate
+method queries the flag field of the graph edge to ascertain if any special
+terrain type is associated with it — mud, snow, water, etc. — and the bot’s
+behavior is changed accordingly. (This feature is not used by Raven but I
+wanted to show you how to handle it should your game use specific terrain
+types.)
+The method ends with code for activating the appropriate steering
+behavior. Here’s the source:
+void Goal_TraverseEdge::Activate()
+{
+m_Status = active;
+//the edge behavior flag may specify a type of movement that necessitates a
+//change in the bot's behavior as it follows this edge
+switch(m_Edge.GetBehaviorFlag())
+{
+case NavGraphEdge::swim:
+{
+m_pOwner->SetMaxSpeed(script->GetDouble("Bot_MaxSwimmingSpeed"));
+//set appropriate animation
+}
+break;
+case NavGraphEdge::crawl:
+{
+m_pOwner->SetMaxSpeed(script->GetDouble("Bot_MaxCrawlingSpeed"));
+//set appropriate animation
+}
+break;
+}
+//record the time the bot starts this goal
+m_dStartTime = Clock->GetCurrentTime();
+Goal-Driven Agent Behavior | 389
+Examples of Goals Used by Raven Bots
+TLFeBOOK
+
+=== p.413 ===
+//calculate the expected time required to reach this waypoint. This value
+//is used to determine if the bot becomes stuck
+m_dTimeExpected =
+m_pOwner->CalculateTimeToReachPosition(m_Edge.GetDestination());
+//factor in a margin of error for any reactive behavior. 2 seconds
+//should be plenty
+static const double MarginOfError = 2.0;
+m_dTimeExpected += MarginOfError;
+//set the steering target
+m_pOwner->GetSteering()->SetTarget(m_Edge.GetDestination());
+//Set the appropriate steering behavior. If this is the last edge in the path
+//the bot should arrive at the position it points to, else it should seek
+if (m_bLastEdgeInPath)
+{
+m_pOwner->GetSteering()->ArriveOn();
+}
+else
+{
+m_pOwner->GetSteering()->SeekOn();
+}
+}
+Once the goal has been activated it’s a straightforward matter to process it.
+Each time the Process method is called, the code tests to see if the bot has
+become stuck or reached the end of the edge and sets m_Status accordingly.
+int Goal_TraverseEdge::Process()
+{
+//if status is inactive, call Activate()
+ActivateIfInactive();
+//if the bot has become stuck return failure
+if (isStuck())
+{
+m_Status = failed;
+}
+//if the bot has reached the end of the edge return completed
+else
+{
+if (m_pOwner->isAtPosition(m_Edge.GetDestination()))
+{
+m_Status = completed;
+}
+}
+return m_Status;
+}
+390 |
+Chapter 9
+Examples of Goals Used by Raven Bots
+TLFeBOOK
+
+=== p.414 ===
+The Terminate method turns off the steering behaviors and resets the bot’s
+maximum speed back to normal.
+void Goal_TraverseEdge::Terminate()
+{
+//turn off steering behaviors
+m_pOwner->GetSteering()->SeekOff();
+m_pOwner->GetSteering()->ArriveOff();
+//return max speed back to normal
+m_pOwner->SetMaxSpeed(script->GetDouble("Bot_MaxSpeed"));
+}
+Let’s now move on to examine some composite goals.
+Goal_FollowPath
+This directs a bot along a path by repeatedly popping edges from the front
+of the path and pushing traverse edge type goals onto the front of its
+subgoal list.
+Here’s its declaration:
+class Goal_FollowPath : public Goal_Composite<Raven_Bot>
+{
+private:
+//a local copy of the path returned by the path planner
+std::list<PathEdge>
+m_Path;
+public:
+Goal_FollowPath(Raven_Bot* pBot, std::list<PathEdge> path);
+//the usual suspects
+void Activate();
+int
+Process();
+void Terminate(){}
+};
+In addition to having specific terrain types associated with them, graph
+edges may also require a bot to use a specific action to move along them.
+For example, an edge may require that an agent fly, jump, or even use a
+grappling hook to move along it. This type of movement constraint cannot
+be handled by simply adjusting the maximum speed and animation cycle of
+the agent. Instead, a unique traverse edge type goal must be created for
+each action. The follow path goal can then query the edge flags within its
+Activate method and add the correct type of traverse edge goal to its
+subgoal list as it pops edges from the path. To clarify, here’s the listing for
+the Activate method:
+void Goal_FollowPath::Activate()
+{
+m_iStatus = active;
+Goal-Driven Agent Behavior | 391
+Examples of Goals Used by Raven Bots
+TLFeBOOK
+
+=== p.415 ===
+//get a reference to the next edge
+PathEdge edge = m_Path.front();
+//remove the edge from the path
+m_Path.pop_front();
+//some edges specify that the bot should use a specific behavior when
+//following them. This switch statement queries the edge behavior flag and
+//adds the appropriate goals(s) to the subgoal list.
+switch(edge.GetBehaviorFlags())
+{
+case NavGraphEdge::normal:
+{
+AddSubgoal(new Goal_TraverseEdge(m_pOwner, edge, m_Path.empty()));
+}
+break;
+case NavGraphEdge::goes_through_door:
+{
+//also add a goal that is able to handle opening the door
+AddSubgoal(new Goal_NegotiateDoor(m_pOwner, edge, m_Path.empty()));
+}
+break;
+case NavGraphEdge::jump:
+{
+//add subgoal to jump along the edge
+}
+break;
+case NavGraphEdge::grapple:
+{
+//add subgoal to grapple along the edge
+}
+break;
+default:
+throw
+std::runtime_error("<Goal_FollowPath::Activate>: Unrecognized edge type");
+}
+}
+For efficiency, notice how only one edge at a time is removed from the
+path. To facilitate this, the Process method calls Activate each time it
+detects its subgoals are complete and the path is not empty. Here’s how:
+int Goal_FollowPath::Process()
+{
+//if status is inactive, call Activate()
+392 |
+Chapter 9
+Examples of Goals Used by Raven Bots
+TLFeBOOK
+
+=== p.416 ===
+ActivateIfInactive();
+//if there are no subgoals and there is still an edge left to traverse, add
+//the edge as a subgoal
+m_Status = ProcessSubgoals();
+//if there are no subgoals present check to see if the path still has edges.
+//if it does call Activate to grab the next edge.
+if (m_Status == completed && !m_Path.empty())
+{
+Activate();
+}
+return m_Status;
+}
+The Goal_FollowPath::Terminate method contains no logic since there is
+nothing to tidy up.
+ TIP
+When the Raven executable is run, there’s an option to view the goal list of
+a selected agent in the menu. See Screenshot 9.1.
+The figure is in grayscale but when you run the demo active goals will be drawn
+in blue, completed in green, inactive in black, and failed in red. The indenting
+shows how the goals are nested.
+Goal_MoveToPosition
+This composite goal is used to move a bot to any position on a map. Here
+is its declaration:
+class Goal_MoveToPosition : public Goal_Composite<Raven_Bot>
+{
+private:
+//the position the bot wants to reach
+Vector2D m_vDestination;
+public:
+Goal-Driven Agent Behavior | 393
+Examples of Goals Used by Raven Bots
+Screenshot 9.1
+TLFeBOOK
+
+=== p.417 ===
+Goal_MoveToPosition(Raven_Bot* pBot, Vector2D
+pos);
+//the usual suspects
+void Activate();
+int
+Process();
+void Terminate(){}
+//this goal is able to accept messages
+bool HandleMessage(const Telegram& msg);
+};
+Goal_MoveToPosition is instantiated with the location of the desired destina-
+tion. When the goal is activated it requests a path to that position from the
+bot’s path planner. Since time-sliced pathfinding is used, the bot may have
+a short wait until the path is formulated so in the interim Goal_SeekTo-
+Position is added. (See the section in Chapter 8 called “Preventing the
+Twiddling of Thumbs” for further explanation.)
+void Goal_MoveToPosition::Activate()
+{
+m_Status = active;
+//make sure the subgoal list is clear
+RemoveAllSubgoals();
+//requests a path to the target position from the path planner. Because, for
+//demonstration purposes, the Raven path planner uses time slicing when
+//processing the path requests, the bot may have to wait a few update cycles
+//before a path is calculated. Consequently, for appearance sake, it just
+//seeks directly to the target position while it's awaiting notification
+//that the path planning request has succeeded/failed
+if (m_pOwner->GetPathPlanner()->RequestPathToTarget(m_vDestination))
+{
+AddSubgoal(new Goal_SeekToPosition(m_pOwner, m_vDestination));
+}
+}
+Once the path is created, the path planner will notify the bot via a telegram,
+which will be forwarded to any active goals. Therefore Goal_MoveTo-
+Position must have the capability to handle messages, enabling it to
+respond appropriately — either by adding the follow path goal to its
+subgoal list or by signaling failure if the planner reports no path is possible.
+The listing is shown below. (Note how the message is forwarded to goals
+farther down the hierarchy before this goal attempts to handle it.)
+bool Goal_MoveToPosition::HandleMessage(const Telegram& msg)
+{
+//first, pass the message down the goal hierarchy
+bool bHandled = ForwardMessageToFrontMostSubgoal(msg);
+//if the msg was not handled, test to see if this goal can handle it
+if (bHandled == false)
+{
+394 |
+Chapter 9
+Examples of Goals Used by Raven Bots
+TLFeBOOK
+
+=== p.418 ===
+switch(msg.Msg)
+{
+case Msg_PathReady:
+//clear any existing goals
+RemoveAllSubgoals();
+AddSubgoal(new Goal_FollowPath(m_pOwner,
+m_pOwner->GetPathPlanner()->GetPath()));
+return true; //msg handled
+case Msg_NoPathAvailable:
+m_Status = failed;
+return true; //msg handled
+default: return false;
+}
+}
+//handled by subgoals
+return true;
+}
+Goal_MoveToPosition’s subgoals are processed and continuously monitored
+for failure. If one of the subgoals fails, then this goal reactivates itself in
+order to replan.
+int Goal_MoveToPosition::Process()
+{
+//if status is inactive, call Activate() and set status to active
+ActivateIfInactive();
+//process the subgoals
+m_Status = ProcessSubgoals();
+//if any of the subgoals have failed then this goal replans
+ReactivateIfFailed();
+return m_Status;
+}
+Let’s now move on to see how one of the other strategy-level goals works:
+Goal_AttackTarget.
+Goal_AttackTarget
+A bot selects this strategy when it’s feeling healthy and well armed enough
+to attack its current target. Goal_AttackTarget is a composite goal and its
+declaration is straightforward.
+Goal-Driven Agent Behavior | 395
+Examples of Goals Used by Raven Bots
+TLFeBOOK
+
+=== p.419 ===
+class Goal_AttackTarget : public Goal_Composite<Raven_Bot>
+{
+public:
+Goal_AttackTarget(Raven_Bot* pOwner);
+void Activate();
+int
+Process();
+void Terminate(){m_iStatus = completed;}
+};
+All the action happens in the Activate method. First of all any existing
+subgoals are removed and then a check is made to ensure the bot’s target is
+still current. This is essential because the target may die or move out of the
+bot’s sensory horizon while this goal is still active. In the event of this hap-
+pening the goal must exit.
+void Goal_AttackTarget::Activate()
+{
+m_iStatus = active;
+//if this goal is reactivated then there may be some existing subgoals that
+//must be removed
+RemoveAllSubgoals();
+//it is possible for a bot's target to die while this goal is active so we
+//must test to make sure the bot always has an active target
+if (!m_pOwner->GetTargetSys()->isTargetPresent())
+{
+m_iStatus = completed;
+return;
+}
+Next the bot queries its targeting system to find out if it has a direct shot at
+the target. If a shot is possible it selects a movement tactic to follow.
+Remember, the weapon system is a completely separate component of the
+AI and will always automatically select the best weapon and aim and shoot
+at the current target, no matter what goal the bot is pursuing (see Chapter 7
+if you need to refresh your memory). This means that this goal must only
+dictate how the bot should move while attacking. I have provided Raven
+bots with just two choices: If there is space to the left or right of the bot, it
+will strafe from side to side by adding Goal_DodgeSideToSide to its subgoal
+list. If there is no room to dodge, the bot simply seeks to the target’s cur-
+rent position.
+//if the bot is able to shoot the target (there is LOS between bot and
+//target), then select a tactic to follow while shooting
+if (m_pOwner->GetTargetSys()->isTargetShootable())
+{
+//if the bot has space to strafe then do so
+396 |
+Chapter 9
+Examples of Goals Used by Raven Bots
+TLFeBOOK
+
+=== p.420 ===
+Vector2D dummy;
+if (m_pOwner->canStepLeft(dummy) || m_pOwner->canStepRight(dummy))
+{
+AddSubgoal(new Goal_DodgeSideToSide(m_pOwner));
+}
+//if not able to strafe, head directly at the target's position
+else
+{
+AddSubgoal(new Goal_SeekToPosition(m_pOwner,
+m_pOwner->GetTargetBot()->Pos()));
+}
+}
+Depending on the requirements of your game you will probably want to
+give your bot a much wider choice of aggressive movement tactics from
+which to select. For instance, you might like to add a tactic that moves the
+bot to the perfect range for shooting its current (or favorite) weapon or one
+that selects a good sniping or cover position (don’t forget, navgraph nodes
+can be annotated with this sort of information).
+If there is no direct shot at the target — because it may have just run
+around a corner — the bot adds Goal_HuntTarget to its subgoal list.
+//if the target is not visible, go hunt it.
+else
+{
+AddSubgoal(new Goal_HuntTarget(m_pOwner));
+}
+}
+The Process method for Goal_AttackTarget is trivial. It just makes sure the
+subgoals are processed and that the goal replans if a problem is detected.
+int Goal_AttackTarget::Process()
+{
+//if status is inactive, call Activate()
+ActivateIfInactive();
+//process the subgoals
+m_iStatus = ProcessSubgoals();
+ReactivateIfFailed();
+return m_iStatus;
+}
+I’m not going to go into the details of Goal_HuntTarget and Goal_Dodge-
+SideToSide. It’s pretty obvious what they do and you can always examine
+the source code if you want to look at the nitty-gritty.
+Goal-Driven Agent Behavior | 397
+Examples of Goals Used by Raven Bots
+TLFeBOOK
+
+=== p.421 ===
+Goal Arbitration
+You now understand how goals work and have seen some concrete exam-
+ples, but you’re probably still wondering how the bots select between strat-
+egy-level goals. This is accomplished by the composite goal Goal_
+Think, which each bot owns a persistent instance of, forming the root of its
+goal hierarchy. Goal_Think’s function is to arbitrate between available strat-
+egies, choosing the most appropriate to be pursued. There are six strategy-
+level goals. They are:
+ Explore: An agent picks an arbitrary point in its environment and
+plans and follows a path to that point.
+ Get Health: An agent finds the least cost path to an instance of a
+health item and follows the path to that item.
+ Get Weapon (Rocket Launcher): An agent finds the least cost path
+to an instance of a rocket launcher and follows the path to it.
+ Get Weapon (Shotgun): An agent finds the least cost path to an
+instance of a shotgun and follows the path to it.
+398 |
+Chapter 9
+Goal Arbitration
+Figure 9.8. Although not explicitly shown, each Goal_Think instance instantiates
+three GetWeaponGoal_Evaluator objects, one for each weapon type the bot can
+pick up.
+TLFeBOOK
+
+=== p.422 ===
+ Get Weapon (Railgun): An agent finds the least cost path to an
+instance of a railgun and follows the path to it.
+ Attack Target: An agent determines a strategy for attacking its cur-
+rent target.
+Every think update each of these strategies is evaluated and given a score
+representing the desirability of pursuing it. The strategy with the highest
+score is assigned to be the one the agent will attempt to satisfy. To facilitate
+this process each Goal_Think aggregates several Goal_Evaluator instances,
+one for each strategy. These objects have methods for calculating the desir-
+ability of the strategy they represent, and for adding that goal to
+Goal_Think’s subgoal list. Figure 9.8 illustrates the design.
+Each CalculateDesirability method is a hand-crafted algorithm that
+returns a value indicating the desirability of a bot pursuing the respective
+strategy. These algorithms can be tricky to create so it’s often useful to first
+construct some helper functions that map feature specific information from
+the game to a numerical value in the range 0 to 1. These are then utilized in
+the formulation of the desirability algorithms. It’s not especially important
+what range of values your feature extraction methods return — 0 to 1, 0 to
+100, or –10000 to 1000 are all okay — but it helps if they are standardized
+across all methods. This will make it easier on your brain when you begin
+to create the algorithms for desirability.
+To decide what information needs extracting from the game world, con-
+sider each strategy goal in turn and what game features have bearing upon
+the desirability of pursuing it. For instance, the GetHealth evaluation is
+going to require information regarding the status of a bot’s health and the
+location of a health item. Similarly, the AttackTarget evaluator is going to
+require information in respect to the weapons and ammo a bot is carrying,
+in addition to its health levels (a bot low on health is much less likely to
+attack an opponent than a bot that is feeling fit as a fiddle). The
+ExploreGoal evaluator is a special case as you’ll see shortly, but the
+GetWeapon evaluator will require additional knowledge about how far
+away a specific weapon is and the current ammo a bot is carrying for that
+weapon.
+Raven uses four such feature extraction functions, implemented as static
+methods of the Raven_Feature class. Here is the listing of the class declara-
+tion, which contains a description of each method in the comments:
+class Raven_Feature
+{
+public:
+//returns a value between 0 and 1 based on the bot's health. The better
+//the health, the higher the rating
+static double Health(Raven_Bot* pBot);
+//returns a value between 0 and 1 based on the bot's distance to the
+Goal-Driven Agent Behavior | 399
+Goal Arbitration
+TLFeBOOK
+
+=== p.423 ===
+//given item. The farther the item, the higher the rating. If there is no
+//item of the given type present in the game world at the time this method
+//is called the value returned is 1
+static double DistanceToItem(Raven_Bot* pBot, int ItemType);
+//returns a value between 0 and 1 based on how much ammo the bot has for
+//the given weapon, and the maximum amount of ammo the bot can carry. The
+//closer the amount carried is to the max amount, the higher the score
+static double IndividualWeaponStrength(Raven_Bot* pBot, int WeaponType);
+//returns a value between 0 and 1 based on the total amount of ammo the
+//bot is carrying for each of the weapons. Each of the three weapons a bot
+//can pick up can contribute a third to the score. In other words, if a bot
+//is carrying an RL and an RG and has max ammo for the RG but only half max
+//for the RL, the rating will be 1/3 + 1/6 + 0 = 0.5
+static double TotalWeaponStrength(Raven_Bot* pBot);
+};
+I’ll not list the method bodies here, but you may find it interesting to check
+them out at some point. You can find them in the file
+Raven/goals/Raven_Feature.cpp.
+Now that we have some helper functions let’s take a look at how they
+can be used to calculate the desirability scores for each strategy, which are
+also standardized to be in the range 0 to 1.
+Calculating the Desirability of Locating a Health Item
+Generally speaking, the desirability of locating a health item is propor-
+tional to the current health level of a bot and is inversely proportional to the
+distance away from the closest instance. Because each of these features is
+extracted by the methods discussed earlier and represented as a number in
+the range 0 to 1, this can be written as:
+where k is a constant used to tweak the result. This relationship makes
+sense because the farther you have to travel to retrieve an item the less you
+desire it, whereas the lower your health level, the greater your desire. (Note
+that we don’t have to worry about a divide by zero error because it’s
+impossible for an agent to get closer than its bounding radius away from an
+item before the item is triggered.)
+Here is the source code from Raven that implements this algorithm.
+double GetHealthGoal_Evaluator::CalculateDesirability(Raven_Bot* pBot)
+{
+//first grab the distance to the closest instance of a health item
+double Distance = Raven_Feature::DistanceToItem(pBot, type_health);
+//if the distance feature is rated with a value of 1 it means that the
+400 |
+Chapter 9
+Goal Arbitration
+1
+health
+Health
+Desirability
+k
+DistToHealth
+
+
+
+
+
+
+
+	
+TLFeBOOK
+
+=== p.424 ===
+//item is either not present on the map or too far away to be worth
+//considering, therefore the desirability is zero
+if (Distance == 1)
+{
+return 0;
+}
+else
+{
+//value used to tweak the desirability
+const double Tweaker = 0.2;
+//the desirability of finding a health item is proportional to the amount
+//of health remaining and inversely proportional to the distance from the
+//nearest instance of a health item.
+double Desirability = Tweaker * (1-Raven_Feature::Health(pBot)) /
+(Raven_Feature::DistanceToItem(pBot, type_health));
+//ensure the value is in the range 0 to 1
+Clamp(Desirability, 0, 1);
+return Desirability;
+}
+}
+Calculating the Desirability of Locating a Specific Weapon
+This is very similar to the previous algorithm. The desirability of locating a
+specific weapon can be given as:
+Notice how both the weapon strength and health features contribute to the
+desirability of retrieving a weapon. This is sensible because as a bot
+becomes more badly damaged or the amount of ammo it’s carrying for that
+particular weapon increases, its desire for retrieving it should diminish.
+This is how the algorithm looks in code:
+double GetWeaponGoal_Evaluator::CalculateDesirability(Raven_Bot* pBot)
+{
+//grab the distance to the closest instance of the weapon type
+double Distance = Raven_Feature::DistanceToItem(pBot, m_iWeaponType);
+//if the distance feature is rated with a value of 1 it means that the
+//item is either not present on the map or too far away to be worth
+//considering, therefore the desirability is zero
+if (Distance == 1)
+{
+return 0;
+}
+else
+{
+//value used to tweak the desirability
+Goal-Driven Agent Behavior | 401
+Goal Arbitration
+
+
+1
+weapon
+Health
+WeaponStrength
+Desirability
+k
+DistToWeapon
+
+
+
+
+
+
+
+
+	
+TLFeBOOK
+
+=== p.425 ===
+const double Tweaker = 0.15f;
+double Health, WeaponStrength;
+Health = Raven_Feature::Health(pBot);
+WeaponStrength = Raven_Feature::IndividualWeaponStrength(pBot, m_iWeaponType);
+double Desirability = (Tweaker * Health * (1-WeaponStrength)) / Distance;
+//ensure the value is in the range 0 to 1
+Clamp(Desirability, 0, 1);
+return Desirability;
+}
+}
+The bonus of using distance as a factor in the desirability calculation for
+picking up weapon and health items is that, given the correct circum-
+stances, bots will temporarily change strategy and divert their course to
+pick up nearby items.
+ TIP
+The influence of distance in the desirability algorithms we’ve examined so
+far is linear. In other words, the desirability is directly proportional to the dis-
+tance from the item. However, you may prefer the “pull” of the item on the bot
+to become stronger more quickly as the bot approaches (like the force you feel
+when you move two magnets toward each other), instead of at a constant rate
+(like the force you feel when you stretch a spring). This is best explained with a
+graph. See Figure 9.9.
+To create an algorithm that produces a desirability-distance curve similar to the
+graph on the right you must divide by the square (or even cube) of the distance.
+In other words, the equation is changed to:
+Don’t forget that you will also have to tweak k to give you the results you desire.
+402 |
+Chapter 9
+Goal Arbitration
+Figure 9.9. The graph on the left shows a linear relationship with distance; the one on
+the right is non-linear.
+
+
+2
+1
+weapon
+Health
+WeaponStrength
+Desirability
+k
+DistToWeapon
+
+
+
+
+
+
+
+
+	
+TLFeBOOK

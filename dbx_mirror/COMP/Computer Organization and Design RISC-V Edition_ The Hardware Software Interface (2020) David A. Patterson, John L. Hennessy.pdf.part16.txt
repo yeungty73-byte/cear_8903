@@ -1,0 +1,1739 @@
+
+=== p.583 ===
+446	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+Figure 5.26 uses the page table register, the virtual address, and the indicated page 
+table to show how the hardware can form a physical address. A valid bit is used 
+in each page table entry, just as we did in a cache. If the bit is off, the page is not 
+present in main memory and a page fault occurs. If the bit is on, the page is in 
+memory and the entry contains the physical page number.
+Virtual page number
+Page offset
+47 46 45 44 43
+3 2 1 0
+15 14 13 12 11 10 9 8
+Physical page number
+Page offset
+39 38 37
+3 2 1 0
+15 14 13 12 11 10 9 8
+Virtual address
+Physical address
+Translation
+FIGURE 5.26  The page table is indexed with the virtual page number to obtain the 
+corresponding portion of the physical address. We assume a 32-bit address. The page table pointer 
+gives the starting address of the page table. In this figure, the page size is 212 bytes, or 4 KiB. The virtual 
+address space is 232 bytes, or 4 GiB, and the physical address space is 230 bytes, which allows main memory 
+of up to 1 GiB. The number of entries in the page table is 220, or 1 million entries. The valid bit for each 
+entry indicates whether the mapping is legal. If it is off, then the page is not present in memory. Although the 
+page table entry shown here need only be 19 bits wide, it would typically be rounded up to 32 bits for ease of 
+indexing. The extra bits would be used to store additional information that needs to be kept on a per-page 
+basis, such as protection.
+
+=== p.584 ===
+	
+5.7  Virtual Memory	
+447
+Because the page table contains a mapping for every possible virtual page, no 
+tags are required. In cache terminology, the index that is used to access the page 
+table consists of the full block address, which in this case is the virtual page number.
+Page Faults
+If the valid bit for a virtual page is off, a page fault occurs. The operating system 
+must be given control. This transfer is done with the exception mechanism, which 
+we saw in Chapter 4 and will discuss again later in this section. Once the operating 
+system gets control, it must find the page in the next level of the hierarchy (usually 
+flash memory or magnetic disk) and decide where to place the requested page in 
+the main memory.
+The virtual address alone does not immediately tell us where the page is in 
+secondary memory. Returning to our library analogy, we cannot find the location of 
+Page table
+Physical page or
+disk address
+Physical memory
+Virtual page
+number
+Disk storage
+1
+1
+1
+1
+0
+1
+1
+1
+1
+1
+0
+0
+Valid
+FIGURE 5.27  The page table maps each page in virtual memory to either a page in main 
+memory or a page stored on disk, which is the next level in the hierarchy. The virtual page 
+number is used to index the page table. If the valid bit is on, the page table supplies the physical page number 
+(i.e., the starting address of the page in memory) corresponding to the virtual page. If the valid bit is off, the 
+page currently resides only on disk, at a specified disk address. In many systems, the table of physical page 
+addresses and disk page addresses, while logically one table, is stored in two separate data structures. Dual 
+tables are justified in part because we must keep the disk addresses of all the pages, even if they are currently 
+in main memory. Remember that the pages in main memory and the pages on disk are the same size.
+
+=== p.585 ===
+448	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+SPTBR
+VA[31:22]
+Table desc
+Level 0 table
+VA[21:12]
+Table desc
+Level 1 table
+4 KiB
+memory
+page
+FIGURE 5.28  RISC-V uses two levels of tables to translate a 32-bit virtual address into 
+a 32-bit physical address. Rather than needing 1 million page table entries for the single page table in 
+Figure 5.27, this hierarchical approach needs just a tiny fraction. Each step of the translation uses 10 bits of 
+the virtual address to find the next level table, until the upper bits of the virtual address are mapped to the 
+physical address of the desired 4 KiB page. Each RISC-V page table entry is 4 bytes, so the 1024 entries of a 
+table fill a single 4 KiB page. The Supervisor Page Table Base Register (SPTBR) gives the starting address of the 
+first page table. The 64-bit version of RISC-V also has 4 KiB pages, with either three or four levels of radix-512 
+page tables (since the page table entries for the longer 64-bit virtual address are 8 bytes), giving 39- or 48-
+bit virtual addresses. One terabyte (2^40) of physical address space provided by 48-bit virtual addresses are 
+sufficient for 2020 (the upper 16 bits of the 64-bit address are ignored).
+a library book on the shelves just by knowing its title. Instead, we go to the catalog 
+and look up the book, obtaining an address for the location on the shelves, such as 
+the Library of Congress call number. Likewise, in a virtual memory system, we must 
+keep track of the location in secondary memory of each page in virtual address space.
+Because we do not know ahead of time when a page in memory will be replaced, 
+the operating system usually creates the space on flash memory or disk for all the 
+pages of a process when it creates the process. This space is called the swap space. 
+At that time, it also creates a data structure to record where each virtual page is 
+stored on disk. This data structure may be part of the page table or may be an 
+auxiliary data structure indexed in the same way as the page table. Figure 5.27 
+shows the organization when a single table holds either the physical page number 
+or the secondary memory address.
+The operating system also creates a data structure that tracks which processes 
+and which virtual addresses use each physical page. When a page fault occurs, if all 
+the pages in main memory are in use, the operating system must choose a page to 
+replace. Because we want to minimize the number of page faults, most operating 
+systems try to choose a page that they hypothesize will not be needed soon. Using 
+the past to predict the future, operating systems follow the least recently used 
+(LRU) replacement scheme, which we mentioned in Section 5.4. The operating 
+system searches for the least recently used page, assuming that a page that has not 
+been used in a long time is less likely to be needed than a more recently accessed 
+page. The replaced pages are written to swap space in secondary memory. In case 
+you are wondering, the operating system is just another process, and these tables 
+controlling memory are in memory; the details of this seeming contradiction will 
+be explained shortly.
+swap space  The space on 
+the disk reserved for the 
+full virtual memory space 
+of a process.
+
+=== p.586 ===
+	
+5.7  Virtual Memory	
+449
+Virtual Memory for Large Virtual Addresses
+With a 32-bit virtual address, 4 KiB pages, and 4 bytes per page table entry, the size 
+of the page table would be 4 MiB. That is, we would need to use 4 MiB of memory 
+for each program in execution at any time. This amount is not so bad for a single 
+process. What if there are hundreds of processes running, each with their own page 
+table? And how should we handle 64-bit addresses, which would need terabytes per 
+program for page tables?
+A range of techniques is used to reduce the amount of storage required for the 
+page table. The five techniques below aim at reducing the total maximum storage 
+required as well as minimizing the main memory dedicated to page tables:
+1.	 The simplest technique is to keep a limit register that restricts the size of the 
+page table for a given process. If the virtual page number becomes larger 
+than the contents of the limit register, entries must be added to the page 
+table. This technique allows the page table to grow as a process consumes 
+more space. Thus, the page table will only be large if the process is using 
+many pages of virtual address space. This technique requires that the address 
+space expand in just one direction.
+2.	 Allowing growth in only one direction is not sufficient, since most languages 
+require two areas whose size is expandable: one area holds the stack, and 
+the other area holds the heap. Because of this duality, it is convenient to 
+divide the page table and let it grow from the highest address down, as well 
+as from the lowest address up. This means that there will be two separate 
+page tables and two separate limits. The use of two page tables breaks the 
+address space into two segments. The high-order bit of an address usually 
+determines which segment and thus which page table to use for that address. 
+Since the high-order address bit specifies the segment, each segment can be 
+Implementing a completely accurate LRU scheme is too expensive, since it requires 
+updating a data structure on every memory reference. Thus, most operating systems 
+approximate LRU by keeping track of which pages have and which pages have not 
+been recently used. To help the operating system estimate the LRU pages, RISC-V 
+computers provide a reference bit, sometimes called a use bit or access bit, which 
+is set whenever a page is accessed. The operating system periodically clears the 
+reference bits and later records them so it can determine which pages were touched 
+during a particular time period. With this usage information, the operating system 
+can select a page that is among the least recently referenced (detected by having its 
+reference bit off). If this bit is not provided by the hardware, the operating system 
+must find another way to estimate which pages have been accessed.
+Hardware/
+Software 
+Interface
+reference bit  Also called 
+use bit or access bit. A 
+field that is set whenever 
+a page is accessed and 
+that is used to implement 
+LRU or other replacement 
+schemes.
+
+=== p.587 ===
+450	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+as large as one-half of the address space. A limit register for each segment 
+specifies the current size of the segment, which grows in units of pages. 
+Unlike the type of segmentation discussed in the second elaboration on 
+page 423, this form of segmentation is invisible to the application program, 
+although not to the operating system. The major disadvantage of this scheme 
+is that it does not work well when the address space is used in a sparse fashion 
+rather than as a contiguous set of virtual addresses.
+3.	 Another approach to reducing the page table size is to apply a hashing 
+function to the virtual address so that the page table need be only the 
+size of the number of physical pages in main memory. Such a structure is 
+called an inverted page table. Of course, the lookup process is slightly more 
+complex with an inverted page table, because we can no longer just index the 
+page table.
+4.	 To reduce the actual main memory tied up in page tables, most modern 
+systems also allow the page tables to be paged. Although this sounds 
+tricky, it works by using the same basic ideas of virtual memory and 
+simply allowing the page tables to reside in the virtual address space. 
+In addition, there are some small but critical problems, such as a never-
+ending series of page faults, which must be avoided. How these problems 
+are overcome is both very detailed and typically highly processor-specific. 
+In brief, these problems are avoided by placing all the page tables in the 
+address space of the operating system and placing at least some of the 
+page tables for the operating system in a portion of main memory that is 
+physically addressed and is always present and thus never in secondary 
+memory.
+5.	 Multiple levels of page tables can also be used to reduce the total amount 
+of page table storage, and this is the solution that RISC-V uses to reduce 
+the memory footprint of address translation. Figure 5.28 above shows the 
+two levels of address translation to go from a 32-bit virtual address to a 32-
+bit physical address of a 4 KiB page. Address translation happens by first 
+looking in the level 0 table, using the highest-order bits of the address. If 
+the address in this table is valid, the next set of high-order bits is used to 
+index the page table indicated by the segment table entry, and so on. Thus, 
+the level 0 table maps the virtual address to a 4 MiB (222 bytes) region. The 
+level 1 table in turn maps the virtual address to the 4 KiB (212) memory 
+page. This scheme allows the address space to be used in a sparse fashion 
+(multiple noncontiguous segments can particularly useful with very large 
+address spaces—in particular for the 64-bit version of RISC-V—and in 
+software systems that require noncontiguous allocation. The primary 
+disadvantage of this multi-level mapping is the more complex process for 
+address translation.
+
+=== p.588 ===
+	
+5.7  Virtual Memory	
+451
+What about Writes?
+The difference between the access time to the cache and main memory is tens to 
+hundreds of cycles, and write-through schemes can be used, although we need a 
+write buffer to hide the latency of the write from the processor. In a virtual memory 
+system, writes to the next level of the hierarchy (disk) can take millions of processor 
+clock cycles; therefore, building a write buffer to allow the system to write-through 
+to disk would be completely impractical. Instead, virtual memory systems must use 
+write-back, performing the individual writes into the page in memory, and copying 
+the page back to secondary memory when it is replaced in the main memory.
+Making Address Translation Fast: the TLB
+Since the page tables are stored in main memory, every memory access by a program 
+can take at least twice as long: one memory access to obtain the physical address 
+and a second access to get the data. The key to improving access performance is to 
+rely on locality of reference to the page table. When a translation for a virtual page 
+number is used, it will probably be needed again soon, because the references to the 
+words on that page have both temporal and spatial locality.
+Accordingly, modern processors include a special cache that keeps track of 
+recently used translations. This special address translation cache is traditionally 
+referred to as a translation-lookaside buffer (TLB), although it would be more 
+accurate to call it a translation cache. The TLB corresponds to that little piece of 
+paper we typically use to record the location of a set of books we look up in the card 
+catalog; rather than continually searching the entire catalog, we record the location 
+of several books and use the scrap of paper as a cache of Library of Congress call 
+numbers.
+Figure 5.29 shows that each tag entry in the TLB holds a portion of the virtual page 
+number, and each data entry of the TLB holds a physical page number. Because we 
+translation-lookaside 
+buffer (TLB)  A cache 
+that keeps track of 
+recently used address 
+mappings to try to avoid 
+an access to the page 
+table.
+A write-back scheme has another major advantage in a virtual memory system. 
+Because the disk transfer time is small compared with its access time, copying back 
+an entire page is much more efficient than writing individual words back to the 
+disk. A write-back operation, although faster than transferring separate words, is 
+still costly. Thus, we would like to know whether a page needs to be copied back 
+when we choose to replace it. To track whether a page has been written since it was 
+read into the memory, a dirty bit is added to the page table. The dirty bit is set when 
+any word in a page is written. If the operating system chooses to replace the page, 
+the dirty bit indicates whether the page needs to be written out before its location 
+in memory can be given to another page. Hence, a modified page is often called a 
+dirty page.
+Hardware/
+Software 
+Interface
+
+=== p.589 ===
+452	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+access the TLB instead of the page table on every reference, the TLB will need to include 
+other status bits, such as the dirty and the reference bits. Although Figure 5.29 shows a 
+single page table, TLBs work fine with multi-level page tables as well. The TLB simply 
+loads the physical address and protection tags from the last level page table.
+On every reference, we look up the virtual page number in the TLB. If we get a 
+hit, the physical page number is used to form the address, and the corresponding 
+reference bit is turned on. If the processor is performing a write, the dirty bit is also 
+turned on. If a miss in the TLB occurs, we must determine whether it is a page fault 
+or merely a TLB miss. If the page exists in memory, then the TLB miss indicates 
+only that the translation is missing. In such cases, the processor can handle the 
+TLB miss by loading the translation from the (last-level) page table into the TLB 
+and then trying the reference again. If the page is not present in memory, then 
+the TLB miss indicates a true page fault. In this case, the processor invokes the 
+operating system using an exception. Because the TLB has many fewer entries than 
+the number of pages in main memory, TLB misses will be much more frequent 
+than true page faults.
+1
+1
+1
+1
+0
+1
+1
+1
+1
+1
+0
+0
+0
+0
+0
+0
+0
+0
+0
+1
+1
+1
+0
+0
+1
+0
+0
+1
+0
+1
+1
+1
+1
+1
+0
+0
+Physical page
+or disk address
+ValidDirtyRef
+Page table
+Physical memory
+Virtual page
+number
+Disk storage
+1
+1
+1
+1
+0
+1
+0
+1
+1
+0
+0
+0
+1
+1
+1
+1
+0
+1
+Physical page
+address
+ValidDirtyRef
+TLB
+Tag
+FIGURE 5.29  The TLB acts as a cache of the page table for the entries that map to 
+physical pages only. The TLB contains a subset of the virtual-to-physical page mappings that are in the 
+page table. The TLB mappings are shown in color. Because the TLB is a cache, it must have a tag field. If there 
+is no matching entry in the TLB for a page, the page table must be examined. The page table either supplies a 
+physical page number for the page (which can then be used to build a TLB entry) or indicates that the page 
+resides on disk, in which case a page fault occurs. Since the page table has an entry for every virtual page, no 
+tag field is needed; in other words, unlike a TLB, a page table is not a cache.
+
+=== p.590 ===
+	
+5.7  Virtual Memory	
+453
+TLB misses can be handled either in hardware or in software. In practice, with 
+care there can be little performance difference between the two approaches, because 
+the basic operations are the same in either case.
+After a TLB miss occurs and the missing translation has been retrieved from the 
+page table, we will need to select a TLB entry to replace. Because the reference and 
+dirty bits are contained in the TLB entry, we need to copy these bits back to the page 
+table entry when we replace an entry. These bits are the only portion of the TLB 
+entry that can be changed. Using write-back—that is, copying these entries back at 
+miss time rather than when they are written—is very efficient, since we expect the 
+TLB miss rate to be small. Some systems use other techniques to approximate the 
+reference and dirty bits, eliminating the need to write into the TLB except to load 
+a new table entry on a miss.
+Some typical values for a TLB might be
+■ TLB size: 16–512 entries
+■ Block size: 1–2 page table entries (typically 4–8 bytes each)
+■ Hit time: 0.5–1 clock cycle
+■ Miss penalty: 10–100 clock cycles
+■ Miss rate: 0.01%–1%
+Designers have used a wide variety of associativities in TLBs. Some systems use 
+small, fully associative TLBs because a fully associative mapping has a lower miss 
+rate; furthermore, since the TLB is small, the cost of a fully associative mapping is 
+not too high. Other systems use large TLBs, often with small associativity. With 
+a fully associative mapping, choosing the entry to replace becomes tricky since 
+implementing a hardware LRU scheme is too expensive. Furthermore, since TLB 
+misses are much more frequent than page faults and thus must be handled more 
+cheaply, we cannot afford an expensive software algorithm, as we can for page faults. 
+As a result, many systems provide some support for randomly choosing an entry 
+to replace. We’ll examine replacement schemes in a little more detail in Section 5.8.
+The Intrinsity FastMATH TLB
+To see these ideas in a real processor, let’s take a closer look at the TLB of the 
+Intrinsity FastMATH. The memory system uses 4 KiB pages and just a 32-bit address 
+space; thus, the virtual page number is 20 bits long. The physical address is the same 
+size as the virtual address. The TLB contains 16 entries, it is fully associative, and 
+it is shared between the instruction and data references. Each entry is 64 bits wide 
+and contains a 20-bit tag (which is the virtual page number for that TLB entry), the 
+corresponding physical page number (also 20 bits), a valid bit, a dirty bit, and other 
+bookkeeping bits. Like most MIPS systems, it uses software to handle TLB misses.
+Figure 5.31 shows the TLB and one of the caches, while Figure 5.31 shows the 
+steps in processing a read or write request. When a TLB miss occurs, the hardware 
+saves the page number of the reference in a special register and generates an 
+
+=== p.591 ===
+454	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+=
+=
+20
+Virtual page number
+Page offset
+Tag
+Valid Dirty
+TLB
+Physical page number
+Tag
+Valid
+TLB hit
+Cache hit
+Data
+Data
+Byte
+offset
+=
+=
+=
+=
+=
+Physical page number
+Page offset
+Physical address tag
+Cache index
+12
+20
+Block
+offset
+Physical address
+18
+32
+8
+4
+2
+12
+8
+Cache
+31   30   29
+3   2   1   0
+14   13   12   11   10   9
+Virtual address
+FIGURE 5.30  The TLB and cache implement the process of going from a virtual address to a data item in the Intrinsity 
+FastMATH. This figure shows the organization of the TLB and the data cache, assuming a 4 KiB page size. Note that the address size for this 
+computer is just 32 bits. This diagram focuses on a read; Figure 5.31 describes how to handle writes. Note that unlike Figure 5.12, the tag and 
+data RAMs are split. By addressing the long but narrow data RAM with the cache index concatenated with the block offset, we select the desired 
+word in the block without a 16:1 multiplexor. While the cache is direct mapped, the TLB is fully associative. Implementing a fully associative 
+TLB requires that every TLB tag be compared against the virtual page number, since the entry of interest can be anywhere in the TLB. (See 
+content addressable memories in the Elaboration on page 421.) If the valid bit of the matching entry is on, the access is a TLB hit, and bits from 
+the physical page number together with bits from the page offset form the index that is used to access the cache.
+
+=== p.592 ===
+	
+5.7  Virtual Memory	
+455
+Yes
+Write access
+bit on?
+No
+Yes
+Cache hit?
+No
+Write data into cache,
+update the dirty bit, and
+put the data and the
+address into the write buffer
+Yes
+TLB hit?
+Virtual address
+TLB access
+Try to read data
+from cache
+No
+Yes
+Write?
+No
+Cache miss stall
+while read block
+Deliver data
+to the CPU
+Write protection
+exception
+Yes
+Cache hit?
+No
+Try to write data
+to cache
+Cache miss stall
+while read block
+TLB miss
+exception
+Physical address
+FIGURE 5.31  Processing a read or a write-through in the Intrinsity FastMATH TLB and cache. If the TLB generates a hit, the 
+cache can be accessed with the resulting physical address. For a read, the cache generates a hit or miss and supplies the data or causes a stall 
+while the data are brought from memory. If the operation is a write, a portion of the cache entry is overwritten for a hit and the data are sent to 
+the write buffer if we assume write-through. A write miss is just like a read miss except that the block is modified after it is read from memory. 
+Write-back requires writes to set a dirty bit for the cache block, and a write buffer is loaded with the whole block only on a read miss or write 
+miss if the block to be replaced is dirty. Notice that a TLB hit and a cache hit are independent events, but a cache hit can only occur after a TLB 
+hit occurs, which means that the data must be present in memory. The relationship between TLB misses and cache misses is examined further 
+in the following example and the exercises at the end of this chapter. Note that the address size for this computer is just 32 bits.
+
+=== p.593 ===
+456	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+exception. The exception invokes the operating system, which handles the miss in 
+software. To find the physical address for the missing page, a TLB miss indexes the 
+page table using the page number of the virtual address and the page table register, 
+which indicates the starting address of the active process page table. Using a special 
+set of system instructions that can update the TLB, the operating system places the 
+physical address from the page table into the TLB. A TLB miss takes about 13 clock 
+cycles, assuming the code and the page table entry are in the instruction cache and 
+data cache, respectively. A true page fault occurs if the page table entry does not 
+have a valid physical address. The hardware maintains an index that indicates the 
+recommended entry to replace; it is chosen randomly.
+There is an extra complication for write requests: namely, the write access bit in 
+the TLB must be checked. This bit prevents the program from writing into pages 
+for which it has only read access. If the program attempts a write and the write 
+access bit is off, an exception is generated. The write access bit forms part of the 
+protection mechanism, which we will discuss shortly.
+Integrating Virtual Memory, TLBs, and Caches
+Our virtual memory and cache systems work together as a hierarchy, so that data 
+cannot be in the cache unless it is present in main memory. The operating system 
+helps maintain this hierarchy by flushing the contents of any page from the cache 
+when it decides to migrate that page to secondary memory. At the same time, the 
+OS modifies the page tables and TLB, so that an attempt to access any data on the 
+migrated page will generate a page fault.
+Under the best of circumstances, a virtual address is translated by the TLB and 
+sent to the cache where the appropriate data are found, retrieved, and sent back to 
+the processor. In the worst case, a reference can miss in all three components of the 
+memory hierarchy: the TLB, the page table, and the cache. The following example 
+illustrates these interactions in more detail.
+Overall Operation of a Memory Hierarchy
+In a memory hierarchy like that of Figure 5.30, which includes a TLB and a 
+cache organized as shown, a memory reference can encounter three different 
+types of misses: a TLB miss, a page fault, and a cache miss. Consider all 
+the combinations of these three events with one or more occurring (seven 
+possibilities). For each possibility, state whether this event can actually occur 
+and under what circumstances.
+Figure 5.32 shows all combinations and whether each is possible in practice.
+EXAMPLE
+ANSWER
+
+=== p.594 ===
+	
+5.7  Virtual Memory	
+457
+Elaboration:  Figure 5.32 assumes that all memory addresses are translated to 
+physical addresses before the cache is accessed. In this organization, the cache is 
+physically indexed and physically tagged (both the cache index and tag are physical, 
+rather than virtual, addresses). In such a system, the amount of time to access memory, 
+assuming a cache hit, must accommodate both a TLB access and a cache access; of 
+course, these accesses can be pipelined.
+Alternatively, the processor can index the cache with an address that is completely 
+or partially virtual. This is called a virtually addressed cache, and it uses tags that 
+are virtual addresses; hence, such a cache is virtually indexed and virtually tagged. In 
+such caches, the address translation hardware (TLB) is unused during the normal cache 
+access, since the cache is accessed with a virtual address that has not been translated 
+to a physical address. This takes the TLB out of the critical path, reducing cache latency. 
+When a cache miss occurs, however, the processor needs to translate the address to a 
+physical address so that it can fetch the cache block from main memory.
+When the cache is accessed with a virtual address and pages are shared between 
+processes (which may access them with different virtual addresses), there is the 
+possibility of aliasing. Aliasing occurs when the same object has two names—in this 
+case, two virtual addresses for the same page. This ambiguity creates a problem, because 
+a word on such a page may be cached in two different locations, each corresponding 
+to distinct virtual addresses. This ambiguity would allow one program to write the data 
+without the other program being aware that the data had changed. Completely virtually 
+addressed caches either introduce design limitations on the cache and TLB to reduce 
+aliases or require the operating system, and possibly the user, to take steps to ensure 
+that aliases do not occur.
+A common compromise between these two design points is caches that are virtually 
+indexed—sometimes using just the page-offset portion of the address, which is really 
+a physical address since it is not translated—but use physical tags. These designs, 
+which are virtually indexed but physically tagged, attempt to achieve the performance 
+advantages of virtually indexed caches with the architecturally simpler advantages of a 
+physically addressed cache. For example, there is no alias problem in this case. Figure 
+5.30 assumed a 4 KiB page size, but it’s really 16 KiB, so the Intrinsity FastMATH can 
+use this trick. To pull it off, there must be careful coordination between the minimum 
+page size, the cache size, and associativity. RISC-V requires caches to behave as 
+aliasing  A situation 
+in which two addresses 
+access the same object; 
+it can occur in virtual 
+memory when there are 
+two virtual addresses for 
+the same physical page.
+physically addressed 
+cache  A cache that is 
+addressed by a physical 
+address.
+TLB
+Page 
+table
+Cache 
+Possible? If so, under what circumstance?
+Hit
+Hit
+Miss
+Possible, although the page table is never really checked if TLB hits.
+Miss
+Hit
+Hit
+TLB misses, but entry found in page table; after retry, data is found in cache.
+Miss
+Hit
+Miss
+TLB misses, but entry found in page table; after retry, data misses in cache.
+Miss
+Miss
+Miss
+TLB misses and is followed by a page fault; after retry, data must miss in cache.
+Hit
+Miss
+Miss
+Impossible: cannot have a translation in TLB if page is not present in memory.
+Hit
+Miss
+Hit
+Impossible: cannot have a translation in TLB if page is not present in memory.
+Miss
+Miss
+Hit
+Impossible: data cannot be allowed in cache if the page is not in memory.
+FIGURE 5.32  The possible combinations of events in the TLB, virtual memory system, 
+and cache. Three of these combinations are impossible, and one is possible (TLB hit, page table hit, cache 
+miss) but never detected.
+virtually addressed 
+cache  A cache that is 
+accessed with a virtual 
+address rather than a 
+physical address.
+
+=== p.595 ===
+458	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+though physically tagged and indexed, but it does not mandate this implementation. For 
+example, virtually indexed, physically tagged data caches could use additional logic to 
+ensure that software cannot tell the difference.
+Implementing Protection with Virtual Memory
+Perhaps the most important function of virtual memory today is to allow sharing of 
+a single main memory by multiple processes, while providing memory protection 
+among these processes and the operating system. The protection mechanism must 
+ensure that although multiple processes are sharing the same main memory, one 
+renegade process cannot write into the address space of another user process or into 
+the operating system either intentionally or unintentionally. The write access bit in 
+the TLB can protect a page from being written. Without this level of protection, 
+computer viruses would be even more widespread.
+supervisor mode  Also 
+called kernel mode. A 
+mode indicating that a 
+running process is an 
+operating system process.
+system call  A special 
+instruction that transfers 
+control from user mode 
+to a dedicated location 
+in supervisor code space, 
+invoking the exception 
+mechanism in the process.
+To enable the operating system to implement protection in the virtual memory 
+system, the hardware must provide at least the three basic capabilities summarized 
+below. Note that the first two are the same requirements as needed for virtual 
+machines (Section 5.6).
+1.	 Support at least two modes that indicate whether the running process is a 
+user process or an operating system process, variously called a supervisor 
+process, a kernel process, or an executive process.
+2.	 Provide a portion of the processor state that a user process can read but 
+not write. This state includes the user/supervisor mode bit, which dictates 
+whether the processor is in user or supervisor mode, the page table pointer, 
+and the TLB. To write these elements, the operating system uses special 
+instructions that are only available in supervisor mode.
+3.	 Provide mechanisms whereby the processor can go from user mode to 
+supervisor mode and vice versa. The first direction is typically accomplished 
+by a system call exception, implemented as a special instruction (ecall in 
+the RISC-V instruction set) that transfers control to a dedicated location in 
+supervisor code space. As with any other exception, the program counter 
+from the point of the system call is saved in the supervisor exception program 
+counter (SEPC), and the processor is placed in supervisor mode. To return 
+to user mode from the exception, use the supervisor exception return (sret) 
+instruction, which resets to user mode and jumps to the address in SEPC.
+By using these mechanisms and storing the page tables in the operating system’s 
+address space, the operating system can change the page tables while preventing a 
+user process from changing them, ensuring that a user process can access only the 
+storage provided to it by the operating system.
+Hardware/
+Software 
+Interface
+
+=== p.596 ===
+	
+5.7  Virtual Memory	
+459
+We also want to prevent a process from reading the data of another process. For 
+example, we wouldn’t want a student program to read an upcoming exam if it was 
+in the processor’s memory. Once we begin sharing main memory, we must provide 
+the ability for a process to protect its data from both reading and writing by another 
+process; otherwise, sharing the main memory will be a mixed blessing!
+Remember that each process has its own virtual address space. Thus, if the 
+operating system keeps the page tables organized so that the independent virtual 
+pages map to disjoint physical pages, one process will not be able to access another’s 
+data. Of course, this also requires that a user process be unable to change the page 
+table mapping. The operating system can assure safety if it prevents the user process 
+from modifying its own page tables. However, the operating system must be able 
+to modify the page tables. Placing the page tables in the protected address space of 
+the operating system satisfies both requirements.
+When processes want to share information in a limited way, the operating system 
+must assist them, since accessing the information of another process requires 
+changing the page table of the accessing process. The write access bit can be used 
+to restrict the sharing to just read sharing, and, like the rest of the page table, this 
+bit can be changed only by the operating system. To allow another process, say, P1, 
+to read a page owned by process P2, P2 would ask the operating system to create 
+a page table entry for a virtual page in P1’s address space that points to the same 
+physical page that P2 wants to share. The operating system could use the write 
+protection bit to prevent P1 from writing the data, if that was P2’s wish. Any bits 
+that determine the access rights for a page must be included in both the page table 
+and the TLB, because the page table is accessed only on a TLB miss.
+Elaboration:  When the operating system decides to change from running process 
+P1 to running process P2 (called a context switch or process switch), it must ensure 
+that P2 cannot get access to the page tables of P1 because that would compromise 
+protection. If there is no TLB, it suffices to change the page table register to point to P2’s 
+page table (rather than to P1’s); with a TLB, we must clear the TLB entries that belong to 
+P1—both to protect the data of P1 and to force the TLB to load the entries for P2. If the 
+process switch rate were high, this could be quite inefficient. For example, P2 might load 
+only a few TLB entries before the operating system switched back to P1. Unfortunately, 
+P1 would then find that all its TLB entries were gone and would have to pay TLB misses 
+to reload them. This problem arises because the virtual addresses used by P1 and P2 
+can be the same, and we must clear out the TLB to avoid confusing these addresses.
+A common alternative is to extend the virtual address space by adding a process 
+identifier or task identifier. The Intrinsity FastMATH has an 8-bit address space ID (ASID) 
+field for this purpose. This small field identifies the currently running process; it is 
+kept in a register loaded by the operating system when it switches processes. RISC-V 
+also offers ASID to reduce TLB flushes on context switches. The process identifier is 
+concatenated to the tag portion of the TLB, so that a TLB hit occurs only if both the page 
+number and the process identifier match. This combination eliminates the need to clear 
+the TLB, except on rare occasions, such as recycling an ASID.
+Similar problems can occur for a cache, since on a process switch, the cache will 
+contain data from the running process. These problems arise in different ways for 
+physically addressed and virtually addressed caches, and a variety of solutions, such as 
+process identifiers, are used to ensure that a process gets its own data.
+context switch  
+A changing of the internal 
+state of the processor to 
+allow a different process 
+to use the processor 
+that includes saving the 
+state needed to return to 
+the currently executing 
+process.
+
+=== p.597 ===
+460	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+Handling TLB Misses and Page Faults
+Although the translation of virtual to physical addresses with a TLB is 
+straightforward when we get a TLB hit, as we saw earlier, handling TLB misses and 
+page faults is more complex. A TLB miss occurs when no entry in the TLB matches 
+a virtual address. Recall that a TLB miss can indicate one of two possibilities:
+1.	 The page is present in memory, and we need only create the missing TLB entry.
+2.	 The page is not present in memory, and we need to transfer control to the 
+operating system to deal with a page fault.
+Handling a TLB miss or a page fault requires using the exception mechanism to 
+interrupt the active process, transferring control to the operating system, and later 
+resuming execution of the interrupted process. A page fault will be recognized 
+sometime during the clock cycle used to access memory. To restart the instruction 
+after the page fault is handled, the program counter of the instruction that caused the 
+page fault must be saved. The supervisor exception program counter (SEPC) register is 
+used to hold this value.
+In addition, a TLB miss or page fault exception must be asserted by the end of the 
+same clock cycle that the memory access occurs, so that the next clock cycle will begin 
+exception processing rather than continue normal instruction execution. If the page 
+fault was not recognized in this clock cycle, a load instruction could overwrite a register, 
+and this could be disastrous when we try to restart the instruction. For example, consider 
+the instruction lb x10, 0(x10): the computer must be able to prevent the write 
+pipeline stage from occurring; otherwise, it could not properly restart the instruction, 
+since the contents of x10 would have been destroyed. A similar complication arises on 
+stores. We must prevent the write into memory from actually completing when there 
+is a page fault; this is usually done by deasserting the write control line to the memory.
+exception enable  Also 
+called interrupt enable. 
+A signal or action that 
+controls whether the 
+process responds to 
+an exception or not; 
+necessary for preventing 
+the occurrence of 
+exceptions during 
+intervals before the 
+processor has safely saved 
+the state needed to restart.
+Between the time we begin executing the exception handler in the operating 
+system and the time that the operating system has saved all the state of the process, 
+the operating system is particularly vulnerable. For instance, if another exception 
+occurred when we were processing the first exception in the operating system, the 
+control unit would overwrite the exception link register, making it impossible to 
+return to the instruction that caused the page fault! We can avoid this disaster by 
+providing the ability to disable and enable exceptions. When an exception first 
+occurs, the processor sets a bit that disables all other exceptions; this could happen 
+at the same time the processor sets the supervisor mode bit. The operating system 
+will then save just enough state to allow it to recover if another exception occurs—
+namely, the supervisor exception rogram counter (SEPC) and the supervisor exception 
+cause (SCAUSE) registers, which as we saw in Chapter 4 records the reason for the 
+exception. SEPC and SCAUSE in RISC-V are two of the special control registers 
+that help with exceptions, TLB misses, and page faults. The operating system can 
+then reenable exceptions. These steps make sure that exceptions will not cause 
+the processor to lose any state and thereby be unable to restart execution of the 
+interrupting instruction.
+Hardware/
+Software 
+Interface
+
+=== p.598 ===
+	
+5.7  Virtual Memory	
+461
+Once the operating system knows the virtual address that caused the page fault, 
+it must complete three steps:
+1.	 Look up the page table entry using the virtual address and find the location 
+of the referenced page in secondary memory.
+2.	 Choose a physical page to replace; if the chosen page is dirty, it must be 
+written out to secondary memory before we can bring a new virtual page 
+into this physical page.
+3.	 Start a read to bring the referenced page from secondary memory into the 
+chosen physical page.
+Of course, this last step will take millions of processor clock cycles for disks (so 
+will the second if the replaced page is dirty); accordingly, the operating system 
+will usually select another process to execute in the processor until the disk access 
+completes. Because the operating system has saved the state of the process, it can 
+freely give control of the processor to another process.
+When the read of the page from secondary memory is complete, the operating 
+system can restore the state of the process that originally caused the page fault and 
+execute the instruction that returns from the exception. This instruction will reset 
+the processor from kernel to user mode, as well as restore the program counter. The 
+user process then re-executes the instruction that faulted, accesses the requested 
+page successfully, and continues execution.
+Page fault exceptions for data accesses are difficult to implement properly in a 
+processor because of a combination of three characteristics:
+1.	 They occur in the middle of instructions, unlike instruction page faults.
+2.	 The instruction cannot be completed before handling the exception.
+3.	 After handling the exception, the instruction must be restarted as if nothing 
+had occurred.
+Making instructions restartable, so that the exception can be handled and the 
+instruction later continued, is relatively easy in an architecture like the RISC-V. 
+Because each instruction writes only one data item and this write occurs at the end 
+of the instruction cycle, we can simply prevent the instruction from completing (by 
+not writing) and restart the instruction at the beginning.
+Elaboration:  For processors with more complex instructions that can touch many 
+memory locations and write many data items, making instructions restartable is much 
+harder. Processing one instruction may generate a number of page faults in the middle 
+of the instruction. For example, x86 processors have block move instructions that touch 
+thousands of data words. In such processors, instructions often cannot be restarted from 
+the beginning, as we do for RISC-V instructions. Instead, the instruction must be interrupted 
+and later continued midstream in its execution. Resuming an instruction in the middle of its 
+execution usually requires saving some special state, processing the exception, and restoring 
+that special state. Making this work properly requires careful and detailed coordination 
+between the exception-handling code in the operating system and the hardware.
+restartable 
+instruction  An 
+instruction that can 
+resume execution after 
+an exception is resolved 
+without the exception’s 
+affecting the result of the 
+instruction.
+
+=== p.599 ===
+462	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+Elaboration:  Rather than pay an extra level of indirection on every memory access, the 
+Virtual Memory Monitor (Section 5.6) maintains a shadow page table that maps directly 
+from the guest virtual address space to the physical address space of the hardware. By 
+detecting all modifications to the guest’s page table, the VMM can ensure the shadow 
+page table entries being used by the hardware for translations correspond to those of 
+the guest OS environment, with the exception of the correct physical pages substituted 
+for the real pages in the guest tables. Hence, the VMM must trap any attempt by the 
+guest OS to change its page table or to access the page table pointer. This is commonly 
+done by write protecting the guest page tables and trapping any access to the page table 
+pointer by a guest OS. As noted above, the latter happens naturally if accessing the page 
+table pointer is a privileged operation.
+Elaboration:  The final portion of the architecture to virtualize is I/O. This is by far 
+the most difficult part of system virtualization because of the increasing number of 
+I/O devices attached to the computer and the expanding diversity of I/O device types. 
+Another difficulty is the sharing of a real device among multiple VMs, and yet another 
+comes from supporting the myriad of device drivers that are required, especially if 
+different guest OSes are supported on the same VM system. The VM illusion can be 
+maintained by giving each VM generic versions of each type of I/O device driver, and then 
+leaving it to the VMM to handle real I/O.
+Elaboration:  In addition to virtualizing the instruction set for a virtual machine, another 
+challenge is virtualization of virtual memory, as each guest OS in every virtual machine 
+manages its own set of page tables. To make this work, the VMM separates the notions of 
+real and physical memory (which are often treated synonymously), and makes real memory 
+a separate, intermediate level between virtual memory and physical memory. (Some use 
+the terms virtual memory, physical memory, and machine memory to name the same three 
+levels.) The guest OS maps virtual memory to real memory via its page tables, and the 
+VMM page tables map the guest’s real memory to physical memory. The virtual memory 
+architecture is typically specified via page tables, as in IBM VM/370, the x86, and RISC-V.
+Summary
+Virtual memory is the name for the level of memory hierarchy that manages 
+caching between the main memory and secondary memory. Virtual memory 
+allows a single program to expand its address space beyond the limits of main 
+memory. More importantly, virtual memory supports sharing of the main memory 
+among multiple, simultaneously active processes, in a protected manner.
+Managing the memory hierarchy between main memory and disk is challenging 
+because of the high cost of page faults. Several techniques are used to reduce the 
+miss rate:
+1.	 Pages are made large to take advantage of spatial locality and to reduce the 
+miss rate.
+2.	 The mapping between virtual addresses and physical addresses, which is 
+implemented with a page table, is made fully associative so that a virtual 
+page can be placed anywhere in main memory.
+3.	 The operating system uses techniques, such as LRU and a reference bit, to 
+choose which pages to replace.
+
+=== p.600 ===
+	
+5.7  Virtual Memory	
+463
+Writes to secondary memory are expensive, so virtual memory uses a write-back 
+scheme and also tracks whether a page is unchanged (using a dirty bit) to avoid 
+writing clean pages.
+The virtual memory mechanism provides address translation from a virtual 
+address used by the program to the physical address space used for accessing memory. 
+This address translation allows protected sharing of the main memory and provides 
+several additional benefits, such as simplifying memory allocation. Ensuring that 
+processes are protected from each other requires that only the operating system can 
+change the address translations, which is implemented by preventing user programs 
+from altering the page tables. Controlled sharing of pages between processes can be 
+implemented with the help of the operating system and access bits in the page table 
+that indicate whether the user program has read or write access to a page.
+If a processor had to access a page table resident in memory to translate every 
+access, virtual memory would be too expensive, as caches would be pointless! 
+Instead, a TLB acts as a cache for translations from the page table. Addresses are 
+then translated from virtual to physical using the translations in the TLB.
+Caches, virtual memory, and TLBs all rely on a common set of principles and 
+policies. The next section discusses this common framework.
+Although virtual memory was invented to enable a small memory to act as a large 
+one, the performance difference between secondary memory and main memory 
+means that if a program routinely accesses more virtual memory than it has physical 
+memory, it will run very slowly. Such a program would be continuously swapping 
+pages between main memory and secondary memory, called thrashing. Thrashing is 
+a disaster if it occurs, but it is rare. If your program thrashes, the easiest solution is to 
+run it on a computer with more memory or buy more memory for your computer. A 
+more complex choice is to re-examine your algorithm and data structures to see if you 
+can change the locality and thereby reduce the number of pages that your program 
+uses simultaneously. This set of popular pages is informally called the working set.
+A more common performance problem is TLB misses. Since a TLB might 
+handle only 32–64 page entries at a time, a program could easily see a high TLB 
+miss rate, as the processor may access less than a quarter mebibyte directly: 64 × 4 
+KiB = 0.25 MiB. For example, TLB misses are often a challenge for Radix Sort. To 
+try to alleviate this problem, most computer architectures now offer support for 
+larger page sizes. For instance, in addition to the minimum 4 KiB page, RISC-V 
+hardware supports 2 MiB and 1 GiB pages. Hence, if a program uses large page 
+sizes, it can access more memory directly without TLB misses.
+The practical challenge is getting the operating system to allow programs 
+to select these larger page sizes. Operating system designers are worried about 
+fragmentation of main memory with larger pages when a server runs  hundreds 
+of processes. Once again, the more complex solution to reducing TLB misses is to 
+reexamine the algorithm and data structures to reduce the working set of pages; 
+given the importance of memory accesses to performance and the frequency of 
+TLB misses, some programs with large working sets have been redesigned with that 
+goal.
+Understanding 
+Program 
+Performance
+
+=== p.601 ===
+464	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+Elaboration:  RISC-V supports the larger page sizes via the multi-level page table of Figure 
+5.28. In addition to pointing at the next level page table in levels 1 and 2, it allows a superpage 
+translation to map the virtual address to a 1 GiB physical address (if the block translation is in 
+level 1) or a 2 MiB physical address (if the block translation is in level 2). Linus Torvolds sings 
+the virtues of 4 KiB page here: https://yarchive.net/comp/linux/page_sizes.html.
+	 5.8	
+A Common Framework for Memory 
+Hierarchy
+By now, you’ve recognized that the different types of memory hierarchies have a 
+great deal in common. Although many of the aspects of memory hierarchies differ 
+quantitatively, many of the policies and features that determine how a hierarchy 
+functions are similar qualitatively. Figure 5.33 shows how some of the quantitative 
+characteristics of memory hierarchies can differ. In the rest of this section, we will 
+discuss the common operational alternatives for memory hierarchies, and how 
+these determine their behavior. We will examine these policies in a series of four 
+questions that apply between any two levels of a memory hierarchy, although for 
+simplicity, we will primarily use terminology for caches.
+Question 1: Where Can a Block Be Placed?
+We have seen that block placement in the upper level of the hierarchy can use a range 
+of schemes, from direct mapped to set associative to fully associative. As mentioned 
+above, this entire range of schemes can be thought of as variations on a set-associative 
+scheme where the number of sets and the number of blocks per set varies:
+Scheme name
+Number of sets
+Blocks per set
+Direct mapped
+Number of blocks in cache
+1
+Set associative
+Number of blocks in the cache
+Associativity
+Associativity (typically 2–16)
+Fully associative
+1
+Number of blocks in the cache
+Feature
+Typical values 
+for L1 caches
+Typical values 
+for L2 caches
+Typical values for 
+paged memory
+Typical values 
+for a TLB
+Total size in blocks
+250–2000
+2500–25,000
+16,000–250,000
+40–1024
+Total size in kilobytes
+16–64
+125–2000
+1,000,000–1,000,000,000
+0.25–16
+Block size in bytes
+16–64
+64–128
+4000–64,000
+4–32
+Miss penalty in clocks
+10–25
+100–1000
+10,000,000–100,000,000
+10–1000
+Miss rates (global for L2)
+2%–5%
+0.1%–2%
+0.00001%–0.0001%
+0.01%–2%
+FIGURE 5.33  The key quantitative design parameters that characterize the major elements of memory hierarchy in a 
+computer. These are typical values for these levels as of 2020. Although the range of values is wide, this is partially because many of the values 
+that have shifted over time are related; for example, as caches become larger to overcome larger miss penalties, block sizes also grow. While not 
+shown, server microprocessors today also have L3 caches, which can be 4 to 50 MiB and contain many more blocks than L2 caches. L3 caches 
+lower the L2 miss penalty to 30 to 40 clock cycles.
+
+=== p.602 ===
+	
+5.8  A Common Framework for Memory Hierarchy	
+465
+The advantage of increasing the degree of associativity is that it usually decreases 
+the miss rate. The improvement in miss rate comes from reducing misses that 
+compete for the same location. We will examine these in more detail shortly. First, 
+let’s look at how much improvement is gained. Figure 5.34 shows the miss rates 
+for several cache sizes as associativity varies from direct mapped to eight-way set 
+associative. The largest gains are obtained in going from direct mapped to two-way 
+set associative, which yields between a 20% and 30% reduction in the miss rate. 
+As cache sizes grow, the relative improvement from associativity increases only 
+slightly; since the overall miss rate of a larger cache is lower, the opportunity for 
+improving the miss rate decreases and the absolute improvement in the miss rate 
+from associativity shrinks significantly. The potential disadvantages of associativity, 
+as we mentioned earlier, are increased cost and slower access time.
+Question 2: How Is a Block Found?
+The choice of how we locate a block depends on the block placement scheme, since 
+that dictates the number of possible locations. We can summarize the schemes as 
+follows:
+Associativity
+Location method
+Comparisons required
+Direct mapped
+Index
+1
+Set associative
+Index the set, search among elements
+Degree of associativity
+Full
+Search all cache entries
+Size of the cache
+Separate lookup table
+0
+Associativity
+Miss rate
+0
+One-way
+Two-way
+3%
+6%
+9%
+12%
+15%
+Four-way
+Eight-way
+1 KiB
+2 KiB
+4 KiB
+8 KiB
+16 KiB
+32 KiB
+64 KiB
+128 KiB
+FIGURE 5.34  The data cache miss rates for each of eight cache sizes improve as the 
+associativity increases. While the benefit of going from one-way (direct mapped) to two-way set 
+associative is significant, the benefits of further associativity are smaller (e.g., 1–10% improvement going 
+from two-way to four-way versus 20–30% improvement going from one-way to two-way). There is even less 
+improvement in going from four-way to eight-way set associative, which, in turn, comes very close to the miss 
+rates of a fully associative cache. Smaller caches obtain a significantly larger absolute benefit from associativity 
+because the base miss rate of a small cache is larger. Figure 5.16 explains how these data were collected.
+
+=== p.603 ===
+466	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+The choice among direct-mapped, set-associative, or fully associative mapping 
+in any memory hierarchy will depend on the cost of a miss versus the cost of 
+implementing associativity, both in time and in extra hardware. Including the 
+L2 cache on the chip enables much higher associativity, because the hit times are 
+not as critical and the designer does not have to rely on standard SRAM chips as 
+the building blocks. Fully associative caches are prohibitive except for small sizes, 
+where the cost of the comparators is not overwhelming and where the absolute 
+miss rate improvements are greatest.
+In virtual memory systems, a separate mapping table—the page table—is kept 
+to index the memory. In addition to the storage needed for the table, using an 
+index table requires an extra memory access. The choice of full associativity for 
+page placement and the extra table is motivated by these facts:
+1.	 Full associativity is beneficial, since misses are very expensive.
+2.	 Full associativity allows software to use sophisticated replacement schemes 
+that are designed to reduce the miss rate.
+3.	 The full map can be easily indexed with no extra hardware and no searching 
+required.
+Therefore, virtual memory systems almost always use fully associative placement.
+Set-associative placement is often used for caches and TLBs, where the access 
+combines indexing and the search of a small set. A few systems have used direct-
+mapped caches because of their advantage in access time and simplicity. The 
+advantage in access time occurs because finding the requested block does not depend 
+on a comparison. Such design choices depend on many details of the implementation, 
+such as whether the cache is on-chip, the technology used for implementing the cache, 
+and the critical role of cache access time in determining the processor cycle time.
+Question 3: Which Block Should Be Replaced on 
+a Cache Miss?
+When a miss occurs in an associative cache, we must decide which block to replace. 
+In a fully associative cache, all blocks are candidates for replacement. If the cache is 
+set associative, we must choose among the blocks in the set. Of course, replacement 
+is easy in a direct-mapped cache because there is only one candidate.
+There are the two primary strategies for replacement in set-associative or fully 
+associative caches:
+■ Random: Candidate blocks are randomly selected, possibly using some 
+hardware assistance.
+■ Least recently used (LRU): The block replaced is the one that has been unused 
+for the longest time.
+In practice, LRU is too costly to implement for hierarchies with more than a small 
+degree of associativity (two to four, typically), since tracking the usage information 
+is expensive. Even for four-way set associativity, LRU is often approximated—for 
+
+=== p.604 ===
+	
+5.8  A Common Framework for Memory Hierarchy	
+467
+example, by keeping track of which pair of blocks is LRU (which requires 1 bit), 
+and then tracking which block in each pair is LRU (which requires 1 bit per pair).
+For larger associativity, either LRU is approximated or random replacement is 
+used. In caches, the replacement algorithm is in hardware, which means that the 
+scheme should be easy to implement. Random replacement is simple to build in 
+hardware, and for a two-way set-associative cache, random replacement has a miss 
+rate about 1.1 times higher than LRU replacement. As the caches become larger, the 
+miss rate for both replacement strategies falls, and the absolute difference becomes 
+small. In fact, random replacement can sometimes be better than the simple LRU 
+approximations that are easily implemented in hardware.
+In virtual memory, some form of LRU is always approximated, since even a tiny 
+reduction in the miss rate can be important when the cost of a miss is enormous. 
+Reference bits or equivalent functionality are often provided to make it easier for 
+the operating system to track a set of less recently used pages. Because misses are 
+so expensive and relatively infrequent, approximating this information primarily 
+in software is acceptable.
+Question 4: What Happens on a Write?
+A key characteristic of any memory hierarchy is how it deals with writes. We have 
+already seen the two basic options:
+■ Write-through: The information is written to both the block in the cache and 
+the block in the lower level of the memory hierarchy (main memory for a 
+cache). The caches in Section 5.3 used this scheme.
+■ Write-back: The information is written just to the block in the cache. The 
+modified block is written to the lower level of the hierarchy only when it 
+is replaced. Virtual memory systems always use write-back, for the reasons 
+discussed in Section 5.7.
+Both write-back and write-through have their advantages. The key advantages of 
+write-back are the following:
+■ Individual words can be written by the processor at the rate that the cache, 
+rather than the memory, can accept them.
+■ Multiple writes within a block require only one write to the lower level in the 
+hierarchy.
+■ When blocks are written back, the system can make effective use of a high-
+bandwidth transfer, since the entire block is written.
+Write-through has these advantages:
+■ Misses are simpler and cheaper because they never require a block to be 
+written back to the lower level.
+■ Write-through is easier to implement than write-back, although to be 
+realistic, a write-through cache will still need to use a write buffer.
+
+=== p.605 ===
+468	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+In virtual memory systems, only a write-back policy is practical because of the long 
+latency of a write to the lower level of the hierarchy. The rate at which writes are 
+generated by a processor generally exceeds the rate at which the memory system can 
+process them, even allowing for physically and logically wider memories and burst 
+modes for DRAM. Consequently, today lowest-level caches typically use write-back.
+The Three Cs: An Intuitive Model for Understanding the 
+Behavior of Memory Hierarchies
+In this subsection, we look at a model that provides insight into the sources of 
+misses in a memory hierarchy and how the misses will be affected by changes 
+in the hierarchy. We will explain the ideas in terms of caches, although the ideas 
+carry over directly to any other level in the hierarchy. In this model, all misses are 
+classified into one of three categories (the three Cs):
+■ Compulsory misses: These are cache misses caused by the first access to a 
+block that has never been in the cache. These are also called cold-start misses.
+■ Capacity misses: These are cache misses caused when the cache cannot 
+contain all the blocks needed during execution of a program. Capacity misses 
+occur when blocks are replaced and then later retrieved.
+■ Conflict misses: These are cache misses that occur in set-associative or 
+direct-mapped caches when multiple blocks compete for the same set. 
+Conflict misses are those misses in a direct-mapped or set-associative cache 
+that are eliminated in a fully associative cache of the same size. These cache 
+misses are also called collision misses.
+three Cs model  A cache 
+model in which all cache 
+misses are classified into 
+one of three categories: 
+compulsory misses, 
+capacity misses, and 
+conflict misses.
+compulsory miss  Also 
+called cold-start miss. 
+A cache miss caused by 
+the first access to a block 
+that has never been in the 
+cache.
+capacity miss  A cache 
+miss that occurs because 
+the cache, even with 
+full associativity, cannot 
+contain all the blocks 
+needed to satisfy the 
+request.
+conflict miss  Also called 
+collision miss. A cache 
+miss that occurs in a 
+set-associative or direct-
+mapped cache when 
+multiple blocks compete 
+for the same set and that 
+are eliminated in a fully 
+associative cache of the 
+same size.
+Caches, TLBs, and virtual memory may initially look very different, but 
+they rely on the same two principles of locality, and they can be understood 
+by their answers to four questions:
+Question 1:
+Where can a block be placed?
+Answer:
+One place (direct mapped), a few places (set associative), or any place 
+(fully associative).
+Question 2:
+How is a block found?
+Answer:
+There are four methods: indexing (as in a direct-mapped cache), 
+limited search (as in a set-associative cache), full search (as in a fully 
+associative cache), and a separate lookup table (as in a page table).
+Question 3:
+What block is replaced on a miss?
+Answer:
+Typically, either the least recently used or a random block.
+Question 4:
+How are writes handled?
+Answer:
+Each level in the hierarchy can use either write-through or write-back.
+The BIG 
+Picture
+
+=== p.606 ===
+	
+5.8  A Common Framework for Memory Hierarchy	
+469
+Figure 5.35 shows how the miss rate divides into the three sources. These sources of 
+misses can be directly attacked by changing some aspect of the cache design. Since 
+conflict misses arise straight from contention for the same cache block, increasing 
+associativity reduces conflict misses. Associativity, however, may slow access time, 
+leading to lower overall performance.
+Capacity misses can easily be reduced by enlarging the cache; indeed, second-
+level caches have been growing steadily bigger for many years. Of course, when we 
+make the cache larger, we must also be careful about increasing the access time, 
+which could lead to lower overall performance. Thus, first-level caches have been 
+growing slowly, if at all.
+Because compulsory misses are generated by the first reference to a block, the 
+primary way for the cache system to reduce the number of compulsory misses is 
+to increase the block size. This will reduce the number of references required to 
+touch each block of the program once, because the program will consist of fewer 
+cache blocks. As mentioned above, increasing the block size too much can have a 
+negative effect on performance because of the increase in the miss penalty.
+Cache size (KiB)
+Miss rate
+per type
+0%
+8
+32
+1%
+2%
+3%
+4%
+5%
+128
+512
+6%
+7%
+16
+64
+256
+4
+Capacity
+8%
+9%
+10%
+1024
+One-way
+Two-way
+Four-way
+FIGURE 5.35  The miss rate can be broken into three sources of misses. This graph shows the 
+total miss rate and its components for a range of cache sizes. These data are for the SPEC CPU2000 integer 
+and floating-point benchmarks and are from the same source as the data in Figure 5.34. The compulsory 
+miss component is 0.006% and cannot be seen in this graph. The next component is the capacity miss rate, 
+which depends on cache size. The conflict portion, which depends both on associativity and on cache size, is 
+shown for a range of associativities from one-way to eight-way. In each case, the labeled section corresponds 
+to the increase in the miss rate that occurs when the associativity is changed from the next higher degree to 
+the labeled degree of associativity. For example, the section labeled two-way indicates the additional misses 
+arising when the cache has associativity of two rather than four. Thus, the difference in the miss rate incurred 
+by a direct-mapped cache versus a fully associative cache of the same size is given by the sum of the sections 
+marked four-way, two-way, and one-way. The difference between eight-way and four-way is so small that it 
+is difficult to see on this graph.
+
+=== p.607 ===
+470	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+The decomposition of misses into the three Cs is a useful qualitative model. In 
+real cache designs, many of the design choices interact, and changing one cache 
+characteristic will often affect several components of the miss rate. Despite such 
+shortcomings, this model is a useful way to gain insight into the performance of 
+cache designs.
+The challenge in designing memory hierarchies is that every change 
+that potentially improves the miss rate can also negatively affect overall 
+performance, as Figure 5.36 summarizes. This combination of positive 
+and negative effects is what makes the design of a memory hierarchy 
+interesting.
+The BIG 
+Picture
+Design change
+Effect on miss rate
+Possible negative  
+performance effect
+Increases cache size
+Decreases capacity misses
+May increase access time
+Increases associativity
+Decreases miss rate due to conﬂict 
+misses
+May increase access time
+Increases block size
+Decreases miss rate for a wide range of 
+block sizes due to spatial locality
+Increases miss penalty. Very large 
+block could increase miss rate
+FIGURE 5.36  Memory hierarchy design challenges.
+Which of the following statements (if any) is generally true?
+1.	 There is no way to reduce compulsory misses.
+2.	 Fully associative caches have no conflict misses.
+3.	 In reducing misses, associativity is more important than capacity.
+Check Yourself
+	 5.9	
+Using a Finite-State Machine to Control a 
+Simple Cache
+We can now build control for a cache, just as we implemented control for the single-
+cycle and pipelined datapaths in Chapter 4. This section starts with a definition of a 
+simple cache and then a description of finite-state machines (FSMs). It finishes with 
+the FSM of a controller for this simple cache. 
+ Section 5.12 goes into more depth, 
+showing the cache and controller in a new hardware description language.
+
+=== p.608 ===
+	
+5.9  Using a Finite-State Machine to Control a Simple Cache	
+471
+A Simple Cache
+We’re going to design a controller for a straightforward cache. Here are the key 
+characteristics of the cache:
+■ Direct-mapped cache
+■ Write-back using write allocate
+■ Block size is four words (16 bytes or 128 bits)
+■ Cache size is 16 KiB, so it holds 1024 blocks
+■ 32-bit addresses
+■ The cache includes a valid bit and dirty bit per block
+From Section 5.3, we can now calculate the fields of an address for the cache:
+■ Cache index is 10 bits
+■ Block offset is 4 bits
+■ Tag size is 32− (10+ 4) or 18 bits
+The signals between the processor to the cache are
+■ 1-bit Read or Write signal
+■ 1-bit Valid signal, saying whether there is a cache operation or not
+■ 32-bit address
+■ 32-bit data from processor to cache
+■ 32-bit data from cache to processor
+■ 1-bit Ready signal, saying the cache operation is complete
+The interface between the memory and the cache has the same fields as between 
+the processor and the cache, except that the data fields are now 128 bits wide. The 
+extra memory width is generally found in microprocessors today, which deal with 
+either 32-bit or 64-bit words in the processor while the DRAM controller is often 
+128 bits. Making the cache block match the width of the DRAM simplified the 
+design. Here are the signals:
+■ 1-bit Read or Write signal
+■ 1-bit Valid signal, saying whether there is a memory operation or not
+■ 32-bit address
+■ 128-bit data from cache to memory
+■ 128-bit data from memory to cache
+■ 1-bit Ready signal, saying the memory operation is complete
+
+=== p.609 ===
+472	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+Note that the interface to memory is not a fixed number of cycles. We assume a 
+memory controller that will notify the cache via the Ready signal when the memory 
+read or write is finished.
+Before describing the cache controller, we need to review finite-state machines, 
+which allow us to control an operation that can take multiple clock cycles.
+Finite-State Machines
+To design the control unit for the single-cycle datapath, we used truth tables that 
+specified the setting of the control signals based on the instruction class. For a 
+cache, the control is more complex because the operation can be a series of steps. 
+The control for a cache must specify both the signals to be set in any step and the 
+next step in the sequence.
+The most common multistep control method is based on finite-state machines, 
+which are usually represented graphically. A finite-state machine consists of a set 
+of states and directions on how to change states. The directions are defined by a 
+next-state function, which maps the current state and the inputs to a new state. 
+When we use a finite-state machine for control, each state also specifies a set of 
+outputs that are asserted when the machine is in that state. The implementation 
+of a finite-state machine usually assumes that all outputs that are not explicitly 
+asserted are deasserted. Similarly, the correct operation of the datapath depends on 
+the fact that a signal that is not explicitly asserted is deasserted, rather than acting 
+as a don’t care.
+Multiplexor controls are slightly different, since they select one of the inputs, 
+whether they are 0 or 1. Thus, in the finite-state machine, we always specify the 
+setting of all the multiplexor controls that we care about. When we implement 
+the finite-state machine with logic, setting a control to 0 may be the default and 
+therefore may not require any gates. A simple example of a finite-state machine 
+appears in Appendix A, and if you are unfamiliar with the concept of a finite-state 
+machine, you may want to examine Appendix A before proceeding.
+A finite-state machine can be implemented with a temporary register that 
+holds the current state and a block of combinational logic that determines both 
+the data-path signals to be asserted and the next state. Figure 5.37 how such an 
+implementation might look. 
+ Appendix C describes in detail how the finite-state 
+machine is implemented using this structure. In Section A.3, the combinational 
+control logic for a finite-state machine is implemented both with either a ROM 
+(read-only memory) or a PLA (programmable logic array). (Also see Appendix A 
+for a description of these logic elements.)
+Elaboration:  Note that this simple design is called a blocking cache, in that the 
+processor must wait until the cache has finished the request. 
+ Section 5.12 describes 
+the alternative, which is called a nonblocking cache.
+finite-state machine  
+A sequential logic 
+function consisting of a 
+set of inputs and outputs, 
+a next-state function that 
+maps the current state and 
+the inputs to a new state, 
+and an output function 
+that maps the current 
+state and possibly the 
+inputs to a set of asserted 
+outputs.
+next-state function  
+A combinational function 
+that, given the inputs 
+and the current state, 
+determines the next state 
+of a finite-state machine.
+
+=== p.610 ===
+	
+5.9  Using a Finite-State Machine to Control a Simple Cache	
+473
+Elaboration:  The style of finite-state machine in this book is called a Moore machine, 
+after Edward Moore. Its identifying characteristic is that the output depends only on the 
+current state. For a Moore machine, the box labeled combinational control logic can be 
+split into two pieces. One piece has the control output and only the state input, while the 
+other has just the next-state output.
+An alternative style of machine is a Mealy machine, named after George Mealy. The 
+Mealy machine allows both the input and the current state to be used to determine the 
+output. Moore machines have potential implementation advantages in speed and size 
+of the control unit. The speed advantages arise because the control outputs, which are 
+needed early in the clock cycle, do not depend on the inputs, but only on the current 
+state. In Appendix A, when the implementation of this finite-state machine is taken down 
+to logic gates, the size advantage can be clearly seen. The potential disadvantage of a 
+Moore machine is that it may require additional states. For example, in situations where 
+there is a one-state difference between two sequences of states, the Mealy machine 
+may unify the states by making the outputs depend on the inputs.
+Combinational
+control logic
+Outputs
+Inputs
+State register
+Next state
+Datapath control outputs
+Inputs from cache
+datapath
+FIGURE 5.37  Finite-state machine controllers are typically implemented using a block of 
+combinational logic and a register to hold the current state. The outputs of the combinational 
+logic are the next-state number and the control signals to be asserted for the current state. The inputs to 
+the combinational logic are the current state and any inputs used to determine the next state. Notice that 
+in the finite-state machine used in this chapter, the outputs depend only on the current state, not on the inputs. 
+We use color to indicate that these are control lines and logic versus data lines and logic. The Elaboration 
+below explains this in more detail.
+
+=== p.611 ===
+474	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+FSM for a Simple Cache Controller
+Figure 5.38 shows the four states of our simple cache controller:
+■ Idle: This state waits for a valid read or write request from the processor, 
+which moves the FSM to the Compare Tag state.
+■ Compare Tag: As the name suggests, this state tests to see if the requested read 
+or write is a hit or a miss. The index portion of the address selects the tag to 
+be compared. If the data in the cache block referred to by the index portion 
+of the address are valid, and the tag portion of the address matches the tag, 
+then it is a hit. Either the data are read from the selected word if it is a load or 
+written to the selected word if it is a store. The Cache Ready signal is then set. 
+If it is a write, the dirty bit is set to 1. Note that a write hit also sets the valid 
+bit and the tag field; while it seems unnecessary, it is included because the 
+tag is a single memory, so to change the dirty bit we likewise need to change 
+the valid and tag fields. If it is a hit and the block is valid, the FSM returns to 
+the idle state. A miss first updates the cache tag and then goes either to the 
+Write-Back state, if the block at this location has dirty bit value of 1, or to the 
+Allocate state if it is 0.
+Cache
+Miss
+and
+Old Block
+is Dirty
+Cache
+Miss
+and
+Old Block
+is Clean
+Valid CPU request
+Mark Cache Ready
+Idle
+Cache Hit
+Compare Tag
+If Valid && Hit ,
+Set Valid, SetTag,
+if Write Set Dirty
+Memory Ready
+Memory Ready
+Memory
+not
+Ready
+Memory
+not
+Ready
+Write Old
+Block to
+Memory
+Write-Back
+Read new block
+from Memory
+Allocate
+FIGURE 5.38  Four states of the simple controller.
+
+=== p.612 ===
+	
+5.10  Parallelism and Memory Hierarchy: Cache Coherence	
+475
+■ Write-Back: This state writes the 128-bit block to memory using the address 
+composed from the tag and cache index. We remain in this state waiting for 
+the Ready signal from memory. When the memory write is complete, the 
+FSM goes to the Allocate state.
+■ Allocate: The new block is fetched from memory. We remain in this state 
+waiting for the Ready signal from memory. When the memory read is 
+complete, the FSM goes to the Compare Tag state. Although we could 
+have gone to a new state to complete the operation instead of reusing the 
+Compare Tag state, there is a good deal of overlap, including the update of the 
+appropriate word in the block if the access was a write.
+This simple model could easily be extended with more states to try to improve 
+performance. For example, the Compare Tag state does both the compare and the 
+read or write of the cache data in a single clock cycle. Often the compare and cache 
+access are done in separate states to try to improve the clock cycle time. Another 
+optimization would be to add a write buffer so that we could save the dirty block 
+and then read the new block first so that the processor doesn’t have to wait for two 
+memory accesses on a dirty miss. The cache would next write the dirty block from 
+the write buffer while the processor is operating on the requested data.
+ Section 5.12 goes into more detail about the FSM, showing the full controller 
+in a hardware description language and a block diagram of this simple cache.
+	5.10	
+Parallelism and Memory Hierarchy: 
+Cache Coherence
+Given that a multicore multiprocessor means multiple processors on a single chip, 
+these processors very likely share a common physical address space. Caching shared 
+data introduces a new problem, because the view of memory held by two different 
+processors is through their individual caches, which, without any additional 
+precautions, could end up seeing two distinct values. Figure 5.40 illustrates the 
+problem and shows how two different processors can have two different values 
+for the same location. This difficulty is generally referred to as the cache coherence 
+problem.
+Informally, we could say that a memory system is coherent if any read of a data 
+item returns the most recently written value of that data item. This definition, 
+although intuitively appealing, is vague and simplistic; the reality is much more 
+complex. This simple definition contains two different aspects of memory system 
+behavior, both of which are critical to writing correct shared memory programs. 
+The first aspect, called coherence, defines what values can be returned by a read. The 
+second aspect, called consistency, determines when a written value will be returned 
+by a read.
+
+=== p.613 ===
+476	
+Chapter 5  Large and Fast: Exploiting Memory Hierarchy
+Let’s look at coherence first. A memory system is coherent if
+1.	 A read by a processor P to a location X that follows a write by P to X, with no 
+writes of X by another processor occurring between the write and the read 
+by P, always returns the value written by P. Thus, in Figure 5.39 if CPU A 
+were to read X after time step 3, it should see the value 1.
+2.	 A read by a processor to location X that follows a write by another processor 
+to X returns the written value if the read and write are sufficiently separated 
+in time and no other writes to X occur between the two accesses. Thus, in 
+Figure 5.39, we need a mechanism so that the value 0 in the cache of CPU B 
+is replaced by the value 1 after CPU A stores 1 into memory at address X in 
+time step 3.
+3.	 Writes to the same location are serialized; that is, two writes to the same 
+location by any two processors are seen in the same order by all processors. 
+For example, if CPU B stores 2 into memory at address X after time step 3, 
+processors can never read the value at location X as 2 and then later read it 
+as 1.
+The first property simply preserves program order—we certainly expect this 
+property to be true in uniprocessors, for instance. The second property defines 
+the notion of what it means to have a coherent view of memory: if a processor 
+could continuously read an old data value, we would clearly say that memory was 
+incoherent.
+The need for write serialization is more subtle, but equally important. Suppose 
+we did not serialize writes, and processor P1 writes location X followed by P2 
+writing location X. Serializing the writes ensures that every processor will see the 
+write done by P2 at some point. If we did not serialize the writes, it might be the 
+Time
+step
+Event
+Cache  contents for 
+CPU A
+Cache  contents 
+for CPU B
+Memory 
+contents for 
+location X
+0
+0
+1
+CPU A reads X
+0
+0
+2
+CPU B reads X
+0
+0
+0
+3
+CPU A stores 1 into X
+1
+0
+1
+FIGURE 5.39  The cache coherence problem for a single memory location (X), read and 
+written by two processors (A and B). We initially assume that neither cache contains the variable and 
+that X has the value 0. We also assume a write-through cache; a write-back cache adds some additional but 
+similar complications. After the value of X has been written by A, A’s cache and the memory both contain the 
+new value, but B’s cache does not, and if B reads the value of X, it will receive 0!
+
+=== p.614 ===
+	
+5.10  Parallelism and Memory Hierarchy: Cache Coherence	
+477
+case that some processor could see the write of P2 first and then see the write of P1, 
+maintaining the value written by P1 indefinitely. The simplest way to avoid such 
+difficulties is to ensure that all writes to the same location are seen in the identical 
+order, which we call write serialization.
+Basic Schemes for Enforcing Coherence
+In a cache coherent multiprocessor, the caches provide both migration and 
+replication of shared data items:
+■ Migration: A data item can be moved to a local cache and used there in a 
+transparent fashion. Migration reduces both the latency to access a shared 
+data item that is allocated remotely and the bandwidth demand on the shared 
+memory.
+■ Replication: When shared data are being simultaneously read, the caches 
+make a copy of the data item in the local cache. Replication reduces both 
+latency of access and contention for a read shared data item.
+Supporting migration and replication is critical to performance in accessing 
+shared data, so many multiprocessors introduce a hardware protocol to maintain 
+coherent caches. The protocols to maintain coherence for multiple processors are 
+called cache coherence protocols. Key to implementing a cache coherence protocol 
+is tracking the state of any sharing of a data block.
+The most popular cache coherence protocol is snooping. Every cache that has a 
+copy of the data from a block of physical memory also has a copy of the sharing 
+status of the block, but no centralized state is kept. The caches are all accessible via 
+some broadcast medium (a bus or network), and all cache controllers monitor or 
+snoop on the medium to determine whether or not they have a copy of a block that 
+is requested on a bus or switch access.
+In the following section, we explain snooping-based cache coherence as 
+implemented with a shared bus, but any communication medium that broadcasts 
+cache misses to all processors can be used to implement a snooping-based 
+coherence scheme. This broadcasting to all caches makes snooping protocols 
+simple to implement but also limits their scalability.
+Snooping Protocols
+One method of enforcing coherence is to ensure that a processor has exclusive 
+access to a data item before it writes that item. This style of protocol is called a write 
+invalidate protocol because it invalidates copies in other caches on a write. Exclusive 
+access ensures that no other readable or writable copies of an item exist when the 
+write occurs: all other cached copies of the item are invalidated.
+Figure 5.40 shows an example of an invalidation protocol for a snooping bus 
+with write-back caches in action. To see how this protocol ensures coherence, 
+consider a write followed by a read by another processor: since the write requires 

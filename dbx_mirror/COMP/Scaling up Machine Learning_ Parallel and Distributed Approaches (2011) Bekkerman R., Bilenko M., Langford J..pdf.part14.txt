@@ -1,0 +1,1717 @@
+
+=== p.444 ===
+20.3 memory optimizations
+427
+Table 20.1. Characterization of existing tree mining algorithms.
+TreeMiner
+iMBT
+Trips
+Working set (KB)
+256
+128
+64
+Memory usage (GB)
+7
+32
+4
+denoted as |EL|. When a single-node pattern S = A is being processed, |EL| =
+n
+1
+
+= n
+entries, where each entry corresponds to a match of S in T. As S is extended to an
+edge pattern A–A, the list is extended to record all
+n
+2
+
+matches of the edge; hence,
+|EL| =
+n
+1
+
++
+n
+2
+
+= n(n+1)
+2
+entries. Similarly, when S is grown into a pattern of size n
+(i.e., the complete path), |EL| = n
+i=1
+n
+i
+
+= 2n −1. It can be seen that the worst-case
+size of an embedding list is exponential in tree size. Such worst-case scenarios often
+occur in real-world datasets. For example, in the Cslogs dataset (see Section 20.5), as a
+3-node pattern is grown into a 6-node pattern, the number of matches sharply increases
+from 141,574 to 474 million. All existing algorithms diligently store the location of
+each of those 474 million matches, thereby resulting in very large memory footprints.
+Table 20.1 presents a detailed characterization of memory performance of existing
+algorithms on Treebank dataset (minsup = 85%). Large embedding lists maintained in
+these algorithms lead to several limitations: (1) they increase the memory footprints,
+making it difﬁcult to realize efﬁcient performance when the algorithms are executed on
+multicore chips; (2) since embedding lists are dynamic data structures, they complicate
+the memory management, especially when implemented in shared-memory environ-
+ments; and (3) they severely limit the parallelization of algorithms as they introduce
+dependencies among different tasks.
+Parallel Data Mining Algorithms: There has been some research on parallel data
+mining algorithms for shared-memory multiprocessor (SMP) systems. Parthasarathy
+et al. (2001) have studied the impact of several issues like synchronization overhead,
+degree of parallelism, and data locality on workload parallelization. Zaki (1999a)
+has proposed methods for mining sequence databases on SMP systems. There also
+exists work focusing on parallelizing other data mining tasks such as classiﬁcation and
+clustering (Olson, 1995). These studies focus on much simpler problems than semi-
+structured data mining. Furthermore, they are not readily applicable for multicores.
+Buehrer et al. (2006) have developed techniques for adaptive state management
+and adaptive parallelization for graph mining workloads on CMP systems. Since the
+subgraph isomorphism problem is hard, adaptation of the trade-off between space and
+runtime is the key for efﬁcient performance. Liu et al. have proposed lock-free data
+structures for itemset mining that exploit the ﬁne-grained parallelism on multicores. A
+list of such architecture-conscious techniques was recently compiled by Parthasarathy
+et al. (2008).
+20.3 Memory Optimizations
+The architecture of our enhanced version of Trips, which is called Memory Con-
+scious Trips (MCT), is shown in Figure 20.4. All trees in a given database D are ﬁrst
+transformed into sequences (T (D)) (see Section 20.2.3). Subsequently, the sequences
+
+=== p.445 ===
+428
+20 mining tree-structured data on multicore systems
+(a)
+(b)
+Figure 20.4 (a) Framework of our MCT algorithm. (b) Example pattern and its R-matrix with
+respect to the database tree from Figure 20.2.
+are trimmed by removing all infrequent nodes whose support is less than minsup to
+form T ′(D). Both T ′(D) and the set of frequent nodes F1 are fed to the mining block
+that has three different phases: on-the-ﬂy embedding lists OEL (see Section 20.3.1),
+candidate generation CG, and support counting SC. The CG phase invokes OEL to
+produce pattern matches ondemand. They are subsequently processed by SC to gen-
+erate frequent extensions, which are fed back into the mining block to yield larger
+patterns.
+20.3.1 On-the-Fly Embedding List Creation (NOEM)
+Unlike existing algorithms that store embedding lists (ELs) explicitly, we adopt a
+strategy that dynamically constructs the list, uses it, and then de-allocates it. In graph-
+theoretic terms, constructing a dynamic EL is equivalent to ﬁnding the set of all
+(embedded) subtree isomorphisms of a given pattern in the database. We construct
+these lists by employing a dynamic programming-based approach that is inspired by
+recent research in XML indexing (Tatikonda et al., 2007; Zezula et al., 2003). However,
+as shown in Section 20.5, a direct application of these techniques results in poor
+runtime performance. We therefore propose methods that reorganize the computation
+to improve the data locality and execution time (see Section 20.3.3). Note that dynamic
+list construction affects only lines 3–6 of the algorithm in Figure 20.3 – the correctness
+of the overall algorithm is still intact.
+Say we need to ﬁnd matchings of subtree S = (LSS, NPSS) in a tree T = (LST,
+NPST). Let |S| = m and |T| = n. Pr¨ufer sequences, because of the way they are con-
+structed, possess an important property that if S is an embedded subtree of T, then the
+label sequence LSS is a subsequence of LST, that is, being a subsequence is a necessary
+but not sufﬁcient condition for subtree isomorphism. On the basis of this observation,
+we design a three-step process to enumerate all matches of S in T.
+First, we check whether LSS is a subsequence of LST or not by computing the length
+of their longest common subsequence (LCS) using a traditional dynamic programming
+approach (Wagner and Fischer, 1974) (see Algorithm 55). This approach constructs a
+matrix R using Equation 20.1, so that the length of LCS is given by the matrix entry
+
+=== p.446 ===
+20.3 memory optimizations
+429
+Algorithm 55: On-the-Fly Embedding List Construction
+Input: P = (LSP, NPSP), T = (LST, NPST )
+R ←computeLcsMatrix(LSP, LST);
+say m ←|LSP|, n ←|LST|
+if R[m][n] != m then return
+else processR (m, n, 0)
+processR (pi, tj, L)
+1: If pi = 0 or tj = 0 then return
+2: If L = m then
+3:
+If SM[..] corresponds to a subtree then
+4:
+update EMList[T] with SM
+5:
+return
+6: If LSP[pi] = LST[tj] then
+7:
+SM[m −L] ←t j
+8:
+processR (pi −1, tj −1, L + 1)
+9:
+processR (pi, tj −1, L)
+10: Else If R[pi,tj −1] < R[pi −1,tj] then
+11:
+processR (pi, tj −1, L)
+R[m, n]. If R[m, n]̸ = m then we conclude that S is not a subtree of T (see Figure 20.4b).
+R[i, j] =
+⎧
+⎨
+⎩
+0,
+if i = 0, j = 0
+R[i −1, j −1] + 1,
+if LSS[i] = LST[j]
+max(R[i −1, j], R[i, j −1]),
+if LSS[i]̸ = LST[j]
+(20.1)
+Second, if LSS is a subsequence of LST, then we enumerate all subsequence matches
+of LSS in LST by backtracking from R[m, n] to R[1, 1] (lines 6–11 in Algorithm 55). A
+subsequence match (SM) is denoted by (i1, . . . , im), where ik’s are the locations in T
+at which the match occurs, that is, LSP[k] = LST[ik] for 1 ≤k ≤m (see Figure 20.4b).
+It is worth noting that, unlike in a classical sequence-matching problem, here we are
+interested in obtaining all matches. Since backtracking is performed in backward, the
+matches are generated from right to left.
+Third, we ﬁlter the false-positive subsequences by matching the structure (given by
+NPS) of SM = (i1, . . . , im) with that of S (line 3 in Algorithm 55). Such a structural
+match (map) maps every parent–child relation in S into an ancestor–descendant relation
+in SM, that is, in T. We ﬁrst set map[m] = im (root node). For k = m-1...1, we check if
+map[NPSS[k]] either is equal to NPST[ik] or is a nearest mapped ancestor of NPST[ik] –
+that is, the parent of the kth node in S is mapped to an ancestor of the ith
+k node in T. Since
+nodes are considered in reverse post order, structure match is also established from
+right to left (i.e., root to leaf). The resulting match is ﬁnally added to the dynamically
+constructed embedding list (line 4 in Algorithm 55).
+Example: Figure 20.4b shows an example three-node pattern P and the R-matrix that is
+obtained with respect to the database tree from Figure 20.2. The length of LCS between
+two label sequences LSP and LST is given by the bottom rightx corner entry, whose value
+is 3. Since this value is equal to the |LSP|, we enumerate all six subsequence matches of
+
+=== p.447 ===
+430
+20 mining tree-structured data on multicore systems
+LSP in LST. Out of these six matches, only M1, M2, and M4 are actual subtree matches.
+For M3: at k = 3, the root node is mapped to node i3 = 9 in T, that is, map[3] = 9. At
+k = 2 (NPSS[k] = 3), we set map[2] = ik = 2 because map[3] = NPST[ik]. However,
+at k = 1 (ik = 1), map[3]̸ = NPST[ik] and map[3] is not the nearest mapped ancestor
+of i1 in T. Since the check fails, M3 is declared as a false-positive. For M5 and M6, the
+check fails at k = 1 and k = 2, respectively.
+20.3.2 Optimizations for Tree Matching
+The following three optimizations reduce the number of redundant computations in
+Algorithm 55. The ﬁrst two reduce the recursion overhead incurred while backtracking;
+the third reduces the overhead due to false positives.
+1. Label Filtering (LF): Before constructing the R-matrix, we remove those nodes in T that
+do not appear in S. In Figure 20.4b, the columns corresponding to nodes D, E, and F
+can be safely deleted as they do not help in establishing the subsequence match.
+2. Dominant Match Processing (DOM): Observe that a subsequence match is established
+only at the entries (called as dominant matches) where both LSS and LST match (condition
+2 in Equation 20.1). Backtracking on the rest of the entries is redundant and must be
+avoided. In Figure 20.4b, dominant matches are circled. For example, R[2, 6] and R[1, 3]
+are dominant and all the other shaded cells simply carry LCS value from one to the
+other. Recursion from R[2, 6] can directly jump to R[1, 3], avoiding all the other shaded
+cells.
+3. Simultaneous Matching (SIMUL): Here, observe that both subsequence and structure
+matching phases operate from right to left in reverse post order. Therefore, instead of
+performing the structure matching after generating all subsequence matches, both the
+matchings can be done simultaneously. As soon as a subsequence match is established
+at position k, we perform the structure match at that position. Such an embedding of
+structural constraints into subsequence matching detects the false positives as early as
+possible and never generates them completely.
+20.3.3 Computation Chunking (CHUNK)
+Since the size of EL is proportional to the number of matches, our dynamic embedding
+lists can also grow exponentially, in the worst case. CHUNK optimization completely
+eliminates the lists by coalescing both tree matching and tree mining algorithms. It
+operates in three steps: loop inversion, quick checking, and chunking. The computation
+in algorithm in Figure 20.3 is reorganized by inverting the loops in lines 9 and 10, that
+is, T is scanned for each match m instead of processing m for each node in T. The
+second step, quick checking, notes that the extensions associated with two different
+matches mi and mj (i < j) are independent of each other. Thus, mi need not wait until
+m j is generated, and thus it need not be stored explicitly in EL. Finally, chunking
+improves the locality by grouping a ﬁxed number of matches into chunks. T is then
+scanned for each chunk instead of for each match m. Once the extensions against all
+the matches in one chunk are found, we proceed to the next chunk.
+
+=== p.448 ===
+20.4 adaptive parallelization
+431
+Algorithm 56: Memory Conscious Trips (MCT)
+mineTrees (pat, extension e, tidlist)
+A: for each T in tidlist do
+B:
+construct R-Matrix for T and newpat
+C:
+processR (m, n, m)
+D: for each ext in H do
+E:
+mineTrees (newpat, ext) recursively
+processR (pi, tj, L)
+1: If pi = 0 or tj = 0 then return
+2: If L = 0 then
+3:
+add SM to EMList and add T to newtidlist
+4:
+If |EMList| % 10 = 0 then
+5:
+For each match m in EMList do
+6:
+For each node v in T do
+7:
+If v is a valid extension with m then
+8:
+add the resulting extension to H
+9:
+EMList ←null
+10:
+return
+11: for k = t j to 1 do
+12:
+If R[pi][k] is dominant & R[pi][k] = L then
+13:
+SM[k] ←(LST[tj],NPST[tj])
+14:
+If agreeOnStructure (P, SM, k) then
+15:
+processR (pi −1, tj −1, L −1)
+The complete MCT is shown as Algorithm 56. Since it always keeps a ﬁxed number
+of matches in memory, MCT maintains a constant-sized memory footprint throughout
+the execution. Further, chunking localizes the computation to higher-level caches,
+improving both locality and working sets.
+20.4 Adaptive Parallelization
+We now consider the parallelization of MCT for multicore systems. Direct paralleliza-
+tion of the Trips algorithm resulted in inefﬁcient performance as embedding lists led
+to a large memory footprint and high pressure on the memory bus. The inherent de-
+pendency structure of lists poses difﬁculties in sharing them, leading to coarse-grained
+work partitioning and poor load balance (see Section 20.5.3). Essentially, paralleliza-
+tion without identifying the memory optimizations, presented in the previous section,
+is extremely inefﬁcient.
+Our parallel framework employs a multi-level work sharing approach that adaptively
+modulates the type and granularity of the work that is being shared among threads.
+Each coreCi in the CMP system runs a single instantiation (i.e., a thread) of our parallel
+algorithm. Henceforth, the terms core, thread, and process are used interchangeably
+and are referred by Ci. A job refers to a piece of work that is executed by any thread.
+
+=== p.449 ===
+432
+20 mining tree-structured data on multicore systems
+The set of all threads consume jobs from a job pool (JP) and possibly produce new
+jobs into it. The jobs from a job pool are dequeued and executed by threads on a “ﬁrst
+come, ﬁrst serve” basis.
+Control Flow: Our work-sharing parallelization technique is a simple lock-based
+algorithm that is driven by the amount of remaining work in the system. Whenever a
+thread Ci ﬁnds the job pool to be empty, it votes for termination by joining the thread
+pool (TP) and detaches itself (i.e., blocks itself) from execution. Each thread monitors
+TP at pre-set points during its runtime, and if it is not empty, then it may choose to
+fork off new jobs onto JP, and notify the threads waiting in TP. The mining process
+terminates when all threads vote for termination.
+In our multi-level approach, all threads operate in three different levels. Each level
+corresponds to a different execution mode, which dictates the type and granularity of
+the jobs in that mode. The three execution modes are task-parallel, data-parallel, and
+chunk-parallel. The ﬁrst one exploits the parallelism across different portions of the
+search space. The data-parallel mode parallelizes the work required to mine a single
+pattern. Finally, at the ﬁnest level of granularity, the chunk-parallel mode obtains the
+matches of a pattern within a single tree in parallel. For a simpler design, we used
+different job pools for different modes: task pool (JPT), tree pool (JPD), and column
+pool (JPC), respectively. Alternatively, one can implement it as a single job pool with
+prioritized jobs. Shared access to these pools is protected using simple locks. Jobs in
+these job pools are uniquely identiﬁed by job descriptors. Each job descriptor J is a
+6-tuple as shown here:
+J = (J.t, J.i, J. f, J.c, J.o, J.r), J.t =
+⎧
+⎨
+⎩
+task,
+if J ∈JPT
+data,
+if J ∈JPD
+chunk, if J ∈JPC
+⎫
+⎬
+⎭
+Job type J.t corresponds to the execution mode, and it deﬁnes the remaining entries.
+Given a job J, a thread starts with the inputs J.i, and applies the function J. f to produce
+an output J.o. The control is then returned to the job that created J if return ﬂag J.r is
+set to true. A condition J.c is evaluated at pre-set points to determine whether or not to
+spawn new jobs from J.
+J.t also determines the type of new jobs that J can spawn. A task-level job can create
+either new tasks or a single job of type data. A chunk-level job in JPC can be created
+only by a data-parallel job in JPD. And, jobs in JPC cannot create new jobs, that is,
+∀J ∈JPC, J.c = false. The granularity of jobs in JPT is more than that in JPD, which in
+turn is greater than the granularity of jobs in JPC. Such a design adaptively adjusts the
+granularity by switching between the execution modes. The high-level control ﬂow of
+our parallel strategy is shown as the algorithm in Figure 20.5.
+20.4.1 Task-Parallel Mode
+In this mode, each thread processes jobs from the task pool JPT where each task
+corresponds to the process of mining either the complete or a portion of an equivalence
+class [S]. Therefore, every job J ∈JPT is associated with a subtree J.i = S. The output
+
+=== p.450 ===
+20.4 adaptive parallelization
+433
+Figure 20.5 Parallel tree mining.
+J.ois the set of subtrees produced from S by invoking J. f (mineTrees in Algorithm 56).
+Further, J.r is always set to false in this mode.
+In this mode, one can devise different strategies based on the way the search space is
+partitioned into tasks. A naive strategy is to partition the space by equivalence classes –
+EQ in Figure 20.6 – and schedule different classes (F1 in Figure 20.3) on different cores.
+This coarse-grained strategy is called equivalence class task partitioning (EqP) (Zaki,
+1999b). Another strategy is to partition the search space such that each pattern is treated
+as a different job – P in Figure 20.6. Each extension that is produced is enqueued into
+the job pool as new tasks (i.e., J.c is a tautology). Such a technique is referred to
+as pattern-level task partitioning (PaP) (Zaki, 1999b). Although EqP delivers poor
+performance because of inherent skew in the size of different equivalence classes, the
+aggressive job sharing in PaP suffers from high computation overhead. PaP also suffers
+from locality issues since the subtrees may not be mined at the places where they were
+created.
+Instead of these two extremes, we design an adaptive task partitioning (AdP) strategy
+where the search space is partitioned on demand. New tasks are created only when
+Figure 20.6 Schematic of different job granularities.
+
+=== p.451 ===
+434
+20 mining tree-structured data on multicore systems
+there are idle threads waiting (for work) in the thread pool TP. Unlike EqP and PaP,
+this method adaptively modulates the task granularity at runtime. It can be described
+as
+JPT = { J | J.i = a frequent subtree ∧J.c = (TP̸ =  ∧|Ext| ≥1) }
+|Ext| is the number of extensions that are yet to be processed. Note that TP̸ =  implies
+that the job pool is empty, that is, new jobs are created only if the job pool is empty and
+some threads are in wait state. The pre-set points to evaluate J.c are between lines D
+and E in Algorithm 56, that is, J.c is evaluated before processing each extension point.
+Since AdP dynamically modulates the task granularity, it not only achieves good load
+balance but also exhibits good locality since extensions are mined, whenever possible,
+on the processor that created them.
+20.4.2 Data-Parallel Mode
+The task partitioning strategies primarily process the search space in parallel. They
+inherently assume that all patterns are of similar complexity. They do not take the
+underlying data distribution into account. Efﬁciency can be improved by dividing the
+work associated with more expensive patterns. We parallelize the job of mining a
+single subtree S by looking at its projected database PDS, 8–12 in the algorithm in
+Figure 20.3 (PD in Figure 20.6). We put all trees from PDS into the job pool JPD and
+treat each tree as a different job that is scheduled on to a processing core. We devise
+an adaptive strategy, called hybrid work partitioning (HyP), by combining this basic
+data partitioning method with the task partitioning strategy AdP. Here, a core Ci that is
+currently mining a task-level job J ∈JPT with J.i = S forks off new jobs on to JPD only
+when it ﬁnds any idle threads while ﬁnding extensions from S. Once all trees in JPD
+are processed, the core Ci performs a reduction operation to combine the partial sets
+of extensions obtained from each tree in PDS. If needed, J may now proceed to create
+new tasks according to AdP. Therefore, a task-level job may either create new tasks or
+new jobs of type data – the spawning condition thus needs to be augmented as follows:
+∀J ∈JPT, J.c =
+8add tasks to JPT, if TP̸ =  ∧|Ext| ≥1
+add jobs to JPD,
+if TP̸ =  ∧c(J.i)
+s(J.i) < θ
+9
+Although the ﬁrst condition is evaluated between lines D and E of Algorithm 56 (same
+as AdP), the second one is checked between lines A and B. The second condition
+governs the creation of data-parallel jobs, and it depends on the amount of work that
+is remaining to complete the task J.i. A rough estimate for the amount of remaining
+work is given by c(J.i)
+s(J.i), where c(J.i) is the number of matches found so far and s(J.i)
+is the support of J.i (known from line 14 in the algorithm in Figure 20.3). If this ratio
+is smaller than a threshold θ (we use θ = 20% in our evaluation), then it means that
+there is a lot of work to be done and it can be shared with others. Such a method
+essentially decides whether it is worth dividing the work into jobs of ﬁner granularity.
+Once the tree pool is created, we sort the trees in decreasing order of their size. This
+is similar to classical job scheduling where the jobs are sorted in decreasing order of
+their processing time. We sort based on tree size because the mining time that depends
+on the number of matches in a given tree is likely to be proportional to the tree size.
+
+=== p.452 ===
+20.4 adaptive parallelization
+435
+20.4.3 Chunk-Parallel Mode
+A much more ﬁne-grained parallelism can be realized by exploiting the skew among
+trees, that is, processing of one tree may be more expensive than that of the other
+tree. For example in bioinformatics, one glycan or RNA structure may be very large
+when compared to the other. Such large trees, as well as trees with large numbers of
+matches, will introduce load imbalance while using HyP. To deal with such a skew, the
+job of mining a single tree, that is, the process of ﬁnding matches and corresponding
+extensions from a given tree should be parallelized. This ﬁne-grained parallelism is
+obtained by parallelizing at the level of chunks, which are generated in lines 3 and 4 of
+Algorithm 56. Since chunks are created from individual columns of the R-matrix, we
+treat each column as a separate job and schedule them on to different cores.
+This mode is entered only when all the available parallelism in the data-parallel
+mode is fully exploited. A job of type data in JPD switches to this mode based on the
+following condition:
+∀J ∈JPD, J.c = {spawn jobs onto JPC, if TP̸ = } .
+One can also design J.c based on pattern size, the number of matches found so far, and
+the portion of R-matrix that is yet to be explored. This condition is evaluated between
+lines 13 and 14 of Algorithm 56.
+For each job J in column pool JPC, the input is a column from the R-matrix and the
+partial match that is constructed so far (by J’s parent job in JPD). J. f backtracks from
+the input column to discover the remaining part of the match and extensions from that
+match (J.o). J.r in this mode is always set to true so that extensions generated from
+different column jobs can be combined at the parent job. Also, J.c is always set to false.
+20.4.4 Cost Analysis
+The performance of our parallel framework depends on the overhead incurred in
+creating, sharing, and managing jobs and job pools. This overhead is minimal for the
+following reasons: (1) we avoid the use of meta data structures, making it easier to fork
+off new jobs from the current computation; (2) all jobs have very small-sized inputs (a
+small pattern, a tree id, or a column id), and so it is easy to share the jobs; (3) all jobs
+are shared using simple queueing and locking mechanisms; and (4) all job spawning
+conditions can be evaluated in constant time.
+We now develop theoretical bounds on an another type of overhead, the number of
+context switches between different execution modes. Let N(t, S) be the number of times
+the spawning condition that results in jobs of typet is evaluated to true, while processing
+S. Let N(S) be the number context switches (of any type) while mining S, and N be the
+total number of context switches during the entire execution, that is, N = 
+S N(S),
+where N(S) = N(task, S) + N(data, S) + N(chunk, S). We now construct the worst-
+case bounds for N(t, S) for each t.
+New tasks from S are created only through AdP, whose spawning conditions are
+evaluated after all extensions are produced from S. Therefore, any subtree can produce
+new tasks at most once, that is, ∀S, N(task, S) ≤1. Thus, we have 
+S N(task, S) ≤
+|FS|, where FS is the set of all frequent subtrees.
+
+=== p.453 ===
+436
+20 mining tree-structured data on multicore systems
+Similarly, when a task J spawns jobs onto the tree pool, each unexplored tree in J.i’s
+projected database is created as a new job. For any subtree, the switch from task-parallel
+mode to data-parallel mode can happen at most once, that is, ∀S, N(data, S) ≤1. We
+thus have 
+S N(data, S) ≤|FS|.
+Finally, N(chunk, S) is equal to the number of trees in S’s projected database that
+spawn the chunk-level jobs. From Section 20.4.3, jobs of type chunk are created only
+when TP is empty. We can thus infer that N(chunk, S) is always less than the number of
+cores. If N(chunk, S) ≥|C| then TP cannot be empty. We then have 
+S N(chunk, S) ≤
+|FS| ∗(|C| −1). The upper bound on N can then be derived as follows:
+N = 
+S N(S) = 
+S N(task, S) + 
+S N(data, S) + 
+S N(chunk, S)
+≤|FS| + |FS| + |FS| ∗(|C| −1)
+≤|FS| ∗(|C| + 1)
+We can conclude that the number of context switches per pattern is bounded by a
+constant, and the total number N is in the order of |FS|. However, in practice, these
+numbers are very, very small since the algorithm moves to a lower granularity only
+when the parallelism at current granularity is completely exploited. For example, many
+subtrees would have already been enumerated by the time the ﬁrst data-parallel job is
+created, that is, 
+S N(data, S) ≪|FS|.
+20.4.5 Scheduling Service
+A key outcome of our efforts in adaptive parallelization is a task scheduling service
+that has been ported to two multicore chips and one SMP system. We believe that such
+services will be ubiquitous as systems grow more complex and are essential to realize
+performance commensurate with technology advances. For simplicity, we limit our
+discussion to the basic interface shown in Algorithm 57. Functions startService() and
+stopService() are basic startup and cleanup routines. The register() method speciﬁes
+the list and the order (speciﬁed via gOrder) in which different granularities are to be
+exploited. It also creates different job pools and other data structures used for schedul-
+ing. For each granularity, bind() deﬁnes an application handle that is invoked to execute
+the jobs of that granularity. The optional ﬁnalize() routine registers a synchronization
+callback handle (for cases where J.c is true). schedule() is responsible for scheduling
+Algorithm 57: Prototype Interface for Scheduling Service
+I1 void startService ()
+I2 void stopService ()
+I3 int register ( int *granularities, int size, int *gOrder )
+I4 int bind ( int gran, void (*callback) (void *) )
+I5 int ﬁnalize ( int gran, void (*sync) (void *) )
+I6 void schedule ()
+I7 int createJob ( int gran, void *inputs )
+I8 int executeJob ( job *j );
+I9 bool evaluateForSpawning ( job *j )
+
+=== p.454 ===
+20.5 empirical evaluation
+437
+and completing all jobs by performing context switches, if needed. createJob() and ex-
+ecuteJob() are invoked for the creation and execution of jobs. evaluateForSpawning()
+is a check-point function used to evaluate whether or not to switch between different
+granularities. A sample use case scenario for these interface routines is shown in the
+algorithm in Figure 20.5.
+Such a job scheduling service can be used for a range of pattern mining tasks
+(from itemsets to graphs) as well as other data mining tasks. This service is also
+capable of producing several useful performance statistics, which we use in designing
+a performance monitoring tool that provides real-time feedback to applications.
+20.5 Empirical Evaluation
+We evaluate our algorithms using two commonly used real-world datasets (Tatikonda
+and Parthasarathy, 2009), Treebank (TB) and Cslogs (CS) (Zaki, 2005) – derived from
+computation linguistics and web usage mining, respectively. The number of trees and
+the average tree size (in number of nodes) in CS and TB are (59,691, 12.94) and (52,581,
+68.03), respectively. While the trees in TB possess a very deep recursive structure with
+high associativity, the tree nodes in CS exhibit a high variance in their label frequencies.
+Such a high variance in CS signiﬁcantly increases the average number of matches per
+frequent pattern. We use a 900-MHz Intel Itanium 2 dual-processor system with 4GB
+RAM, and if more memory is required (typically by extant algorithms), we use a system
+with 32GB RAM (same processor) instead of relying on virtual memory. Hereafter,
+DS-minsup denotes an experiment where DS is a dataset and minsup is the support.
+20.5.1 Sequential Performance
+Effect of Optimizations: We highlight the beneﬁts from our optimizations in Fig-
+ure 20.7 by considering the runtime and memory usage of Trips as the baseline. Note
+that the y-axis in Figures 20.7b and d is shown in reverse direction to indicate the
+reduction in memory usage. The memory footprint of algorithms is approximated as its
+resident set size (RSS) obtained from the “top” command. The results shown for each
+optimization include the beneﬁts from all the other optimizations presented before that.
+So, CHUNK refers to the fully optimized Algorithm 56 (MCT).
+Although NOEM reduces the memory consumption of Trips, computational over-
+head due to recursions in Algorithm 55 affects the execution time. In case of TB-40K
+alone, NOEM slowed down Trips by 3.6 times – because of 10 billion recursions to
+ﬁnd just 413 million subsequences, in which 289 million are false positives (about 7
+out of 10). Although LF and DOM reduce the number of recursions to a mere 554
+million, SIMUL eliminates all 289 million false positives – giving a 23% runtime
+improvement over Trips. More importantly, these optimizations improve the runtime
+without affecting the memory beneﬁts from NOEM. Subsequently, the computation
+reorganization from CHUNK (or MCT) improves the locality and reduces the work-
+ing sets, resulting in a very good runtime and memory performance. When compared
+to Trips, on TB-30K, MCT performs 24% faster and uses 45 times less memory.
+
+=== p.455 ===
+438
+20 mining tree-structured data on multicore systems
+ 0
+ 0.5
+ 1
+ 1.5
+ 2
+30K-56%
+35K-60%
+40K-75%
+45K-85%
+50K-94%
+Speedup w.r.t Trips
+Minimum support
+Trips
+NOEM
+SIMUL
+CHUNK
+(a) Treebank
+10-1
+100
+101
+102
+30K-56%
+35K-66%
+40K-75%
+45K-85%
+50K-94%
+Reduction in RSS w.r.t Trips
+Minimum support
+Trips
+NOEM
+SIMUL
+CHUNK
+(b) Treebank
+ 0
+ 1
+ 2
+ 3
+ 4
+ 5
+ 6
+ 7
+600-1%
+700-1.2%
+800-1.3%
+900-1.5%
+1000-1.7%
+Speedup w.r.t Trips
+Minimum support
+Trips
+NOEM
+SIMUL
+CHUNK
+(c) Cslogs
+10-1
+100
+101
+102
+103
+600-1%
+700-1.2%
+800-1.3%
+900-1.5%
+1000-1.7%
+Reduction in RSS w.r.t Trips
+Minimum support
+Trips
+NOEM
+SIMUL
+CHUNK
+(d) Cslogs
+Figure 20.7 Runtime comparison with Trips as the baseline. (a,b) Treebank; (c,d) Cslogs.
+10-1
+100
+101
+102
+103
+104
+105
+106
+600
+700
+800
+900
+1000
+1100
+1200
+Mining time (sec)
+Minimum support
+Trips
+MCT
+TreeMiner
+iMB3-T
+(a) Cslogs
+†
+† Aborted: Time > 100 hrs
+100
+101
+102
+103
+104
+105
+600
+700
+800
+900
+1000
+1100
+1200
+RSS size (MB)
+Minimum support
+Trips
+MCT
+TreeMiner
+iMB3-T
+(b) Cslogs
+§
+†
+§ Aborted: RSS > 32GB
+† Aborted: Time > 100 hrs
+101
+102
+103
+104
+105
+106
+30K
+35K
+40K
+45K
+50K
+Mining time (sec)
+Minimum support
+Trips
+MCT
+TreeMiner
+iMB3-T
+(c) Treebank
+†Aborted
+Time > 100 hrs
+100
+101
+102
+103
+104
+105
+30K
+35K
+40K
+45K
+50K
+RSS size (MB)
+Minimum support
+Trips
+MCT
+TreeMiner
+iMB3-T
+(d) Treebank
+§
+†
+† Aborted: Time > 100 hrs
+§ Aborted: RSS > 32GB
+Figure 20.8 Memory performance comparison. (a,b) Cslogs; (c,d) Treebank.
+
+=== p.456 ===
+20.5 empirical evaluation
+439
+Similarly, on CS-600, our optimizations improve the memory usage 366-fold and
+runtime 3.7 times.
+Comparison with TreeMiner and iMB3-T: The performance of TreeMiner is pri-
+marily limited by the number and the size of scope-lists. For example in Cslogs, as a
+frequent edge is grown into a 6-node pattern, the number of matches increased sharply
+from 11,339 to 141,574 to 2,337,127 to 35,884,361 to 474,716,009 – resulting in large
+scope-lists that are later used in expensive joins. Similarly, multiple persistent data
+structures employed in iMB3-T severely affect the memory performance, which in-
+directly hinders the execution time. Although the memory usage of these algorithms
+grows exponentially with decreasing minsup, MCT always maintains a constant-sized
+footprint – 10.72MB on Cslogs and 34MB on Treebank – irrespective of minsup. Since
+chunking keeps a ﬁxed number of matches in memory at any given point in time,
+MCT is able to regulate the memory usage – a signiﬁcant result for CMPs where the
+bandwidth to memory is precious. Overall, we observed that the memory and runtime
+performance of MCT is orders of magnitude better than existing algorithms. For exam-
+ple, on CS-700, MCT exhibits a 7,200-fold speedup along with a 660-fold reduction in
+memory usage when compared to TreeMiner. Similarly, MCT is better than iMB3-T
+by 66 times and 2,300 times, respectively.
+20.5.2 Characterization Study for CMP Architectures
+We now present a detailed performance study of our optimizations to show that they
+are suitable for multicore systems. We measure several metrics such as cache miss
+rates and branch mispredictions via hardware performance counters using the PAPI
+toolkit.1 All results in this section are obtained by running a TB-45K experiment on a
+system with a 1.4GHz Itanium 2 processor and 32GB memory – on-chip caches: 16KB
+L1-data; 16KB L1-instruction; 256KB L2; and 3MB L3.
+Analysis of Cache Performance: The impact of our optimizations on the cache hit
+ratio is demonstrated in Figure 20.9a, by taking NOEM in Algorithm 55 as the baseline.
+Although the tree matching optimizations improve the cache performance by more than
+19 times because of reducing the number of accesses to the R-matrix, CHUNK localizes
+the computation to higher-level caches to improve the L1 misses of NOEM by a factor
+of 1,442.
+Analysis of Bandwidth Pressure: Since all the cores of a CMP system share a single
+memory bus, memory bandwidth becomes a key factor to application performance. We
+devise a novel and simple method to approximate the memory bandwidth by observing
+the amount of trafﬁc on the front-side bus (i.e., off-chip). We ﬁrst divide the execution
+time (x-axis in Figure 20.9b–d) into small 1-ms slices – a coarse-grained analysis.
+Then the amount of off-chip trafﬁc during each slice (y-axis) is approximated to be the
+product of L3 line size and the number of L3 misses in that slice (recorded by PAPI).
+1 http://icl.cs.utk.edu/papi/index.html.
+
+=== p.457 ===
+440
+20 mining tree-structured data on multicore systems
+100
+101
+102
+103
+104
+CHUNK
+SIMUL
+LF+DOM
+BASIC
+Reduction ratio
+Type of optimization
+L1
+L2
+L3
+(a)
+0
+2
+4
+6
+8
+10
+12
+x 104
+200
+400
+600
+800
+1000
+1200
+1400
+1600
+1800
+2000
+(b) TreeMiner
+Time (ms)
+Amount of data transfered (KB)
+0
+2000
+4000
+6000
+8000
+10000
+12000
+200
+400
+600
+800
+1000
+1200
+1400
+1600
+1800
+2000
+(c) Trips
+Time (ms)
+Amount of data transfered (KB)
+0
+1000 2000 3000 4000 5000 6000 7000 8000 9000
+200
+400
+600
+800
+1000
+1200
+1400
+1600
+1800
+2000
+(d) MCT
+Time (ms)
+Amount of data transfered (KB)
+Figure 20.9 Characterization of memory optimizations.
+Figures 20.9b–d show the variations in off-chip trafﬁc for TreeMiner, Trips, and
+MCT, respectively. iMB3-T is not considered here because of its poor runtime and
+memory performance. Initial spikes in these ﬁgures denote cold L3 misses incurred
+while bootstrapping (e.g., reading the dataset). Frequent accesses to large memory-
+bound scope-lists result in very high off-chip trafﬁc for TreeMiner. In contrast, well-
+structured computation in MCT results in more uniform and small-sized memory
+requests. On average, accesses made by MCT are well below 200KB per millisecond
+whereas the accesses made by TreeMiner and Trips are greater than 1100KB and
+600KB per millisecond, respectively. From this coarse-grained study, it appears that
+each core in TreeMiner, and to a lesser extent in Trips, aggressively attempts to access
+main memory (because of embedding lists). For instance, on a dual quad-core system
+from Section 20.5.3, we observed a sustained cumulative bandwidth of 1.5GB per
+second. With 1,100KB per millisecond accesses (i.e., 1GB per second per core) by
+TreeMiner, the bandwidth is likely to saturate when it is executed on multiple cores.
+Overall, our optimizations reduce the off-chip trafﬁc and its variability, making them
+viable for CMPs.
+Analysis of Working Set Size: We empirically examined the working sets maintained
+by different algorithms using the tool Cachegrind. We monitored the change in L1 miss
+rate by varying the L1 size from 2KB to 256KB (L2 size and its associativity is ﬁxed).
+We found that the L1 miss rate of MCT reduced sharply between 8KB and 16KB and
+stayed constant for L1 size > 16KB, indicating that the working set size is between
+8KB and 16KB. As shown in Table 20.1, other algorithms maintain relatively large
+
+=== p.458 ===
+20.5 empirical evaluation
+441
+ 1
+ 2
+ 3
+ 4
+ 5
+ 6
+ 7
+ 8
+8
+7
+6
+5
+4
+3
+2
+1
+Speedup
+Number of cores
+Ideal
+CS-600
+TB-35K
+(a) Dual quad-core
+ 2
+ 4
+ 6
+ 8
+ 10
+ 12
+ 14
+ 16
+ 2
+ 4
+ 6
+ 8
+ 10
+ 12
+ 14
+ 16
+Speedup
+Number of processors
+CS-600  Chunk
+TB-35K  Chunk
+CS-600  Hybrid
+TB-35K  Hybrid
+Ideal
+(b) SMP
+Figure 20.10 Parallel performance.
+working sets. This is an encouraging result as the amount of cache available for each
+core in CMPs is likely to be small (Kumar et al., 2003).
+20.5.3 Parallel Performance
+We evaluated our parallel algorithms on a dual quad-core E5345 Xeon processor system
+with 6GB RAM, 8MB shared L2, and 1333MHz bus speed (see Figure 20.10a). Our
+adaptive load balancing strategies achieve near-linear speedups up to 7.85-fold on CS
+and 7.43-fold on TB, when all eight cores are used. We also considered a 16-node
+SGI Altix 350 SMP system with 16 1.4GHz Itanium 2 processors and 32GB memory
+to test the scalability of our techniques. As shown in Figure 20.10b, the speedup
+continues to increase with the number of processors, giving a 15.5-fold speedup with all
+16 processors.
+An important observation from Figure 20.10b is that the need for ﬁne-grained strate-
+gies increases as one increases the number of processors. For CS-600, the performance
+of hybrid strategy (HyP) reaches its plateau at 12 processors (“CS-600 Hybrid” in Fig-
+ure 20.10b) because of a 6-node pattern that has up to 33 million matches in a single
+database tree, whose mining took about 45 seconds. Amdahl’s law suggests that HyP
+can never perform better than 45 seconds since it is limited by the job of mining a single
+tree. Thereafter, the efﬁciency can be improved only by employing more ﬁne-grained
+strategies such as the one in Section 20.4.3. Similarly for TB-35K, the speedup from
+HyP saturates at 16 processors.
+The average number of context switches taken over 10 runs of TB-35K is shown
+in Table 20.2. For a given granularity g, 
+S N(g, S) is denoted as Ng in the table.
+The number of context switches at the ﬁne-grained level increases with |C|, indicating
+that our strategies adaptively and automatically exploit the parallelism. It is worth
+Table 20.2. Cost analysis of TB-45K, |FS| = 451.
+Cores (|C|)
+1
+2
+4
+8
+16
+Nt
+0
+4
+7
+26
+48
+Nd
+0
+2
+2
+10
+11
+Nc
+0
+0
+0
+9
+19
+
+=== p.459 ===
+442
+20 mining tree-structured data on multicore systems
+Table 20.3. Parallel performance of TreeMiner.
+on TB-45K
+Cores
+1
+2
+4
+6
+8
+TreeMiner
+EqP
+1.00
+1.61
+1.94
+1.95
+2.01
+AdP
+1.00
+1.77
+2.23
+2.25
+2.30
+noting that these numbers are much lower than their theoretical upper bounds from
+Section 20.4.4: Nt = 48 ≪|FS| = 451; Nd = 11 ≪451; and Nc = 19 ≪451*(|C|-1).
+We observed similar results for CS-600 (Tatikonda, 2010).
+Parallel speedups of TreeMiner algorithm using our task-level methods are shown in
+Table 20.3. Inherent dependency structure in scope-lists makes it difﬁcult to apply more
+ﬁne-grained strategies to TreeMiner. Further, dynamic data structures in TreeMiner
+serialize the heap accesses, affecting the parallel efﬁciency. Techniques such as memory
+pooling are ineffective here as these data structures grow arbitrarily in size. These results
+re-emphasize the following mantra for good parallel efﬁciency: reduce the memory
+footprints; reduce the use of dynamic data structures; and reorganize the computation,
+so that more ﬁne-grained strategies can be applied.
+We next discuss the broader outcomes of our study and directions for future research
+and highlight key results.
+20.6 Discussion
+Memory Optimizations: Improving locality (spatial or temporal) continues to be
+important, but in addition, bandwidth must also be considered when designing data-
+intensive algorithms for emerging CMPs. The traditional trade-off between time and
+space and its implications for parallelism need to be examined carefully in this light.
+All our memory optimizations target the foregoing challenges. They yield signiﬁcant
+savings – L1 misses reduced by up to 1,442 times, memory footprints reduced by
+a factor of 366, memory bandwidth pressure decreased signiﬁcantly, and the overall
+runtime improved by a factor of 4 on sequential execution.
+Our optimizations have a broader applicability in many domains. The fundamental
+idea behind NOEM can be used in mining other types of patterns, including graphs and
+sequences, and in searching bioinformatic databases and XML repositories (Zezula
+et al., 2003). Optimizations similar to LF, DOM, and SIMUL are useful to reduce
+the overhead in dynamic programming-based methods – time series analysis (Berndt
+and Clifford, 1996); code generation techniques (Aho, Ganapathi, and Tjiang, 1989);
+(multiple) sequence alignment (Needleman and Wunsch, 1970); and consensus phylo-
+genetic tree computation (Steel and Warnow, 1993).
+Chunking refers to the notion of dividing the computation into smaller pieces so that
+they can be handled efﬁciently. Such an approach has general-purpose utility in database
+query processing (Qiao et al., 2008) and in mining graphs, DAGs, induced subtrees and
+so on. When applied to induced subtree mining, our optimizations exhibited a speedup
+of 15-fold against FreqT (Tatikonda, 2010).
+Applications, especially in the context of CMPs, must focus on the achieved memory
+bandwidth. The approximate method we described in Section 20.5.2 provides an easy
+
+=== p.460 ===
+references
+443
+and quick way to study the memory behavior of algorithms. We believe that this
+lightweight mechanism to measure the bandwidth is widely applicable to several other
+data mining and database applications (Qiao et al., 2008).
+Parallel Algorithms and Scheduling Service: With regard to task scheduling, algo-
+rithms that can adapt and mold are essential to achieve performance commensurate
+with the number of cores in emerging CMP systems. Coarse-grained strategies are
+usually not sufﬁcient since systemic, parametric, and data-driven constraints make the
+workload estimation a challenging task. In such scenarios, the ability of an algorithm to
+adaptively modulate between coarse- and ﬁne-grained strategies is critical to parallel
+efﬁciency. In fact, how much an algorithm can adapt essentially dictates when the
+performance plateau is reached, as we observed in our study. Our adaptive strategy
+demonstrated near-perfect parallel efﬁciency on both a recent CMP and a modern SMP
+system. A key outcome here is the realization of a general-purpose scheduling service
+that supports the development of adaptive algorithms for database and mining tasks.
+Acknowledgments
+This work is supported in part by grants from the National Science Foundation
+CAREER-IIS-0347662, RI-CNS-0403342, CCF-0702587, and IIS-0917070.
+References
+Aho, A. V., Ganapathi, M., and Tjiang, S. W. K. 1989. Code Generation Using Tree Matching
+and Dynamic Programming. ACM Transactions on Programming Languages and Systems, 11(4),
+491–516.
+Asai, T., Abe, K., Kawasoe, S., Arimura, H., Satamoto, H., and Arikawa, S. 2002. Efﬁcient Sub-
+structure Discovery from Large Semi-structured Data. Pages 158–174 of: Proceedings of the SIAM
+International Conference on Data Mining (SDM).
+Baxter, I. D., Yahin, A., Moura, L., Sant¢Anna, M., and Bier, L. 1998. Clone Detection Using
+Abstract Syntax Trees. Pages 368–377 of: Proceedings of the International Conference on Software
+Maintenance (ICSM).
+Berndt, D. J., and Clifford, J. 1996. Finding Patterns in Time Series: A Dynamic Programming
+Approach. Pages 229–248 of: Advances in Knowledge Discovery and Data Mining.
+Buehrer, G., Parthasarathy, S., and Chen, Y. 2006. Adaptive Parallel Graph Mining for CMP Archi-
+tectures. Pages 97–106 of: Proceedings of the Sixth International Conference on Data Mining.
+IEEE Computer Society, Washington, DC.
+Charniak, E. 1996. Tree-Bank Grammars. Proceedings of the Thirteenth National Conference on
+Artiﬁcial Intelligence, 2, 1031–1036.
+Chi, Y., Yang, Y., Xia, Y., and Muntz, R. R. 2004. CMTreeMiner: Mining Both Closed and Maximal
+Frequent Subtrees. Pages 63–73 of: Proceedings of 8th Paciﬁc Asia Conference on Knowledge
+Discovery and Data Mining (PAKDD).
+Chi, Y., Muntz, R. R., Nijssen, S., and Kok, N. J. 2005. Frequent Subtree Mining – An Overview.
+Fundamenta Informaticae, 66(1), 161–198.
+
+=== p.461 ===
+444
+20 mining tree-structured data on multicore systems
+Gan, H. H., Pasquali, S., and Schlick, T. 2003. Exploring the Repertoire of RNA Secondary Motifs
+Using Graph Theory: Implications for RNA Design. Nucleic Acids Research, 31(11), 2926.
+Ghoting, A., Buehrer, G., Parthasarathy, S., Kim, D., Nguyen, A., Chen, Y. K., and Dubey, P. 2005.
+Cache-conscious Frequent Pattern Mining on a Modern Processor. Pages 577–588 of: Proceedings
+of the 31st International Conference on Very Large Data Bases (VLDB).
+Han, J., Pei, J., and Yin, Y. 2000. Mining Frequent Patterns without Candidate Generation. Pages
+1–12 of: Proceedings of the ACM SIGMOD International Conference on Management of Data.
+Kumar, R., Farkas, K. I., Jouppi, N. P., Ranganathan, P., and Tullsen, D. M. 2003. Single-ISA
+Heterogeneous Multi-core Architectures: The Potential for Processor Power Reduction. Pages
+81–92 of: Proceedings of 36th Annual IEEE/ACM International Symposium on Microarchitecture.
+Le, S. Y., Owens, J., Nussinov, R., Chen, J. H., Shapiro, B., and Maizel, J. V. 1989. RNA Secondary
+Structures: Comparison and Determination of Frequently Recurring Substructures by Consensus.
+Bioinformatics, 5(3), 205.
+Needleman, S. B., and Wunsch, C. D. 1970. A General Method Applicable to the Search for Similar-
+ities in the Amino Acid Sequence of Two Proteins. Journal of Molecular Biology, 48(3), 443–453.
+Nijssen, S., and Kok, J. N. 2003. Efﬁcient Discovery of Frequent Unordered Trees. Pages 55–64 of:
+First International Workshop on Mining Graphs, Trees and Sequences.
+Olson, C. F. 1995. Parallel Algorithms for Hierarchical Clustering. Parallel Computing, 21(8), 1313–
+1325.
+Parthasarathy, S., Zaki, M. J., Ogihara, M., and Li, W. 2001. Parallel Data Mining for Association
+Rules on Shared-Memory Systems. Knowledge and Information Systems, 3(1), 1–29.
+Parthasarathy, S., Tatikonda, S., Buehrer, G., and Ghoting, A. 2008. Architecture Conscious Data
+Mining: Current Directions and Future Outlook. Boca Raton, FL: Chapman & Hall/CRC.
+Qiao, L., Raman, V., Reiss, F., Haas, P. J., and Lohman, G. M. 2008. Main-memory Scan Sharing for
+Multi-core CPUs. Pages 610–621 of: Proceedings of 34th International conference on Very Large
+Data Bases (VLDB).
+Ruckert, U., and Kramer, S. 2004. Frequent Free Tree Discovery in Graph Data. Pages 564–570 of:
+ACM Symposium on Applied Computing.
+Saha, B., et al. 2007. Enabling Scalability and Performance in a Large scale CMP Environment.
+Pages 73–860 of: Proceedings of the ACM European Conference on Computer Systems (EuroSys).
+Shapiro, B. A., and Zhang, K. 1990. Comparing Multiple RNA Secondary Structures Using Tree
+Comparisons. Bioinformatics, 6(4), 309.
+Shasha, D. W., and Zhang, J. T. L. S. 2004. Unordered Tree Mining with Applications to Phylogeny.
+Pages 708–719 of: Proceedings 20th International Conference on Data Engineering (ICDE).
+Steel, M., and Warnow, T. 1993. Tree Theorems: Computing the Maximum Agreement Subtree.
+Information Processing Letters, 48, 77–82.
+Tan, H., Dillon, T. S., Hadzic, F., Chang, E., and Feng, L. 2006. IMB3-Miner: Mining In-
+duced/embedded Subtrees by Constraining the Level of Embedding. Pages 450–461: Proceedings
+of 8th Paciﬁc Asia Conference on Knowledge Discovery and Data Mining (PAKDD).
+Tatikonda, S. 2010. Towards Efﬁcient Data Analysis and Management of Semi-Structured Data. Ph.D.
+thesis, The Ohio State University.
+Tatikonda, S., and Parthasarathy, S. 2009. Mining Tree-structured Data on Multicore Systems. Pages
+694–705 of: Proceedings of the 35rd International Conference on Very Large Data Bases.
+Tatikonda, S., Parthasarathy, S., and Kurc, T. 2006. TRIPS and TIDES: New Algorithms for Tree
+mining. Pages 455–464 of: Proceedings of the 15th ACM International Conference on Information
+and Knowledge Management (CIKM).
+Tatikonda, S., Parthasarathy, S., and Goyder, M. 2007. LCS-TRIM: Dynamic Programming Meets
+XML Indexing and Querying. Pages 63–74 of: Proceedings of the 33rd international conference
+on Very Large Data Bases (VLDB).
+
+=== p.462 ===
+references
+445
+Termier, A., Rousset, M. C., and Sebag, M. 2002. TreeFinder: A First Step Towards XML Data
+Mining. Page 450 of: Proceedings of IEEE International Conference on Data Mining (ICDM).
+Termier, A., Rousset, M. C., and Sebag, M. 2004. DRYADE: A New Approach for Discovering
+Closed Frequent Trees in Heterogeneous Tree Databases. Pages 543–546 of: Proceedings of 4th
+IEEE International Conference on Data Mining (ICDM).
+Wagner, R., and Fischer, M. 1974. The String-to-String Correction Problem. Journal of the ACM
+(JACM), 21(1), 168–173.
+Wang, C., Hong, M., Pei, J., Zhou, H., Wang, W., and Shi, B. 2004. Efﬁcient Pattern-growth Methods
+for Frequent Tree Pattern Mining. Pages 441–451 of: Proceedings of the Paciﬁc Asia Conference
+on Knowledge Discovery and Data Mining (PAKDD).
+Yang, L. H., Lee, M. L., and Hsu, W. 2004. Finding Hot Query Patterns Over an XQuery Stream. The
+VLDB Journal: The International Journal on Very Large Data Bases, 13(4), 318–332.
+Zaki, M. J. 1999a. Parallel Sequence Mining on Shared-Memory Machines. Large-Scale Parallel
+Data Mining, 804–804.
+Zaki, M. J. 1999b. Parallel and Distributed Association Mining: A Survey. In IEEE Concurrency,
+7(4), 14–25.
+Zaki, M. J. 2005. Efﬁciently Mining Frequent Trees in a Forest: Algorithms and Applications. IEEE
+Transactions on Knowledge and Data Engineering, 17(8), 1021–1035.
+Zaki, M.J., and Aggarwal, C.C. 2003. XRules: An Effective Structural Classiﬁer for XML Data. Pages
+316–325 of: Proceedings of the 9th ACM International Conference on Knowledge Discovery and
+Data Mining (KDD).
+Zezula, P., Amato, G., Debole, F., and Rabitti, F. 2003. Tree Signatures for XML Querying and
+Navigation. Pages 149–163 of: Proceedings of 1st XML Database Symposium (XSym).
+Zhang, K. 1998. Computing Similarity between RNA Secondary Structures. Pages 126–132 of:
+Proceedings of IEEE International Joint Symposia on Intelligence and Systems.
+
+=== p.463 ===
+CHAPTER 21
+Scalable Parallelization
+of Automatic Speech Recognition
+Jike Chong, Ekaterina Gonina, Kisun You, and Kurt Keutzer
+Automatic speech recognition (ASR) allows multimedia contents to be transcribed
+from acoustic waveforms into word sequences. It is an exemplar of a class of machine
+learning applications where increasing compute capability is enabling new indus-
+tries such as automatic speech analytics. Speech analytics help customer service call
+centers search through recorded content, track service quality, and provide early de-
+tection of service issues. Fast and efﬁcient ASR enables economic employment of a
+plethora of text-based data analytics on multimedia contents, opening the door to many
+possibilities.
+In this chapter, we describe our approach for scalable parallelization of the most
+challenging component of ASR: the speech inference engine. This component takes a
+sequence of audio features extracted from a speech waveform as input, compares them
+iteratively to a speech model, and produces the most likely interpretation of the speech
+waveform as a word sequence. The speech model is a database of acoustic character-
+istics, word pronunciations, and phrases from a particular language. Speech models
+for natural languages are represented with large irregular graphs consisting of millions
+of states and arcs. Referencing these models involves accessing an unpredictable data
+working set guided by “what was said” in the speech input. The inference process is
+highly challenging to parallelize efﬁciently.
+We demonstrate that parallelizing an application is much more than recoding the
+program in another language. It requires careful consideration of data, task, and runtime
+concerns to successfully exploit the full parallelization potential of an application. By
+using our approach, we were able to achieve more than 3.4× speedup on an Intel Core i7
+multicore processor and more than 11× speedup on an NVIDIA GTX280 manycore
+processor1 for the ASR inference engine. This performance improvement opens up
+many opportunities for latency-limited as well as throughput-limited applications of
+automatic speech recognition.
+1 Manycore processors contain dozens of cores – more than what the traditional multicore architecture can
+support.
+446
+
+=== p.464 ===
+21 scalable parallelization of automatic speech recognition 447
+Figure 21.1 System architecture of a large vocabulary continuous speech recognition
+application.
+Automatic Speech Recognition Application Characteristics
+Recognition of human speech is a complex task, especially considering the signiﬁcant
+variation in the voice quality, speed, and pronunciation among different speakers. Fur-
+thermore, differences among languages as well as the speech recording environments
+pose further challenges to an effective recognition system. After decades of scientiﬁc
+research, many researchers have converged on the hidden Markov model (HMM) “ex-
+tract and inference” system as a standard setup. In this setup, the acoustic signal is
+treated as the observed sequence of events, and the sentences to be recognized are
+considered the “hidden cause” of the acoustic signal. In this chapter, we focus on this
+setup and discuss approaches to speedup the inference process on both multicore and
+manycore parallel computing platforms.
+As shown in Figure 21.1, ASR ﬁrst extracts representative features from an input
+waveform and then decodes the feature sequence to produce a word sequence. The
+feature extraction process involves a sequence of signal processing steps. It aims to
+minimize variation among speaker voice quality and room acoustics and preserve
+features most useful to distinguishing word sequences. A feature vector is extracted
+per 10-ms segment of the waveform (a time step). A sequence of feature vectors is used
+in an inference process by iteratively comparing each feature vector to a probabilistic
+speech model. The speech model contains an acoustic component, a pronunciation
+component, and a language component. The pronunciation component comes from a
+typical dictionary. Both the acoustic and language components are trained ofﬂine using
+a set of powerful statistical learning techniques.
+The acoustic model is often represented as a multicomponent Gaussian mixture
+model, which takes into account slight differences in the pronunciations of each phone.2
+The pronunciation model describes each word as a sequence of phones that make up its
+pronunciation. The language model relates words into phrases and is often represented
+by unigrams, bigrams, and trigrams, which are the common one-, two-, and three-word
+phrases and their likelihood of appearance in a language. To recognize a different
+language in a different environment, only the speech model and the feature extractor
+need to be changed. The inference engine stays unchanged, producing the most likely
+interpretation of the input sequence by traversing the speech model for the speciﬁed
+language.
+2 Phone is an abstract unit of sound in the phonetic system of a language.
+
+=== p.465 ===
+448
+21 scalable parallelization of automatic speech recognition
+Figure 21.2 Application characteristics: inner working of the performance critical Viterbi
+forward- and backward-pass steps.
+The pronunciation model and the language model can be seen as ﬁnite state machines
+with transition probabilities on the arcs between states. One of the state-of-the-art opti-
+mization techniques in automatic speech recognition is to compose the acoustic model
+with the pronunciation model and the language model ofﬂine to produce a weighted
+ﬁnite state transducer (WFST) (Mohri, Pereira, and Riley, 2002), where a single state
+machine can relate phone sequences to phrases directly. A typical WFST-based recog-
+nition network can have millions of states and arcs. The WFST representation could re-
+duce redundancies in the number of state transitions traversal at runtime by 22× (Chong
+et al., 2010a) and simplify the traversal process to reference only one state machine.
+Figure 21.2 shows the inference process of ASR. The inference engine uses the
+Viterbi dynamic programming algorithm (Ney and Ortmanns, 1999). It performs a
+forward-pass step to track the more likely interpretations of the feature vector sequence
+through each increment in the time steps, and a backward-pass step to backtrack the
+path taken by the most likely outcome at the end of a sequence.
+The forward-pass has two main phases to perform the inference. Phase 1 (shown in
+Figure 21.2 as dashed arrows between observations and states) evaluates the observation
+probability of the hidden state. It matches the input information to the available acoustic
+model elements and takes into account only the instantaneous likelihood of a feature
+matching acoustic model element. Phase 2 (shown in Figure 21.2 as the solid arrows
+between states of consecutive time steps) references the historic information about what
+are the most likely alternative interpretations of the utterance heard so far and computes
+the likelihood of incorporating the current observation given the pronunciation and
+language models. The computation for each state st at time t (with the diamond-shaped
+state as an example) records the state transition from the prior time step t −1 that
+produced the maximum probability m[t][st].
+In each time step of the algorithm, the data “working set” involves thousands of
+active states that are used to keep track of the most likely alternative interpretations of
+the speech heard so far. We compute the next set of active states by using Phase 2 of the
+algorithm described earlier. It is found that by tracking less than 1% of the most likely
+alternative interpretations and pruning away the rest, we perceive negligible differences
+in recognition accuracy as compared to tracking all alternative interpretations. The
+process of pruning less likely interpretations is called the beam search technique as
+described by Ney and Ortmanns (1999).
+
+=== p.466 ===
+21 scalable parallelization of automatic speech recognition 449
+Figure 21.3 Steps in parallelizing an application on a parallel platform.
+Our Parallel Programming Methodology
+In this chapter, we illustrate our approach for scalable parallelization of a speech
+inference engine. This process can also be applied to other similar applications in
+machine learning such as machine translation. Our approach involves a judicious design
+of a software architecture to efﬁciently exploit concurrency in an application. We deﬁne
+a software architecture as a hierarchical composition of patterns, which are problem–
+solution pairs to recurring problems that experts in a problem domain gradually learn
+and “take for granted” (Keutzer and Mattson, 2009). Software architecture is based on
+a careful analysis of the concurrency sources in the given application.
+We illustrate a step-by-step parallelization process in Figure 21.3 and describe the
+beneﬁts of our approach. Each section of the chapter corresponds to a step in the
+parallelization process as follows:
+Concurrency Identiﬁcation: Identify a rich source of concurrency that improves
+application-speciﬁc performance metric to obtain continued parallel scalability
+(see Section 21.1).
+Software Architecture and Challenges: Construct a software architecture with
+software design patterns and use the pattern descriptions to help identify chal-
+lenges when implementing the application (see Section 21.2).
+Application Implementation: Take care of data, task, and runtime efﬁciency con-
+cerns in an implementation for a speciﬁc parallel platform (see Section 21.3).
+Proﬁling/Sensitivity Analysis: Analyze the performance by evaluating particular
+application-speciﬁc performance metrics and evaluate sensitivity to changes in
+implementation styles (see Section 21.6).
+
+=== p.467 ===
+450
+21 scalable parallelization of automatic speech recognition
+Additional Application-Level Optimizations: Examine and apply application-
+level transformations to mitigate performance bottlenecks that cannot be removed
+by application-unaware optimizations (see Section 21.7).
+We conclude and summarize our key lessons learned in Section 21.8 and high-
+light the needs for patterns and frameworks for productive parallel programming.
+21.1 Concurrency Identiﬁcation
+Concurrency identiﬁcation is the ﬁrst and the most important step during the application
+parallelization process. Concurrency is a property of the application where application
+modules are identiﬁed to be independent. We can perform computation on the inde-
+pendent modules simultaneously and still produce logically correct results. During
+the parallelization process, we exploit the concurrency in an application and map it
+onto execution resources. Not all sources of concurrency in an application need to be
+exploited to achieve efﬁcient execution on a parallel platform.
+There are many sources of concurrency in HMM-based automatic speech recogni-
+tion. These concurrency opportunities are often obvious for domain experts working in
+the application area. The challenge is to clarify the scalability and beneﬁts of various
+sources of concurrency and evaluate which ones to exploit during parallelization. First,
+we enumerate these concurrency opportunities in ASR:
+1. Concurrency Across Sentences: Each sentence can be recognized independently.
+2. Concurrency Across Phases of the Algorithm: Different phases of computation can
+be pipelined to handle multiple time steps of data at the same time.
+3. Concurrency Across Acoustic Model Computation: Each input feature is compared
+to thousands of acoustic model elements (or phone models) at a time; the comparison
+with each phone model is independent.
+4. Concurrency Across Alternative Interpretations of a Sentence: Many thousands
+of alternative interpretations are maintained to avoid allowing local noise to cause
+elimination of the overall most likely interpretation.
+Next, we outline the application-speciﬁc performance metrics. There are three main
+performance metrics for ASR: improving accuracy, throughput, and latency (Chong
+et al., 2010b). Improving recognition accuracy opens up new domains of applications
+where there is less tolerance for recognition error; improving throughput lowers the
+cost of existing batch processing usage scenarios; and improving latency can allow
+more complex processing steps such as language translation to be integrated while still
+meeting real-time latency constraints.
+Table 21.1 illustrates the concurrency identiﬁcation process for ASR. The table
+provides a comparison of the different levels of functional concurrency, as well as
+highlights the beneﬁts in key application domain concerns.
+The concurrency across sentences is a popular concurrency source to exploit in
+deploying to today’s computing clusters. It is the de facto parallelization approach
+for speech recognition researchers and developers alike. Each sentence is considered
+a separate task to be transcribed independently on a cluster node. Assuming an av-
+erage sentence is approximately 10 seconds long, to transcribe a 60-minute talk, or
+
+=== p.468 ===
+21.1 concurrency identiﬁcation
+451
+Table 21.1. Available application concurrency and the key application domain concerns
+being addressed.
+Concurrency
+Improving
+Improving
+Improving
+Concurrency sources
+scalability (# ways)
+accuracy
+throughput
+latency
+Across sentences
+300–500
+Yes∗
+Yes
+No
+Across algorithm phases
+3–5
+Yes∗
+Yes
+No
+Across acoustic model computations
+500–3,000
+Yes∗
+Yes
+Yes
+Across alternative interpretations
+10,000+
+Yes∗
+Yes
+Yes
+∗Speedup can be used to improve accuracy when the usage scenario is compute-capacity constrained, and the
+speedup enables more complex processing to be done within the same cost constraints.
+3,600 seconds of speech, we would expect 300- to 500-way concurrency, which can
+be mapped to any number of computers in a cluster. However, this approach does not
+help in improving the latency of recognizing one particular sentence.
+The concurrency across algorithm phases involves pipelining the algorithmic
+phases. For example, Ishikawa et al. (2006) explored this coarse-grained concurrency
+in implementing a pipeline of tasks on a cellphone-oriented multicore architecture. Al-
+though some speedup can be obtained using this approach, it involves signiﬁcant effort
+to re-factor an implementation to target every new generation of parallel hardware. The
+source of concurrency is limited in scalability, and exploiting it with pipelining does
+not improve recognition latency.
+The concurrency in acoustic model computation involves estimating the likelihood
+of an input feature vector matching to particular units (or phones) in an acoustic model.
+There exists a 500- to 3,000-way concurrency concentrated in a simple Gaussian
+mixture model computation kernel, representing up to 80% of the total computation
+time in the inference engine. Research by Dixon, Oonishi, and Furui (2009) and
+Cardinal et al. (2008) focused on speeding up this part of ASR on manycore accel-
+erators. Both demonstrated moderate (approximately 5×) speedups using manycore
+accelerators and managed the alternative interpretations in the Viterbi search process
+on the host system. However, this approach introduces signiﬁcant overhead in copying
+intermediate results between the host and the manycore accelerator subsystem, which
+diminishes the beneﬁts of potential speedup.
+The concurrency across alternative interpretations is the richest among the four
+choices, as tracking more alternative interpretations increases the likelihood of identi-
+fying the overall most likely interpretation and improves accuracy. However, exploiting
+this level of concurrency involves frequent synchronizations across numerous algorith-
+mic steps. Researchers often exploit the easier source of concurrency in acoustic model
+computation before attempting to exploit this source of concurrency. Ravishankar
+(1993) ﬁrst mapped this ﬁne-grained concurrency onto the PLUS multiprocessor with
+distributed memory. You, Lee, and Sung (2009b) have proposed an implementation
+using OpenMP on a multicore system, with later work by You et al. (2009a) using
+task queues to map tasks to processors. Chong et al. (2009) and You et al. (2009a)
+have successfully exploited concurrency at this level on manycore accelerators, with
+thousands of concurrent contexts running at the same time.
+Both sources of concurrency in the acoustic model computation and across al-
+ternative interpretations are scalable, enabling continued speedup as implementation
+
+=== p.469 ===
+452
+21 scalable parallelization of automatic speech recognition
+platforms become more parallel. They can also improve recognition latency, which
+opens up new application areas in real-time recognition. Thus, we focus on exploiting
+these two sources of concurrency in this chapter. It is worth noting that the concurrency
+at the sentence level is orthogonal and can be applied across clusters of multicore
+and manycore computation nodes to achieve additional improvements in recognition
+throughput.
+Looking back to Figure 21.3, in this section we have presented our approach to
+concurrency identiﬁcation; we now continue the ﬂow by examining the software ar-
+chitecture and challenges in Section 21.2.
+21.2 Software Architecture and Implementation Challenges
+Once the suitable sources of concurrency are identiﬁed, a software architecture can
+be designed to exploit them. We deﬁne a software architecture as a hierarchical com-
+position of patterns. Patterns are solutions to recurring design problems that domain
+experts learn (Keutzer and Mattson, 2009). Figure 21.4 illustrates one such software
+architecture constructed to exploit the concurrency both in acoustic model computation
+and across alternative interpretations.
+As shown in Figure 21.4, the inference engine implements the Viterbi search algo-
+rithm, which ﬁnds the most likely word sequence considered to be the “hidden cause”
+of the acoustic signal. At the top level, the algorithm employs the Iterator pattern – the
+computation iterates through a sequence of feature vectors extracted from the acoustic
+signals one time step per iteration. Within each iteration, the algorithm goes through two
+phases of execution sequentially in a Pipe & Filter pattern. The ﬁrst phase is compute-
+intensive and estimates the observation probability of the feature vector with respect to
+a set of acoustic features. The features are represented as sets of Gaussian mixtures in
+the feature space. The second phase is communication intensive, during which the al-
+gorithm manages the likely alternative interpretations of the input feature sequence. In
+our weighted ﬁnite state transducer (WFST)-based speech model, Phase 2 is a traversal
+through a graph with probabilistic state-to-state transitions. The sources of concurrency
+being exploited lie inside Phase 1 and Phase 2 in the iteration loop. We exploit this con-
+currency using the MapReduce pattern, where each state-to-state transition is mapped
+Figure 21.4 Software architecture of the speech recognition inference engine.
+
+=== p.470 ===
+21.2 software architecture and implementation challenges
+453
+to an execution unit and the results are accumulated (i.e., reduced) at the end of the
+computation.
+This software architecture cleanly exploits the target concurrency sources, but its
+implementation has many challenges. We highlight ﬁve areas here:
+1. Frequent Synchronizations: Phases 1 and 2 of the inference algorithm consist of
+multiple algorithmic steps that require global synchronization between them. In ASR,
+for example, one step may be computing likelihood of Gaussian mixtures in the acoustic
+model, whereas the next step is computing a set of arc traversals based on results from
+the previous step. This means that all Gaussian mixture computations must complete at
+a global barrier before any computation in the arc traversal step can begin. Such global
+synchronization represents an expensive process of data sharing among multiple cores.
+This synchronization, when occurring frequently, could dominate total execution time.
+For example, guided by Amdahl’s law, if an application has 25% of its execution time
+taken up by synchronization, the application cannot be sped up by more than 4×, even
+with inﬁnite computational resources.
+2. Large Data Working Set: During every iteration of the inference algorithm, more
+than 100 MB of Gaussian mixture model parameters could be referenced in Phase 1.
+In Phase 2, the range of data that could potentially be accessed exceeds 400MB. This
+working set size is beyond the scope of on-chip cache hierarchies. Any techniques to
+reduce the amount of data accessed, or improve the efﬁciency with which this data is
+accessed would be beneﬁcial.
+3. Low Computation-to-Communication Ratio: Many of the algorithm steps involve
+collecting parameters from various models to infer the likelihood of an observation or
+manage an alternative interpretation. This process requires few ﬂoating-point operations
+of computation and many data accesses. A low computation-to-communication ratio
+implies that the application is likely to be bottle necked by the available communication
+bandwidth rather than the computation throughput. On today’s highly parallel platforms,
+the processing units often have signiﬁcant processing power but have to share the channel
+to off-chip memory. Thus, for such platforms a low computation-to-communication ratio
+indicates that it would be hard to fully exploit the capabilities of the processing unit.
+4. Irregular Data Structure: The WFST speech model used in Phase 2 is an irregular
+graph that could contain millions of states and arcs. The number of out-degrees from
+states in the directed graph ranges from 1 to 897, and the number of in-degrees could
+be more than 16,000. The distribution of the in-degrees and out-degrees will vary with
+respect to different vocabulary and languages. This will make it difﬁcult to optimize
+on platforms with wide vector units, where efﬁcient execution depends on regularity of
+data accesses and computation.
+5. Unpredictable Workload and Memory Access Pattern: The traversal through the
+WFST speech model represents alternative interpretations and is dependent on the
+acoustic input. This makes the workload size and memory access patterns highly unpre-
+dictable.
+Having constructed a software architecture and identiﬁed challenges in the im-
+plementation, we now discuss how to map the software architecture to parallel plat-
+forms (following the process in Figure 21.3). In Section 21.3, we demonstrate ASR
+
+=== p.471 ===
+454
+21 scalable parallelization of automatic speech recognition
+Table 21.2. Parameters for the experimental platforms.
+Type
+Multicore
+Manycore
+Processor
+Core i7 920
+GTX280
+(+Core2 Q9550)
+Cores
+4 cores (SMT)
+30 cores
+SIMD width
+4 lanes
+8 physical, 32 logical
+Clock speed
+2.66 GHz
+1.296 GHz
+SP GFLOP/s∗
+85.1
+933
+Memory capacity
+6GB
+1GB (8GB)
+Memory BW
+32.0 GB/s
+141.7 GB/s
+Compiler
+ICC 10.1.015
+NVCC 2.2
+∗Single-precision giga–ﬂoating-point operations per second (SP GFLOP/s).
+implementations for a multicore and a manycore platform and address the programming
+concerns in efﬁciently exploiting the identiﬁed sources of concurrency.
+21.3 Multicore and Manycore Parallel Platforms
+Nuances in processor microarchitecture components such as memory hierarchy of-
+ten require the use of different data structure alternatives. Differences in hardware
+scheduling capabilities could also require different implementations of tasks and dif-
+ferent runtime mechanisms to load balance the parallel tasks. An efﬁcient implemen-
+tation on a parallel platform should be aware of all the resources and limitations of
+the hardware platform. Depending on the implementation platform, the parallelization
+approach could be very different.
+For ASR, we discuss various data, task, and runtime considerations in implement-
+ing efﬁcient solutions on multicore and manycore platforms. Speciﬁcally, we use an
+Intel Core i7 multicore platform and an NVIDIA GTX280 manycore platform, the
+speciﬁcations of which are compared in Table 21.2. We consider multicore proces-
+sors as processors that devote signiﬁcant transistor resources to complex features for
+accelerating single-thread performance. On the other hand, manycore processors use
+their transistor resources to maximize total instruction throughput at the expense of
+single-thread performance.
+The GTX280 has almost an order of magnitude more cores than the Core i7, but
+each core runs at half the clock frequency of the Core i7. Leveraging the wider SIMD
+unit, the theoretical peak single-precision ﬂoating-point operation throughput of the
+GTX280 is over an order of magnitude more than that of the Core i7. However, the
+microarchitecture of the GTX280 is more restrictive, limiting the achievable throughput
+to approximately 3 to 6 times the throughput of the Core i7. In terms of access to data
+in off-chip volatile memory, GTX280 has more than 4 times the bandwidth compared
+to the Core i7. However, it has a less ﬂexible on-chip cache hierarchy that does
+not include hardware cache coherency support between cores, which increases the
+bandwidth pressure on the off-chip memory bus.
+These differences in the platform speciﬁcations heavily inﬂuence the data, task, and
+runtime considerations in designing efﬁcient implementations of ASR. In the following
+sections, we describe speciﬁc platform characteristics that are driving design decisions
+
+=== p.472 ===
+21.4 multicore infrastructure and mapping
+455
+and illustrate how the application challenges are met and resolved. Where relevant, we
+also describe the alternative implementations we experimented with, and why they did
+not perform as well for ASR.
+21.4 Multicore Infrastructure and Mapping
+In this section, we discuss various data, task, and runtime considerations in imple-
+menting an efﬁcient solution on the Core i7 multicore platform and conclude with the
+overall ﬂow chart of the implementation.
+21.4.1 Data Considerations
+The Core i7 multicore processor has four cores, each of which has a dedicated 64KB
+(32I + 32D) L1 and 256KB L2 cache. There is also a shared uniﬁed 8MB L3 cache.
+The core-speciﬁc L1 and L2 caches call for data locality considerations, and frequent
+data transfers between cache levels make cache alignment important.
+Data Locality: Phase 1 Evaluation
+Gaussian mixture model (GMM) evaluation in Phase 1 requires a signiﬁcant number
+of memory accesses to load Gaussian parameters. Evaluation of the whole GMM
+would require 10–100MB of Gaussian parameter data to be loaded at each iteration
+in Figure 21.4. Although the actual number of Gaussian parameters to be utilized
+in Phase 1 can be reduced by the beam search strategy by as much as 35% in our
+speech model, the data size is still large enough to hinder the cache locality between
+consecutive iterations. The working set of GMM evaluation migrates slowly across
+iterations such that Gaussian parameters utilized in current iterations are likely to be
+accessed in the next iteration. However, the multicore caches are not large enough
+to maintain data from one iteration to another, leading to capacity misses. Moreover,
+this could also displace the working set of Phase 2 in every iteration, eliminating the
+possibilities of cross-iteration sharing.
+For better utilization of the cache, we can load the Gaussian parameters as
+noncachable streaming data and speculatively evaluate GMM for multiple future itera-
+tions. This way, we explicitly manage the temporal locality in Phase 1 across iterations
+with un-cached data and also allow the Phase 2 working set to reside in the caches
+across iterations. Although a larger number of future iterations to evaluate brings more
+data locality, it also increases unnecessary computations due to the migrating work-
+ing set of GMM. Thus, we need to ﬁnd the optimal number of future iterations by
+performing experiments.
+Data Alignment: Phase 2 Evaluation
+Memory accesses are optimized for 64-byte alignment, which is the size of one cache
+line. Access to unaligned data is costly both from a memory bandwidth utilization
+perspective and from an execution efﬁciency perspective, as unaligned load or store
+
+=== p.473 ===
+456
+21 scalable parallelization of automatic speech recognition
+instructions are expanded to multiple micro-ops that reduce the throughput of these
+types of instructions in the processor execution pipeline.
+In ASR, the speech model is represented by a graph, where each state and each
+arc has properties associated with it. State and arc accesses are input dependent and
+difﬁcult to pack or align. To avoid unaligned memory access penalties, we choose an
+array-of-structs data structure for the state. Each state is cache-line-aligned in memory
+and is stored along with the associated properties in structs that are exactly one cache
+line in size. For arcs, the information from a source state is stored consecutively in the
+main memory, in a structs-of-arrays layout. This layout reduces the memory access
+time of Phase 2, since the outgoing arcs from a source state are accessed consecutively
+in the same thread.
+21.4.2 Task Considerations
+Task Granularity
+The Core i7 multicore platform has 4-wide vector units that allow one vector instruction
+to simultaneously operate on four 32-bit data elements. The vector operations are also
+called SIMD operations for “single instruction multiple data”. SIMD efﬁciency is the
+ability of all vector lanes to synchronously execute useful instructions. When all lanes
+are fully utilized for an instruction, we consider the execution “synchronized,” and the
+computation is load balanced at the SIMD level. When operations are not synchronized,
+we consider the execution “divergent,” and the computation becomes unbalanced with
+some lanes sitting idle while others do useful work. In order to get the best performance
+of the platform, all vector lanes should execute in a “synchronized” fashion; thus, we
+should try to assign the same amount of computation to each vector lane.
+Phase 1 in the inference process involves computationally intensive Gaussian mix-
+ture model (GMM) evaluation. For the evaluation of each Gaussian mixture, we can
+assign the mixtures to the lanes in the SIMD instruction. As long as the number of
+mixtures is a multiple of 4, we achieve efﬁcient utilization of Core i7’s vector unit.
+Phase 2 in the inference process is more complex. As shown in Figure 21.5, a
+typical implementation is to evaluate each active state in the speech model on a lane
+in the SIMD instruction. We call this approach state-based graph traversal. In this
+approach, the out-degrees of the states vary widely, which often results in “divergent”
+execution in the vector unit. On the other hand, we encounter data gather overheads
+Figure 21.5 SIMD underutilization in a state-based traversal.
+
+=== p.474 ===
+21.4 multicore infrastructure and mapping
+457
+if we explicitly collect all the arcs to be evaluated and distribute each arc to a vector
+lane for evaluation in a “synchronized” fashion. We call this approach arc-based graph
+traversal. Our experiments show that on our speech model, the state-based and arc-
+based approaches achieved similar performances on Core i7, with the state-based
+approach being slightly faster. On architectures with wider SIMD instruction sets,
+however, “divergent” execution will incur higher penalties, and the arc-based approach
+is expected to be faster.
+Synchronization Cost
+The Core i7 platform supports basic atomic operations by either adding a
+“LOCK” preﬁx to integer instructions or directly using special instructions such as
+compare-and-swap (CMPXCHG) (Intel, 2009). When potential write conﬂicts arise in
+the multi-threaded algorithm, we can implement efﬁcient synchronizations between
+cores using these instructions.
+During Phase 2 of the inference process, each core evaluates state-to-state transitions
+and updates destination states if necessary. The destination state is updated only when
+a transition provides higher probability than all prior transitions considered. There may
+be multiple cores trying to update the same destination state during the execution,
+which results in potential write conﬂicts. We utilized the compare-and-swap operation
+to synchronize destination state updates. First, the current value of the destination
+state is fetched. Then, the evaluated transition probability is compared with the current
+value. Finally, if the transition probability is higher than the current value, the desti-
+nation state value is updated by the transition probability with a compare-and-swap
+instruction.
+This propagation-based approach, where results are propagated from source states
+to destination states with atomic operations, can be signiﬁcantly more efﬁcient com-
+pared to software-managed data-parallel write conﬂict resolution mechanisms. We also
+experimented with an aggregation-based software-managed approach, where unique
+result buffers are created for each state-to-state transition. The result buffers associ-
+ated with the same destination state are explicitly reduced at the end of all transition
+evaluations to obtain the most likely state-to-state transition at each end state. On the
+Core i7 platform, the propagation-based approach was an order of magnitude faster
+than the aggregation-based approach for Phase 2 of the algorithm, as illustrated in
+Section 21.6.
+21.4.3 Runtime Considerations
+Task Scheduling and Load Balancing
+The Core i7 multicore platform provides a shared memory abstraction that enables
+a variety of parallel programing abstractions. These include the POSIX Threads
+(Butenhof, 1997), Cilk (Blumofe et al., 1995), OpenMP (Chandra et al., 2000), or
+lightweight task queue implementations such as CARBON (Kumar, Hughes, and
+Nguyen, 2007).
+
+=== p.475 ===
+458
+21 scalable parallelization of automatic speech recognition
+For this parallelization of the ASR application, we have chosen a concurrency source
+that is most scalable, with ﬁne-grained units of work at each algorithm step that are
+as short as 10–100 instructions. At this granularity, it is crucial to choose a parallel
+programming abstraction that is light weight in task generation and execution.
+For our multicore implementation, we chose CARBON, a distributed task queue
+programming framework by Kumar et al. (2007) in which a task is a function that
+executes in one thread and can be scheduled as a unit. The application creates an array
+of tasks for arc or state computation, and the framework assigns sections of the task
+array to available processors. The framework then monitors for idle cores that have
+completed their tasks early and load balances the system during runtime.
+Although the working set of the speech model migrates every iteration depending
+on input audio features, the working set size, that is, the number of active states/arcs
+in the speech model, is only 1–2% of the total speech model. Moreover, the work-
+ing set on average overlaps by 80% between consecutive iterations. Thus, instead
+of distributing the tasks evenly among the set of task queues, we can assign each
+task to the thread queue where it was processed in the previous time frame. In this
+method, the initial workload is inevitably imbalanced when the processors start ex-
+ecution. However, lazy task stealing (stealing more work only when the core runs
+out of work in its own queue) guarantees eventual load balance. Since the tasks are
+likely to be processed in the same processor for many iterations, we could achieve
+approximately 20% speedup in Phase 2 with a notion of afﬁnity between tasks and
+processors.
+To achieve high cache performance, we could also utilize a static scheduling method
+in which the speech model is partitioned ofﬂine and each processor executes on only
+its designated partition. However, it is difﬁcult to statically partition the irregular graph
+while maintaining good load balance.
+21.4.4 Summary
+Given the discussion on data, task, and runtime considerations in implementing an
+efﬁcient solution on the Core i7 platform, we present the ﬁnal implementation ﬂow in
+Figure 21.6a.
+In this implementation, all the data structures are stored in main memory and the
+working set is managed by the hardware cache hierarchy, which is a highly efﬁcient
+low-latency synchronization mechanism for the frequent synchonizations. To efﬁciently
+utilize the underlying cache architecture, we speculatively evaluate Gaussian mixtures
+for multiple future framesfor increasedtemporal localityinPhase 1andmitigatedissues
+with the large data working set. We aligned the data structures with the cache lines to
+minimize data transfers between cache levels and improved the low computation-to-
+communication ratio. Frequent synchronizations during the graph traversal phase are
+implemented using efﬁcient hardware-assisted atomic operations. Finally, we adopted
+task-queue-based dynamic task scheduling to deal with the variable task execution time
+caused by traversing an irregular data structure and achieved good workload balance
+among multiple cores. Additionally, we enhanced the cache utilization and promoted
+temporal locality by establishing task-to-core afﬁnity.

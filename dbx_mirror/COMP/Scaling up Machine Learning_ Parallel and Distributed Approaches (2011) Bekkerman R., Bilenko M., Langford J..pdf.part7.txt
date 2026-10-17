@@ -1,0 +1,1878 @@
+
+=== p.214 ===
+10.2 shared memory parallel belief propagation
+197
+(a) Single Sequential
+(b) Optimal Parallel
+Figure 10.3 (a) The optimal forward-backwards message ordering for exact inference on a
+chain using a single processor. (b) The optimal message ordering for exact inference on a chain
+using two processors.
+algorithms and can be seen as a sub-problem in both acyclic and cyclic graphical
+models.
+It is well known that the forward-backward schedule (Figure 10.3a) for belief
+propagation on chain graphical models is optimal. The forward-backward schedule,
+as the name implies, sequentially computes messages from m1→2 to m|V|−1→|V| in the
+forward direction and then sequentially computes messages from m|V|→|V|−1 to m2→1 in
+the backward direction. The running time of this simple schedule is therefore  (|V|)
+or exactly 2(|V| −1) message calculations.
+If we run the Synchronous BP algorithm using p = 2(|V| −1) processors on a
+chain graphical model of length |V|, we obtain a running time of exactly |V| −1. This
+means that parallel Synchronous BP algorithm obtains only a factor of 2 speedup using
+two processors per edge, almost twice as many processors as the number of vertices.
+More surprisingly, if we use fewer than |V| −1 processors, the parallel synchronous
+algorithm will be slower than the simple sequential forward-backward algorithm run-
+ning on a single processor. Finally, if we use any constant number of processors (e.g.,
+p = 2), then the parallel Synchronous BP algorithm will run in quadratic time while
+the sequential single processor algorithm will run in linear time.
+Although messages may be computed in any order, information is propagated se-
+quentially. On every iteration of Synchronous BP, only a few message computations (in
+the case of chain graphical models, only two message computations) contribute to con-
+vergence while the rest are wasted. Unfortunately, there are no parallel schedules that
+achieve greater than a factor of 2 speedup for exact inference on arbitrary chain graph-
+ical models. Fortunately, there are parallel schedules that can achieve substantially
+better scaling by exploiting a frequently used approximation in loopy BP.
+Stopping Early: The τϵ Approximation
+In almost all applications of loopy BP, the convergence threshold β in Equation 10.8 is
+set to a small value greater than zero, and the algorithm is terminated before reaching
+the true ﬁxed point. Even when β = 0, the ﬁxed ﬂoating-point precision of discrete
+processors result in early termination. Because the resulting approximation plays an
+important role in studying parallel belief propagation, we provide a brief theoretical
+characterization.
+We can represent a single iteration of synchronous belief propagation by a func-
+tion fBP that maps all the messages m(t) on the tth iteration to all the messages
+m(t+1) = fBP(m(t)) on the (t + 1)th iteration. The ﬁxed point is then the set of messages
+
+=== p.215 ===
+198
+10 parallel belief propagation in factor graphs
+m∗= fBP(m∗) that are invariant under fBP. In addition, we deﬁne a max-norm for the
+message space
+m(t) −m(t+1)
+∞= max
+(i,j)∈E
+
+m(t)
+i→j −m(t+1)
+i→j
+
+
+1 ,
+(10.9)
+which matches the norm used in the standard termination condition, Equation 10.8. We
+deﬁne τϵ as
+τϵ = min
+t
+t
+s.t.
+m(t) −m∗
+∞≤ϵ,
+(10.10)
+the number of synchronous iterations required to be within an ϵ ball of the BP ﬁxed
+point. Therefore a τϵ-approximation is the approximation obtained from running syn-
+chronous belief propagation for τϵ iterations. In practice, it is typically impossible to
+determine τϵ without ﬁrst running the inference algorithm. Ultimately, we will rely on
+the idea of τϵ-approximation and the τϵ quantity as a theoretical tool for comparing
+inference algorithms and understanding parallel convergence behavior.
+The deﬁnition of τϵ directly leads to an improved parallel running time for Syn-
+chronous BP:
+Theorem 10.2 (τϵ-Approximate Synchronous BP Running Time) Given an
+acyclic factor graph with |V| vertices and p ≤2(|V| −1) processors, paral-
+lel synchronous belief propagation will compute τϵ-approximate messages in
+time (as measured in number of vertex updates):
+
+|V|τϵ
+p
++ τϵ
+
+.
+The important consequence of Theorem 10.2 is that the fundamental sequential
+component of Synchronous BP depends on the effective chain length determined by
+τϵ. Models with weaker variable interactions will have a smaller τϵ and will permit
+greater parallelism. We formalize this intuition through the following lower bound on
+τϵ-approximations for chain graphical models.
+Theorem 10.3 (τϵ-Approximate BP Lower Bound) For an arbitrary chain graph
+with |V| vertices and p processors, a lower bound for the running time of a τϵ-
+approximation is
+
+|V|
+p + τϵ
+
+.
+The bound provided in Theorem 10.3 is surprisingly revealing because it concisely
+isolates the fundamental parallel (|V|/p) and sequential (τϵ) components of BP. Unfor-
+tunately, τϵ could also grow with problem size, leading to an asymptotic inefﬁciency
+in Synchronous BP. As we present the remaining four parallel BP algorithms, we
+will see how the multiplicative dependence of |V|τϵ/p on τϵ in Theorem 10.2 can be
+eliminated and the lower bound in Theorem 10.3 can be achieved. We also experi-
+mentally demonstrate how directly addressing this multiplicative τϵ dependence can
+substantially improve performance in general factor graphs.
+
+=== p.216 ===
+10.2 shared memory parallel belief propagation
+199
+10.2.2 Round-Robin Belief Propagation
+The Synchronous BP scheduling requires two copies of the graph, reading from the
+ﬁrst copy, and writing to the second copy. However, if we perform the same schedule
+using only one copy of the graph by updating messages in-place, we obtain a form
+of asynchronous schedule known as Round-Robin BP. The round-robin schedule is
+deﬁned over a ﬁxed permutation σ of vertices V. The vertices in the graph are then
+updated in the order σ.
+Because messages are updated in place, synchronization methods must be used to
+prevent processors from accessing the same message simultaneously. For instance, if
+one processor is writing a message while another processor is reading from it, the
+reader could end up with an inconsistent message. We demonstrate a simple synchro-
+nization strategy in Algorithm 29, which uses a read-write lock on each vertex. When
+SendMessages(v) is invoked on vertex v, we acquire a write lock on v and read locks
+on all adjacent vertices. To prevent deadlocks, all locks must be acquired in the same
+order on all processors. To achieve this, Algorithm 29 grabs vertex locks in the order
+of the vertex IDs. All locks are blocking, and so the processor does not proceed until
+the lock is acquired.
+Algorithm 29: SendMessages(v)
+// Sort v and its neighbors (done in advance)
+1 o ←Sort(N[v] ∪{v}) ordered by vertex ID
+// Lock v and its neighbors in order
+2 for i ∈[1, . . . , |o|] do
+3
+if oi = v then Acquire Write Lock on v
+4
+else Acquire Read Lock on neighbor oi
+// Compute the new belief
+5 bv ∝
+!
+u∈N[v]
+mu→v
+6 if v is a factor node then bv ∝ψv × bv
+// Compute outgoing messages
+7 for u ∈σ (v) do mv→u ∝
+xv\xu
+bv/mu→v
+// Release all locks in the reverse order
+8 for i ∈[|o| , . . . , 1] do
+9
+if oi = v then Release Write Lock on oi
+10
+else Release Read Lock on oi
+The parallel execution of the round-robin schedule may not always produce the same
+result as the sequential execution on that schedule. However, because of the locking
+mechanism used in SendMessages (Algorithm 29), it is possible to show sequential
+consistency: for every parallel execution, there is a corresponding sequential execution
+that produces the same result. Because the SendMessages routine ensures that the
+program state that is read or modiﬁed is locked throughout its execution, it is possible
+to arrange the simultaneous execution of SendMessages in a sequential order. A
+reader interested in learning more about memory consistency models is referred to
+
+=== p.217 ===
+200
+10 parallel belief propagation in factor graphs
+Algorithm 30: Atomic Parallel Round-Robin Algorithm
+1 σ ←Arbitrary permutation on {1, . . . , |V|}
+2 Atomic integer i ←1
+3 do in parallel
+4
+while Not Converged do
+// Reads the value of i and increments i atomically
+5
+j = AtomicFetchAndIncrement(i)
+// Get the vertex to update
+6
+v = σ ( j mod |V|)
+7
+SendMessages(v)
+Adve and Gharachorloo (1996). In practice we have found, surprisingly, that on some
+problems, disabling the locking mechanism seems to have little effect on the result
+with a minor improvement in parallel scaling. Indeed, work by Ihler et al. (2005) has
+shown that belief propagation is relatively robust to message errors.
+Although there are several ways to implement a parallel round-robin algorithm,
+we present the simplest in Algorithm 30. The algorithm makes use of atomic oper-
+ations, which are typically available on most modern processors. An atomic opera-
+tion is an instruction that is guaranteed to complete without interrupt. For instance,
+the AtomicFetchAndIncrement(i)2 operation increments i and returns its old value.
+Atomic operations cannot overlap: another AtomicFetchAndIncrement(i) issued by a
+different processor starts only after the current atomic operation completes.
+In Algorithm 30, each processor runs independently, and the schedule is advanced
+by atomically reading and incrementing a shared counter, i. After a processor reads the
+shared counter, it executes SendMessages(σ (i)) on that vertex in the schedule σ and
+then checks for local convergence. The process is repeated until all vertices converge.
+A slightly more efﬁcient variation can be constructed by partitioning the vertices over
+the processors and executing a local round-robin schedule on each processor. However,
+because the processors run independently, the resulting schedule is not globally round-
+robin, and care must be taken to ensure that high-degree computationally expensive
+vertices do not cause individual processors to lag.
+10.2.3 Wildﬁre Belief Propagation
+In practice we ﬁnd that the parallel Round-robin algorithm tends to converge faster than
+the parallel Synchronous algorithm. However, the Round-Robin algorithm still incurs
+a signiﬁcant amount of unnecessary computation. For example, consider a graphical
+model that comprises two disconnected regions. The ﬁrst region takes a iterations of
+Round-Robin scheduling to converge, while the second region takes b iterations, where
+a ≪b. Performing Round-Robin BP on the entire graph will therefore take b iterations
+to converge. The ﬁrst region will run for b −a more iterations than necessary, resulting
+in potentially substantial wasted computation.
+2 This function is provided in GCC (Gnu Compiler Collection) as
+sync fetch and add().
+
+=== p.218 ===
+10.2 shared memory parallel belief propagation
+201
+A simple solution to the problem of overscheduling an already converged region of
+the model is to simply skip vertices that have already converged. For both theoretical
+and practical reasons discussed in Gonzalez et al. (2009a), we introduced the belief
+residual deﬁned as
+r(t)
+v
+←r(t−1)
+v
++
+b(t)
+v −b(t−1)
+v
+
+1 .
+(10.11)
+The belief residual accumulates the changes in belief between invocations of the
+SendMessages operation. After SendMessages is invoked on a vertex, its residual is
+set to zero, and the residuals of the neighboring vertices are increased by the corre-
+sponding change in belief. We also adopt the modiﬁed convergence criterion:
+max
+v∈V rv ≤β.
+(10.12)
+Therefore, if rv ≤β, then we no longer need to compute messages out of v.
+The belief residual is an approximate measure of the amount of new information
+that has not yet been sent by vertex v. If we make a minor modiﬁcation to the Round-
+Robin algorithm to skip vertices that have converged with respect to Equation 10.12,
+we obtain a parallel version of the Wildﬁre Algorithm (Ranganathan et al., 2007)
+shown in Algorithm 31. The Wildﬁre algorithm is almost identical to the Round-Robin
+Algorithm (Algorithm 30), except that vertices with insufﬁcient residual are skipped.
+Algorithm 31: Parallel Wildﬁre Algorithm Using Atomics
+1 σ ←Arbitrary permutation on {1, . . . , |V|}
+2 Atomic integer i ←1
+3 do in parallel
+4
+while Not Converged do
+// Reads the value of i and increments i atomically
+5
+j = AtomicFetchAndIncrement(i)
+// Get the vertex to update
+6
+v = σ ( j mod |V|)
+7
+if rv > β then
+8
+SendMessages(v)
+9
+Set rv = 0 and update neighbors rN[v]
+10.2.4 Residual Belief Propagation
+A natural extension to the Wildﬁre BP algorithm is to change the order in which
+vertices are updated by preferentially updating vertices that will exhibit the “largest
+change” (where change is deﬁned by Equation 10.11). The resulting algorithm corre-
+sponds to a modiﬁed version of the residual belief propagation originally proposed by
+Elidan et al. (2006). The Residual BP algorithm in Algorithm 32 uses a priority queue
+to store the vertices in residual order. Each processor then picks the highest priority
+vertex from Q and executes SendMessages on it, updating all neighbor priorities along
+the way.
+
+=== p.219 ===
+202
+10 parallel belief propagation in factor graphs
+Algorithm 32: Residual Belief Propagation Algorithm
+1 Priority Queue Q
+2 Initialize Q with all vertices at ∞priority
+3 do in parallel
+4
+while TopResid(Q) > β do
+5
+v = Top (Q) // Get vertex with highest residual
+6
+SendMessages(v)
+7
+Set rv = 0 and update neighbors rN[v]
+When the message computations are fairly simple, the priority queue becomes the
+central synchronizing bottleneck. An efﬁcient implementation of a parallel priority
+queue is therefore the key to performance and scalability. There are numerous parallel
+priority queue algorithms in the literature (Driscoll et al., 1988; Crupi, Das, and Pinotti,
+1996; Parberry, 1995; Sanders, 1998). Many require sophisticated ﬁne-grained locking
+mechanisms while others employ binning strategies with constraints on the priority
+distribution. Because the residual priorities are a heuristic, we ﬁnd that relaxing the
+strict ordering requirement can further improve performance by reducing priority queue
+contention. In our implementation we randomly assigned vertices to priority queues
+associated with each processor. Each processor then draws from its own queue but can
+update the priorities of vertices owned by other processors.
+10.2.5 Splash Belief Propagation
+Although often faster than Synchronous BP in practice, all the algorithms we have de-
+scribed so far share the same asymptotic O (|V|τϵ/p + τϵ) performance on chain graph-
+ical models. The problem is, none of these algorithms directly address the forward-
+backward sequential element of inference. To address this problem, we introduced the
+Splash BP algorithm in Gonzalez, Low, and Guestrin (2009b), which combines the
+forward-backward element of tree-based schedules with the dynamic scheduling to
+achieve a provably optimal parallel BP algorithm. The Splash algorithm is composed
+of two core components, the Splash routine that generalizes the forward-backward
+scheduling to loopy BP, and a dynamic Splash scheduling (using belief residuals) that
+ultimately determines the shape, size, and location of Splashes.
+The Splash operation (Algorithm 33 and Figure 10.4) generalizes the forward-
+backward scheduling illustrated in Figure 10.3a by constructing a small tree, which we
+call a Splash, and then executing a local forward-backward schedule on the tree.
+By scheduling message calculations along a local tree, we directly address the
+sequential message dependencies and retain the optimal forward-backward schedule
+when applied to acyclic models. This also leads to substantial improvements in experi-
+mental performance.
+The inputs to the Splash operation are the root vertex v and the maximum allowed
+size of the Splash, W. The maximum allowed size W is measured in terms of overall
+work, which is proportional to the number of ﬂoating-point operations associated with
+executing the Splash. We restrict our Splashes to be a ﬁxed amount of work to ensure
+
+=== p.220 ===
+10.2 shared memory parallel belief propagation
+203
+Algorithm 33: Splash(v, W)
+Input:
+Vertex v
+Input:
+Maximum Splash size W
+// Construct the breadth first search ordering with W
+message computations and rooted at v.
+1 ﬁfo ←[] // FiFo Spanning Tree Queue
+2 σ ←(v) // Initial Splash ordering is the root v
+3 AccumW ←wv // Accumulate the root vertex work
+4 visited ←{v} // Set of visited vertices
+5 ﬁfo.Enqueue(N[v])
+6 while ﬁfo is not empty do
+7
+u ←ﬁfo.Dequeue()
+// If adding u does not cause Splash to exceed limit
+8
+if AccumW + wu ≤W then
+9
+AccumW ←AccumW + wu
+10
+Add u to the end of the ordering σ
+11
+foreach neighbors v ∈N[u] do
+12
+if v is not in visited then
+13
+ﬁfo.Enqueue(v) // Add to boundary of spanning tree
+14
+visited ←visited ∪{v} // Mark Visited
+// Forward Pass: sends messages from the leaves to root
+16
+16 foreach u ∈ReverseOrder(σ) do
+17
+SendMessages(u) // Update priorities if necessary.
+// Backward Pass: sends messages from the root to leaves
+19
+19 foreach u ∈σ do
+20
+SendMessages(u) // Update priorities if necessary.
+that each processor executes Splashes at similar rates. We deﬁne the work associated
+with each vertex u (which could be a variable or factor) as
+wu = |N[u]| × |Xu| +
+
+Xv∈N[u]
+|Xv| ,
+(10.13)
+where |N[u]| × |Xu| represents the work required to recompute all outbound mes-
+sages and 
+Xv∈N[u] |Xv| is the work required to update the beliefs of all the neigh-
+boring vertices. We account for updating the neighboring vertex beliefs because this
+is needed to maintain the belief residual deﬁned in Equation 10.11. The work wu
+deﬁned in Equation 10.13 is therefore proportional to the running time of invoking
+SendMessages(u).
+A Splash begins by constructing a local spanning tree rooted at v, adding vertices
+in breadth-ﬁrst search order such that the total amount of work in the Splash does
+not exceed the limit set by W. Using the reverse of the breadth-ﬁrst search ordering,
+the SendMessages operation is sequentially invoked on each vertex in the spanning
+tree starting at the leaves (line 16 of Algorithm 33), generalizing the forward sweep.
+
+=== p.221 ===
+204
+10 parallel belief propagation in factor graphs
+(a) Factor Graph
+(b) Splash Root
+(c) Splash Level 1
+(d) Splash Level 2
+(e) Splash Level 3
+(f) Send Messages
+Figure 10.4 A Splash of size W = 170 is grown starting at vertex F. The Splash spanning tree
+is represented by the shaded region. (a) The initial factor graph is labeled with the vertex work
+associated with each vertex. (b) The Splash begins rooted at vertex F. (c) The neighbors of
+F are added to the Splash, and the accumulated work increases to w = 108. (d) The Splash
+expands further to include vertex B and K but does not include vertex G, because doing so
+would exceed the maximum Splash size of W = 170. (e) The Splash expand, once more to
+include vertex C but can no longer expand without exceeding the maximum Splash size. The
+ﬁnal Splash ordering is σ = [F, E, A, J, B, K,C]. (f) The SendMessages operation is invoked on
+vertex C, causing the messages mC→B, mC→G, and mC→D to be recomputed.
+Finally, messages are computed in the original σ ordering starting at the root (line 19 of
+Algorithm 33) and invoking SendMessages sequentially on each vertex, completing
+the backward sweep. Hence, with the exception of the root vertex v, all messages
+originating from each vertex in the Splash are computed twice, once in the forward
+sweep and once in the backward sweep.
+By repeatedly executing p parallel Splashes of size W = w|V|/p (where w is the
+work of updating a single vertex) placed evenly along the chain, we can achieve the
+optimal parallel BP running time:
+Theorem 10.4 (Splash Optimality) Given a chain graph with |V| vertices and
+p ≤|V| processors, then executing evenly spaced Splashes in parallel achieves
+a τϵ level approximation for all vertices in time
+O
+|V|
+p + τϵ
+
+.
+We therefore achieve the runtime lower bound for τϵ approximation described in
+Theorem 10.3 by using the Splash operation. The remaining challenge is determining
+how to place Splashes in arbitrary cyclic graphical models.
+By combining the Splash operation with the belief residual scheduling to select
+Splash roots, we obtain the Splash BP algorithm given in Algorithm 34. The sequential
+Splash algorithm maintains a shared belief residual priority queue over vertices. The
+queue is initialized in a random order with the priorities of all vertices set to inﬁnity.
+This ensures that every vertex is updated at least once. The Splash operation is applied
+
+=== p.222 ===
+10.2 shared memory parallel belief propagation
+205
+Algorithm 34: The Sequential Splash Algorithm
+Input:
+Constants: maximum Splash size W, termination bound β
+1 Q ←InitializeQueue(Q)
+2 Set All Residuals to ∞
+3 while TopResid(Q) > β do
+4
+v ←Top(Q)
+5
+Splash(Q, v, W) // Priorities updated after SendMessages
+to the vertex at the top of the queue. During the Splash operation, the priorities of
+vertices in the Splash and along the boundary are updated.
+To demonstrate the performance gains of the Sequential Splash algorithm on strongly
+sequential models, we constructed a set of synthetic chain graphical models and evalu-
+ated the running time on these models for a ﬁxed convergence criterion while scaling the
+size of the Splash in Figure 10.5a and while scaling the size of the chain in Figure 10.5b.
+Each chain consists of binary random variables with weak random node potentials and
+strong attractive edge potentials. As the size of the Splash increases (Figure 10.5a),
+the total number of updates on the chain decreases, reﬂecting the optimality of the
+underlying forward-backward structure of the Splash.
+In Figure 10.5b we compare the running time of Splash with Synchronous, Round-
+Robin, Residual, and Wildﬁre belief propagation as we increase the size of the model.
+The conventional Synchronous and Round-Robin algorithms are an order of magnitude
+slower than Wildﬁre, ResidualBP, and Splash and scale poorly, forcing separate com-
+parisons for readability. Nonetheless, in all cases the Splash algorithm (with Splash
+size W = 500) is substantially faster and demonstrates better scaling with increasing
+model size.
+The running time, computational efﬁciency, and accuracy of the sequential Splash
+algorithm were evaluated in the single-processor setting. In Figure 10.6a, b, and c, we
+plot the average belief accuracy, worst-case belief accuracy, and map prediction accu-
+racy against the runtime on a subset of the UAI 2008 Probabilistic Inference Evaluation
+dataset (Darwiche et al. 2008). We ran each belief propagation algorithm to β = 10−5
+convergence and recorded the runtime in seconds and the marginal estimates for all
+variables. We compared against the exact marginals obtained using Ace 2.0 (Huang,
+Chavira, and Darwiche, 2006). In all cases the Splash algorithm obtained the most
+accurate belief estimates in the shortest time. The other baseline belief propagation
+algorithms follow a consistent pattern, with Wildﬁre and Residual belief propagation
+(dynamical scheduled algorithms) consistently outperforming round-robin and syn-
+chronous belief propagation (ﬁxed schedules). We also assessed accuracy on a protein
+side-chain prediction task (Yanover, Schueler-Furman, and Weiss, 2007), where the
+goal is to estimate the orientations of each side chain in a protein structure. Here we
+ﬁnd that all belief propagation algorithms achieve roughly the same prediction accu-
+racy of 73% for χ1 and χ2 angles, which is consistent with the results of Yanover et al.
+(2007).
+We assessed the convergence of the Splash belief propagation algorithm using
+several different metrics. In Figure 10.7a we plot the number of protein networks
+
+=== p.223 ===
+206
+10 parallel belief propagation in factor graphs
+0
+1000
+2000
+3000
+4000
+5000
+6000
+0
+0.5
+1
+1.5
+2
+2.5
+3x 10
+Splash Work
+Vertex Updates
+(a) Runtime versus Splash Size
+(b) Runtime versus Chain Size
+2000
+4000
+6000
+8000
+10000
+2
+4
+6
+8
+10
+12
+14
+x 10
+Chain Length
+Vertex Updates
+Synchronous
+Roundrobin
+Splash
+Figure 10.5 In this ﬁgure, we plot the number of vertex updates on a randomly generated
+chain graphical model to convergence. Runtime to convergence is measured in vertex updates
+rather than wall clock time to ensure a fair algorithmic comparison and eliminate hardware
+and implementation effects that appear at the extremely short runtimes encountered on these
+simple models. (a) The number of vertex updates made by Sequential Splash BP, ﬁxing the
+chain length to 1000 variables, and varying the Splash size. (b) The number of vertex updates
+made by various BP algorithms varying the length of the chain. Two plots are used to improve
+readability because the Splash algorithm is an order of magnitude faster than the Synchronous
+and Round-Robin algorithms; however, the Splash algorithm curve is the same for both plots.
+that have converged (β = 10−5) against the runtime. Here we ﬁnd that not only does
+Splash belief propagation converge faster than other belief propagation algorithms, but
+it also converges more often. In Figure 10.7b we plot the number of protein networks
+that have converged against the number of message computations. Again, we see that
+Splash belief propagation converges sooner than other belief propagation algorithms.
+The Parallel Splash Algorithm
+We construct the Parallel Splash belief propagation algorithm from the Sequential
+Splash algorithm by executing multiple Splashes in parallel. The abstract Parallel
+
+=== p.224 ===
+10.2 shared memory parallel belief propagation
+207
+(a) Average L1 Error
+(b) Maximum L1 Error
+(c) MAP Accuracy
+-
+-
+-
+Figure 10.6 We assessed the accuracy of the Splash algorithm using the exact inference
+challenge networks from Darwiche et al. (2008) as well as the protein side chain prediction
+networks obtained from Yanover et al. (2007). In (a) and (b) we plot the average and max L1
+error in the belief estimates for all variables as a function of the running time. In (c) we plot
+the prediction accuracy of the MAP estimates as a function of the running time. In all cases
+we ﬁnd that the Splash belief propagation achieves the greatest accuracy in the least time.
+Splash algorithm is given in Algorithm 35. Notice that the Parallel Splash algorithm
+differs from the sequential Splash algorithm only in line 4, in which p processors
+are set to run the sequential Splash algorithm all drawing from the same shared
+queue.
+Although we do not require that parallel Splashes contain disjoint sets of ver-
+tices, we do require that each Splash has a unique root which is achieved through
+the shared scheduling queue and atomic Push and Pop operations. To prevent redun-
+dant message update when Splashes overlap, if multiple processors simultaneously
+call SendMessages(i), all but one return immediately, ensuring a single update. To
+achieve maximum parallel performance, the parallel Splash BP algorithm (like the
+Residual BP algorithm) relies on an efﬁcient parallel scheduling queue to minimize
+processor locking and sequentialization when Push, Pop, and UpdatePriority are
+invoked.
+
+=== p.225 ===
+208
+10 parallel belief propagation in factor graphs
+(a) Protein Convergence vs. Time
+(b) Protein Convergence vs. Work
+Figure 10.7 The Splash algorithm demonstrates faster and more consistent convergence than
+other baseline algorithms on a single processor. The number of converged (β = 10−5) networks
+(out of 276) is plotted against the runtime (a) and number of message calculations (b).
+Algorithm 35: Parallel Splash Belief Propagation Algorithm
+Input:
+Constants: maximum Splash size W, termination bound β
+1 Q ←InitializeQueue(Q)
+2 Set All Residuals to ∞
+4 forall processors do in parallel
+5
+while TopResidual(Q) > β do
+6
+v ←Pop(Q) // Atomic
+7
+Splash(Q, v, W) // Updates vertex residuals
+8
+Q.Push((v, Residual(v))) // Atomic
+Dynamic Splashes with Belief Residuals
+A weakness of the Splash belief propagation algorithm is that it requires tuning of the
+Splash size (maximum work) parameter that affects the overall performance. If the
+Splash size is too large, then the algorithm will be forced to recompute messages that
+have already converged. Alternatively, if the Splash size is set too small, then we do not
+exploit the local sequential structure. To address this weakness in the Splash algorithm,
+we introduced Dynamic Splashes, which substantially improve performance in practice
+and eliminate the need to tune the Splash size parameter.
+The key idea is that we can use belief residuals to automatically adapt the size and
+shape of the Splash procedure as the algorithm proceeds. In particular, we modify the
+initial breadth-ﬁrst search phase of the Splash operation to exclude vertices with belief
+residuals below the termination condition. This ensures that we do not recompute
+messages that have already “converged,” and more importantly allows the Splash
+operation to adapt to the local convergence patterns in the factor graph. As the algorithm
+approaches convergence, skipping low-belief residual vertices forces the breadth-ﬁrst
+search to terminate early and causes the size of each Splash to shrink. As a consequence,
+the algorithm is less sensitive to the Splash size W. Instead we can ﬁx Splash size
+
+=== p.226 ===
+10.3 multicore performance comparison
+209
+Figure 10.8 (a) The running time of the Splash algorithm using various different Splash sizes
+with and without pruning. (b) The vertices with high belief residual, shown in black, are
+included in the Splash, whereas vertices with belief residual below the termination threshold,
+shown in gray, are excluded. (c) To illustrate the execution of the Splash BP algorithm, we
+ran it on a simple image denoising task and took snapshots of the program state at four
+representative points (phases) during the execution. The cumulative vertex updates (number
+of times SendMessages was invoked since the last snapshot) are plotted, with brighter regions
+being updated more often than darker regions. Initially, large regular (rectangular) Splashes are
+evenly spread over the entire model. As the algorithm proceeds, the Splashes become smaller
+and more irregular, focusing on the challenging regions along the boundaries of the underlying
+image.
+to a relatively large fraction of the graph (e.g., |V|/p) and let pruning automatically
+decrease the Splash size as needed.
+In Figure 10.8a we plot the running time of the Parallel Splash algorithm with
+different Splash sizes W both with and without Splash pruning enabled. With Splash
+pruning disabled, there is a clear optimal Splash size. However, with Splash pruning
+enabled, increasing the size of the Splash beyond the optimal size does not reduce
+the performance. We have also plotted in Figure 10.8c examples of the Splashes at
+various phases of the algorithm on the classic image denoising task (see Figure 10.2).
+Initially the Splashes are relatively large and uniform, but as the algorithm converges,
+the Splashes shrink and adapt to the local shape of the remaining non-converged regions
+in the model.
+10.3 Multicore Performance Comparison
+We present runtime, speedup, work, and efﬁciency results as a function of the num-
+ber of cores on protein-protein interaction networks obtained from Jaimovich et al.
+(2006) with over 14K binary variables, 20K factors, and 50K edges. The runtime,
+shown in Figure 10.9a, is measured in seconds of elapsed wall clock time before
+
+=== p.227 ===
+210
+10 parallel belief propagation in factor graphs
+(a) Runtime
+(b) Speedup
+-
+-
+Figure 10.9
+Multicore results for protein-protein interaction networks (Jaimovich et al., 2006).
+convergence. An ideal runtime curve for p processors is proportional to 1/p. On all
+of the models, we ﬁnd that the Splash algorithm achieved a runtime that was strictly
+less than the standard belief propagation algorithms. We also ﬁnd that the popular
+static scheduling algorithms, round-robin and synchronous belief propagation, are
+consistently slower than the dynamic scheduling algorithms, Residual, Wildﬁre, and
+Splash.
+The speedup, shown in Figure 10.9b, is measured relative to the fastest single proces-
+sor algorithm. As a consequence of the relative-to-best speedup deﬁnition, inefﬁcient
+algorithms may exhibit a speedup less than 1. By measuring the speedup relative to the
+fastest single-processor algorithm, we ensure that wasted computation does not have
+an effect on the speedup curves.3 Furthermore, we again see a consistent pattern in
+which the dynamic scheduling algorithms dramatically outperform the static schedul-
+ing algorithms. The inefﬁciency in the static scheduling algorithms (synchronous and
+round-robin) is so dramatic that the parallel variants seldom achieve more than a factor
+of 2 speedup using 16 processors.
+10.4 Parallel Belief Propagation on Clusters
+In this section we discuss some of the challenges and opportunities distributed memory
+architectures present in the context of parallel belief propagation and provide algorith-
+mic solutions to several of the key challenges. Although the distributed setting often
+considers systems with network and processor failure, in this section we assume that
+all resources remain available throughout execution and that all messages eventually
+reach their destination.
+In Algorithm 36 we present a generic distributed BP algorithm composed of a par-
+titioning phase (line 2) after which each processor repeatedly executes BP updates
+3 An easy way to get “optimal” speedup is to have each thread perform additional unnecessary computation. This
+will produce strong speedup curves, but actual runtime will be suboptimal.
+
+=== p.228 ===
+10.4 parallel belief propagation on clusters
+211
+Algorithm 36: The Distributed BP Algorithm
+2
+B ←Partition(G, p) // Partition the graph over processors
+3 DistributeGraph(G, B)
+4 forall b ∈B do in parallel
+5
+repeat
+// Perform BP Updates according to local schedule
+7
+BPUpdate(b)
+8
+RecvExternalMsgs() // Receive and integrate messages
+9
+SendExternalMsgs() // Transmit boundary messages
+10
+until not Converged() // Distributed convergence test
+11
+(line 7) using a local schedule, followed by inter-processor communication and a
+distributed convergence test. To achieve balanced computation and communication
+we employ weighted graph partitioning and overpartitioning, which we will now
+describe.
+10.4.1 Partitioning the Factor Graph and Messages
+To distribute the state of the program among p processors, we partition the factor graph
+and messages. We deﬁne a partitioning of the factor graph over p processors as a set
+B =
+$
+B1, . . . , Bp
+%
+of disjoint sets of vertices Bk ⊆V such that ∪p
+k=1Bk = V. Given a
+partitioning B, we assign all the factor data associated with ψi ∈Bk to the kth processor.
+Similarly, for all (both factor and variable) vertices i ∈Bk, we store the associated
+belief and all inbound messages on the processor k. Each vertex update is therefore
+a local procedure. For instance, if vertex i is updated, the processor owning vertex i
+can read factors and all incoming messages without communication. To maintain the
+locality invariant, after new outgoing messages are computed, they are transmitted to
+the processors owning the destination vertices.
+Ultimately, we want to minimize communication and ensure balanced storage and
+computation; therefore, we can frame the minimum communication load balancing
+objective in terms of a graph partitioning. We formally deﬁne the graph partitioning
+problem as:
+min
+B
+
+B∈B
+
+(i∈B,j/∈B)∈E
+(Ui + Uj)cij
+(10.14)
+subj. to:
+∀B ∈B
+
+i∈B
+Uiwi ≤γ
+p
+
+v∈v
+Uvwv
+(10.15)
+where Ui is the number of times SendMessages is invoked on vertex i, cij is the com-
+munication cost of the edge between vertex i and vertex j, wi is the vertex work deﬁned
+in Equation 10.13, and γ ≥1 is the balance coefﬁcient. The objective in Equation 10.14
+
+=== p.229 ===
+212
+10 parallel belief propagation in factor graphs
+(a) Denoise Uniformed Cut
+(b) Denoise Overpartitioning
+Figure 10.10 Overpartitioning can help improve work balance by more uniformly distributing
+the graph over the various processors. (a) A two-processor uninformed partitioning of the
+denoising factor graph can lead to one processor (CPU1) being assigned most of the work.
+(b) Overpartitioning by a factor of 6 can improve the overall work balance by assigning regions
+from the top and bottom of the denoising image to both processors.
+minimizes communication while the constraint in Equation 10.15 ensures work balance
+for small γ and is commonly referred to as the k-way balanced cut objective, which is
+unfortunately NP-Hard in general. However, there are several popular graph partition-
+ing libraries such as METIS (Karypis and Kumar, 1998) and Chaco (Hendrickson and
+Leland, 1994), which quickly produce reasonable approximation.
+We deﬁne the communication cost as
+cij = Xi + Ccomm,
+(10.16)
+the size of the message plus some additional constant network packet overhead
+Ccomm.
+In the case of static schedules, every vertex is updated the same number of times
+(Ui = Uj : ∀i, j,), and therefore U can be eliminated from both the objective and the
+constraints. Unfortunately, for dynamic schedules, the update counts Ui for each vertex
+are neither ﬁxed or known. Furthermore, the update counts are difﬁcult to estimate
+because they depend on the graph structure, factors, and progress toward convergence
+(Gonzalez et al., 2009a). Consequently, for dynamic BP algorithms, we advocate a
+randomized load balancing technique based on overpartitioning, which does not require
+knowledge of Ui.
+Overpartitioning
+If the graph is partitioned assuming constant update counts, there could be work
+imbalance due to dynamic update schedules. For instance, a frequently updated sub-
+graph could be placed within a single partition as shown in Figure 10.10a. To decrease
+the chance of such an event, we can overpartition the graph, as shown in Figure 10.10b,
+into k × p balanced partitions and then randomly redistribute the partitions to the
+original p processors.
+Choosing the optimal overpartitioning factor k is challenging and depends heavily
+on hardware, graph structure, and even factors. In situations where the algorithm may
+
+=== p.230 ===
+10.4 parallel belief propagation on clusters
+213
+1
+5
+10
+15
+20
+25
+30
+35
+40
+0
+50
+100
+150
+200
+250
+300
+350
+400
+Number of Processors
+Runtime (Seconds)
+Synchronous
+Round-Robin
+Wildfire
+Splash
+1
+5
+10
+15
+20
+25
+30
+35
+40
+01
+5
+10
+15
+20
+25
+30
+35
+40
+Number of Processors
+Speedup
+Linear
+Splash
+Wildfire
+Round-Robin
+Synchronous
+1
+5
+10
+15
+20
+25
+30
+35
+40
+0
+0.5
+1
+1.5
+2
+2.5
+x 10
+Number of Processors
+# Bytes Sent per Second
+Wildfire
+Round-Robin
+Synchronous
+Splash
+1
+5
+10
+15
+20
+25
+30
+35
+40
+0
+1
+2
+3
+4
+5
+6
+7
+x 10
+Number of Processors
+# Bytes Sent Per CPU−Second
+Splash
+Round-Robin
+Synchronous
+Wildfire
+(a) Runtime
+(b) Speedup
+(c) Communication
+(d) Comm. Eﬃciency
+Figure 10.11 We assessed how each algorithm scales in the distributed setting on the protein-
+protein interaction network. Note that Synchronous BP failed to converge on a single processor.
+In (a) we plot the runtime in seconds as a function of the number of processors. In (b) we plot
+the speedup of each algorithm relative to the fastest single processor algorithm. The linear
+line represents the ideal linear speedup. Here we see that the Splash algorithm achieves the
+maximum speedup. Finally, in (c) and (d) we plot the bytes sent and bytes sent per CPU-
+second, respectively. Here we ﬁnd that all algorithms share roughly the same communication
+requirements.
+be run repeatedly, standard search techniques may be used. We ﬁnd that in practice a
+small factor, such as k = 5, is typically sufﬁcient.
+10.4.2 Algorithm Comparison in the Distributed Setting
+In Figure 10.11 we compare the different parallel BP algorithms in the distributed
+setting. In all cases we used the protein-protein interaction network from the multicore
+setting with the partitioning factor of k = 5. We implemented all the algorithms using
+MPICH2 (an open-source MPI implementation) on a commodity cluster consisting of
+ﬁve nodes, each with eight cores. We plot the runtime and speedup in Figure 10.11a
+and b, respectively. We plot speedup relative to the fastest single processor algorithm.
+In all cases, the Splash algorithm demonstrates the best performance.
+
+=== p.231 ===
+214
+10 parallel belief propagation in factor graphs
+10.5 Conclusion
+In this chapter we ﬁrst reviewed the natural parallelization of the belief propagation
+algorithm using the obvious synchronous schedule and demonstrated how this can lead
+to a highly inefﬁcient parallel algorithm.
+By explicitly considering the sequential structure of message-passing algorithms,
+we developed the Splash schedule, which sequentially moves messages along spanning
+trees. By running small tree schedules in parallel, we are able to construct a parallel
+schedule, which is more efﬁcient than the popular synchronous schedule.
+Often, in belief propagation, many of the messages will converge quickly while only
+a few small regions of the graph require substantial additional iteration. By updating the
+most divergent messages ﬁrst and avoiding the re-computation of already converged
+messages, residual scheduling can dramatically improve the performance of belief
+propagation algorithms. To select to roots of the Splash operations and to prune the
+shape of the resulting Splashes, we introduced belief residual scheduling.
+We discussed how to implement the Splash belief propagation algorithm in the
+shared memory setting using basic locking primitives and parallel priority queues. We
+identiﬁed load balancing and communication contention in the context of adaptive
+scheduling as they key challenges to a distributed implementation of the Splash algo-
+rithm and presented a the simple overpartitioning method to address these challenges.
+Finally, we experimentally compared the Splash algorithm with the natural paral-
+lelization of several other adaptive belief propagation algorithms as well as the standard
+parallel synchronous belief propagation algorithm. We showed that in both the shared-
+memory and the distributed-memory setting, the Splash algorithm achieves the best
+performance.
+The key concept in parallel machine learning addressed in this chapter is the impor-
+tance of scheduling in the design of parallel algorithms. Although, synchronous algo-
+rithms often expose the most parallelism, by adopting dynamic asynchronous schedules
+with proper prioritization metrics it is often possible to produce parallel algorithms that
+both theoretically and experimentally outperform the simpler synchronous algorithms.
+Acknowledgments
+This work is supported by ONR Young Investigator Program grant N00014-08-1-0752,
+the ARO under MURI W911NF0810242, DARPA IPTO FA8750-09-1-0141, and the
+NSF under grants NeTS-NOSS, CNS-0625518, and IIS-0803333. Joseph Gonzalez is
+supported by the AT&T Labs Fellowship Program. We also thank Intel Research for
+cluster time and David O’Hallaron for his guidance in developing and implementing
+efﬁcient multicore and distributed algorithms.
+References
+Adve, S. V., and Gharachorloo, K. 1996. Shared Memory Consistency Models: A Tutorial. Computer,
+29(12), 66–76.
+
+=== p.232 ===
+references
+215
+Baron, D., Sarvotham, S., and Baraniuk, R. G. 2010. Bayesian compressive sensing via belief
+propagation. IEEE Transactions on Signal Processing, 58(1), 269–280.
+Bertsekas, D. P., and Tsitsiklis, J. N. 1989. Parallel and Distributed Computation: Numerical Methods.
+Englewood Cliffs, NJ: Prentice-Hall.
+Cooper, G. F. 1990. The Computational Complexity of Probabilistic Inference using Bayesian Belief
+Networks. Artiﬁcial Intelligence, 42, 393–405.
+Crupi, V. A., Das, S. K., and Pinotti, M. C. 1996. Parallel and Distributed Meldable Priority Queues
+Based on Binomial Heaps. In: International Conference on, Parallel Processing, Vol. 1. IEEE
+Computer Society.
+Darwiche, A., Dechter, R., Choi, A., Gogate, V., and Otten, L. 2008. UAI’08 Workshop: Evaluating
+and Disseminating Probabilistic Reasoning Systems. http://graphmod.ics.uci.edu/uai08/.
+Dean, J., and Ghemawat, S. 2008. MapReduce: Simpliﬁed Data Processing on Large Clusters.
+Communications of the ACM, 51(1), 107–113.
+Domingos, P., Kok, S., Lowd, D., Poon, H. F., Richardson, M., Singla, P., Sumner, M., and Wang,
+J. 2008. Markov Logic: A Unifying Language for Structural and Statistical Pattern Recognition.
+Page 3 of: SSPR.
+Driscoll, J. R., Gabow, H. N., Shrairman, R., and Tarjan, R. E. 1988. Relaxed Heaps: An Alternative
+to Fibonacci Heaps with Applications to Parallel Computation. Communications of the ACM, 31,
+1343–1354.
+Elidan, G., McGraw, I., and Koller, D. 2006. Residual Belief Propagation: Informed Scheduling for
+Asynchronous Message Passing. In: UAI’ 06.
+Gonzalez, J., Low, Y., Guestrin, C., and O’Hallaron, D. 2009a (July). Distributed Parallel Inference
+on Large Factor Graphs. In: UAI’ 09.
+Gonzalez, J., Low, Y., and Guestrin, C. 2009b. Residual Splash for Optimally Parallelizing Belief
+Propagation. In: AISTATS’ 09.
+Hendrickson, B., and Leland, R. 1994, Oct. The Chaco User’s Guide, Version 2.0. Technical Report
+SAND94-2692. Sandia National Labs, Albuquerque, NM.
+Huang, J., Chavira, M., and Darwiche, A. 2006. Solving MAP Exactly by Searching on Compiled
+Arithmetic Circuits. In: AAAI’ 06.
+Ihler, A. T. III, Fischer, J. W., and Willsky, A. S. 2005. Loopy Belief Propagation: Convergence and
+Effects of Message Errors. Journal of Machine Learning Research, 6, 905–936.
+Jaimovich, A., Elidan, G., Margalit, H., and Friedman, N. 2006. Towards an Integrated Protein-Protein
+Interaction Network: A Relational Markov Network Approach. Journal of Computational Biology,
+13(2), 145–164.
+Karypis, G., and Kumar, V. 1998. Multilevel k-way Partitioning Scheme for Irregular Graphs. Journal
+of Parallel Distributed Computing, 48(1).
+Koller, D., and Friedman, N. 2009. Probabilistic Graphical Models. Cambridge, MA: MIT Press.
+Lan, X. Y., Roth, S., Huttenlocher, D. P., and Black, M. J. 2006. Efﬁcient Belief Propagation with
+Learned Higher-Order Markov Random Fields. In: ECCV’ 06.
+Mendiburu, A., Santana, R., Lozano, J. A., and Bengoetxea, E. 2007. A Parallel Framework for Loopy
+Belief Propagation. In: GECCO’ 07: Proceedings of the 2007 GECCO Conference Companion on
+Genetic and Evolutionary Computation.
+Mooij, J. M., and Kappen, H. J. 2007. Sufﬁcient Conditions for Convergence of the Sum-Product
+Algorithm. ITIT, 4422–4437.
+Parberry, I. 1995. Load Sharing with Parallel Priority Queues. Journal of Computer and System
+Sciences, 50(1), 64–73.
+Pearl, J. 1988. Probabilistic Reasoning in Intelligent Systems: Networks of Plausible Inference. San
+Francisco: Morgan Kaufmann.
+Ranganathan, A., Kaess, M., and Dellaert, F. 2007. Loopy SAM. In: IJCAI’ 07.
+
+=== p.233 ===
+216
+10 parallel belief propagation in factor graphs
+Roth, D. 1993. On the Hardness of Approximate Reasoning. Pages 613–618 of: IJCAI’ 93.
+Sanders, P. 1998. Randomized Priority Queues for Fast Parallel Access. Journal of Parallel and
+Distributed Computing, 49(1), 86–97.
+Saxena, A., Chung, S. H., and Ng, A. Y. 2007. 3-D Depth Reconstruction from a Single Still Image.
+International Journal of Computer Vision, 76(1): 53–69.
+Singla, P., and Domingos, P. 2008. Lifted First-Order Belief Propagation. In: AAAI’ 08.
+Sun, J., Shum, H. Y., and Zheng, N. N. 2002. Stereo Matching using Belief Propagation. In: ECCV’
+02.
+Tatikonda, S., and Jordan, M. I. 2002. Loopy Belief Propogation and Gibbs Measures. In: UAI’ 02.
+Wainwright, M., Jaakkola, T., and Willsky, A. S. 2001. Tree-Based Reparameterization for Approxi-
+mate Estimation on Graphs with Cycles. In: NIPS.
+Yanover, C., and Weiss, Y. 2002. Approximate Inference and Protein Folding. Pages 84–86 of: NIPS.
+Yanover, C., Schueler-Furman, O., and Weiss, Y. 2007. Minimizing and Learning Energy Functions
+for Side-Chain Prediction. Journal of Computational Biology, 381–395.
+
+=== p.234 ===
+CHAPTER 11
+Distributed Gibbs Sampling
+for Latent Variable Models
+Arthur Asuncion, Padhraic Smyth, Max Welling,
+David Newman, Ian Porteous, and Scott Triglia
+In this chapter, we address distributed learning algorithms for statistical latent variable
+models, with a focus on topic models. Many high-dimensional datasets, such as text
+corpora and image databases, are too large to allow one to learn topic models on a
+single computer. Moreover, a growing number of applications require that inference
+be fast or in real time, motivating the exploration of parallel and distributed learning
+algorithms.
+We begin by reviewing topic models such as Latent Dirichlet Allocation and Hierar-
+chical Dirichlet Processes. We discuss parallel and distributed algorithms for learning
+these models and show that these algorithms can achieve substantial speedups without
+sacriﬁcing model quality. Next we discuss practical guidelines for running our al-
+gorithms within various parallel computing frameworks and highlight complementary
+speedup techniques. Finally, we generalize our distributed approach to handle Bayesian
+networks.
+Several of the results in this chapter have appeared in previous papers in the speciﬁc
+context of topic modeling. The goal of this chapter is to present a comprehensive
+overview of distributed inference algorithms and to extend the general ideas to a
+broader class of Bayesian networks.
+11.1 Latent Variable Models
+Latent variable models are a class of statistical models that explain observed data
+with latent (or hidden) variables. Topic models and hidden Markov models are two
+examples of such models, where the latent variables are the topic assignment variables
+and the hidden states, respectively. Given observed data, the goal is to perform Bayesian
+inference over the latent variables and use the learned model to make inferences or
+predictions. In this section, we review two topic models, Latent Dirichlet Allocation
+and Hierarchical Dirichlet Processes.
+217
+
+=== p.235 ===
+218
+11 distributed gibbs sampling for latent variable models
+11.1.1 Latent Dirichlet Allocation (LDA)
+Latent Dirichlet Allocation (LDA) is a widely studied Bayesian latent variable
+model (Blei, Ng, and Jordan, 2003). LDA and its variants are referred to as “topic mod-
+els” because these models represent each object in terms of a relatively small number
+of “topics” shared across the dataset. LDA has roots in dimensionality reduction tech-
+niques such as Principal Component Analysis (PCA) (Jolliffe, 2002), Latent Semantic
+Analysis (LSA) (Deerwester et al., 1990), and Probabilistic LSA (PLSA) (Hofmann,
+2001). Buntine and Jakulin (2006) provide a comparative review of these related mod-
+els. Topic models are also very similar to admixture models in genetics (Pritchard,
+Stephens, and Donnelly, 2000).
+LDA is often used to model text corpora. Each document is represented as a vector
+of word counts over the vocabulary. The vocabulary is the entire set of words in the
+corpus, with stopwords (e.g., the, and) removed. To make this bag-of-words represen-
+tation concrete, consider a toy example with four words in the vocabulary: cat, dog,
+ﬁsh, goat. A document containing ﬁsh once and cat twice is denoted by the vector
+[2 0 1 0]. Although word order is ignored, this is a powerful and efﬁcient represen-
+tation that allows meaningful topics to be learned. Variations of LDA have also been
+developed to leverage word order (see Grifﬁths et al., 2005; Wallach, 2006; Gruber,
+Rosen-Zvi, and Weiss, 2007).
+Topic modeling has also been applied to non-text count data, such as image
+databases (Li and Perona, 2005) and collaborative ﬁltering data (Porteous, Bart, and
+Welling, 2008b). For images, count data can be produced by running interest point
+detectors to identify informative locations in the image and representing each patch of
+pixels around every interest point through image descriptors (Lowe, 2004). These de-
+scriptors can be clustered into “visual words,” which allows an image to be represented
+in bag-of-words form.
+Formally, LDA is deﬁned by the following generative process. Each of D documents
+in the corpus is modeled as a discrete distribution over K latent topics, and each topic is
+a discrete distribution over the vocabulary ofW words. For document j, the distribution
+over topics, θk|j, has a prior in the form of a Dirichlet distribution D[α] with parameter
+α. Likewise, each topic, φw|k, has a Dirichlet D[β] prior with parameter β. For the ith
+token in the document, a topic assignment zij is drawn from θk|j and then the word
+xij is drawn from the corresponding topic φw|zi j. LDA’s graphical model is shown in
+Figure 11.1, and the generative process is summarized as
+θk|j ∼D[α]
+φw|k ∼D[β]
+zij ∼θk|j
+xij ∼φw|zi j.
+Given the observed data {xij}, the inference goal is to obtain the posterior distribu-
+tion over the latent assignments {zij}, latent topics {φw|k}, and latent document mixtures
+{θk|j}. Although exact inference is intractable because of the coupling between the topics
+and mixtures induced by observing the data, a variety of approximate inference tech-
+niques for LDA have been developed, including variational techniques (Blei et al., 2003;
+Teh, Newman, and Welling, 2007; Asuncion et al., 2009b), MCMC sampling (Grifﬁths
+and Steyvers, 2004), hybrid variational/MCMC (Welling, Teh, and Kappen, 2008a),
+MAP estimation (Chien and Wu, 2008), and expectation propagation (Minka and Laf-
+ferty, 2002).
+
+=== p.236 ===
+11.1 latent variable models
+219
+Table 11.1. Example LDA topics learned on UCI/UCSD research papers.
+[mathematics]
+[parallelization]
+[politics]
+[proteins]
+[software]
+theorem
+processor
+political
+binding
+software
+lemma
+parallel
+social
+protein
+process
+proof
+data
+policy
+domain
+tool
+follow
+performance
+economic
+site
+project
+constant
+communication
+china
+receptor
+development
+bound
+memory
+law
+interaction
+design
+exist
+computation
+government
+complex
+system
+jθ
+k
+α
+kφ
+∞
+Nj D
+β
+γ
+η
+jθ
+α
+ijz
+ijx
+kφ
+K
+Nj D
+β
+ijx
+ijz
+Figure 11.1 Graphical models for LDA (left) and HDP (right). Shaded/unshaded circles denote
+observed/latent variables, squares denote parameters, and plates denote replication across
+indices.
+In this chapter, we focus on MCMC sampling techniques such as Gibbs sampling.
+Grifﬁths and Steyvers (2004) introduced the collapsed Gibbs sampler that is now
+commonly used for learning in LDA models. In this scheme, {φw|k} and {θk|j} are
+integrated out analytically and the algorithm samples topic assignments {zij} according
+to the conditional distribution
+p(zij = k|xij = w, z¬ij, x¬ij, α, β) ∝
+N¬ij
+wk + β
+
+w N¬ij
+wk + Wβ
+
+N¬ij
+k j + α
+
+,
+(11.1)
+where Nw jk = 
+i I[xij = w, zij = k] is the number of times word w is assigned to topic
+k in document j, and W is the vocabulary size. In our notation, missing indices are
+summed out (e.g., Nwk = 
+j Nw jk), and ¬ij denotes that the current word is excluded
+from the counts or set of variables.
+After obtaining samples from the posterior p(z|x, α, β) using collapsed Gibbs sam-
+pling, we can compute estimates for the topics {φw|k} and the topic mixtures {θk|j}
+(see Grifﬁths and Steyvers, 2004, for details). In Table 11.1, we show examples of
+topics learned on a corpus of research papers written by faculty at UC Irvine and UC
+San Diego, showing the seven most likely words in each topic, as well as a human-
+provided label in brackets.1 Meanwhile, the learned topic mixtures θk|j can be used
+for document retrieval and clustering. Broadly speaking, LDA provides an automated
+unsupervised method for summarizing the semantic content of a corpus via learned
+topics and discovering the topics present in each document.
+1 Several topic browsers are available here: www.ics.uci.edu/∼smyth/topics.html.
+
+=== p.237 ===
+220
+11 distributed gibbs sampling for latent variable models
+11.1.2 Hierarchical Dirichlet Processes
+The Hierarchical Dirichlet Process (HDP) model consists of a hierarchical collection of
+Dirichlet processes and can be viewed as the nonparametric version of LDA (Teh et al.,
+2006). Whereas LDA requires a prespeciﬁed ﬁxed number of topics K, the number of
+topics in HDP is unbounded. In practice, conditioned on the observed data, the number
+of instantiated HDP topics is ﬁnite and depends on the diversity of the dataset.
+Although there are various ways to formulate the HDP, we deﬁne the HDP model
+by taking the following model in the limit as K goes to inﬁnity. Let K be the number of
+topics and αk be top-level Dirichlet variables sampled from a Dirichlet with parameter
+γ /K. For each document j, the mixture, θk|j, is drawn from a Dirichlet with parameters
+ηαk. Each topic, φw|k, is similarly drawn from a base Dirichlet distribution with param-
+eter β. As in LDA, zij is drawn from θk|j and xij is drawn from φw|zi j. The graphical
+model is as shown in Figure 11.1, and the generative process is summarized as
+αk ∼D[γ /K]
+θk|j ∼D[ηαk]
+φw|k ∼D[β]
+zij ∼θk|j
+xij ∼φw|zi j.
+As in LDA, we integrate out {φw|k} and {θk|j} and Gibbs sample the topic assignments
+using the conditional distribution
+p(zij = k|z¬ij, x, α, β, η) ∝
+⎧
+⎨
+⎩
+N¬i j
+wk +β
+
+w N¬i j
+wk +Wβ
+
+N¬ij
+k j + ηαk
+
+, if k prev. used
+ηαnew
+W ,
+if k is new.
+(11.2)
+Teh et al. (2006) provide the details for sampling αk and the other hyper-parameters.
+A small amount of probability mass is reserved for instantiating a new topic, so the
+number of topics can grow during Gibbs sampling.
+11.2 Distributed Inference Algorithms
+We describe parallel and distributed inference algorithms for the LDA and HDP topic
+models. We assume the data, parameters, and computation are distributed over multi-
+ple processors. Our algorithms are amenable to any physical architecture of multiple
+processors. The processors can be physically distinct, such as in cloud computing
+or large-scale distributed processor environments, or of the shared-memory/multicore
+type. We also present asynchronous distributed schemes for learning these models.
+11.2.1 Approximate Distributed LDA and HDP
+We begin with the application of topic modeling to text data, where the input is the bag-
+of-words representation of the document set. The simplest partitioning of a document
+set is to arbitrarily distribute the D documents over P processors, with approximately D
+P
+documents on each processor. We partition the set {D} of document IDs into P partitions,
+{D} →{D1} . . . {DP}, so that processor p performs computations over documents j ∈
+{Dp}. Likewise, we partition words into x = {x1, . . . , xp, . . . , xP} and the corresponding
+topic assignments into z = {z1, . . . , zp, . . . , zP}, where processor p stores xp, the words
+from documents j ∈{Dp}, and zp, the topic assignments. Topic-document counts Nk j
+
+=== p.238 ===
+11.2 distributed inference algorithms
+221
+are likewise distributed as Nk jp. Word-topic counts Nwk are also distributed, with each
+processor keeping a separate local copy Nwkp and Nkp.
+Because Gibbs sampling for the collapsed LDA model is a strictly sequential process,
+it is difﬁcult to recast the sampler as a parallel process without making approximations.
+To properly sample from the posterior distribution, the update of any topic assignment
+zij should not be performed concurrently with the update of any other zi′ j′. However,
+because there is typically a large number of word tokens compared to the number of
+processors, the dependence of the zij’s on each other is likely to be weak, and thus it is
+plausible that one can relax the requirement of sequential sampling of topic assignments
+and still learn a useful model. If two processors are concurrently sampling different
+words in different documents (i.e., xij̸ = xi′ j′), concurrent sampling will be very similar
+to sequential sampling because the only term affecting the order of operations is the
+total topic count Nk in Equation 11.1.
+Algorithm 37: AD-LDA: Collapsed Gibbs Sampling on a Distributed Set of
+Documents D1 . . . DP (Newman et al., 2008, 2009).
+Partition documents {D} →{D1} . . . {DP}
+Repeat
+For p = 1 . . . P in parallel do
+Copy global counts: Nwkp = Nwk
+Copy global counts: Nkp = Nk
+For each j ∈{Dp}, i ∈{1 . . . Nj} do
+Sample zij using LDA-Gibbs(xp, zp, Nk jp, Nwkp, Nkp, α, β)
+Synchronize
+Update global counts: Nwk = Nwk + 
+p(Nwkp −Nwk)
+Update global counts: Nk = Nk + 
+p(Nkp −Nk)
+Until termination criterion satisﬁed
+Pseudocode for our Approximate Distributed LDA (AD-LDA) algorithm is shown
+in Algorithm 37. After distributing data and parameters across processors, AD-LDA
+runs simultaneous Gibbs sampling sweeps on each of the P processors, using LDA’s
+conditional distribution for z (Equation 11.1). After processor p sweeps through its
+local data and updates topic assignments zp, the processor has modiﬁed count arrays
+Nk jp, Nwkp, and Nkp. The topic-document counts Nk jp are distinct across processors be-
+cause of the document index, j, and will be consistent with the topic assignments z.
+However, the word-topic counts Nwkp and topic counts Nkp will be different on each
+processor and not globally consistent with z. To merge back to a single consistent set
+of word-topic and topic counts, we perform a reduce-sum operation on Nwkp and Nkp
+across all processors to update the global counts. After synchronization and update
+operations, each processor has the same values in the Nwkp and Nkp arrays, which
+are consistent with the global vector of assignments z. As in LDA, the algorithm can
+terminate either after a ﬁxed number of iterations or based on a suitable Markov chain
+Monte Carlo (MCMC) convergence metric.
+By using a different data distribution, it is possible to avoid the local copy of Nwkp
+on each processor and the global update for Nwk in shared-memory settings. If one
+
+=== p.239 ===
+222
+11 distributed gibbs sampling for latent variable models
+partitions the data by both documents and words, then one only needs to synchronize
+topic counts, Nkp (see Yan, Xu, and Qi, 2009; Ihler, and Newman, 2009, for details).
+Ihler and Newman use this setup to bound the probability of making a sampling error
+at each AD-LDA step. In practice, we ﬁnd that both versions of AD-LDA are able to
+learn very accurate models.
+We also note that it is possible to slightly alter the LDA model by introducing
+a hierarchy over the topics φ in the graphical model. Having processor-speciﬁc φp
+variables allows each φp to be collapsed out of the model while facilitating exact
+concurrent Gibbs sampling of the z topic assignment variables. The details of this
+approach, known as Hierarchical Distributed LDA, are presented in Newman et al.
+(2009). Although this algorithm is performing exact Gibbs sampling on a slightly
+modiﬁed model, it is more complicated to implement than AD-LDA while producing
+very similar results, and so in practice we recommend the simpler AD-LDA method. In
+the same vein, we note that if θ and φ are not integrated out of the LDA model, one can
+perform exact parallel Gibbs sampling by concurrently sampling the z’s conditional on
+θ and φ, and then in the global update step, sampling θ and φ given the z’s. However,
+collapsed Gibbs sampling is widely preferred since it has reduced variance and is able
+to converge to accurate solutions more quickly (Newman et al., 2009). Another proper
+inference technique is to perform MCMC sampling with a Metropolis Hastings step,
+where one proposes a conﬁguration achieved by approximate parallel sampling, and
+the algorithm either accepts or rejects this proposal. Doshi-Velez et al. (2009) use this
+technique to perform parallel inference for Indian Buffet Processes. For topic models,
+such a correction is not necessary, because the concurrent Gibbs sampling over the
+topic assignments produces very good results.
+Analogous distributed algorithms exist for the HDP model. Our AD-HDP algorithm
+uses the same concurrent sampling technique as AD-LDA; however, because HDP is
+nonparametric, new local topics may be instantiated during the sampling sweep on
+each processor (see Equation 11.2). In AD-HDP, one needs to address the issue of
+combining newly instantiated local topics. Although na¨ıve schemes, such as merging
+topics by topic ID, perform well, one can obtain improvements by merging topics
+based on similarity. The details of AD-HDP and topic merging heuristics are found in
+Newman et al. (2009).
+11.2.2 Asynchronous Distributed Learning Techniques
+The previous section described synchronous distributed algorithms. Next we discuss
+asynchronous distributed learning of topic models. We consider a “gossip-based”
+framework (Boyd et al., 2005) in which pairs of processors communicate to exchange
+topic statistics. Asynchronous algorithms have a number of potential beneﬁts: no global
+synchronization across all processors is required; the system is fault-tolerant because
+of its decentralized nature; heterogeneous machines can be used; and processors with
+new data can be integrated into the system in an online fashion.
+Because collapsed Gibbs sampling is performed on each processor based on its
+approximate view of the global set of topics, the algorithms are not sampling from
+the proper global posterior distribution. Yet, we ﬁnd that these algorithms converge to
+high-quality solutions (Asuncion, Smyth, and Welling, 2009a).
+
+=== p.240 ===
+11.2 distributed inference algorithms
+223
+Consider the problem of asynchronous learning of an LDA model where documents
+are distributed across P processors. Each processor p stores local variables: xp
+ij denotes
+the word type for each token i in document j on the processor p, and zp
+ij denotes the
+topic assignment for each token. N¬p
+wk is the global word-topic count matrix stored
+at the processor – this matrix stores counts of other processors gathered during the
+communication step and does not include the processor’s local counts. N p
+k j is the local
+document-topic count matrix (derived from zp), N p
+w is the word count on a processor
+(derived from xp), and N p
+wk is the local word-topic count matrix (derived from zp and
+xp) containing only the counts of data on the processor.
+During each iteration, processors concurrently perform a sweep of collapsed Gibbs
+sampling over their local topic assignment variables zp according to the following
+conditional distribution (analogous to Equation 11.1):
+P(zpij = k|xpij = w, z¬ij
+p , x¬ij
+p ) ∝
+(N¬p + N p)¬ij
+wk + β
+
+w(N¬p + N p)¬ij
+wk + Wβ
+
+N¬ij
+pjk + α
+
+.
+(11.3)
+Once the sampling sweep over zp is complete (and N p
+wk is updated), the processor
+ﬁnds another ﬁnished processor and initiates communication. Consider the case where
+two processors p and g have never met. In this case, processors simply exchange their
+local contributions to the global topic counts N p
+wk, and processor p adds Ng
+wk to its N¬p
+wk ,
+and vice versa.
+The case where two processors have met is more complex. Processors should not
+simply swap and add their local counts; rather, each processor should ﬁrst remove
+from N¬p
+wk the previous inﬂuence of the other processor during their previous encounter,
+to prevent processors that frequently meet from overinﬂuencing each other. Because
+we are interested in situations where memory and communication bandwidth are both
+limited, we assume that processor p does not store in memory the previous counts of
+all the other processors that p has already met. Because the previous local counts of the
+other processor were already absorbed into N¬p
+wk and are thus not retrievable, we must
+infer a proxy set of counts. In Async-LDA, the processors exchange their N p
+wk, from
+which the count of words on each processor, N p
+w can be derived. Using processor g’s Ng
+w,
+processor p creates ˜Ng
+wk by sampling Ng
+w topic values randomly without replacement
+from collection {N¬p
+wk }. This process is equivalent to sampling from a multivariate
+hypergeometric (MH) distribution. One can think of ˜Ng
+wk as a “maximum entropy”
+proxy for the Ng
+wk that processor p received during their previous encounter. We update
+N¬p
+wk by subtracting ˜Ng
+wk and adding the current Ng
+wk:
+N¬p
+wk ←N¬p
+wk −˜Ng
+wk + Ng
+wk
+where
+˜Ng
+w,k ∼MH [Ng
+w;N¬p
+w,1, .., N¬p
+wk ].
+(11.4)
+Pseudocode for Async-LDA is shown in Algorithm 38. The asynchronous approach
+can be adapted to various computing settings with speciﬁc memory, bandwidth, and
+topology constraints and can also be applied to HDP (see Asuncion et al., 2009a, 2011,
+for an in-depth treatment).
+
+=== p.241 ===
+224
+11 distributed gibbs sampling for latent variable models
+Algorithm 38: Async-LDA: Collapsed Gibbs Sampling on a Distributed Docu-
+ment Set with Asynchronous Communications (Asuncion et al., 2009a; Asuncion,
+Smyth, and Welling, 2011).
+Partition documents {D} →{D1} . . . {DP}
+For p = 1 . . . P in parallel do
+Repeat
+Sample zp locally (Equation 11.3)
+Receive Ng
+wk from random processor g, and send N p
+wk to g
+If p has met g before then
+N¬p
+wk ←N¬p
+wk −˜Ng
+wk + Ng
+wk (Equation 11.4)
+Else
+N¬p
+wk ←N¬p
+wk + Ng
+wk
+Until termination criterion satisﬁed
+11.3 Experimental Analysis of Distributed Topic Modeling
+We analyze the behavior of our distributed algorithms, discussing accuracy and scal-
+ability results on real-world datasets. The distributed techniques produce substantial
+speedups while maintaining a high level of accuracy.
+11.3.1 Accuracy of Distributed Algorithms
+We begin with an empirical analysis for topic models. Of interest is comparing topic
+models learned using the distributed algorithms versus topic models learned using
+the standard sequential algorithm. Our evaluation is based on both the quality of the
+learned model and the rate of convergence when learning the model. The experiments
+in this section are based on simulations of parallel hardware that allow us to measure
+model quality as a function of the number of iterations. Experiments that assess parallel
+efﬁciency, using real parallel hardware, are discussed in Section 11.3.2.
+Our datasets are shown in Table 11.2. For each corpus, D is the number of documents,
+W is the vocabulary size, and N is the total number of words. The Nips and Newsgroups
+data are used for accuracy experiments. Three larger datasets, Nyt, Wikipedia, and
+Medline, are used for the speedup experiments in Section 11.3.2. These datasets can
+all be downloaded from the UCI Machine Learning Repository (Frank and Asuncion,
+2007).
+For AD-LDA and Async-LDA, we use symmetric Dirichlet parameters of α = 0.1
+and β = 0.01 per component. Although these hyperparameters were ﬁxed in our exper-
+iments, they could also be learned. For AD-HDP, we set β = 0.01, η ∼Gamma(2, 1),
+Table 11.2. Characteristics of datasets used in experiments.
+Nips
+Newsgroups
+Nyt
+Wikipedia
+Medline
+Dtrain
+1,500
+19,500
+300,000
+2,051,929
+8,200,000
+W
+12,419
+27,059
+102,660
+120,927
+141,043
+N
+2,166,058
+2,057,207
+99,542,125
+344,941,756
+737,869,083
+Dtest
+184
+498
+–
+–
+–
+
+=== p.242 ===
+11.3 experimental analysis of distributed topic modeling
+225
+and γ ∼Gamma(10, 1), and we resample these hyperparameters to enable more robust
+topic growth (see Teh et al., 2006).
+A standard evaluation measure for topic models is perplexity, which is based on
+the log-likelihood of test data and provides a characterization of the predictive quality
+of a model (lower is better). In speech recognition, perplexity has been found to be
+well-correlated with performance measures such as word-error rate (Jelinek et al.,
+1977). Perplexity is computed as Perp(xtest) = exp(−
+1
+Ntest log p(xtest)). For every test
+document, half the words at random are designated for “fold-in,” and the remaining
+words are used for testing. The document mixture θ j is learned using the fold-in part,
+and log probability of the test words is computed using this mixture, ensuring that the
+test words are not used in estimation of model parameters. For AD-LDA/AD-HDP, the
+perplexity computation exactly follows that of LDA/HDP, because a single set of topic
+counts Nwk are saved when a sample is taken. For Async-LDA, each processor has its
+own set of global topic counts, and thus we compute the perplexity on each processor
+and average across processors. Perplexities are computed for all algorithms using
+S = 10 samples from the posterior from 10 independent chains using the log-likelihood,
+log p(xtest) =
+
+j,w
+Ntest
+jw log 1
+S
+
+s
+
+k
+θs
+k|jφs
+w|k
+(11.5)
+where
+θs
+k|j =
+α + Ns
+k j
+Kα + Ns
+j
+,
+φs
+w|k = β + Ns
+wk
+Wβ + Ns
+k
+.
+This perplexity computation follows the standard practice of averaging over multiple
+samples when making predictions with LDA models trained via Gibbs sampling, as
+discussed in Grifﬁths and Steyvers (2004).
+Using the Nips data, we computed test set perplexities for different numbers of
+topics, K, and for numbers of processors, P, ranging from 1 to 1500. For each AD-
+LDA run, a sample was taken at 500 iterations of the Gibbs sampler, which is well after
+the typical burn-in period of the initial 200–300 iterations. For each run of HDP and
+AD-HDP, we allow the Gibbs sampler to run for 3,000 iterations, to allow the number
+of topics to equilibrate.
+The perplexity results for Nips in Figure 11.2 clearly show that the model perplexity
+is essentially the same for AD-LDA and AD-HDP at P = 10 and P = 100 as their
+single-processor versions at P = 1. The ﬁgure shows the test set perplexity, versus P,
+for different numbers of topics K for the LDA models, and also for the HDP models
+that learn the number of topics. The P = 1 perplexity is computed by LDA (circles) and
+HDP (triangles), and we use our distributed algorithms – AD-LDA (crosses), and AD-
+HDP (stars) – to compute the P = 10 and P = 100 perplexities. In this experiment, HDP
+instantiated 687 topics while AD-HDP instantiated 570 (P = 10) and 569 (P = 100)
+topics. AD-HDP instantiates fewer topics because of the merging across processors
+of newly created topics (see Newman et al., 2009); however, despite fewer topics,
+AD-HDP achieves essentially the same perplexity as HDP, because many topics have
+relatively small probability mass.
+In the limit of a large number of processors, the perplexity for the distributed
+algorithms matches that for the sequential version. In fact, in the limiting case of only
+one document per processor, P = 1500 for Nips, we see that the perplexities of AD-
+LDA are generally no different from those of LDA, as shown in the rightmost column
+
+=== p.243 ===
+226
+11 distributed gibbs sampling for latent variable models
+P=1
+P=10
+P=100
+P=1500
+1200
+1400
+1600
+1800
+2000
+Number of Processors
+Perplexity
+K=10
+K=20
+K=40
+K=80
+HDP
+LDA
+AD−LDA
+HDP
+AD−HDP
+Figure 11.2 Test perplexity versus number of processors P, on Nips data. P = 1 corresponds
+to LDA and HDP. At P = 10 and P = 100 we show AD-LDA and AD-HDP. We also show
+AD-LDA’s limiting case of P = 1500. See Newman et al. (2009) for additional results.
+of Figure 11.2. Despite no formal convergence guarantees for AD-LDA Algorithm 37,
+the approximate distributed algorithms, AD-LDA and AD-HDP, converged to good
+solutions in every experiment we conducted using multiple real-world datasets. The
+only case where AD-LDA fails is when synchronization between processors is not
+performed regularly after each local Gibbs sweep, and this case is apparent only when
+P is small (see Newman et al., 2009, for details). Newman et al. (2009) also found that
+AD-LDA and LDA had the same performance when evaluated using metrics such as
+mean precision on information retrieval tasks.
+It is reasonable to believe that distributed algorithms might converge more slowly
+than single-processor algorithms. To see if this was the case, we performed experiments
+to see whether our distributed algorithms were converging at the same rate as their
+sequential counterparts. If the distributed algorithms were converging more slowly, the
+computational gains of parallelization would be reduced. Our experiments for AD-
+LDA consistently showed that the convergence rate for the distributed LDA algorithms
+was as fast as those for the single-processor case. As an example, Figure 11.3 shows
+test perplexity versus iteration of AD-LDA for the Nips data at K = 20 topics. During
+0
+100
+200
+300
+400
+1700
+1800
+1900
+2000
+2100
+2200
+Iteration
+Perplexity
+LDA (P=1)
+AD−LDA (P=10)
+AD−LDA (P=100)
+0
+500
+1000
+2000
+3000
+4000
+5000
+6000
+7000
+8000
+Iteration
+Perplexity
+10%
+20%
+30% of data seen, and so forth
+LDA (P=1)
+Async−LDA (P=100)
+Async−LDA (P=100, Online)
+Figure 11.3 Convergence of test perplexity versus iteration: (left) AD-LDA using the Nips data
+and K = 20 topics; (right) Async-LDA using Newsgroups and K = 40 (see Newman et al.,
+2009, Asuncion et al., 2009a).
+
+=== p.244 ===
+11.3 experimental analysis of distributed topic modeling
+227
+burn-in, up to iteration 200, the distributed algorithms are actually converging slightly
+faster than single-processor LDA. Note that one iteration of AD-LDA on a parallel
+multiprocessor computer takes only a fraction (at best 1
+P) of the wall-clock time of one
+iteration of LDA on a single-processor computer.
+The asynchronous distributed algorithms (Async-LDA and Async-HDP) are also
+able to match the perplexities of the sequential samplers, producing results that are very
+similar to Figure 11.2 (Asuncion et al., 2009a). Figure 11.3 shows the convergence be-
+havior of Async-LDA on Newsgroups with P = 100 processors. Our simulation uses
+a gossip scheme over a fully connected network where each processor communicates
+topic counts with one other randomly selected processor at the end of every iteration
+(e.g., with P = 100, there are 50 pairs at each iteration). Although the ﬁnal perplexity
+achieved is the same as standard LDA, Async-LDA converges more slowly, because
+the dissemination of information proceeds at a slower rate as a result of the restriction
+of asynchronous pairwise communication between processors. However, with count
+caching and forwarding, Async-LDA’s rate of convergence can signiﬁcantly improve
+(Asuncion et al., 2009b). Furthermore, Async-LDA provides other beneﬁts such as
+online learning, as new processors with new data enter the system. We conducted an
+experiment where we introduced 10 new processors after every 100 iterations, with
+each processor containing 10% of the Newsgroups data. Figure 11.3 shows the test
+perplexity achieved by this online scheme, suggesting that Async-LDA is also able to
+learn an accurate model in this setting.
+11.3.2 Scalability on Real-World Datasets
+The goal of distributed inference algorithms is to have highly scalable algorithms,
+in terms of memory and computation time. Memory and time complexity for LDA
+and AD-LDA are summarized in Table 11.3, where memory complexity is on a per-
+processor basis. For LDA, memory scales separately by the total number of words in
+the corpus, N, and the number of topics, K, while time scales as NK, the product of
+these two terms. The theoretical scalability of AD-LDA can be seen in the table by
+focusing on the terms that are multiplied by the factor of 1
+P. Because AD-LDA keeps
+a separate local copy of Nwkp on each processor, we see the additional KW term in
+memory. The CKW term is the communication cost, where C represents a combined
+bandwith/latency communication constant that converts from words transmitted per
+second to operations per second.
+AD-HDP has time and memory complexity similar to that of AD-LDA; the differ-
+ence is that the number of topics in AD-HDP is expected to grow as log(N). Async-LDA
+also has the same time complexity per iteration as AD-LDA, and the communication
+Table 11.3. Memory and time complexity of
+LDA and AD-LDA.
+LDA
+AD-LDA
+Memory
+N + KD + KW
+1
+P (N + KD) + KW
+Time
+NK
+1
+PNK + CKW
+
+=== p.245 ===
+228
+11 distributed gibbs sampling for latent variable models
+0
+200
+400
+600
+800
+1000
+0
+100
+200
+300
+400
+500
+600
+700
+800
+900
+1000
+Number of processors
+Speedup
+Perfect
+AD−LDA (MEDLINE)
+AD−LDA (WIKIPEDIA)
+Figure 11.4 Parallel speedup results for AD-LDA using 64 to 1024 processors on multimillion-
+document datasets Wikipedia and Medline (Newman et al., 2009).
+costs might be less because a global synchronization is not needed. If processors cache
+counts of other processors (to improve rate of convergence), Async-LDA would have
+a higher memory requirement than AD-LDA (by a constant factor).
+We used two multimillion-document datasets, Wikipedia and Medline, for AD-
+LDA speedup experiments on a large-scale supercomputer. The supercomputer used
+was DataStar, a 15.6-TFlop terascale machine at San Diego Supercomputer Center
+built from 265 IBM P655 8-way compute nodes. We implemented a parallel ver-
+sion of AD-LDA using the Message Passing Interface protocol. We ran AD-LDA on
+Wikipedia using K = 1000 topics and Medline using K = 2000 topics distributed
+over P = 64, 128, 256, 512, and 1024 processors. The speedup results, shown in
+Figure 11.4, show relatively high parallel efﬁciency, with approximately 700 times
+speedup for Wikipedia and 800 times speedup for Medline when using P = 1024
+processors, corresponding to parallel efﬁciencies of approximately 0.7 and 0.8, respec-
+tively. These speedups and parallel efﬁciencies are estimates, because actual speedup
+and parallel efﬁciency should be measured with respect to timings performed on a
+single processor. Because of our huge memory requirement (exceeding 100GB), it was
+impossible to run on a single processor. Therefore, we estimated speedup and par-
+allel efﬁciency using a baseline computed using P = 64 processors. Speciﬁcally, our
+speedup was computed relative to the time per iteration when using P = 64 processors,
+that is, at P = 64, we assume perfect efﬁciency. Multiple runs were timed for both
+Wikipedia and Medline, and the resulting variation in timing was less than 1%, so
+error bars are not shown in the ﬁgure. We see slightly higher parallel efﬁciency for
+Medline versus Wikipedia because Medline has a larger amount of computation per
+unit data communicated,
+N
+PW .
+This speedup dramatically reduces the learning time for large topic models. If we
+were to learn a K = 2000 topic model for Medline using LDA on a single processor,
+it would require more than 300 days instead of the 10 hours required to learn the same
+model using AD-LDA on 1024 processors.
+
+=== p.246 ===
+11.4 practical guidelines for implementation
+229
+Async-LDA is also able to achieve substantial speedups. On a cluster with 32
+processing cores, Async-LDA is able to achieve speedups of 15× and 24× on Nyt and
+Medline, respectively (Asuncion et al., 2009b).
+11.4 Practical Guidelines for Implementation
+We discuss a number of practical guidelines next for implementing our techniques, for a
+variety of distributed computing frameworks and for various inference techniques. We
+also show that it is possible to combine our distributed methods with other statistical
+acceleration methods.
+11.4.1 Parallel and Distributed Hardware
+The parallel and distributed inference algorithms discussed in this chapter can be
+realized in a variety of computing frameworks. For the results in this chapter, we have
+primarily utilized multicore and cluster computing frameworks, using standards such
+as OpenMP and the Message Passing Interface (MPI). However, the parallel Gibbs
+sampler for LDA has also been been implemented in other settings, including the
+Nvidia CUDA framework for graphics processing units (GPUs). For example, using an
+inexpensive off-the-shelf GPU card with 30 multiprocessors (with 8 thread processors
+each), Yan et al. (2009) have shown that parallel collapsed Gibbs sampling for LDA
+can obtain around 26× speedup relative to a single-core processor. A related variational
+LDA algorithm for GPUs was investigated by Masada et al. (2009). One issue with
+GPUs is that the amount of memory on these cards is limited (e.g., 1 GB), and so
+very large datasets cannot ﬁt in memory. However, this limitation can be overcome by
+(1) letting the processors share a single matrix of word-topic counts using the ﬁner
+block-partitioning discussed in Section 11.2 and (2) streaming the data into the GPU
+as needed (Yan et al., 2009). Similar issues arise when using shared-memory systems
+via OpenMP.
+These techniques have also been studied in large-scale computing settings. In parti-
+cular, Wang et al. (2009) implemented the AD-LDA algorithm within Google’s MapRe-
+duce framework and compared the MapReduce version of parallel LDA to the MPI
+version. They ﬁnd that the MPI version actually produces greater speedups than Map-
+Reduce, because their MPI version uses efﬁcient in-memory communication, while
+their MapReduce version uses disk I/O operations at each iteration. Of course there
+are other beneﬁts to using the MapReduce framework, such as increased fault tol-
+erance. In a similar vein, Wolfe, Haghighi, and Klein (2008) investigated large-
+scale EM techniques for models such as LDA. In comparing the MapReduce net-
+work topology to a junction tree topology, they found that using a junction tree
+topology can provide signiﬁcant time and bandwidth savings. Recently, Smola and
+Narayanamurthy (2010) proposed a parallel blackboard architecture for LDA that
+uses a distributed caching system known as Memcached and performs both sampling
+and communication steps simultaneously. These studies suggest several guidelines:
+(1) avoid writing to disk as much as possible and (2) do not neglect communication
+and bandwidth costs.
+
+=== p.247 ===
+230
+11 distributed gibbs sampling for latent variable models
+Another choice to consider is whether one should perform synchronous or asyn-
+chronous distributed learning (Asuncion et al., 2009a). We generally recommend us-
+ing synchronous inference techniques, because they are simpler to implement and
+converge more quickly as a result of the accessibility of the latest state information
+at each processor. Nonetheless, asynchronous techniques are useful in cases when
+global synchronization between processors is not feasible, or when decentralization is
+required for fault-tolerance.
+11.4.2 Complementary Acceleration Techniques
+Statistical acceleration techniques can be used in conjunction with parallel and dis-
+tributed inference. One such method is Fast-LDA (Porteous et al., 2008a; see Yao,
+Mimno, and McCallum, 2009, for another efﬁcient sampler). In this method, the core
+procedure of sampling from an unnormalized probability vector is accelerated by
+maintaining a bound on the partition function Z, which allows the sampler to avoid
+unnecessary calculations. This technique on its own can provide speedups of up to 5–
+8×. Fast-LDA can improve the performance of the parallel Gibbs sampler by replacing
+the core LDA procedure on each processor. However, Fast-LDA only replaces the core
+LDA procedure of parallel Gibbs sampling and does not mitigate the overhead required
+to synchronize the counts from multiple processors. As a consequence of Amdahl’s
+law, the overall system speedup will be less than what one gets from Fast-LDA on a
+single CPU. We test the combined performance of AD-LDA and Fast-LDA (“Fast-AD-
+LDA”) using MPI on 16 cores on the Nyt data, and we ﬁnd that we achieve over a 2×
+speedup relative to standard AD-LDA (Figure 11.5). Document length is not a factor
+in the complexity of combining statistics from multiple CPUs, and thus we expect that
+longer documents would result in an even larger speedup. It should also be possible to
+further reduce the communication overhead if one uses a shared-memory framework.
+Nonetheless, by combining a statistical acceleration technique with parallelization, we
+can achieve over 22× speedup on 16 cores.
+Although we have focused on collapsed Gibbs sampling in this chapter, other infer-
+ence techniques can also be used that can potentially accelerate learning. In previous
+work (Asuncion et al., 2009b), we compared methods for LDA such as ML/MAP
+estimation, variational inference, collapsed variational inference, and collapsed Gibbs
+Fast−AD−LDA
+AD−LDA
+Fast−LDA
+LDA
+0
+500
+1000
+1500
+Time (in Minutes)
+5x
+11x
+22x
+Figure 11.5 Time in minutes to perform 100 iterations for LDA, Fast-LDA, AD-LDA, and Fast-
+AD-LDA on Nyt, with K = 500. AD-LDA and Fast-AD-LDA were run using P = 16.

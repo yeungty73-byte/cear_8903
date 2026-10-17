@@ -1,0 +1,1288 @@
+
+=== p.241 ===
+Performance-Enhancing Techniques
+204
+As execution flows into the second 64 bytes, another read from DRAM is required. By the time 
+the end of the loop is reached, Sets 000b through 011b have been populated with the loop’s 256 
+bytes of code. For the remaining passes through the loop, assuming the thread runs without 
+interruption, the processor will achieve a 100 percent cache hit rate and will achieve maximum 
+instruction execution speed.
+Alternatively, if the instructions in the loop happen to consume significantly more memory, the 
+advantage of caching will be reduced. Assume the loop’s instructions occupy 1,024 bytes, twice 
+the cache size. The loop performs the same sequential execution flow from top to bottom. When 
+the instruction addresses reach the midpoint of the loop, the cache has been filled with the first 
+512 bytes of instructions. At the beginning of the next cache line beyond the midpoint, the address 
+will be 8000h plus 512, which is 8200h. 8200h has the same Set bits as 8000h, which causes 
+the cache line for address 8000h to be overwritten by the cache line for address 8200h. Each 
+subsequent cache line will be overwritten as the second half of the loop’s code executes.
+Even though all the cached memory regions are overwritten on each pass through the loop, the 
+caching structure continues to provide a significant benefit because, once read from DRAM, each 
+64-byte line remains in the cache and is available for use as its instructions are executed. The 
+downside in this example is the increased frequency of cache misses. This represents a substantial 
+penalty because, as we’ve seen, accessing an instruction from DRAM may be 25 (or more) times 
+slower than accessing the same instruction from the L1 I-cache.
+VIRTUAL AND PHYSICAL ADDRESS TAGS IN CACHING
+The example in this section assumes that cache memory uses physical memory ad-
+dresses to tag cache entries. This implies the addresses used in cache searches are 
+the output of the virtual-to-physical address translation process in systems using 
+paged virtual memory. It is up to the processor designer to select whether to use 
+virtual or physical addresses for caching purposes.
+In modern processor caches, it is not uncommon to use virtual address tags in one or 
+more cache levels and physical address tags in the remaining levels. One advantage 
+of using virtual address tagging is speed, since no virtual-to-physical translation 
+is required during cache accesses. As we’ve seen, virtual-to-physical translation 
+requires a TLB lookup and potentially a page table search in the event of a TLB miss. 
+However, virtual address tagging introduces other issues such as aliasing, which 
+occurs when the same virtual address refers to different physical addresses.
+As with many other aspects of processor performance optimization, this is a trade-
+off to be considered during cache system design.
+
+=== p.242 ===
+Chapter 8
+205
+This example was simplified by assuming instruction execution flows linearly from the top to the 
+bottom of the loop without any detours. In real-world code, there are frequent calls to functions 
+in different areas of application memory space and to system-provided libraries.
+In addition to those factors, other system activities such as interrupt processing and thread context 
+switching frequently overwrite information in the cache, leading to a higher cache miss frequency. 
+This affects application performance because the main-line code must perform additional DRAM 
+accesses to reload the cache following each diversion that caused a cache entry to be overwritten.
+One way to reduce the effects of deviations from straight-line code execution is to set up multiple 
+caches operating in parallel. This configuration is called a set associative cache, discussed next.
+Set associative cache
+In a two-way set associative cache, memory is divided into two equal-sized caches. Each of these 
+has half the number of entries of a direct-mapped cache of the same total size. The hardware 
+consults both caches in parallel on each memory access and a hit may occur in either one. The 
+following diagram illustrates the simultaneous comparison of a 32-bit address tag against the 
+tags contained in two L1 I-caches:
+Figure 8.4: Set associative cache operation
+The cache configuration shown here contains the same cache line size (64 bytes) as the cache in 
+Figure 8.3, but only half as many sets per cache. The overall size of cache memory is the same as 
+the previous example: 64 bytes per line times 4 rows times 2 caches equals 512 bytes. Because 
+there are now four sets, the Set field in the physical address reduces to 2 bits, and the Tag field 
+increases to 24 bits. Each set consists of two cache lines, one in each of the two caches.
+When a cache miss occurs, the memory management logic must select which of the two cache 
+tables to use as the destination for the data being loaded from DRAM. A common method is to 
+
+=== p.243 ===
+Performance-Enhancing Techniques
+206
+track which of the relevant sets in the two tables has gone the longest without being accessed 
+and overwrite that entry. This replacement policy, called least-recently used (LRU), requires 
+hardware support to keep track of which cache line has been idle the longest. The LRU policy 
+relies on the temporal locality heuristic that says data that has not been accessed for an extended 
+time is less likely to be accessed again soon.
+Another method for choosing between the two tables is to simply alternate between them on 
+successive cache insertions. 
+The hardware to implement this replacement policy is simpler than the LRU policy, but there 
+may be a performance impact due to the arbitrary selection of the line being invalidated. Cache 
+replacement policy selection represents another area of trade-off between increased hardware 
+complexity and incremental performance improvements.
+In a two-way set associative cache, two cache lines from different physical locations with match-
+ing Set fields are present in the cache simultaneously, assuming both cache lines are valid. At the 
+same time, in comparison to a direct-mapped cache of the same total size, each of the two-way 
+set associative caches is half the size. This represents yet another design trade-off: the number of 
+unique Set values that can be stored in a two-way set associative cache is reduced compared to 
+direct mapping, but multiple cache lines with identical Set fields can be cached simultaneously.
+The cache configuration that provides the best overall system performance will depend on the 
+memory access patterns associated with the types of processing activity performed on the system.
+Set associative caches can contain more than the two caches of this example. Modern processors 
+often have 4, 8, or 16 parallel caches, referred to as 4-way, 8-way, and 16-way set associative 
+caches. These caches are referred to as set associative because an address Tag field associates 
+with all the cache lines in the set simultaneously. A direct-mapped cache implements a one-way 
+set associative cache.
+The advantage of multi-way set associative caches over direct-mapped caches is that they tend 
+to have higher hit rates, resulting in better system performance than direct-mapped caches in 
+most practical applications. If multi-way set associative caches provide better performance than 
+one-way direct mapping, why not increase the level of associativity even further? Taken to the 
+limit, this progression ends with fully associative caching.
+Fully associative cache
+Assuming the number of lines in the cache is a power of two, repetitively dividing the overall cache 
+memory into a larger number of smaller parallel caches, until each cache contains only one line, 
+results in a fully associative cache. 
+
+=== p.244 ===
+Chapter 8
+207
+In our example of a 512-byte cache with 64 bytes per cache line, this process would result in eight 
+parallel caches, each with only one set.
+In this architecture, every memory access leads to a parallel comparison with the Tag values 
+stored in all the cache lines. A fully associative cache using an effective replacement policy such 
+as LRU can provide a very high hit rate, though at a substantial cost in circuit complexity and a 
+corresponding consumption of integrated circuit die area.
+In power-sensitive applications such as battery-powered mobile devices, the additional circuit 
+complexity of a fully associative cache leads to increased battery drain. In desktop computers 
+and cloud servers, excessive processor power consumption must be minimized to avoid the need 
+for extraordinary cooling measures and to minimize the electric utility bill for cloud providers 
+operating thousands of servers. Because of these costs, fully associative caches are rarely used as 
+instruction and data caches in modern processors.
+The concept behind the fully associative cache may seem familiar because it is the same con-
+cept employed in the TLB presented in Chapter 7, Processor and Memory Architectures. The TLB is 
+typically a fully associative cache containing virtual-to-physical address translations. Although 
+the use of fully associative caching in the TLB results in the drawbacks of circuit complexity, die 
+area consumption, and power consumption described in the preceding paragraph, the perfor-
+mance benefit provided by the TLB is so substantial that full associativity is used in virtually all 
+high-performance processors that implement paged virtual memory.
+Our discussion up to this point has focused on instruction caching, which is normally a read-only 
+process. The functional requirements for the data cache are much like those of the instruction 
+cache, with one significant extension: in addition to reading from data memory, the processor 
+must be free to write to data memory. This is the subject of the next section.
+Processor cache write policies
+In processors with split caches, the L1 D-cache is similar in structure to the L1 I-cache, except 
+the circuitry must permit the processor to write to memory as well as read from it. Each time the 
+processor writes a data value to memory, it must update the L1 D-cache line containing the data 
+item, and, at some point, it must also update the DRAM location in physical memory containing 
+the cache line. As with reading DRAM, writing to DRAM is a slow process compared to the speed 
+of writing to the L1 D-cache.
+
+=== p.245 ===
+Performance-Enhancing Techniques
+208
+The most common cache write policies in modern processors are:
+•	
+Write-through: This policy updates DRAM immediately every time the processor writes 
+data to memory.
+•	
+Write-back: This policy holds the modified data in the cache until the line is about to be 
+evicted from the cache. A write-back cache must provide an additional status bit asso-
+ciated with each cache line indicating whether the data has been modified since it was 
+read from DRAM. This is called the dirty bit. If set, the dirty bit indicates the data in that 
+line is modified and the system must write the data to DRAM before its cache line can be 
+freed for reuse.
+The write-back policy generally results in better system performance because it allows the proces-
+sor to perform multiple writes to the same cache line without the need to access main memory on 
+each write. In systems with multiple cores or multiple processors, the use of write-back caching 
+introduces complexity, because the L1 D-cache belonging to a core that writes to a memory lo-
+cation will contain data that differs from the corresponding DRAM location, and from any copies 
+in the caches of the other processors or cores. This memory content disagreement will persist 
+until the cache line has been written to DRAM and refreshed in any processor caches it occupies.
+It is generally unacceptable to have different processor cores retrieve different values when ac-
+cessing the same memory location, so a solution must be provided to ensure that all processors 
+always see the same data at each memory location. The challenge of maintaining identical views 
+of memory contents across multiple processors is called the cache coherence problem.
+A multi-core processor could resolve this issue by sharing the same L1 D-cache among all cores, 
+but modern multi-core processors usually implement a separate L1 D-cache for each core to max-
+imize access speed. In multiprocessor systems with shared main memory, where the processors 
+are on separate integrated circuits, and in multi-core processors that do not share L1 cache, the 
+problem is more complex.
+Some multiprocessor designs perform snooping to maintain cache coherence. A processor snoops 
+by monitoring memory write operations performed by the other processors. When a write occurs 
+to a memory location present in the snooping processor’s cache, the snooper takes one of two 
+actions: it can invalidate its cache line by setting the Valid bit to false, or it can update its cache 
+line with the data written by the other processor. If the cache line is invalidated, the next access 
+to the line’s address range will result in DRAM access, which picks up the data modified by the 
+other processor.
+
+=== p.246 ===
+Chapter 8
+209
+Snooping can be effective in systems with a limited number of processors, but it does not scale 
+well to systems containing dozens or hundreds of processors. This is because each processor must 
+continuously monitor the write behavior of all the other processors. Other, more sophisticated, 
+cache coherence protocols must be implemented in systems with large numbers of processors.
+Level 2 and level 3 processor caches
+The discussion to this point has focused on L1 instruction and data caches. These caches are 
+designed to be as fast as possible, but the focus on speed restricts their size due to cache circuit 
+complexity and power requirements.
+Because of the great disparity in the latency performance of L1 cache and DRAM, it is reasonable 
+to wonder whether providing an intermediate level of cache between L1 and DRAM could improve 
+performance beyond that of a processor containing just an L1 cache. The answer is, yes: adding 
+an L2 cache provides a substantial performance enhancement.
+Modern high-performance processors generally contain a substantial bank of L2 cache on-chip. 
+Unlike an L1 cache, an L2 cache typically combines instructions and data in a single memory region, 
+representing the von Neumann architecture rather than the Harvard architectural characteristic 
+of the split L1 cache structure.
+An L2 cache is generally slower than an L1 cache but still much faster than direct accesses to DRAM. 
+Although an L2 cache uses SRAM bit cells with the same basic circuit configuration shown in Figure 
+8.1, the L2 circuit design emphasizes a reduction in the per-bit die area and power consumption 
+relative to the L1 design. These modifications permit an L2 cache to be much larger than an L1 
+cache, but they also make it significantly slower.
+A typical L2 cache might be four or eight times as large as the combined L1 I- and D-caches, with 
+an access time 2-3 times as long as L1. The L2 cache may or may not be inclusive of the L1 cache, 
+depending on the processor design. An inclusive L2 cache always contains the cache lines con-
+tained in the L1 cache, plus others.
+As we have seen, each time the processor accesses memory, it first consults the L1 cache. If an 
+L1 cache miss occurs, the next place to check is the L2 cache. Because L2 is larger than L1, there 
+is a significant chance the data will be found there. If the cache line is not in L2, DRAM access is 
+required. Processors generally perform some of these steps in parallel to ensure a cache miss does 
+not result in a lengthy sequential search for the requested data.
+
+=== p.247 ===
+Performance-Enhancing Techniques
+210
+Each miss of both an L1 and L2 cache results in a DRAM read that populates the corresponding 
+cache lines in L1 and L2, assuming L2 is inclusive. Each time the processor writes to data memory, 
+both L1 and L2 must be updated eventually. An L1 D-cache implements a cache write policy (typ-
+ically write-through or write-back) to determine when it must update the L2 cache. L2, similarly, 
+implements its own write policy to determine when to write dirty cache lines to DRAM.
+If using two cache levels helps with performance, why stop there? In fact, most modern high-per-
+formance processors implement three (or more!) levels of cache on-chip. As with the transition 
+from L1 to L2, the transition from L2 to L3 involves a larger block of memory with slower access 
+speed. Like L2, an L3 cache usually combines instructions and data in a single memory region. 
+On a consumer-grade PC processor, an L3 cache typically consists of a few megabytes of SRAM 
+with an access time 3-4 times slower than the L2 cache.
+The multilevel cache hierarchy in modern processors results in a dramatic performance improve-
+ment in comparison to an otherwise equivalent system that lacks cache memory. Caching allows 
+the speediest processors to run with minimal DRAM access delay a large percentage of the time. 
+Although cache memory adds substantial complexity to processor designs and consumes a great 
+deal of valuable die area and power, processor vendors have determined that the use of a multi-
+level cache memory architecture is well worth these costs.
+Cache memory speeds up the execution of instructions by reducing memory access latency when 
+retrieving instructions and the data referenced by those instructions. 
+THE PROGRAMMER’S VIEW OF CACHE MEMORY
+Although software developers do not need to take any steps to take advantage of 
+cache memory, an understanding of the execution environment in which their soft-
+ware operates can help improve the performance of code running on processors 
+containing multiple levels of cache. Where flexibility permits, sizing data structures 
+and structuring code inner loops to operate within the confines of anticipated L1, L2, 
+and L3 cache sizes can result in a significant increase in execution speed.
+Since the performance of any piece of code is affected by many factors related to the 
+processor architecture and system software behavior, the best way to determine the 
+optimal algorithm among multiple viable alternatives is to carefully benchmark the 
+performance of each one.
+
+=== p.248 ===
+Chapter 8
+211
+The next area of performance enhancement that we’ll look at is optimization opportunities within 
+the processor to increase the rate of instruction execution. The primary method modern proces-
+sors use to achieve this performance boost is pipelining.
+Instruction pipelining
+Before we introduce pipelining, we will first break down the execution of a single processor in-
+struction into a sequence of discrete steps:
+•	
+Fetch: The processor control unit accesses the memory address of the next instruction to 
+execute, as determined by the previous instruction, or from the predefined reset value of 
+the program counter immediately after power-on, or in response to an interrupt. Read-
+ing from this address, the control unit loads the instruction opcode into the processor’s 
+internal instruction register.
+•	
+Decode: From the opcode, the control unit determines the actions to be taken during 
+instruction execution. This may involve the ALU and may require read or write access to 
+registers or memory locations.
+•	
+Execute: The control unit executes the requested operation, invoking an ALU operation 
+if required.
+•	
+Write-back: The control unit writes the results of instruction execution to register or 
+memory locations. The program counter is then updated to the address of the next in-
+struction to be executed.
+The processor performs the fetch, decode, execute, write-back cycle repetitively from the time of 
+power application until the computer is turned off. In a relatively simple processor such as the 
+6502, the processor executes each of these steps as essentially isolated, sequential operations.
+From the programmer’s viewpoint, each instruction completes all these steps before the next 
+instruction begins. After write-back has completed, the results and side effects of each instruction 
+are available in registers, memory, and processor flags for immediate use by the next instruction. 
+This is a straightforward execution model, and executing programs can safely assume that all the 
+effects of previous instructions are completed when an instruction begins execution.
+
+=== p.249 ===
+Performance-Enhancing Techniques
+212
+The following diagram is an example of instruction execution in a processor that requires one clock 
+cycle for each of the fetch-decode-execute-writeback steps. Note that each step in this diagram 
+is indicated by its initial: F, D, E, or W:
+Figure 8.5: Sequential instruction execution
+Each instruction requires four clock cycles to complete. At the hardware level, the processor rep-
+resented in Figure 8.5 consists of four execution subsystems, each of which becomes active during 
+one of the four instruction clock cycles. The processing logic associated with each of these steps 
+reads input information from memory and from processor registers and stores intermediate results 
+in latches for use in later execution stages. After each instruction finishes, the next instruction 
+begins execution on the next clock cycle.
+The number of completed instructions per clock (IPC) provides a performance metric indicating 
+how quickly a processor executes instructions relative to the processor clock speed. The processor 
+in the example of Figure 8.5 requires four clock cycles per instruction, resulting in an IPC of 0.25.
+The potential for improved performance in this example arises from the fact that the circuitry 
+involved in each of the four steps sits idle while the three remaining steps execute. Suppose that 
+instead, as soon as the fetch hardware finishes fetching one instruction, it immediately begins 
+fetching the next instruction. The following diagram shows the execution process when the 
+hardware involved in each of the four instruction execution steps shifts from processing one 
+instruction to the next instruction on each clock cycle:
+
+=== p.250 ===
+Chapter 8
+213
+Figure 8.6: Pipelined instruction execution
+This execution procedure is referred to as a pipeline because instructions enter and move through 
+the execution stages from beginning to completion, like fluid moving through a physical pipeline. 
+The processor pipeline contains multiple instructions at various stages of execution simulta-
+neously. The reason for going to this trouble is evident in the preceding example: the processor 
+is now completing one instruction per clock cycle, an IPC of 1.0, a four-fold speedup from the 
+non-pipelined execution model of Figure 8.5. Similar levels of performance improvement are 
+achieved in real-world processing using pipelining techniques.
+In addition to overlapping the execution of sequential instructions via pipelining, there may be 
+other opportunities to make productive use of processor subsystems that may otherwise be idle. 
+Processor instructions fall into a few different categories that require different portions of the 
+processor circuitry for their execution. Some examples include the following:
+•	
+Branching instructions: Conditional and unconditional branch instructions manipulate 
+the program counter to set the address of the next instruction to be executed
+•	
+Integer instructions: Instructions involving integer arithmetic and bit manipulation 
+access the integer portion of the ALU
+•	
+Floating-point instructions: Floating-point operations, on processors that provide hard-
+ware support for these operations, generally use circuitry that is separate from the integer 
+ALU
+By increasing the sophistication of the processor’s instruction scheduling logic, it may be possible 
+to initiate the execution of two instructions on the same clock cycle if they happen to use inde-
+pendent processing resources. For example, it has long been common for processors to dispatch 
+instructions to the floating-point unit (FPU) for execution in parallel with non-floating-point 
+instructions executing on the main processor core.
+
+=== p.251 ===
+Performance-Enhancing Techniques
+214
+In fact, many modern processors contain multiple copies of subsystems such as integer ALUs to 
+support the execution of multiple instructions simultaneously. In this architectural paradigm, 
+the processor initiates the execution of multiple instructions at the same time, referred to as 
+multiple-issue processing. The following diagram depicts multiple-issue processing in which 
+two instructions are initiated on each processor clock cycle:
+Figure 8.7: Multiple-issue pipelined instruction execution
+This execution model doubles the number of instructions completed per clock cycle from the 
+single-path pipeline of Figure 8.6, resulting in an IPC of 2.0. This represents a superscalar pro-
+cessor, which can issue (in other words, begin executing) more than one instruction per clock 
+cycle. A scalar processor, in comparison, can issue only one instruction per clock cycle. To be clear, 
+both Figures 8.5 and 8.6 represent the behavior of a scalar processor, while Figure 8.7 represents 
+superscalar processing. A superscalar processor implements instruction-level parallelism (ILP) 
+to increase execution speed. Virtually all modern high-performance, general-purpose processors 
+are superscalar.
+Superpipelining
+Looking back at the scalar, non-pipelined processing model presented in Figure 8.5, we can con-
+sider how the processor clock speed is selected. In the absence of concerns about power con-
+sumption and heat dissipation, it is generally desirable to run the processor clock at the fastest 
+possible speed. The upper limit on the clock speed for the processor of Figure 8.5 is determined by 
+the lengthiest timing path through each of the four subsystems involved in the execution stages. 
+Different instructions may have drastically different execution time requirements. For example, 
+an instruction to clear a processor flag requires very little execution time while a 32-bit division 
+instruction may take much longer to produce its output.
+
+=== p.252 ===
+Chapter 8
+215
+It is inefficient to limit overall system execution speed based on the worst-case timing of a single 
+instruction. Instead, processor designers look for opportunities to break the execution of complex 
+instructions into a larger number of sequential steps. This approach is called superpipelining. 
+Superpipelining consists of increasing the number of pipeline stages by breaking complex stages 
+into multiple simpler stages. A superpipeline is, in essence, a processor pipeline with many stages, 
+potentially numbering in the dozens. In addition to being superscalar, modern high-performance 
+processors are generally superpipelined.
+Breaking a pipeline into a larger number of superpipeline stages permits the simplification of 
+each stage, reducing the time required to execute each stage. With faster-executing stages, it is 
+possible to increase the processor clock speed. Superpipelining provides an instruction execution 
+rate increase corresponding to the percentage increase in processor clock speed.
+Reduced instruction set computer (RISC) processer instruction sets are designed to support 
+effective pipelining. Most RISC instructions perform simple operations, such as moving data 
+between registers and memory or adding two registers together. RISC processors usually have 
+shorter pipelines compared to complex instruction set computer (CISC) processors. CISC pro-
+cessors, and their richer, more complex instruction sets, benefit from longer pipelines by breaking 
+up long-running instructions into a series of sequential stages.
+A big part of the challenge of efficiently pipelining processors based on legacy instruction sets 
+such as x86 is that the original design of the instruction set did not fully consider the poten-
+tial for later advances such as superscalar processing and superpipelining. As a result, modern 
+x86-compatible processors devote a substantial proportion of their die area to complex logic 
+implementing these performance-enhancing features for instructions that were not designed 
+to operate in such an environment.
+If breaking a pipeline into one or two dozen stages results in a substantial performance boost, 
+why not continue by breaking the instruction pipeline into hundreds or even thousands of smaller 
+stages to achieve even better performance? The answer: pipeline hazards.
+Pipeline hazards
+Implementing pipelining in a general-purpose processor is not as straightforward as the discus-
+sion to this point might imply. If the result of an instruction relies on the outcome of the previ-
+ous instruction, the current instruction will have to wait until the result of the prior instruction 
+becomes available. Consider this x86 code:
+inc eax
+add ebx, eax
+
+=== p.253 ===
+Performance-Enhancing Techniques
+216
+Let’s assume these two instructions are executed on a processor operating as in Figure 8.6 (sin-
+gle-issue pipelining). The first instruction increments the eax register and the second adds this 
+incremented value into the ebx register. The add instruction cannot execute the addition operation 
+until the result of the increment operation in the previous instruction is available. If the second 
+instruction’s execute stage (labeled 2:E in Figure 8.6) cannot execute until the first instruction’s 
+writeback stage has completed (1:W in the diagram), the 2:E stage has no choice but to wait for 
+the 1:W stage to complete. Situations like this, where the pipeline cannot process the next stage 
+of an instruction because of missing dependent information, are referred to as pipeline hazards.
+One way in which processor pipelines deal with this issue is by implementing bypasses. After the 
+first instruction’s execute stage completes (labeled 1:E in the diagram), the incremented value of 
+the eax register has been computed, but it has not yet been written to the eax register. The second 
+instruction’s execute stage (2:E in the diagram) requires the incremented value of the eax register 
+as an input. If the pipeline logic makes the result of the 1:E stage directly available to the 2:E stage 
+without first writing to the eax register, the second instruction can complete execution without 
+delay. The use of this type of shortcut to pass data between source and destination instructions 
+without waiting for the completion of the source instruction is called a bypass. Bypasses are used 
+extensively in modern processor designs to keep the pipeline working as efficiently as possible.
+In some situations, a bypass is not possible because the necessary result simply cannot be com-
+puted before the destination instruction is ready to consume it. In this case, execution of the 
+destination instruction must pause and await the delivery of the source instruction result. This 
+causes the pipeline execution stage to become idle, which usually results in the propagation of 
+the idle period through the remaining pipeline stages.
+This propagating delay is called a pipeline bubble, analogous to an air bubble passing through 
+a fluid pipeline. The presence of bubbles in the processing sequence reduces the effectiveness of 
+pipelining.
+Bubbles are bad for performance, so pipelined processor designers undertake substantial efforts 
+to avoid them whenever possible. One way to do this is out-of-order instruction execution, re-
+ferred to as OoO. Consider the two instructions listed in the earlier example, but now followed 
+by a third instruction:
+inc eax
+add ebx, eax
+mov ecx, edx
+
+=== p.254 ===
+Chapter 8
+217
+The third instruction does not depend on the results of the previous instructions. Instead of using 
+a bypass to avoid a delay, the processor can employ OoO execution to avoid a pipeline bubble. 
+The resulting instruction execution sequence would look like this:
+inc eax
+mov ecx, edx
+add ebx, eax
+The outcome of executing these three instructions is the same, but the separation in time between 
+the first and third instructions has grown, reducing the likelihood of a pipeline bubble, or, if one 
+still occurs, at least shortening its duration.
+OoO execution involves detection of the presence of instruction dependencies and rearranges their 
+execution order in a way that produces the same overall results, just not in the order originally 
+coded. Some (typically CISC) processors perform this instruction reordering in real time during 
+program execution. Other architectures (typically RISC) rely on intelligent programming language 
+compilers to rearrange instructions during the software build process to minimize pipeline bubbles. 
+The first approach requires a substantial investment in processing logic and the associated die real 
+estate to perform reordering on the fly, while the second approach simplifies the processor logic 
+but substantially complicates the job of assembly language programmers, who must now bear 
+the burden of ensuring that pipeline bubbles do not excessively impair execution performance.
+Some CISC processors use micro-operations and register renaming to achieve some of the perfor-
+mance benefits enjoyed by RISC architectures. These techniques are introduced in the next section.
+Micro-operations and register renaming
+The x86 instruction set architecture has presented a particular challenge for processor designers. 
+Although several decades old, the x86 architecture remains a mainstay of personal and business 
+computing. As a CISC configuration with only eight registers (in 32-bit x86), the techniques of 
+highly efficient instruction pipelining and exploiting the large number of registers available in 
+RISC architectures are much less helpful in the native x86 architecture.
+To gain some of the benefits of the RISC methodology, x86 processor designers have taken the 
+step of implementing the x86 instructions as sequences of micro-operations. A micro-operation, 
+abbreviated μop (and pronounced micro-op), is a sub-step of a processor instruction. Simpler x86 
+instructions decompose to 1 to 3 μops, while more complex instructions require a larger number 
+of μops. The decomposition of instructions into μops provides a finer level of granularity for 
+evaluating dependencies upon the results of other μops and supports an increase in execution 
+parallelism.
+
+=== p.255 ===
+Performance-Enhancing Techniques
+218
+In tandem with the use of μops, modern processors generally provide additional internal registers, 
+numbering in the dozens or hundreds, for storing intermediate μop results. These registers contain 
+partially computed results destined for assignment to the processor’s physical registers after an 
+instruction’s μops have all completed. The use of these internal registers is referred to as register 
+renaming. Each renamed register has an associated tag value indicating the physical processor 
+register it will eventually occupy. By increasing the number of renamed registers available for 
+intermediate storage, the possibilities for instruction parallelism increase.
+Several μops may be in various stages of execution at any given time. The dependencies of an 
+instruction upon the result of a previous instruction will block the execution of a μop until its 
+input is available, typically via the bypass mechanism described in the preceding section. Once 
+all required inputs are available, the μop is scheduled for execution.
+This mode of operation represents a dataflow processing model. Dataflow processing allows 
+parallel operations to take place in a superscalar architecture by triggering μop execution when 
+any data dependencies have been resolved.
+High-performance processors perform the process of decoding instructions into μops after fetching 
+each instruction. In some chip designs, the results of this decoding are stored in a Level 0 instruc-
+tion cache, located between the processor and the L1 I-cache. The L0 I-cache provides the fastest 
+possible access to pre-decoded μops for execution of code inner loops at the maximum possible 
+speed. By caching the decoded μops, the processor avoids the need to repeat the instruction de-
+coding pipeline stages for each subsequent access of the same instruction.
+In addition to the hazards related to data dependencies between instructions, a second key source 
+of pipeline hazards is the occurrence of conditional branching, discussed in the next section.
+Conditional branches
+Conditional branching introduces substantial difficulty into the pipelining process. The address 
+of the next instruction following a conditional branch instruction cannot be confirmed until the 
+branch condition has been evaluated.
+There are two possibilities: if the branch condition is not satisfied, the processor will execute the 
+instruction that follows the conditional branch instruction. If the branch condition is satisfied, 
+the next instruction is at the address indicated in the instruction.
+Several techniques are used to deal with the challenges presented by conditional branching in 
+pipelined processors. Some of these are as follows:
+
+=== p.256 ===
+Chapter 8
+219
+•	
+When possible, avoid branching altogether. Software developers can design algorithms 
+with inner loops that minimize or eliminate conditional code. Optimizing compilers at-
+tempt to rearrange and simplify the sequence of operations to reduce the negative effects 
+of conditional branching.
+•	
+The processor may delay fetching the next instruction until the branch condition has been 
+evaluated. This typically introduces a bubble into the pipeline, degrading performance.
+•	
+The processor may perform the computation of the branch condition as early in the pipe-
+line as possible. This identifies the correct branch more quickly, allowing execution to 
+proceed with less delay.
+•	
+Some processors attempt to guess the result of the branch condition and begin tentative-
+ly executing instructions along that path. This is called branch prediction. If the guess 
+turns out to be incorrect, the processor must clear the results of the incorrectly executed 
+instructions from the pipeline (this is called flushing the pipeline) and start over with 
+the first instruction on the correct path. Although an incorrect guess leads to a significant 
+performance impact, correctly guessing the branch direction allows execution to proceed 
+without delay. Some processors that perform branch prediction track the results of branch 
+condition evaluations and use that information to improve the accuracy of future guesses 
+when re-executing the same instruction.
+•	
+Upon encountering a conditional branch instruction, the processor can begin executing 
+instructions along both branch paths simultaneously using its superscalar capabilities. 
+This is referred to as eager execution. 
+Once the branch condition has been determined, the results of execution along the incor-
+rect path are discarded. Eager execution can only proceed if instructions avoid making 
+changes that cannot be discarded. Writing data to main memory or to an output device 
+is an example of a change that can’t easily be undone, so eager execution would pause if 
+such an action occurred while executing along a speculative path.
+Modern high-performance processors devote a substantial portion of their logic resources to 
+supporting effective pipelining under a wide variety of processing conditions. The combined 
+benefits of multicore, superscalar, and superpipelined processing provide impressive performance 
+enhancements in recent generations of sophisticated processor architectures. By performing in-
+struction pipelining and executing instructions in a superscalar context, these features introduce 
+parallelism into code sequences not originally intended to exploit parallel execution.
+It is possible to further increase processing performance by introducing the parallel execution of 
+multiple threads on a single processor core using simultaneous multithreading.
+
+=== p.257 ===
+Performance-Enhancing Techniques
+220
+Simultaneous multithreading
+As we learned in previous chapters, each executing process contains one or more threads of exe-
+cution. When performing multithreading with time-slicing on a single-core processor, only one 
+thread is in the running state at any moment in time. By rapidly switching between multiple 
+ready-to-run threads, the processor creates the illusion (from the user’s viewpoint) that multiple 
+programs are running simultaneously.
+This chapter introduced the concept of superscalar processing, which provides a single process-
+ing core with the ability to issue more than one instruction per clock cycle. The performance 
+enhancement resulting from superscalar processing may be limited when the active sequence of 
+instructions does not require a mixture of processor resources that aligns well with the capabili-
+ties of its superscalar functional units. For example, in a particular instruction sequence, integer 
+processing units may be heavily used (resulting in pipeline bubbles), while address computation 
+units remain mostly idle.
+One way to increase the utilization of processor superscalar capabilities is to issue instructions 
+from more than one thread on each clock cycle. This is called simultaneous multithreading. By 
+simultaneously executing instructions from different threads, there is a greater likelihood that 
+the instruction sequences will depend on disparate functional capabilities within the processor, 
+thereby enabling increased execution parallelism and a higher rate of instruction execution.
+Processors that support simultaneous multithreading must provide a separate set of registers for 
+each simultaneously executing thread, as well as a complete set of renamed internal registers for 
+each thread. The intent here is to provide more opportunities for utilization of the processor’s 
+superscalar capabilities.
+Many modern, high-performance processors support the execution of two simultaneous threads, 
+though some support as many as eight. As with most of the other performance enhancement 
+techniques discussed in this chapter, increasing the number of simultaneous threads supported 
+within a processor core eventually reaches a point of diminishing returns as the simultaneous 
+threads compete for access to shared resources.
+
+=== p.258 ===
+Chapter 8
+221
+The performance optimization techniques discussed so far attempt to enhance the performance 
+of scalar data processing, meaning that each instruction sequence operates on a small number 
+of data values. Even superscalar processing, implemented with or without simultaneous multi-
+threading, attempts to accelerate the execution of instructions that typically operate on one or 
+two register-size data items at a time.
+Vector data processing performs the same mathematical operation on each element in an array of 
+data values simultaneously. Processor architectural features that improve execution parallelism 
+for vector processing operations are the subject of the next section.
+SIMD processing
+Processors that issue a single instruction involving zero, one, or two data items per clock cycle are 
+referred to as scalar processors. Processors capable of issuing multiple instructions per clock cycle, 
+though not explicitly executing vector processing instructions, are called superscalar processors. 
+Some algorithms benefit from explicitly vectorized execution, which means performing the same 
+operation on many data items simultaneously. Processor instructions tailored to such tasks are 
+called single-instruction, multiple-data (SIMD) instructions.
+SIMULTANEOUS MULTITHREADING VERSUS MULTICORE PROCESSORS VERSUS 
+MULTIPROCESSING
+Simultaneous multithreading refers to a processor core with the ability to support 
+the execution of instructions from different threads in the same pipeline stage on 
+the same clock cycle. This differs from a multicore processor, in which each of the 
+multiple processor cores on a single silicon die executes instructions independently of 
+the others and only connects to the other cores through some level of cache memory.
+A multiprocessing computer contains multiple processor integrated circuits, each of 
+which is usually contained in a separate integrated circuit package. Alternatively, a 
+multiprocessor may be implemented as multiple processor chips assembled within 
+a single package.
+
+=== p.259 ===
+Performance-Enhancing Techniques
+222
+The simultaneously issued instructions in superscalar processors generally perform different 
+tasks on different data, representing a multiple-instruction, multiple-data (MIMD) parallel 
+processing system. Some processing operations, such as the dot product operation used in dig-
+ital signal processing described in Chapter 6, Specialized Computing Domains, perform the same 
+mathematical operation on an array of values.
+While the multiply-accumulate (MAC) operation described in Chapter 6, Specialized Computing 
+Domains, performs scalar mathematical operations on each pair of vector elements in sequence, it 
+is also possible to implement processor hardware and instructions capable of performing similar 
+operations on more than a single pair of numbers at one time.
+In modern processors, SIMD instructions are provided to perform tasks such as mathematics 
+on numeric arrays, manipulation of graphics data, and substring searches in character strings.
+The Intel implementation of Streaming SIMD Extensions (SSE) instructions, introduced in the 
+Pentium III processors of 1999, provides a set of processor instructions and execution facilities 
+for simultaneously operating on 128-bit data arrays. The data contained in the array can consist 
+of integers or floating-point values. In the second generation of SSE (SSE2) instructions, the 
+following data types can be processed in parallel:
+•	
+Two 64-bit floating-point values
+•	
+Four 32-bit floating-point values
+•	
+Two 64-bit integer values
+•	
+Four 32-bit integer values
+•	
+Eight 16-bit integer values
+•	
+Sixteen 8-bit integer values
+SSE2 provides floating-point instructions for the familiar mathematical operations of addition, 
+subtraction, multiplication, and division.
+Instructions are also available for computing the square root, reciprocal, reciprocal of the square 
+root, and returning the maximum value of the array elements. SSE2 integer instructions include 
+comparison operations, bit manipulation, data shuffling, and data type conversion.
+Later generations of the SSE instruction set have increased the data width and variety of support-
+ed operations. The latest iteration of SSE-type capabilities (as of 2021) is found in the AVX-512 
+instructions. AVX stands for Advanced Vector Extensions and provides register widths of 512 
+bits. AVX-512 includes, among other features, instructions optimized to support neural network 
+algorithms.
+
+=== p.260 ===
+Chapter 8
+223
+One impediment to the widespread adoption of the different generations of SSE and AVX in-
+structions is that, for end users to be able to take advantage of them, the instructions must be 
+implemented in the processor, the operating system must support the instructions, and the com-
+pilers and other analytical tools used by the end users must take advantage of the SSE features. 
+Historically, it has taken years following the introduction of new processor instructions before 
+end users could easily take full advantage of their benefits.
+The SIMD instructions available in modern processors have perhaps seen their most substantial 
+application in the area of scientific computing. For researchers running complex simulations, 
+machine learning algorithms, or sophisticated mathematical analyses, the availability of SSE and 
+AVX instructions provides a way to achieve a substantial performance boost in code that performs 
+extensive mathematical operations, character manipulations, and other vector-oriented tasks.
+Summary
+The majority of modern 32-bit and 64-bit processors combine most, if not all, of the perfor-
+mance-enhancing techniques presented in this chapter. A typical consumer-grade personal com-
+puter or smartphone contains a single main processor integrated circuit with four cores, each of 
+which supports the simultaneous multithreading of two threads. This processor is superscalar, 
+superpipelined, and contains three levels of cache memory. The processor decodes instructions 
+into µops and performs sophisticated branch prediction.
+Although the techniques presented in this chapter might seem overly complicated and arcane, 
+in fact, each of us uses them routinely and enjoys the performance benefits that they yield each 
+time we interact with any kind of computing device. The processing logic required to implement 
+pipelining and superscalar operation is undeniably complex, but semiconductor manufacturers go 
+to the effort of implementing these features for one simple reason: it pays off in the performance 
+of their products and in the resulting value of those products as perceived by their customers.
+This chapter introduced the primary performance-enhancing techniques employed in processor 
+and computer architectures to achieve peak execution speed in real-world computing systems. 
+These techniques do not change in any way what the processor produces as output; they just help 
+get the work done faster. We examined the most important techniques for improving system 
+performance including the use of cache memory, instruction pipelining, simultaneous multi-
+threading, and SIMD processing.
+The next chapter focuses on extensions commonly implemented at the processor instruction set 
+level to provide additional system capabilities beyond generic computing requirements. 
+
+=== p.261 ===
+Performance-Enhancing Techniques
+224
+The extensions discussed in Chapter 9, Specialized Processor Extensions, include privileged proces-
+sor modes, floating-point mathematics, power management, and system security management.
+Exercises
+1.	
+Consider a direct-mapped L1 I-cache of 32 KB. Each cache line consists of 64 bytes and 
+the system address space is 4 GB. How many bits are in the cache tag? Which bit numbers 
+(bit 0 is the least significant bit) are they within the address word?
+2.	
+Consider an 8-way set associative L2 instruction and data cache of 256 KB, with 64 bytes 
+in each cache line. How many sets are in this cache?
+3.	
+A processor has a 4-stage pipeline with maximum delays of 0.8, 0.4, 0.6, and 0.3 nano-
+seconds in stages 1-4, respectively. If the first stage is replaced with two stages that have 
+maximum delays of 0.5 and 0.3 nanoseconds respectively, how much will the processor 
+clock speed increase in percentage terms?
+Join our community Discord space
+Join the book’s Discord workspace for a monthly Ask me Anything session with the author:  
+https://discord.gg/7h8aNRhRuY
+
+=== p.262 ===
+9
+Specialized Processor 
+Extensions
+In the preceding chapters, we discussed the features of general-purpose computer architectures 
+and some architectural specializations intended to address domain-specific requirements. This 
+chapter focuses on extensions commonly implemented at the processor instruction set level and 
+in other computer system hardware to provide additional system capabilities beyond generic 
+computing needs.
+After reading this chapter, you will understand the purpose of privileged processor modes and 
+how they operate in multiprocessing and multiuser contexts. You will be familiar with the con-
+cepts of floating-point processing units and instruction sets, techniques for power management 
+in battery-powered devices, and processor and system features that enhance system security.
+We will discuss the following processor extensions and system features in this chapter:
+•	
+Privileged processor modes
+•	
+Floating-point mathematics
+•	
+Power management
+•	
+System security management
+Technical requirements
+The files for this chapter, including solutions to the exercises, are available at https://github.
+com/PacktPublishing/Modern-Computer-Architecture-and-Organization-Second-Edition.
+
+=== p.263 ===
+Specialized Processor Extensions
+226
+Privileged processor modes
+Most operating systems running on 32-bit and 64-bit processors control access to system resources 
+using the concept of privilege levels. The primary reasons for managing access in this manner 
+are to enhance system stability, prevent unauthorized interactions with system hardware, and 
+prevent unauthorized access to data.
+Privileged execution improves system stability by ensuring only trusted code is allowed to execute 
+instructions that provide unrestricted access to resources such as processor configuration regis-
+ters and I/O devices. The operating system kernel and related modules, including device drivers, 
+require privileged access to perform their functions. Because any crash of a kernel process or a 
+device driver is likely to halt the entire system immediately, these software components gener-
+ally undergo a careful design process and rigorous testing before being released for general use.
+Running the operating system in a privileged context prevents unauthorized applications from 
+accessing system-managed data structures such as page tables and interrupt vector tables. 
+Whether by accident or as a result of malicious intent, a user application may attempt to access 
+data residing in system-owned memory or in memory belonging to a different user. The system 
+access control mechanisms stop these attempts from succeeding and inform the misbehaving 
+application of its transgression by initiating an exception, usually resulting in a program crash 
+with an error message.
+Chapter 3, Processor Elements, introduced the concepts associated with interrupts and how they 
+are handled by the processor. Before getting into the details of privileged processor modes, we 
+will first discuss interrupt and exception handling in more detail.
+Handling interrupts and exceptions
+Hardware interrupts, as we have seen, allow processors to respond promptly to requests for ser-
+vice from peripheral devices. A hardware interrupt notifies the processor of a need to take some 
+action, usually involving data transfer to or from an external device.
+Exceptions are similar to interrupts, with the key distinction that exceptions generally involve 
+a response to some condition arising internally in the processor. One example of an internally 
+generated exception is division by zero.
+It is possible for user-level code to intentionally generate exceptions. In fact, this is a standard 
+method used by unprivileged code to request system services provided by privileged code in the 
+operating system kernel and device drivers.
+
+=== p.264 ===
+Chapter 9
+227
+The distinction between the terms interrupt and exception is not precisely defined. Interrupt 
+processing and exception processing typically rely on the same or similar processor hardware re-
+sources operating in much the same manner. In fact, in the x86 architecture, the mnemonic for the 
+instruction that initiates a software-generated interrupt (or exception) is int, short for interrupt.
+Exceptions can result from error conditions occurring during software execution such as division 
+by zero, as well as non-error situations such as page faults. Unless the interrupt or exception leads 
+to the drastic response of terminating the application, an interrupt service routine or exception 
+handler processes the event and returns control to the system scheduler, which eventually re-
+sumes execution of the interrupted thread.
+When an interrupt or exception occurs, the processor transfers control to the corresponding 
+handler in the following manner.
+When an interrupt occurs, the processor permits the currently executing instruction to complete, 
+then transfers control to an interrupt service routine (ISR). The code in the ISR performs the 
+processing needed to complete the request initiated by the interrupt. After the ISR completes, the 
+originally executing code resumes. This activity takes place without the awareness or approval 
+of any threads that may have been executing at the time of the interrupt.
+When responding to an exception, the processor transfers control to an exception handling rou-
+tine, which is much like an ISR. An exception may arise during the execution of an instruction, 
+preventing completion of the instruction’s operations. If execution of an instruction is disrupted 
+by an exception, the same instruction will be restarted after the exception handler completes and 
+thread execution resumes. This mechanism allows page faults to occur at any point during pro-
+gram execution without affecting the results produced by the program (other than introducing 
+a delay due to page fault processing).
+Each type of interrupt or exception has a vector number referencing a row in the system interrupt 
+vector table. The processor hardware consults the interrupt vector table (IVT) when an interrupt 
+or exception occurs to select the appropriate ISR or exception handler. The IVT row indexed by 
+the vector number contains the address of the ISR or handler for that vector.
+When handling an interrupt or exception, the processor pushes any required context informa-
+tion onto the stack and transfers control to the handler. In the case of an interrupt, the handler 
+services the device and clears its interrupt request. After processing the interrupt or exception, 
+the handler returns control to the operating system. In the case of an exception, this may involve 
+restarting the instruction that was executing when the exception occurred.
+
+=== p.265 ===
+Specialized Processor Extensions
+228
+The following table summarizes some of the interrupt and exception types present in x86 pro-
+cessors running in protected mode:
+Vector
+Description
+Cause
+0
+Divide error
+A div or idiv instruction attempted an integer 
+division by zero.
+2
+Non-maskable interrupt
+The NMI hardware signal was asserted.
+3
+Breakpoint
+The int 3 instruction executed.
+6
+Invalid opcode
+An attempt was made to execute a reserved opcode.
+13
+General protection
+A prohibited access to memory or to a system 
+resource was attempted.
+14
+Page fault
+The MMU issued a request to resolve a virtual 
+address.
+32-255
+User defined
+These vectors are available for use by hardware 
+interrupts or with the int instruction.
+Table 9.1: Example x86 interrupt and exception types
+Some interesting details related to the interrupts and exceptions in Table 9.1 are as follows:
+•	
+The operation of the NMI input signal on vector 2 is similar to the NMI input of the 6502 
+processor, discussed in Chapter 3, Processor Elements.
+•	
+Although modern processors provide sophisticated, non-intrusive breakpoint capabilities, 
+the x86 architecture retains the breakpoint functionality provided by the int 3 instruction 
+from the early days of the 8086. As we saw in Chapter 3, Processor Elements, the mechanism 
+used by 6502 software debuggers to break program execution at a specified address is to 
+temporarily replace the opcode at the break location with the 6502 BRK opcode. When ex-
+ecution reaches that location, the BRK handler takes control to allow user interaction with 
+the system. The int 3 instruction in the x86 architecture functions in the same manner. 
+
+=== p.266 ===
+Chapter 9
+229
+In fact, unlike the x86 int instruction used with any of the other vector numbers, the int 
+3 instruction is implemented as a single-byte opcode with the value CCh. A software inter-
+rupt with a different vector, such as int 32, is a 2-byte instruction. The int 3 instruction 
+enables breakpoint insertion by replacing a single byte of code with the value CCh.
+•	
+Vector 13, the general protection exception handler, activates on any attempt by an appli-
+cation to access memory or a system resource not allocated for its use. In modern operating 
+systems, the system-provided handler for this vector terminates the running application 
+and displays an error message.
+•	
+Vector 14, the page fault handler, triggers when an application attempts to access a valid 
+page that is not present in physical memory. The handler attempts to locate the refer-
+enced page, which may be in a disk file or in the system swap file, loads the page into 
+memory, updates the virtual-to-physical translation tables, and restarts the instruction 
+that triggered the exception.
+To summarize, hardware interrupts are initiated by I/O devices in need of data transfers or other 
+types of servicing. Exceptions occur when the execution of an instruction sequence must be 
+paused to handle a condition such as a page fault or attempted unauthorized memory access.
+Hardware interrupts tend to occur at random times relative to the ongoing execution of program 
+code, while behavior related to software-generated exceptions is often repeatable if the same 
+code executes again while operating on the same data.
+While some exceptions, such as a general protection fault, result in the termination of the process 
+causing the exception, most interrupts and exceptions end with the interrupted thread resuming 
+execution after the interrupt or exception handler has completed its processing.
+EXCEPTIONS IN PROGRAMMING LANGUAGES
+Many programming languages provide a facility for performing exception handling 
+within an application. Programming language exceptions are significantly different 
+from exceptions handled at the processor level. Exceptions in programming lan-
+guages generally relate to error conditions at a much higher conceptual level than 
+exceptions handled by processor hardware.
+For example, C++ will generate (or “throw,” in C++ terminology) an exception when 
+a memory allocation request fails. This is not the same type of exception as system 
+exceptions handled at the processor level. Be careful not to confuse exceptions in 
+high-level programming languages with exceptions handled directly by the processor.
+
+=== p.267 ===
+Specialized Processor Extensions
+230
+Protection rings
+We can think of the protection strategy employed by modern processors and operating systems 
+as similar in some ways to the defenses implemented in the design of medieval castles. A castle 
+usually has a high wall surrounding the castle grounds, sometimes enhanced by the presence 
+of a moat. This outer wall has a small number of well-defended access points, each of which is 
+fortified against intruders by mechanisms such as drawbridges and around-the-clock guard 
+details. Within the castle compound, the castle itself has sturdy walls and a small number of 
+well-defended access points, further limiting access to the most sensitive areas.
+The most privileged members of the castle hierarchy enjoy unrestricted access in and out of the 
+castle and the outer wall. Less privileged members of society may have authorization to pass 
+inward through the outer wall but are prohibited from accessing the castle directly. The least 
+privileged members of the local population are prohibited from entering the castle under most 
+conditions and may have to accept limitations on what they can do on occasions when they are 
+granted access, such as being permitted to access only specified public areas.
+The protections provided by this strategy can be represented as concentric rings, with the highest 
+privilege required to access the innermost rings, while the outer ring represents the area requiring 
+the least privilege, as in Figure 9.1:
+Figure 9.1: Protection ring example
+This protection strategy implements three privilege levels that determine the types of access 
+available to everyone in the system. Ring 0 requires the highest privilege level, while ring 2 re-
+quires no special privilege.
+
+=== p.268 ===
+Chapter 9
+231
+Modern processors, and the operating systems that run on them, use a very similar approach 
+to prevent unauthorized access to critical resources while granting unprivileged users access to 
+system capabilities approved for their use.
+Although, in principle, it is possible to provide multiple intermediate levels between the high-
+est and lowest privileged rings, most modern computer systems implement just two rings: a 
+privileged ring, called the kernel or supervisor, and an unprivileged user ring. Some operating 
+systems implement an intermediate ring containing device drivers, which grants access to the 
+resources required to interact with I/O devices but does not provide the unfettered system-wide 
+access of the kernel ring.
+One reason operating systems such as Windows and Linux support only two privilege rings is 
+because these systems have a design goal of portability across different processor architectures. 
+Some processors support only two privilege rings, while others support a greater number. A por-
+table operating system cannot implement more than two privilege rings if any of the underlying 
+processor architectures do not support the desired number of rings. The x86 architecture, for 
+example, supports up to four rings, but only two of these (ring 0, the most privileged, and ring 3, 
+the least privileged) are used by Windows and Linux.
+The following figure represents the ring organization of most operating systems that run on the 
+x86 architecture:
+Figure 9.2: Protection rings in x86 operating systems
+
+=== p.269 ===
+Specialized Processor Extensions
+232
+This ring-based privilege management system is the primary reason the infamous Windows “Blue 
+Screen of Death,” which was prevalent in the 1990s, appears so rarely for users of recent versions 
+of Windows. User applications such as web browsers, email clients, and word processors will, 
+on occasion, experience problems that cause the programs to crash. By virtue of the two-ring 
+privilege enforcement mechanisms provided by modern operating systems such as Windows, 
+Linux, macOS, and Android, the damage of an individual application crash is contained by the 
+operating system, preventing the crash from affecting the operating system itself or any other 
+program running on the system (at least, those programs that aren’t dependent for correct op-
+eration upon the program that crashed).
+Following an application crash, the operating system cleans up any resources in use by the crashed 
+program, including allocated memory pages and open files. This allows computer systems such 
+as web server hosts to remain operating continuously for hundreds of days despite the occasional 
+crashes and restarts of software applications running on them.
+In addition to protecting against application crashes, ring-based privilege control provides sub-
+stantial security benefits against malicious actors. One type of attack a hacker might attempt is 
+to insert some code into a system module that runs in ring 0. This insertion could occur in an 
+executable file on disk, or the attacker may try to modify kernel code while it is running in mem-
+ory. If successful, the attacker could then use this code to access data anywhere in the system 
+because it is running in ring 0.
+While achieving success with this type of attack is by no means impossible, modern processors and 
+operating systems have implemented an extensive array of security measures and repaired many 
+vulnerabilities present in earlier versions of operating systems. When system administrators and 
+users take full advantage of the ring-based security features available in modern computer systems, 
+there are very few feasible paths an attacker can take to access protected data. In fact, in most 
+cases, a key element of successful hacks that make it into the news these days is a human-related 
+security breakdown exploited by the attacker. We will discuss cybersecurity threats and methods 
+for ensuring security in system and application software in the System security management sec-
+tion later in this chapter and in Chapter 14, Cybersecurity and Confidential Computing Architectures.
+Supervisor mode and user mode
+In a two-level protection ring hierarchy, the protection level of the currently executing thread 
+is represented by a bit in a register. When operating in ring 0, the supervisor mode bit is 1, and 
+when operating in user mode (ring 3 on x86) the supervisor mode bit is 0. The supervisor mode 
+bit can only be modified by code running in supervisor mode.
+
+=== p.270 ===
+Chapter 9
+233
+The state of the supervisor mode bit determines which instructions are available for execution by 
+the thread. Instructions that could interfere with system operation, such as the x86 hlt instruction, 
+which halts processor instruction execution, are unavailable in user mode.
+Any attempt to execute a prohibited instruction results in a general protection fault. In user 
+mode, access by instructions to system memory regions and the memory allocated to other users 
+is prohibited. In supervisor mode, all instructions are available for execution and all memory 
+regions are accessible.
+In the castle analogy, the supervisor mode bit represents the authorization presented to the castle 
+guards that enables access to the castle grounds and to the castle itself. When set, the supervisor 
+mode bit provides the keys to the kingdom.
+System calls
+All code belonging to the kernel and device drivers runs in ring 0, always. All user code runs in ring 
+3, always, even for users with enhanced operating system privileges such as system administrators. 
+Code running in ring 3 is strictly controlled by the system and cannot directly do anything that 
+involves allocating memory, opening a file, displaying information to the screen, or interacting 
+with an I/O device. To access any of those system features, ring 3 user code must make a service 
+request to the kernel.
+The kernel service request must first pass through a gate (just like visitors entering our castle!) 
+where the type of operation being requested, as well as any associated parameters, is scrutinized 
+and validated before execution of the operation is allowed to proceed. The code performing the 
+requested operation runs in supervisor mode at ring 0 and, when complete, returns control to 
+user mode in ring 3.
+In early versions of Windows (prior to Windows XP), an application used the software inter-
+rupt mechanism with vector 2eh to request system services. The system service calling protocol 
+involved placing the parameters required by the requested service into processor registers and 
+executing the int 2eh instruction, triggering a software interrupt. The handler ran in supervisor 
+mode, resulting in a transition from ring 3 to ring 0. Upon completion of the handler, the system 
+returned to ring 3 at the instruction following int 2eh.
+One problem with the use of the int 2eh mechanism for requesting kernel services is that it is 
+not very efficient. In fact, it takes over 1,000 processor clock cycles to get from the point at which 
+the int 2eh instruction executes to the kernel code that begins to handle the exception. A busy 
+system may request kernel services thousands of times per second.
+
+=== p.271 ===
+Specialized Processor Extensions
+234
+To address this inefficiency, Intel implemented the sysenter and sysexit instructions in the x86 
+architecture beginning with the Pentium II processor in 1997. The purpose of these instructions 
+is to accelerate the process of calling from ring 3 to ring 0, and later returning to ring 3. By using 
+these instructions instead of int 2eh, entry into and exit from kernel mode speeds up by about 
+a factor of three.
+At around the time Intel began producing processors with the sysenter and sysexit instructions, 
+AMD released the syscall and sysret instructions in their processor architectures, with the same 
+performance objective. Unfortunately, the instructions in the Intel and AMD processor archi-
+tectures are not compatible, which leads to a requirement for operating systems to differentiate 
+between architectures when using accelerated kernel service calling instructions.
+In the next section, we will look at the data formats and operations associated with floating-point 
+arithmetic.
+Floating-point arithmetic
+Modern processors usually support integer data types in widths of 8, 16, 32, and 64 bits. Some 
+smaller embedded processors may not directly support 64-bit or even 32-bit integers, while 
+more sophisticated devices may support 128-bit integers. Integer data types are appropriate for 
+use in a wide range of applications, but many areas of computing, particularly in the fields of 
+science, engineering, and navigation, require the ability to represent fractional numbers with a 
+high degree of accuracy.
+As a simple example of the limitations of integer mathematics, suppose you need to divide 5 
+by 3. On a computer restricted to using integers, you can perform an integer calculation of this 
+expression as follows, in C++:
+#include <iostream>
+int main(void)
+{
+    int a = 5;
+    int b = 3;
+    int c = a / b;
+    std::cout << "c = " << c << std::endl;
+    return 0;
+}
+
+=== p.272 ===
+Chapter 9
+235
+This program produces the following output:
+c = 1
+If you punch this expression into your pocket calculator, you’ll find the result from the program 
+is not very close to the actual result, which is approximately 1.6667. In computing applications 
+where accurate calculations involving real numbers are required, the use of floating-point math-
+ematics provides a practical solution.
+Mathematically, the set of real numbers consists of all numbers, including all integers and frac-
+tions, along the number line from negative infinity to positive infinity. There is no limit to the 
+number of digits in the integer and fractional parts of a real number.
+Given the finite storage available in even the largest computer, it is clearly not possible to repre-
+sent the entire range of real numbers in computer programs. A compromise is required if we are 
+to represent real numbers in a useful manner. The standard solution is to represent real numbers 
+with a mantissa and an exponent.
+In areas of study involving the mathematics of very large or very small numbers, it is common 
+to represent such numbers in terms of a mantissa and an exponent. For example, in physics, the 
+gravitational constant is represented in the following format:
+𝐺𝐺𝐺𝐺𝐺𝐺674 × 10−11 𝑚𝑚3
+𝑘𝑘𝑘𝑘 𝑠𝑠2 
+The mantissa represents the nonzero digits of the number after multiplication by a scaling factor 
+that places those digits within a convenient range. The exponent represents the scaling factor by 
+which the mantissa must be multiplied to produce the actual value.
+In this example, the mantissa is 6.674 and the exponent is -11. This example uses a base-10 mantissa, 
+which is convenient for manual calculation because multiplication by the scale factor 10
+-11 can 
+be performed by simply moving the position of the mantissa decimal point. In this example, an 
+exponent of -11 requires moving the decimal point 11 places to the left, resulting in the equivalent 
+value 𝐺𝐺 = 0.00000000006674.
+The use of floating-point notation avoids the error-prone use of lengthy sequences of zeros and 
+allows both extremely large and small numbers to be represented in a compact format.
+Any number along the real number line can be represented in floating-point notation. However, 
+there can be no limit on the number of digits in the mantissa or exponent of the notation if the 
+goal is to truly represent all real numbers.
+
+=== p.273 ===
+Specialized Processor Extensions
+236
+In computer representations of floating-point numbers, both the mantissa and exponent are 
+limited to predefined bit widths. These ranges have been chosen to fit floating-point numbers 
+within standard data widths, typically 32 or 64 bits, while providing an adequate number of 
+mantissa and exponent digits for a wide variety of applications.
+Increasing the number of mantissa digits increases the precision of the numerical values repre-
+sentable in floating-point format. Increasing the number of exponent digits increases the range of 
+numbers that can be represented. Because of the finite lengths of the mantissa and exponent, the 
+result of a floating-point calculation often does not precisely equal the actual real-valued result. 
+Instead, the best we can expect is that the floating-point result will be the nearest representable 
+value to the correct result.
+Modern processors commonly support 32-bit and 64-bit representations of floating-point num-
+bers. Rather than the base-10 exponents described in the previous example, computers work with 
+base-2 exponents. The general format of a computer floating-point number is:
+sign × mantissa × 2𝑒𝑒𝑒𝑒𝑒𝑒𝑒𝑒𝑒𝑒𝑒𝑒𝑒𝑒𝑒𝑒
+The sign is simply +1 or -1. In the binary representation, a positive number has a sign bit of 0 and 
+a negative number has a sign bit of 1. Having separated the sign from the rest of the number, the 
+remaining value is nonnegative. For any value other than zero (which is handled as a special 
+case), this number can be scaled into the range of greater than or equal to 1 and less than 2 by 
+multiplying by some power of 2.
+Continuing the example of the gravitational constant, because the sign is +1, the value after 
+removing the sign is unchanged: 6.674 × 10−11. The mantissa for this number can be scaled 
+into the range (1 ≤𝑚𝑚𝑚𝑚𝑚, where m represents the mantissa, by multiplying by 2
+34. The result 
+of this scaling is:
+𝐺𝐺𝐺𝐺𝐺𝐺𝐺𝐺1465845 × 2−34
+We multiplied the original number by 2
+34 to get the mantissa into the desired range, so the float-
+ing-point representation of the number must be multiplied by 2
+-34 to undo the scaling operation.
+Since our computers operate on binary numbers, we must next convert the mantissa to a binary 
+representation. The format used in floating-point processing is to represent the range between 
+1 and 2 with an unsigned integer.
+
+=== p.274 ===
+Chapter 9
+237
+For example, if we assume the binary mantissa is 16 bits wide, the mantissa of 1.0 is represented 
+by 0000h and the value just below 2.0 (actually 1.99998474) is represented by FFFFh. A decimal 
+mantissa m is converted to a 16-bit binary mantissa using the expression (𝑚𝑚𝑚𝑚) × 216 and 
+rounding the result to the nearest integer. A 16-bit binary mantissa m is converted to decimal 
+with the expression 1 + 𝑚𝑚𝑚𝑚𝑚𝑚−16 .
+In our example, the decimal mantissa of 1.1465845 converts to a 16-bit binary mantissa of 
+0010010110000111b, or 2587h.
+Using the scaling procedure described in this section, floating-point numbers can be represented 
+in binary form with any desired bit widths for the mantissa and exponent.
+For the purposes of cross-processor compatibility, it is helpful to define a limited number of 
+binary floating-point formats capable of supporting a wide variety of use cases and adopt those 
+formats industry-wide.
+The IEEE 754 standard for the computer representation of floating-point numbers was adopted 
+in 1985 for this reason. Before looking at key features of the standard, we’ll explore the design of 
+the Intel 8087 floating-point coprocessor, which served as the source of many of the concepts 
+later enshrined in the IEEE 754 standard.
+The 8087 floating-point coprocessor
+Modern processors with floating-point hardware generally implement a set of instructions for 
+floating-point computations and perform these operations in a dedicated functional unit. In a 
+superscalar processor, the main processor core continues to execute other categories of instruc-
+tions while the floating-point unit (FPU) executes floating-point calculations in parallel.
+Recall from Chapter 1, Introducing Computer Architecture, that the original IBM PC of 1981 contained 
+a socket for an 8087 floating-point coprocessor. The 8087 performs floating-point computations 
+in hardware at speeds roughly 100 times faster than a functionally equivalent software imple-
+mentation running on the host processor.
+Because installation of the 8087 was optional, most PC software applications that wished to 
+take advantage of its capabilities first tested for the presence of the 8087 and, if it was not found, 
+reverted to a library of much slower floating-point code.
+
+=== p.275 ===
+Specialized Processor Extensions
+238
+The 8087 supports the following data types for numeric processing:
+•	
+16-bit two’s complement integer
+•	
+32-bit two’s complement integer
+•	
+64-bit two’s complement integer
+•	
+18-digit signed packed binary coded decimal (BCD)
+•	
+32-bit signed short real with a 24-bit mantissa and an 8-bit exponent
+•	
+64-bit signed long real with a 53-bit mantissa and an 11-bit exponent
+•	
+80-bit signed temporary real with a 64-bit mantissa and a 15-bit exponent
+Each data type is stored as a series of bytes in memory. The formats used for the real data types 
+are shown in the following figure:
+Figure 9.3: 8087 coprocessor floating-point data formats
+The short and long real formats use an implied 1 bit as the most significant bit of the mantissa, 
+and do not include this bit in their binary representations. As a special case, the value zero is 
+represented in these formats by setting both the mantissa and exponent to zero.
+The temporary real format is used internally in the 8087 to store intermediate results. This for-
+mat has extended precision in comparison to the long real format to minimize the propagation 
+of rounding errors over a series of calculations.
+Each of the real number formats can be represented as (−1)𝑠𝑠(2𝐸𝐸𝐸𝐸𝐸𝐸𝐸𝐸𝐸𝐸𝐸)(𝑚𝑚𝑚, where S is the sign 
+bit, E is the exponent, and m is the mantissa. This bias is 127 in the short real format, 1,023 in the 
+long real format, and 16,383 in the temporary real format. 
+
+=== p.276 ===
+Chapter 9
+239
+Subtraction of the bias term converts the unsigned integer stored in the exponent field to a signed 
+value.
+Our example real number, G, with a decimal mantissa of 1.1465845 and a binary scale of 2
+-34, is repre-
+sented in the short real format with a sign bit of 0, an exponent of (-34 + 127) = 5Dh, and a mantissa 
+of (1.1465845 −1) × 223 = 12∁348ℎ  . Combining all three components, the 32-bit representation 
+of  6.674 × 10−11  is (sign bit = 0) × 231 + 𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏𝑏23 + (𝑚𝑚𝑚𝑚𝑚𝑚𝑚𝑚𝑚𝑚𝑚𝑚𝑚𝑚𝑚𝑚𝑚12∁348ℎ). 
+The resulting 32-bit single-precision floating-point value is 2E92C348h.
+The 8087 adds 68 opcode mnemonics to the 8086/8088 instruction set for performing arithmetic, 
+trigonometric, exponential, and logarithmic functions. In a PC program using the 8087, the code 
+consists of a single stream of 8088 and 8087 instructions retrieved in the usual sequential manner 
+by the 8088 processor. The 8087 passively monitors the address and data buses as the processor 
+executes instructions and only becomes active when an 8087 opcode appears. The 8088 treats 
+8087 instructions as no-operation (or nop) instructions and ignores them.
+When the 8087 begins executing an instruction, it can take control of the host bus to transfer 
+data between its internal registers and system memory using DMA cycles. The 8087 and 8088 
+do not directly transfer data between themselves and can only share data by storing it in memory 
+for use by the other processor.
+8087 instruction execution proceeds independently of the 8088, making an 8087-equipped 
+PC a truly parallel processing system. The 8087 has a BUSY output signal for use by the 8088 to 
+determine whether the 8087 is currently processing an instruction.
+When the 8088 requires the results of an 8087 operation, the 8088 must wait for the 8087 BUSY 
+signal to de-assert, at which point the 8088 is free to access the memory locations containing 
+the output of the 8087 instruction.
+The IEEE 754 floating-point standard
+The most widely used formats for representing floating-point numbers in modern computer 
+systems are those defined in the IEEE 754 standard. IEEE, the Institute of Electrical and Elec-
+tronic Engineers, publishes a wide variety of standards related to electricity, electronics, and 
+computing. The original version of the IEEE 754 standard was adopted in 1985, based largely on 
+the data types and mathematical operations of the Intel 8087.
+
+=== p.277 ===
+Specialized Processor Extensions
+240
+The 8087 was not entirely compliant with the initial IEEE 754 standard, which was published 
+several years after the introduction of the 8087. Later Intel floating-point coprocessors, beginning 
+with the 80387 in 1987, were fully standard-compliant. Today’s 32-bit and 64-bit processors 
+generally implement an IEEE 754-compliant floating-point unit on the same integrated circuit 
+die as the main processor.
+The IEEE 754 standard was updated in 2008 and again in 2019. The current version is IEEE 754-
+2019 and contains definitions for base-2 floating-point number formats with widths of 16, 32, 
+64, 128, and 256 bits. It also contains base-10 floating-point number formats with widths of 32, 
+64, and 128 bits. The 32-bit and 64-bit base-2 floating-point formats are generally supported 
+in programming languages that include floating-point operations. Support for the remaining 
+IEEE 754 data types tends to be more limited and nonstandard across processors, programming 
+languages, and operating systems.
+The next section presents features many modern processor architectures implement to manage 
+system power consumption.
+Power management
+For users of portable battery-powered devices such as smartphones, tablets, and laptop computers, 
+the ability to operate for long time periods without recharging is an important feature. Designers 
+of portable systems place great emphasis on ensuring battery power consumption is minimized 
+under all operating conditions.
+Some techniques designers use to reduce power consumption are:
+•	
+Placing idle subsystems in a low-power state or turning them off completely when they 
+are not needed. This technique may not be possible for peripherals that must be available 
+to respond to incoming requests, such as network interfaces.
+•	
+Reducing integrated circuit supply voltages and clock speeds during periods when exe-
+cution speed is not critical.
+•	
+When possible, saving system state information and turning the processor power off. Users 
+of laptop computers are familiar with the two options for reducing power consumption 
+when the system is not in use: standby and hibernate. In standby mode, system RAM 
+continues to be powered while the rest of the system is turned off. Standby mode enables 
+very fast startup when the user resumes using the system. This responsiveness comes at 
+a cost: keeping RAM powered consumes a significant amount of energy.
+
+=== p.278 ===
+Chapter 9
+241
+In hibernate mode, the entire system state is written to disk storage and the system powers 
+down completely. Hibernate mode requires essentially zero power, though it normally 
+takes quite a bit longer than standby mode to resume operation.
+•	
+When periodic processing is required, such as in real-time applications, placing the pro-
+cessor in a low-power state each time processing completes. The processor remains in that 
+state until a timer interrupt (or some other type of interrupt) wakes the processor for the 
+next iteration. Many embedded processors provide a low-power idle mode in which the 
+instruction pipeline is halted but remains ready to instantly resume execution in response 
+to an interrupt. Some RTOS implementations support this concept by idling the processor 
+when all tasks are blocked waiting for an interrupt or other event.
+Smartphones and other battery-powered devices make extensive use of these methods to drive 
+battery usage to a minimum while remaining instantly responsive to user actions and to external 
+inputs such as incoming calls and social media notifications.
+Modern processors in high-performance computers and in embedded devices generally support 
+the ability to adjust processor clock speed during code execution, and in some cases provide the 
+ability to alter the processor power supply voltage as well. This combination of power manage-
+ment techniques is addressed in the next section.
+Dynamic voltage frequency scaling
+Optimization of processor clock frequency and supply voltage to minimize power consumption is 
+called dynamic voltage frequency scaling (DVFS). When performing DVFS, a processor regularly 
+evaluates the performance requirements of its current operating state and adjusts the processor 
+clock frequency and power supply voltage to minimize battery usage while continuing to perform 
+at an acceptable level.
+In a CMOS chip containing many transistors, a reasonable estimate of power consumption is, 
+𝑃𝑃𝑃𝑃𝑃𝑃𝑃𝑖𝑖𝑣𝑣𝑖𝑖
+2𝑓𝑓𝑖𝑖
+𝑁𝑁
+𝑖𝑖𝑖𝑖
+In this expression, P represents the total power consumption of the chip, which contains N MOS 
+transistors. Ci is the capacitance driven by the ith transistor, vi is the transistor’s supply voltage, 
+and fi is its operating frequency.

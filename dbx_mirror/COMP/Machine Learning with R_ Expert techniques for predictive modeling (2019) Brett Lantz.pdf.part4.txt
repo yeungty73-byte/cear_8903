@@ -1,0 +1,1541 @@
+
+=== p.138 ===
+Chapter 4
+[ 117 ]
+A perhaps more interesting visualization involves comparing the clouds for SMS 
+spam and ham. Since we did not construct separate corpora for spam and ham, 
+this is an appropriate time to note a very helpful feature of the wordcloud() 
+function. Given a vector of raw text strings, it will automatically apply common 
+text preparation processes before displaying the cloud.
+Let's use R's subset() function to take a subset of the sms_raw data by the SMS type. 
+First, we'll create a subset where the type is spam:
+> spam <- subset(sms_raw, type == "spam")
+Next, we'll do the same thing for the ham subset:
+> ham <- subset(sms_raw, type == "ham")
+Be careful to note the double equal sign. Like many programming 
+languages, R uses == to test equality. If you accidently use a single 
+equals sign, you'll end up with a subset much larger than you expected!
+We now have two data frames, spam and ham, each with a text feature containing 
+the raw text strings for SMS messages. Creating word clouds is as simple as before. 
+This time, we'll use the max.words parameter to look at the 40 most common words 
+in each of the two sets. The scale parameter allows us to adjust the maximum and 
+minimum font size for words in the cloud. Feel free to adjust these parameters as 
+you see fit. This is illustrated in the following code:
+> wordcloud(spam$text, max.words = 40, scale = c(3, 0.5))
+> wordcloud(ham$text, max.words = 40, scale = c(3, 0.5))
+The resulting word clouds should appear similar to the following:
+Figure 4.10: Side-by-side word clouds depicting SMS spam and ham messages
+
+=== p.139 ===
+Probabilistic Learning – Classification Using Naive Bayes
+[ 118 ]
+Do you have a hunch which one is the spam cloud and which represents ham?
+Because of the randomization process, each word cloud may look 
+slightly different. Running the wordcloud() function several times 
+allows you to choose the cloud that is the most visually appealing for 
+presentation purposes.
+As you probably guessed, the spam cloud is on the left. Spam messages include 
+words such as urgent, free, mobile, claim, and stop; these terms do not appear in the 
+ham cloud at all. Instead, ham messages use words such as can, sorry, need, and time. 
+These stark differences suggest that our Naive Bayes model will have some strong 
+key words to differentiate between the classes.
+Data preparation – creating indicator features for 
+frequent words
+The final step in the data preparation process is to transform the sparse matrix 
+into a data structure that can be used to train a Naive Bayes classifier. Currently, 
+the sparse matrix includes over 6,500 features; this is a feature for every word 
+that appears in at least one SMS message. It's unlikely that all of these are useful 
+for classification. To reduce the number of features, we'll eliminate any word that 
+appears in less than five messages, or in less than about 0.1 percent of records in 
+the training data.
+Finding frequent words requires the use of the findFreqTerms() function in the tm 
+package. This function takes a DTM and returns a character vector containing the 
+words that appear at least a minimum number of times. For instance, the following 
+command displays the words appearing at least five times in the sms_dtm_train 
+matrix:
+> findFreqTerms(sms_dtm_train, 5)
+The result of the function is a character vector, so let's save our frequent words for 
+later:
+> sms_freq_words <- findFreqTerms(sms_dtm_train, 5)
+A peek into the contents of the vector shows us that there are 1,139 terms appearing 
+in at least five SMS messages:
+> str(sms_freq_words)
+ chr [1:1139] "£wk" "€˜m" "€˜s" "abiola" "abl" "abt" "accept" "access" 
+"account" "across" "act" "activ" ...
+
+=== p.140 ===
+Chapter 4
+[ 119 ]
+We now need to filter our DTM to include only the terms appearing in the frequent 
+word vector. As before, we'll use data frame style [row, col] operations to request 
+specific sections of the DTM, noting that the columns are named after the words the 
+DTM contains. We can take advantage of this fact to limit the DTM to specific words. 
+Since we want all rows but only the columns representing the words in the sms_
+freq_words vector, our commands are:
+> sms_dtm_freq_train <- sms_dtm_train[ , sms_freq_words]
+> sms_dtm_freq_test <- sms_dtm_test[ , sms_freq_words]
+The training and test datasets now include 1,139 features, which correspond 
+to words appearing in at least five messages.
+The Naive Bayes classifier is usually trained on data with categorical features. This 
+poses a problem, since the cells in the sparse matrix are numeric and measure the 
+number of times a word appears in a message. We need to change this to a categorical 
+variable that simply indicates yes or no, depending on whether the word appears at all.
+The following defines a convert_counts() function to convert counts to Yes or 
+No strings:
+> convert_counts <- function(x) {
+    x <- ifelse(x > 0, "Yes", "No")
+  }
+By now, some of the pieces of the preceding function should look familiar. The first 
+line defines the function. The statement ifelse(x > 0, "Yes", "No") transforms 
+the values in x such that if the value is greater than 0, then it will be replaced with 
+"Yes", otherwise it will be replaced by a "No" string. Lastly, the newly transformed 
+vector x is returned.
+We now need to apply convert_counts() to each of the columns in our sparse 
+matrix. You may be able to guess the R function to do exactly this. The function 
+is simply called apply() and is used much like lapply() was used previously.
+The apply() function allows a function to be used on each of the rows or columns 
+in a matrix. It uses a MARGIN parameter to specify either rows or columns. Here, we'll 
+use MARGIN = 2 since we're interested in the columns (MARGIN = 1 is used for rows). 
+The commands to convert the training and test matrices are as follows:
+> sms_train <- apply(sms_dtm_freq_train, MARGIN = 2,
+    convert_counts)
+> sms_test  <- apply(sms_dtm_freq_test, MARGIN = 2,
+    convert_counts)
+The result will be two character-type matrices, each with cells indicating "Yes" or 
+"No" for whether the word represented by the column appears at any point in the 
+message represented by the row.
+
+=== p.141 ===
+Probabilistic Learning – Classification Using Naive Bayes
+[ 120 ]
+Step 3 – training a model on the data
+Now that we have transformed the raw SMS messages into a format that can 
+be represented by a statistical model, it is time to apply the Naive Bayes algorithm. 
+The algorithm will use the presence or absence of words to estimate the probability 
+that a given SMS message is spam.
+The Naive Bayes implementation we will employ is in the e1071 package. This 
+package was developed at the statistics department at the Vienna University of 
+Technology (TU Wien) and includes a variety of functions for machine learning. 
+If you have not done so already, be sure to install and load the package using the 
+install.packages("e1071") and library(e1071) commands before continuing.
+Many machine learning approaches are implemented in more than 
+one R package, and Naive Bayes is no exception. One other option 
+is NaiveBayes() in the klaR package, which is nearly identical to 
+the one in the e1071 package. Feel free to use whichever you prefer.
+Unlike the k-NN algorithm we used for classification in the previous chapter, 
+training a Naive Bayes learner and using it for classification occur in separate 
+stages. Still, as shown in the following table, these steps are fairly straightforward:
+
+=== p.142 ===
+Chapter 4
+[ 121 ]
+To build our model on the sms_train matrix, we'll use the following command:
+> sms_classifier <- naiveBayes(sms_train, sms_train_labels)
+The sms_classifier variable now contains a naiveBayes classifier object that can 
+be used to make predictions.
+Step 4 – evaluating model performance
+To evaluate the SMS classifier, we need to test its predictions on the unseen messages 
+in the test data. Recall that the unseen message features are stored in a matrix 
+named sms_test, while the class labels (spam or ham) are stored in a vector named 
+sms_test_labels. The classifier that we trained has been named sms_classifier. 
+We will use this classifier to generate predictions and then compare the predicted 
+values to the true values.
+The predict() function is used to make the predictions. We will store these in 
+a vector named sms_test_pred. We simply supply this function with the names 
+of our classifier and test dataset as shown:
+> sms_test_pred <- predict(sms_classifier, sms_test)
+To compare the predictions to the true values, we'll use the CrossTable() 
+function in the gmodels package, which we used previously. This time, we'll add 
+some additional parameters to eliminate unnecessary cell proportions, and use 
+the dnn parameter (dimension names) to relabel the rows and columns as shown 
+in the following code:
+> library(gmodels)
+> CrossTable(sms_test_pred, sms_test_labels,
+    prop.chisq = FALSE, prop.c = FALSE, prop.r = FALSE,
+    dnn = c('predicted', 'actual'))
+This produces the following table:
+
+=== p.143 ===
+Probabilistic Learning – Classification Using Naive Bayes
+[ 122 ]
+Looking at the table, we can see that a total of only 6 + 30 = 36 of 1,390 SMS messages 
+were incorrectly classified (2.6 percent). Among the errors were six out of 1,207 ham 
+messages that were misidentified as spam, and 30 of 183 spam messages that were 
+incorrectly labeled as ham. Considering the little effort that we put into the project, 
+this level of performance seems quite impressive. This case study exemplifies the 
+reason why Naive Bayes is so often used for text classification: directly out of the 
+box, it performs surprisingly well.
+On the other hand, the six legitimate messages that were incorrectly classified 
+as spam could cause significant problems for the deployment of our filtering 
+algorithm, because the filter could cause a person to miss an important text message. 
+We should investigate to see whether we can slightly tweak the model to achieve 
+better performance.
+Step 5 – improving model performance
+You may have noticed that we didn't set a value for the Laplace estimator when 
+training our model. This allows words that appeared in zero spam or zero ham 
+messages to have an indisputable say in the classification process. Just because 
+the word "ringtone" only appeared in spam messages in the training data, it 
+does not mean that every message with this word should be classified as spam.
+We'll build a Naive Bayes model as before, but this time set laplace = 1:
+> sms_classifier2 <- naiveBayes(sms_train, sms_train_labels,
+    laplace = 1)
+Next, we'll make predictions:
+> sms_test_pred2 <- predict(sms_classifier2, sms_test)
+Finally, we'll compare the predicted classes to the actual classifications using a cross 
+tabulation:
+> CrossTable(sms_test_pred2, sms_test_labels,
+    prop.chisq = FALSE, prop.c = FALSE, prop.r = FALSE,
+    dnn = c('predicted', 'actual'))
+
+=== p.144 ===
+Chapter 4
+[ 123 ]
+This results in the following table:
+Adding the Laplace estimator reduced the number of false positives (ham messages 
+erroneously classified as spam) from six to five, and the number of false negatives 
+from 30 to 28. Although this seems like a small change, it's substantial considering 
+that the model's accuracy was already quite impressive. We'd need to be careful 
+before tweaking the model too much more, as it is important to maintain a balance 
+between being overly aggressive and overly passive when filtering spam. Users 
+would prefer that a small number of spam messages slip through the filter rather 
+than an alternative in which ham messages are filtered too aggressively.
+Summary
+In this chapter, we learned about classification using Naive Bayes. This algorithm 
+constructs tables of probabilities that are used to estimate the likelihood that new 
+examples belong to various classes. The probabilities are calculated using a formula 
+known as Bayes' theorem, which specifies how dependent events are related. 
+Although Bayes' theorem can be computationally expensive, a simplified version that 
+makes so-called "naive" assumptions about the independence of features is capable 
+of handling much larger datasets.
+The Naive Bayes classifier is often used for text classification. To illustrate its 
+effectiveness, we employed Naive Bayes on a classification task involving spam 
+SMS messages. Preparing the text data for analysis required the use of specialized 
+R packages for text processing and visualization. Ultimately, the model was able 
+to classify over 97 percent of all the SMS messages correctly as spam or ham.
+In the next chapter, we will examine two more machine learning methods. 
+Each performs classification by partitioning data into groups of similar values.
+
+=== p.145 ===
+
+=== p.146 ===
+[ 125 ]
+Divide and Conquer – 
+Classification Using 
+Decision Trees and Rules
+When deciding between job offers with various levels of pay and benefits, many 
+people begin by making lists of pros and cons, then eliminate options using simple 
+rules. For instance, saying "If I must commute more than an hour, I will be unhappy," 
+or "If I make less than $50K, I won't be able to support my family." In this way, the 
+complex and difficult decision of predicting one's future happiness can be reduced 
+to a series of simple decisions.
+This chapter covers decision trees and rule learners—two machine learning methods 
+that also make complex decisions from sets of simple choices. These methods present 
+their knowledge in the form of logical structures that can be understood with no 
+statistical knowledge. This aspect makes these models particularly useful for business 
+strategy and process improvement.
+By the end of this chapter, you will learn:
+•	
+How trees and rules "greedily" partition data into interesting segments
+•	
+The most common decision tree and classification rule learners, including 
+the C5.0, 1R, and RIPPER algorithms
+•	
+How to use these algorithms for performing real-world classification tasks, 
+such as identifying risky bank loans and poisonous mushrooms
+
+=== p.147 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 126 ]
+We will begin by examining decision trees and follow with a look at classification 
+rules. Then, we will summarize what we've learned by previewing later chapters, 
+which discuss methods that use trees and rules as a foundation for more advanced 
+machine learning techniques.
+Understanding decision trees
+Decision tree learners are powerful classifiers that utilize a tree structure to model 
+the relationships among the features and the potential outcomes. As illustrated in the 
+following figure, this structure earned its name due to the fact that it mirrors the way 
+a literal tree begins at a wide trunk and splits into narrower and narrower branches as 
+it is followed upward. In much the same way, a decision tree classifier uses a structure 
+of branching decisions that channel examples into a final predicted class value.
+To better understand how this works in practice, let's consider the following 
+tree, which predicts whether a job offer should be accepted. A job offer under 
+consideration begins at the root node, where it is then passed through decision 
+nodes that require choices to be made based on the attributes of the job. These 
+choices split the data across branches that indicate potential outcomes of a decision. 
+They are depicted here as yes or no outcomes, but in other cases, there may be more 
+than two possibilities.
+If a final decision can be made, the tree is terminated by leaf nodes (also known 
+as terminal nodes) that denote the action to be taken as the result of the series of 
+decisions. In the case of a predictive model, the leaf nodes provide the expected 
+result given the series of events in the tree.
+Figure 5.1: A decision tree depicting the process of determining whether to accept a new job offer
+
+=== p.148 ===
+Chapter 5
+[ 127 ]
+A great benefit of decision tree algorithms is that the flowchart-like tree structure 
+is not only for the machine's internal use. After the model is created, many decision 
+tree algorithms output the resulting structure in a human-readable format. This 
+provides insight into how and why the model works or doesn't work well for 
+a particular task. This also makes decision trees particularly appropriate for 
+applications in which the classification mechanism needs to be transparent for 
+legal reasons, or if the results need to be shared with others to inform future 
+business practices. With this in mind, some potential uses include:
+•	
+Credit scoring models in which the criteria that cause an applicant 
+to be rejected need to be clearly documented and free from bias
+•	
+Marketing studies of customer behavior, such as satisfaction or churn, 
+which will be shared with management or advertising agencies
+•	
+Diagnosis of medical conditions based on laboratory measurements, 
+symptoms, or rate of disease progression
+Although the previous applications illustrate the value of trees for informing 
+decision processes, this is not to suggest that their utility ends here. In fact, decision 
+trees are perhaps the single most widely used machine learning technique, and can 
+be applied for modeling almost any type of data—often with excellent out-of-the-
+box performance.
+That said, in spite of their wide applicability, it is worth noting that there are some 
+scenarios where trees may not be an ideal fit. This includes tasks where the data has 
+a large number of nominal features with many levels or a large number of numeric 
+features. These cases may result in a very large number of decisions and an overly 
+complex tree. They may also contribute to the tendency of decision trees to overfit 
+data, though as we will soon see, even this weakness can be overcome by adjusting 
+some simple parameters.
+Divide and conquer
+Decision trees are built using a heuristic called recursive partitioning. This approach 
+is also commonly known as divide and conquer because it splits the data into 
+subsets, which are then split repeatedly into even smaller subsets, and so on and 
+so forth until the process stops when the algorithm determines the data within the 
+subsets are sufficiently homogenous, or another stopping criterion has been met.
+To see how splitting a dataset can create a decision tree, imagine a bare root node 
+that will grow into a mature tree. At first, the root node represents the entire dataset, 
+since no splitting has transpired. Here, the decision tree algorithm must choose a 
+feature to split upon; ideally, it chooses the feature most predictive of the target class. 
+The examples are then partitioned into groups according to the distinct values of this 
+feature, and the first set of tree branches is formed.
+
+=== p.149 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 128 ]
+Working down each branch, the algorithm continues to divide and conquer the data, 
+choosing the best candidate feature each time to create another decision node until 
+a stopping criterion is reached. Divide and conquer might stop at a node if:
+•	
+All (or nearly all) of the examples at the node have the same class
+•	
+There are no remaining features to distinguish among examples
+•	
+The tree has grown to a predefined size limit
+To illustrate the tree-building process, let's consider a simple example. Imagine that 
+you work for a Hollywood studio, where your role is to decide whether the studio 
+should move forward with producing the screenplays pitched by promising new 
+authors. After returning from a vacation, your desk is piled high with proposals. 
+Without the time to read each proposal cover-to-cover, you decide to develop 
+a decision tree algorithm to predict whether a potential movie would fall into 
+one of three categories: Critical Success, Mainstream Hit, or Box Office Bust.
+To build the decision tree, you turn to the studio archives to examine the factors 
+leading to the success and failure of the company's 30 most recent releases. You 
+quickly notice a relationship between the film's estimated shooting budget, the 
+number of A-list celebrities lined up for starring roles, and the level of success. 
+Excited about this finding, you produce a scatterplot to illustrate the pattern:
+Figure 5.2: A scatterplot depicting the relationship between a movie's budget and celebrity count
+Using the divide and conquer strategy, we can build a simple decision tree from this 
+data. First, to create the tree's root node, we split the feature indicating the number 
+of celebrities, partitioning the movies into groups with and without a significant 
+number of A-list stars:
+
+=== p.150 ===
+Chapter 5
+[ 129 ]
+Figure 5.3: The decision tree's first split divides the data into high and low celebrity counts
+Next, among the group of movies with a larger number of celebrities, we can make 
+another split between movies with and without a high budget:
+Figure 5.4: The decision tree's second split further divides the films  
+with a high celebrity count into those with low and high budgets
+At this point, we have partitioned the data into three groups. The group at the top-
+left corner of the diagram is composed entirely of critically acclaimed films. This 
+group is distinguished by a high number of celebrities and a relatively low budget. 
+At the top-right corner, the majority of movies are box office hits with high budgets 
+and a large number of celebrities. The final group, which has little star power but 
+budgets ranging from small to large, contains the flops.
+If we wanted, we could continue to divide and conquer the data by splitting it on 
+increasingly specific ranges of budget and celebrity count until each of the currently 
+misclassified values is correctly classified in its own tiny partition. However, it is not 
+advisable to overfit a decision tree in this way. Although there is nothing stopping 
+the algorithm from splitting the data indefinitely, overly specific decisions do not 
+always generalize more broadly. We'll limit the problem of overfitting by stopping 
+the algorithm here, since more than 80 percent of the examples in each group are 
+from a single class. This forms the basis of our stopping criterion.
+
+=== p.151 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 130 ]
+You might have noticed that diagonal lines might have split the data 
+even more cleanly. This is one limitation of the decision tree's knowledge 
+representation, which uses axis-parallel splits. The fact that each split 
+considers one feature at a time prevents the decision tree from forming 
+more complex decision boundaries. For example, a diagonal line could 
+be created by a decision that asks, "Is the number of celebrities greater 
+than the estimated budget?" If so, then "it will be a critical success."
+Our model for predicting the future success of movies can be represented in 
+a simple tree, as shown in the following diagram. Each step in the tree shows the 
+fraction of examples falling into each class, which shows how the data becomes more 
+homogeneous as the branches get closer to a leaf. To evaluate a new movie script, 
+follow the branches through each decision until the script's success or failure has 
+been predicted. Using this approach, you will be able to quickly identify the most 
+promising options among the backlog of scripts and get back to more important 
+work, such as writing an Academy Awards acceptance speech!
+Figure 5.5: A decision tree built on historical movie data can forecast the performance of future movies
+
+=== p.152 ===
+Chapter 5
+[ 131 ]
+Since real-world data contains more than two features, decision trees quickly 
+become far more complex than this, with many more nodes, branches, and leaves. 
+In the next section, you will learn about a popular algorithm to build decision tree 
+models automatically.
+The C5.0 decision tree algorithm
+There are numerous implementations of decision trees, but one of the most well-
+known is the C5.0 algorithm. This algorithm was developed by computer scientist 
+J. Ross Quinlan as an improved version of his prior algorithm, C4.5, which itself 
+is an improvement over his Iterative Dichotomiser 3 (ID3) algorithm. Although 
+Quinlan markets C5.0 to commercial clients (see http://www.rulequest.com/ 
+for details), the source code for a single-threaded version of the algorithm was 
+made public, and has therefore been incorporated into programs such as R.
+To further confuse matters, a popular Java-based open-source alternative 
+to C4.5, titled J48, is included in R's RWeka package. As the differences 
+among C5.0, C4.5, and J48 are minor, the principles in this chapter 
+will apply to any of these three methods and the algorithms should 
+be considered synonymous.
+The C5.0 algorithm has become the industry standard for producing decision trees 
+because it does well for most types of problems directly out of the box. Compared to 
+other advanced machine learning models, such as those described in Chapter 7, Black 
+Box Methods – Neural Networks and Support Vector Machines, the decision trees built by 
+C5.0 generally perform nearly as well but are much easier to understand and deploy. 
+Additionally, as shown in the following table, the algorithm's weaknesses are 
+relatively minor and can be largely avoided.
+Strengths
+Weaknesses
+•	 An all-purpose classifier that does 
+well on many types of problems
+•	 Highly automatic learning process, 
+which can handle numeric or nominal 
+features, as well as missing data
+•	 Excludes unimportant features
+•	 Can be used on both small and large 
+datasets
+•	 Results in a model that can be 
+interpreted without a mathematical 
+background (for relatively small trees)
+•	 More efficient than other complex 
+models
+•	 Decision tree models are often biased 
+toward splits on features having 
+a large number of levels
+•	 It is easy to overfit or underfit the 
+model
+•	 Can have trouble modeling some 
+relationships due to reliance on axis-
+parallel splits
+•	 Small changes in training data can 
+result in large changes to decision logic
+•	 Large trees can be difficult to interpret 
+and the decisions they make may 
+seem counterintuitive
+
+=== p.153 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 132 ]
+To keep things simple, our earlier decision tree example ignored the mathematics 
+involved with how a machine would employ a divide and conquer strategy. Let's 
+explore this in more detail to examine how this heuristic works in practice.
+Choosing the best split
+The first challenge that a decision tree will face is to identify which feature to split 
+upon. In the previous example, we looked for a way to split the data such that the 
+resulting partitions contained examples primarily of a single class. The degree to 
+which a subset of examples contains only a single class is known as purity, and 
+any subset composed of only a single class is called pure.
+There are various measurements of purity that can be used to identify the best 
+decision tree splitting candidate. C5.0 uses entropy, a concept borrowed from 
+information theory that quantifies the randomness, or disorder, within a set of class 
+values. Sets with high entropy are very diverse and provide little information about 
+other items that may also belong in the set, as there is no apparent commonality. 
+The decision tree hopes to find splits that reduce entropy, ultimately increasing 
+homogeneity within the groups.
+Typically, entropy is measured in bits. If there are only two possible classes, entropy 
+values can range from 0 to 1. For n classes, entropy ranges from 0 to log2(n). In each 
+case, the minimum value indicates that the sample is completely homogenous, while 
+the maximum value indicates that the data are as diverse as possible, and no group 
+has even a small plurality.
+In mathematical notion, entropy is specified as:
+( )
+(
+)
+1
+Entropy
+c
+i
+2
+i
+i
+S
+p log
+p
+=
+=
+−
+∑
+In this formula, for a given segment of data (S), the term c refers to the number 
+of class levels, and pi refers to the proportion of values falling into class level i. 
+For example, suppose we have a partition of data with two classes: red (60 percent) 
+and white (40 percent). We can calculate the entropy as:
+> -0.60 * log2(0.60) - 0.40 * log2(0.40)
+[1] 0.9709506
+We can visualize the entropy for all possible two-class arrangements. If we know 
+the proportion of examples in one class is x, then the proportion in the other class 
+is (1 – x). Using the curve() function, we can then plot the entropy for all possible 
+values of x:
+
+=== p.154 ===
+Chapter 5
+[ 133 ]
+> curve(-x * log2(x) - (1 - x) * log2(1 - x),
+        col = "red", xlab = "x", ylab = "Entropy", lwd = 4)
+This results in the following graph:
+Figure 5.6: The total entropy as the proportion of one class varies in a two-class outcome
+As illustrated by the peak in entropy at x = 0.50, a 50-50 split results in the maximum 
+entropy. As one class increasingly dominates the other, the entropy reduces to zero.
+To use entropy to determine the optimal feature to split upon, the algorithm 
+calculates the change in homogeneity that would result from a split on each possible 
+feature, a measure known as information gain. The information gain for a feature F 
+is calculated as the difference between the entropy in the segment before the split (S1) 
+and the partitions resulting from the split (S2):
+One complication is that after a split, the data is divided into more than one 
+partition. Therefore, the function to calculate Entropy(S2) needs to consider the total 
+entropy across all of the partitions. It does this by weighting each partition's entropy 
+according to the proportion of all records falling into that partition. This can be 
+stated in a formula as:
+In simple terms, the total entropy resulting from a split is the sum of entropy 
+of each of the n partitions weighted by the proportion of examples falling in the 
+partition (wi).
+
+=== p.155 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 134 ]
+The higher the information gain, the better a feature is at creating homogeneous 
+groups after a split on that feature. If the information gain is zero, there is no 
+reduction in entropy for splitting on this feature. On the other hand, the maximum 
+information gain is equal to the entropy prior to the split. This would imply the 
+entropy after the split is zero, which means that the split results in completely 
+homogeneous groups.
+The previous formulas assume nominal features, but decision trees use information 
+gain for splitting on numeric features as well. To do so, a common practice is to test 
+various splits that divide the values into groups greater than or less than a threshold. 
+This reduces the numeric feature into a two-level categorical feature that allows 
+information gain to be calculated as usual. The numeric cut point yielding the 
+largest information gain is chosen for the split.
+Though it is used by C5.0, information gain is not the only splitting 
+criterion that can be used to build decision trees. Other commonly used 
+criteria are Gini index, chi-squared statistic, and gain ratio. For a review 
+of these (and many more) criteria, refer to An Empirical Comparison of 
+Selection Measures for Decision-Tree Induction, Mingers, J, Machine Learning, 
+1989, Vol. 3, pp. 319-342.
+Pruning the decision tree
+As mentioned earlier, a decision tree can continue to grow indefinitely, choosing 
+splitting features and dividing into smaller and smaller partitions until each example 
+is perfectly classified or the algorithm runs out of features to split on. However, if the 
+tree grows overly large, many of the decisions it makes will be overly specific and 
+the model will be overfitted to the training data. The process of pruning a decision 
+tree involves reducing its size such that it generalizes better to unseen data.
+One solution to this problem is to stop the tree from growing once it reaches a certain 
+number of decisions or when the decision nodes contain only a small number of 
+examples. This is called early stopping or pre-pruning the decision tree. As the tree 
+avoids doing needless work, this is an appealing strategy. However, one downside 
+to this approach is that there is no way to know whether the tree will miss subtle 
+but important patterns that it would have learned had it grown to a larger size.
+An alternative, called post-pruning, involves growing a tree that is intentionally 
+too large and pruning leaf nodes to reduce the size of the tree to a more appropriate 
+level. This is often a more effective approach than pre-pruning because it is quite 
+difficult to determine the optimal depth of a decision tree without growing it first. 
+Pruning the tree later on allows the algorithm to be certain that all of the important 
+data structures were discovered.
+
+=== p.156 ===
+Chapter 5
+[ 135 ]
+The implementation details of pruning operations are very technical and 
+beyond the scope of this book. For a comparison of some of the available 
+methods, see A Comparative Analysis of Methods for Pruning Decision Trees, 
+Esposito, F, Malerba, D, Semeraro, G, IEEE Transactions on Pattern Analysis 
+and Machine Intelligence, 1997, Vol. 19, pp. 476-491.
+One of the benefits of the C5.0 algorithm is that it is opinionated about pruning—
+it takes care of many of the decisions automatically using fairly reasonable defaults. 
+Its overall strategy is to post-prune the tree. It first grows a large tree that overfits the 
+training data. Later, the nodes and branches that have little effect on the classification 
+errors are removed. In some cases, entire branches are moved further up the tree or 
+replaced by simpler decisions. These processes of grafting branches are known as 
+subtree raising and subtree replacement, respectively.
+Getting the right balance of overfitting and underfitting is a bit of an art, but if model 
+accuracy is vital, it may be worth investing some time with various pruning options 
+to see if it improves the test dataset performance. As you will soon see, one of the 
+strengths of the C5.0 algorithm is that it is very easy to adjust the training options.
+Example – identifying risky bank 
+loans using C5.0 decision trees
+The global financial crisis of 2007-2008 highlighted the importance of transparency 
+and rigor in banking practices. As the availability of credit was limited, banks 
+tightened their lending systems and turned to machine learning to more accurately 
+identify risky loans.
+Decision trees are widely used in the banking industry due to their high accuracy 
+and ability to formulate a statistical model in plain language. Since governments 
+in many countries carefully monitor the fairness of lending practices, executives 
+must be able to explain why one applicant was rejected for a loan while another 
+was approved. This information is also useful for customers hoping to determine 
+why their credit rating is unsatisfactory.
+It is likely that automated credit scoring models are used for credit card mailings 
+and instant online approval processes. In this section, we will develop a simple credit 
+approval model using C5.0 decision trees. We will also see how the model results can 
+be tuned to minimize errors that result in a financial loss.
+
+=== p.157 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 136 ]
+Step 1 – collecting data
+The motivation for our credit model is to identify factors that are linked to a higher 
+risk of loan default. To do this, we must obtain data on a large number of past bank 
+loans in addition to information about the loan applicants.
+Data with these characteristics are available in a dataset donated to the UCI Machine 
+Learning Repository (http://archive.ics.uci.edu/ml) by Hans Hofmann of the 
+University of Hamburg. The dataset contains information on loans obtained from 
+a credit agency in Germany.
+The dataset presented in this chapter has been modified slightly from 
+the original in order to eliminate some preprocessing steps. To follow 
+along with the examples, download the credit.csv file from the 
+Packt website and save it to your R working directory.
+The credit dataset includes 1,000 examples of loans, plus a set of numeric and 
+nominal features indicating characteristics of the loan and the loan applicant. A class 
+variable indicates whether the loan went into default. Let's see if we can identify any 
+patterns that predict this outcome.
+Step 2 – exploring and preparing the data
+As we have done previously, we will import the data using the read.csv() 
+function. Now, because the character data is entirely categorical, we can omit 
+the stringsAsFactors parameter, which will use the default value of TRUE. 
+This creates a credit data frame with a number of factor variables:
+> credit <- read.csv("credit.csv")
+We can check the resulting object by examining the first few lines of output from the 
+str() function:
+> str(credit)
+'data.frame':1000 obs. of  17 variables:
+ $ checking_balance : Factor w/ 4 levels "< 0 DM","> 200 DM",..
+ $ months_loan_duration: int  6 48 12 ...
+ $ credit_history      : Factor w/ 5 levels "critical","good",..
+ $ purpose             : Factor w/ 6 levels "business","car",..
+ $ amount              : int  1169 5951 2096 ...
+
+=== p.158 ===
+Chapter 5
+[ 137 ]
+We see the expected 1,000 observations and 17 features, which are a combination 
+of factor and integer data types.
+Let's take a look at the table() output for a couple of loan features that seem 
+likely to predict a default. The applicant's checking and savings account balance 
+are recorded as categorical variables:
+> table(credit$checking_balance)
+    < 0 DM   > 200 DM 1 - 200 DM    unknown
+       274         63        269        394
+> table(credit$savings_balance)
+     < 100 DM > 1000 DM  100 - 500 DM 500 - 1000 DM   unknown
+          603        48           103            63       183
+The checking and savings account balance may prove to be important predictors 
+of loan default status. Note that since the loan data was obtained from Germany, 
+the values use the Deutsche Mark (DM), which was the currency used in Germany 
+prior to the adoption of the Euro.
+Some of the loan's features are numeric, such as its duration and the amount of credit 
+requested:
+> summary(credit$months_loan_duration)
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max.
+    4.0    12.0    18.0    20.9    24.0    72.0
+> summary(credit$amount)
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max.
+    250    1366    2320    3271    3972   18420
+The loan amounts ranged from 250 DM to 18,420 DM across terms of four to 72 
+months. They had a median amount of 2,320 DM and median duration of 18 months.
+The default vector indicates whether the loan applicant was able to meet the agreed 
+payment terms or if they went into default. A total of 30 percent of the loans in this 
+dataset went into default:
+> table(credit$default)
+ no yes
+700 300
+A high rate of default is undesirable for a bank because it means that the bank is 
+unlikely to fully recover its investment. If we are successful, our model will identify 
+applicants who are at high risk of default, allowing the bank to refuse the credit 
+request before the money is given.
+
+=== p.159 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 138 ]
+Data preparation – creating random training 
+and test datasets
+As we have done in previous chapters, we will split our data into two portions: 
+a training dataset to build the decision tree and a test dataset to evaluate its 
+performance on new data. We will use 90 percent of the data for training and 10 
+percent for testing, which will provide us with 100 records to simulate new applicants.
+As prior chapters used data that had been sorted in a random order, we simply 
+divided the dataset into two portions by taking the first 90 percent of records for 
+training and the remaining 10 percent for testing. In contrast, the credit dataset is 
+not randomly ordered, making the prior approach unwise. Suppose that the bank 
+had sorted the data by the loan amount, with the largest loans at the end of the file. 
+If we used the first 90 percent for training and the remaining 10 percent for testing, 
+we would be training a model on only the small loans and testing the model on the 
+big loans. Obviously, this could be problematic.
+We'll solve this problem by training the model on a random sample of the credit 
+data. A random sample is simply a process that selects a subset of records at random. 
+In R, the sample() function is used to perform random sampling. However, before 
+putting it in action, a common practice is to set a seed value, which causes the 
+randomization process to follow a sequence that can be replicated later. It may seem 
+that this defeats the purpose of generating random numbers, but there is a good 
+reason for doing it this way. Providing a seed value via the set.seed() function 
+ensures that if the analysis is repeated in the future, an identical result is obtained.
+You may wonder how a so-called random process can be seeded to 
+produce an identical result. This is due to the fact that computers use 
+a mathematical function called a pseudorandom number generator to 
+create random number sequences that appear to act very random, but 
+are actually quite predictable given knowledge of the previous values 
+in the sequence. In practice, modern pseudorandom number sequences 
+are virtually indistinguishable from true random sequences, but have 
+the benefit that computers can generate them quickly and easily.
+The following commands use sample() with a seed value. Note that the set.seed() 
+function uses the arbitrary value 123. Omitting this seed will cause your training and 
+testing splits to differ from those shown in the remainder of this chapter. If using R 
+version 3.6.0 or greater, you will also need to request the random number generator 
+from R version 3.5.2 using the RNGversion("3.5.2") command. The following 
+commands select 900 values at random out of the sequence of integers from 1 to 1,000:
+> RNGversion("3.5.2"); set.seed(123)
+> train_sample <- sample(1000, 900)
+
+=== p.160 ===
+Chapter 5
+[ 139 ]
+As expected, the resulting train_sample object is a vector of 900 random integers:
+> str(train_sample)
+ int [1:900] 288 788 409 881 937 46 525 887 548 453 ...
+By using this vector to select rows from the credit data, we can split it into the 
+90 percent training and 10 percent test datasets we desired. Recall that the negation 
+operator (the - character) used in the selection of the test records tells R to select 
+records that are not in the specified rows; in other words, the test data includes 
+only the rows that are not in the training sample:
+> credit_train <- credit[train_sample, ]
+> credit_test  <- credit[-train_sample, ]
+If randomization was done correctly, we should have about 30 percent of loans 
+with default in each of the datasets:
+> prop.table(table(credit_train$default))
+       no       yes
+0.7033333 0.2966667
+> prop.table(table(credit_test$default))
+  no  yes
+0.67 0.33
+Both the training and test datasets had similar distributions of loan defaults, so 
+we can now build our decision tree. In the case that the proportions differ greatly, 
+we may decide to resample the dataset, or attempt a more sophisticated sampling 
+approach, such as those covered in Chapter 10, Evaluating Model Performance.
+If your results do not match exactly, ensure that you ran the commands 
+RNGversion("3.5.2") and set.seed(123) immediately prior to 
+creating the train_sample vector.
+Step 3 – training a model on the data
+We will use the C5.0 algorithm in the C50 package for training our decision 
+tree model. If you have not done so already, install the package with install.
+packages("C50") and load it to your R session using library(C50).
+The following syntax box lists some of the most common parameters used when 
+building decision trees. Compared to the machine learning approaches we have 
+used previously, the C5.0 algorithm offers many more ways to tailor the model  
+to a particular learning problem. 
+
+=== p.161 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 140 ]
+Once the C50 package has been loaded, the ?C5.0Control command displays the 
+help page for more details on how to finely-tune the algorithm using these options.
+For the first iteration of the credit approval model, we'll use the default C5.0 settings, 
+as shown in the following code. Column 17 in credit_train is the class variable, 
+default, so we need to exclude it from the training data frame and supply it as 
+the target factor vector for classification:
+> credit_model <- C5.0(credit_train[-17], credit_train$default)
+The credit_model object now contains a C5.0 decision tree. We can see some basic 
+data about the tree by typing its name:
+> credit_model
+Call:
+C5.0.default(x = credit_train[-17], y = credit_train$default)
+
+=== p.162 ===
+Chapter 5
+[ 141 ]
+Classification Tree
+Number of samples: 900
+Number of predictors: 16
+Tree size: 57
+Non-standard options: attempt to group attributes
+The output shows some simple facts about the tree, including the function call that 
+generated it, the number of features (labeled predictors), and examples (labeled 
+samples) used to grow the tree. Also listed is the tree size of 57, which indicates 
+that the tree is 57 decisions deep—quite a bit larger than the example trees we've 
+considered so far!
+To see the tree's decisions, we can call the summary() function on the model:
+> summary(credit_model)
+This results in the following output:
+The preceding output shows some of the first branches in the decision tree. The first 
+three lines could be represented in plain language as:
+1.	 If the checking account balance is unknown or greater than 200 DM, then 
+classify as "not likely to default."
+2.	 Otherwise, if the checking account balance is less than zero DM or between 
+one and 200 DM…
+3.	 … and the credit history is perfect or very good, then classify as "likely 
+to default."
+
+=== p.163 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 142 ]
+The numbers in parentheses indicate the number of examples meeting the criteria 
+for that decision and the number incorrectly classified by the decision. For instance, 
+on the first line, 412/50 indicates, of the 412 examples reaching the decision, 50 were 
+incorrectly classified as "not likely to default." In other words, 50 applicants actually 
+defaulted in spite of the model's prediction to the contrary.
+Sometimes a tree results in decisions that make little logical sense. 
+For example, why would an applicant whose credit history is very good 
+be likely to default, while those whose checking balance is unknown 
+are not likely to default? Contradictory rules like this occur sometimes. 
+They might reflect a real pattern in the data, or they may be a statistical 
+anomaly. In either case, it is important to investigate such strange 
+decisions to see whether the tree's logic makes sense for business use.
+After the tree, the summary(credit_model) output displays a confusion matrix, 
+which is a cross-tabulation that indicates the model's incorrectly classified records 
+in the training data:
+Evaluation on training data (900 cases):
+      Decision Tree   
+    ----------------  
+    Size      Errors  
+      56  133(14.8%)   <<
+     (a)   (b)    <-classified as
+    ----  ----
+     598    35    (a): class no
+      98   169    (b): class yes
+The Errors heading shows that the model correctly classified all but 133 of the 900 
+training instances for an error rate of 14.8 percent. A total of 35 actual no values were 
+incorrectly classified as yes (false positives), while 98 yes values were misclassified 
+as no (false negatives).
+Given the tendency of decision trees to overfit to the training data, the error 
+rate reported here, which is based on training data performance, may be overly 
+optimistic. Therefore, it is especially important to continue our evaluation by 
+applying our decision tree to a test dataset.
+
+=== p.164 ===
+Chapter 5
+[ 143 ]
+Step 4 – evaluating model performance
+To apply our decision tree to the test dataset, we use the predict() function 
+as shown in the following line of code:
+> credit_pred <- predict(credit_model, credit_test)
+This creates a vector of predicted class values, which we can compare to the actual 
+class values using the CrossTable() function in the gmodels package. Setting the 
+prop.c and prop.r parameters to FALSE removes the column and row percentages 
+from the table. The remaining percentage (prop.t) indicates the proportion of 
+records in the cell out of the total number of records:
+> library(gmodels)
+> CrossTable(credit_test$default, credit_pred,
+             prop.chisq = FALSE, prop.c = FALSE, prop.r = FALSE,
+             dnn = c('actual default', 'predicted default'))
+This results in the following table:
+Out of the 100 loan applications in the test set, our model correctly predicted that 59 
+did not default and 14 did default, resulting in an accuracy of 73 percent and an error 
+rate of 27 percent. This is somewhat worse than its performance on the training data, 
+but not unexpected, given that a model's performance is often worse on unseen data. 
+Also note that the model only correctly predicted 14 of the 33 actual loan defaults 
+in the test data, or 42 percent. Unfortunately, this type of error is potentially a very 
+costly mistake, as the bank loses money on each default. Let's see if we can improve 
+the result with a bit more effort.
+
+=== p.165 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 144 ]
+Step 5 – improving model performance
+Our model's error rate is likely to be too high to deploy it in a real-time credit scoring 
+application. In fact, if the model had predicted "no default" for every test case, it 
+would have been correct 67 percent of the time—a result not much worse than our 
+model but requiring much less effort! Predicting loan defaults from 900 examples 
+seems to be a challenging problem.
+Making matters even worse, our model performed especially poorly at identifying 
+applicants who do default on their loans. Luckily, there are a couple of simple ways 
+to adjust the C5.0 algorithm that may help to improve the performance of the model, 
+both overall and for the costlier type of mistakes.
+Boosting the accuracy of decision trees
+One way the C5.0 algorithm improved upon the C4.5 algorithm was through the 
+addition of adaptive boosting. This is a process in which many decision trees are 
+built and the trees vote on the best class for each example.
+The idea of boosting is based largely upon research by Rob Schapire 
+and Yoav Freund. For more information, try searching the web for 
+their publications or their textbook Boosting: Foundations and Algorithms, 
+Cambridge, MA, The MIT Press, 2012.
+As boosting can be applied more generally to any machine learning algorithm, it is 
+covered in more detail later in this book in Chapter 11, Improving Model Performance. 
+For now, it suffices to say that boosting is rooted in the notion that by combining 
+a number of weak performing learners, you can create a team that is much stronger 
+than any of the learners alone. Each of the models has a unique set of strengths and 
+weaknesses, and may be better or worse at certain problems. Using a combination 
+of several learners with complementary strengths and weaknesses can therefore 
+dramatically improve the accuracy of a classifier.
+The C5.0() function makes it easy to add boosting to our decision tree. We simply 
+need to add an additional trials parameter indicating the number of separate 
+decision trees to use in the boosted team. The trials parameter sets an upper limit; 
+the algorithm will stop adding trees if it recognizes that additional trials do not seem 
+to be improving the accuracy. We'll start with 10 trials, a number that has become the 
+de facto standard, as research suggests that this reduces error rates on test data by 
+about 25 percent. Aside from the new parameter, the command is similar to before:
+> credit_boost10 <- C5.0(credit_train[-17], credit_train$default,
+                         trials = 10)
+
+=== p.166 ===
+Chapter 5
+[ 145 ]
+While examining the resulting model, we can see that the output now indicates the 
+addition of boosting:
+> credit_boost10
+Number of boosting iterations: 10
+Average tree size: 47.5
+The new output shows that across the 10 iterations, our tree size shrunk. If you 
+would like, you can see all 10 trees by typing summary(credit_boost10) at the 
+command prompt. The output also shows the tree's performance on the training 
+data:
+> summary(credit_boost10)
+       (a)   (b)    <-classified as
+      ----  ----
+       629     4    (a): class no
+        30   237    (b): class yes
+The classifier made 34 mistakes on 900 training examples for an error rate of 
+3.8 percent. This is quite an improvement over the 13.9 percent training error rate 
+we noted before adding boosting! However, it remains to be seen whether we see 
+a similar improvement on the test data. Let's take a look:
+> credit_boost_pred10 <- predict(credit_boost10, credit_test)
+> CrossTable(credit_test$default, credit_boost_pred10,
+             prop.chisq = FALSE, prop.c = FALSE, prop.r = FALSE,
+             dnn = c('actual default', 'predicted default'))
+The resulting table is as follows:
+
+=== p.167 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 146 ]
+Here, we reduced the total error rate from 27 percent prior to boosting to 18 percent 
+in the boosted model. This may not seem like a large gain, but it is in fact greater 
+than the 25 percent reduction we expected. On the other hand, the model is still not 
+doing well at predicting defaults, predicting only 20 / 33 = 61% correctly. The lack 
+of an even greater improvement may be a function of our relatively small training 
+dataset, or it may just be a very difficult problem to solve.
+That said, if boosting can be added this easily, why not apply it by default to every 
+decision tree? The reason is twofold. First, if building a decision tree once takes 
+a great deal of computation time, building many trees may be computationally 
+impractical. Secondly, if the training data is very noisy, then boosting might not 
+result in an improvement at all. Still, if greater accuracy is needed, it's worth giving 
+boosting a try.
+Making some mistakes cost more than others
+Giving a loan to an applicant who is likely to default can be an expensive mistake. 
+One solution to reduce the number of false negatives may be to reject a larger 
+number of borderline applicants under the assumption that the interest that the 
+bank would earn from a risky loan is far outweighed by the massive loss it would 
+incur if the money is not paid back at all.
+The C5.0 algorithm allows us to assign a penalty to different types of errors in order 
+to discourage a tree from making more costly mistakes. The penalties are designated 
+in a cost matrix, which specifies how many times more costly each error is relative 
+to any other.
+To begin constructing the cost matrix, we need to start by specifying the dimensions. 
+Since the predicted and actual values can both take two values, yes or no, we need 
+to describe a 2x2 matrix using a list of two vectors, each with two values. At the same 
+time, we'll also name the matrix dimensions to avoid confusion later on:
+> matrix_dimensions <- list(c("no", "yes"), c("no", "yes"))
+> names(matrix_dimensions) <- c("predicted", "actual")
+Examining the new object shows that our dimensions have been set up correctly:
+> matrix_dimensions
+$predicted
+[1] "no"  "yes"
+$actual
+[1] "no"  "yes"
+
+=== p.168 ===
+Chapter 5
+[ 147 ]
+Next, we need to assign the penalty for the various types of errors by supplying four 
+values to fill the matrix. Since R fills a matrix by filling columns one by one from top 
+to bottom, we need to supply the values in a specific order:
+1.	 Predicted no, actual no
+2.	 Predicted yes, actual no
+3.	 Predicted no, actual yes
+4.	 Predicted yes, actual yes
+Suppose we believe that a loan default costs the bank four times as much as a missed 
+opportunity. Our penalty values then could be defined as:
+> error_cost <- matrix(c(0, 1, 4, 0), nrow = 2,
+                  dimnames = matrix_dimensions)
+This creates the following matrix:
+> error_cost
+         actual
+predicted no yes
+      no   0   4
+      yes  1   0
+As defined by this matrix, there is no cost assigned when the algorithm classifies 
+a no or yes correctly, but a false negative has a cost of 4 versus a false positive's cost 
+of 1. To see how this impacts classification, let's apply it to our decision tree using the 
+costs parameter of the C5.0() function. We'll otherwise use the same steps as before:
+> credit_cost <- C5.0(credit_train[-17], credit_train$default,
+                        costs = error_cost)
+> credit_cost_pred <- predict(credit_cost, credit_test)
+> CrossTable(credit_test$default, credit_cost_pred,
+             prop.chisq = FALSE, prop.c = FALSE, prop.r = FALSE,
+             dnn = c('actual default', 'predicted default'))
+This produces the following confusion matrix:
+
+=== p.169 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 148 ]
+Compared to our boosted model, this version makes more mistakes overall: 
+37 percent error here versus 18 percent in the boosted case. However, the types 
+of mistakes are very different. Where the previous models classified only 42 and 
+61 percent of defaults correctly, in this model, 26 / 33 = 79% of the actual defaults 
+were correctly predicted to be defaults. This trade-off resulting in a reduction of 
+false negatives at the expense of increasing false positives may be acceptable if our 
+cost estimates were accurate.
+Understanding classification rules
+Classification rules represent knowledge in the form of logical if-else statements 
+that assign a class to unlabeled examples. They are specified in terms of an antecedent 
+and a consequent, which form a statement that says "if this happens, then that 
+happens." The antecedent comprises certain combinations of feature values, while the 
+consequent specifies the class value to assign if the rule's conditions are met. A simple 
+rule might state, "if the hard drive is making a clicking sound, then it is about to fail."
+Rule learners are a closely related sibling of decision tree learners and are often used 
+for similar types of tasks. Like decision trees, they can be used for applications that 
+generate knowledge for future action, such as:
+•	
+Identifying conditions that lead to hardware failure in mechanical devices
+•	
+Describing the key characteristics of groups of people for customer 
+segmentation
+•	
+Finding conditions that precede large drops or increases in the prices 
+of shares on the stock market
+Rule learners do have some distinct contrasts relative to decision trees. Unlike a tree 
+that must be followed through a series of branching decisions, rules are propositions 
+that can be read much like independent statements of fact. Additionally, for reasons 
+that will be discussed later, the results of a rule learner can be more simple, direct, 
+and easier to understand than a decision tree built on the same data.
+You may have already realized that the branches of decision trees are 
+almost identical to if-else statements of rule learning algorithms, and in 
+fact, rules can be generated from trees. So, why bother with a separate 
+group of rule learning algorithms? Read further to discover the nuances 
+that differentiate the two approaches.
+Rule learners are generally applied to problems where the features are primarily 
+or entirely nominal. They do well at identifying rare events, even if the rare event 
+occurs only for a very specific interaction among feature values.
+
+=== p.170 ===
+Chapter 5
+[ 149 ]
+Separate and conquer
+Classification rule learning algorithms utilize a heuristic known as separate and 
+conquer. The process involves identifying a rule that covers a subset of examples in 
+the training data and then separating this partition from the remaining data. As rules 
+are added, additional subsets of data are separated until the entire dataset has been 
+covered and no more examples remain. Although separate and conquer is in many 
+ways similar to the divide and conquer heuristic covered earlier, it differs in subtle 
+ways that will become clear soon.
+One way to imagine the rule learning process of separate and conquer is to imagine 
+drilling down into the data by creating increasingly specific rules to identify class 
+values. Suppose you were tasked with creating rules to identify whether or not 
+an animal is a mammal. You could depict the set of all animals as a large space, 
+as shown in the following diagram:
+Figure 5.7: A rule learning algorithm may help divide animals into groups of mammals and non-mammals
+A rule learner begins by using the available features to find homogeneous groups. 
+For example, using a feature that indicates whether the species travels via land, 
+sea, or air, the first rule might suggest that any land-based animals are mammals:
+Figure 5.8: A potential rule considers animals that travel on land to be mammals
+
+=== p.171 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 150 ]
+Do you notice any problems with this rule? If you're an animal lover, you might have 
+realized that frogs are amphibians, not mammals. Therefore, our rule needs to be a 
+bit more specific. Let's drill down further by suggesting that mammals must walk on 
+land and have a tail:
+Figure 5.9: A more specific rule suggests that animals that walk on land and have tails are mammals
+As shown in the previous figure, the new rule results in a subset of animals that 
+are entirely mammals. Thus, the subset of mammals can be separated from the other 
+data and the frogs are returned to the pool of remaining animals—no pun intended!
+An additional rule can be defined to separate out the bats, the only remaining 
+mammal. A potential feature distinguishing bats from the remaining animals would 
+be the presence of fur. Using a rule built around this feature, we have then correctly 
+identified all the animals:
+Figure 5.10: A rule stating that animals with fur are mammals perfectly classifies the remaining animals
+
+=== p.172 ===
+Chapter 5
+[ 151 ]
+At this point, since all of the training instances have been classified, the rule learning 
+process would stop. We learned a total of three rules:
+•	
+Animals that walk on land and have tails are mammals
+•	
+If the animal does not have fur, it is not a mammal
+•	
+Otherwise, the animal is a mammal
+The previous example illustrates how rules gradually consume larger and larger 
+segments of data to eventually classify all instances. As the rules seem to cover 
+portions of the data, separate and conquer algorithms are also known as covering 
+algorithms, and the resulting rules are called covering rules. In the next section, 
+we will learn how covering rules are applied in practice by examining a simple rule 
+learning algorithm. We will then examine a more complex rule learner and apply 
+both algorithms to a real-world problem.
+The 1R algorithm
+Suppose a television game show has an animal hidden behind a large curtain. You 
+are asked to guess whether or not it is a mammal and if correct, you win a large cash 
+prize. You are not given any clues about the animal's characteristics, but you know 
+that a very small portion of the world's animals are mammals. Consequently, you 
+guess "non-mammal." What do you think about your chances?
+Choosing this, of course, maximizes your odds of winning the prize, as it is the most 
+likely outcome under the assumption the animal was chosen at random. Clearly, 
+this game show is a bit ridiculous, but it demonstrates the simplest classifier, ZeroR, 
+which is a rule learner that considers no features and literally learns no rules (hence 
+the name). For every unlabeled example, regardless of the values of its features, 
+it predicts the most common class. This algorithm has very little real-world utility, 
+except that it provides a simple baseline for comparison to other, more sophisticated, 
+rule learners.
+The 1R algorithm (One Rule or OneR), improves over ZeroR by selecting a single 
+rule. Although this may seem overly simplistic, it tends to perform better than you 
+might expect. As demonstrated in empirical studies, the accuracy of this algorithm 
+can approach that of much more sophisticated algorithms for many real-world tasks.
+For an in-depth look at the surprising performance of 1R, see 
+Very Simple Classification Rules Perform Well on Most Commonly 
+Used Datasets, Holte, RC, Machine Learning, 1993, Vol. 11, pp. 63-91.
+
+=== p.173 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 152 ]
+The strengths and weaknesses of the 1R algorithm are shown in the following table:
+Strengths
+Weaknesses
+•	 Generates a single, easy-to-
+understand, human-readable rule
+•	 Often performs surprisingly well
+•	 Can serve as a benchmark for more 
+complex algorithms
+•	 Uses only a single feature
+•	 Probably overly simplistic
+The way this algorithm works is simple. For each feature, 1R divides the data into 
+groups with similar values of the feature. Then, for each segment, the algorithm 
+predicts the majority class. The error rate for the rule based on each feature 
+is calculated and the rule with the fewest errors is chosen as the one rule.
+The following tables show how this would work for the animal data we looked 
+at earlier:
+Figure 5.11: The 1R algorithm chooses the single rule with the lowest misclassification rate
+For the Travels By feature, the dataset was divided into three groups: Air, Land, 
+and Sea. Animals in the Air and Sea groups were predicted to be non-mammal, 
+while animals in the Land group were predicted to be mammals. This resulted 
+in two errors: bats and frogs.
+The Has Fur feature divided animals into two groups. Those with fur were predicted 
+to be mammals, while those without fur were not. Three errors were counted: pigs, 
+elephants, and rhinos. As the Travels By feature resulted in fewer errors, the 1R 
+algorithm would return the following:
+•	
+If the animal travels by air, it is not a mammal
+•	
+If the animal travels by land, it is a mammal
+•	
+If the animal travels by sea, it is not a mammal
+
+=== p.174 ===
+Chapter 5
+[ 153 ]
+The algorithm stops here, having found the single most important rule.
+Obviously, this rule learning algorithm may be too basic for some tasks. Would 
+you want a medical diagnosis system to consider only a single symptom, or an 
+automated driving system to stop or accelerate your car based on only a single 
+factor? For these types of tasks, a more sophisticated rule learner might be useful. 
+We'll learn about one in the following section.
+The RIPPER algorithm
+Early rule learning algorithms were plagued by a couple of problems. First, they 
+were notorious for being slow, which made them ineffective for the increasing 
+number of large datasets. Secondly, they were often prone to being inaccurate 
+on noisy data.
+A first step toward solving these problems was proposed in 1994 by Johannes 
+Furnkranz and Gerhard Widmer. Their incremental reduced error pruning (IREP) 
+algorithm uses a combination of pre-pruning and post-pruning methods that grow 
+very complex rules and prune them before separating the instances from the full 
+dataset. Although this strategy helped the performance of rule learners, decision 
+trees often still performed better.
+For more information on IREP, see Incremental Reduced Error Pruning, 
+Furnkranz, J and Widmer, G, Proceedings of the 11th International Conference 
+on Machine Learning, 1994, pp. 70-77.
+Rule learners took another step forward in 1995 when William W. Cohen introduced 
+the repeated incremental pruning to produce error reduction (RIPPER) algorithm, 
+which improved upon IREP to generate rules that match or exceed the performance 
+of decision trees.
+For more detail on RIPPER, see Fast Effective Rule Induction, Cohen, WW, 
+Proceedings of the 12th International Conference on Machine Learning, 1995, 
+pp. 115-123.
+As outlined in the following table, the strengths and weaknesses of RIPPER are 
+generally comparable to decision trees. The chief benefit is that they may result 
+in a slightly more parsimonious model.
+
+=== p.175 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 154 ]
+Strengths
+Weaknesses
+•	 Generates easy-to-understand, 
+human-readable rules
+•	 Efficient on large and noisy datasets
+•	 Generally, produces a simpler 
+model than a comparable 
+decision tree
+•	 May result in rules that seem 
+to defy common sense or expert 
+knowledge
+•	 Not ideal for working with numeric 
+data
+•	 Might not perform as well as more 
+complex models
+Having evolved from several iterations of rule learning algorithms, the RIPPER 
+algorithm is a patchwork of efficient heuristics for rule learning. Due to its 
+complexity, a discussion of the implementation details is beyond the scope of 
+this book. However, it can be understood in general terms as a three-step process:
+1.	 Grow
+2.	 Prune
+3.	 Optimize
+The growing phase uses the separate and conquer technique to greedily add 
+conditions to a rule until it perfectly classifies a subset of data or runs out of 
+attributes for splitting. Similar to decision trees, the information gain criterion 
+is used to identify the next splitting attribute. When increasing a rule's specificity 
+no longer reduces entropy, the rule is immediately pruned. Steps one and two are 
+repeated until reaching a stopping criterion, at which point the entire set of rules is 
+optimized using a variety of heuristics.
+The RIPPER algorithm can create much more complex rules than the 1R algorithm 
+can, as it can consider more than one feature. This means that it can create rules 
+with multiple antecedents such as "if an animal flies and has fur, then it is a 
+mammal." This improves the algorithm's ability to model complex data, but just like 
+decision trees, it means that the rules can quickly become difficult to comprehend.
+The evolution of classification rule learners didn't stop with RIPPER. 
+New rule learning algorithms are being proposed rapidly. A survey of 
+literature shows algorithms called IREP++, SLIPPER, TRIPPER, among 
+many others.
+
+=== p.176 ===
+Chapter 5
+[ 155 ]
+Rules from decision trees
+Classification rules can also be obtained directly from decision trees. Beginning at a 
+leaf node and following the branches back to the root, you will have obtained a series 
+of decisions. These can be combined into a single rule. The following figure shows 
+how rules could be constructed from the decision tree for predicting movie success:
+Figure 5.12: Rules can be generated from decision trees by following paths from the root node to each leaf node
+Following the paths from the root node down to each leaf, the rules would be:
+1.	 If the number of celebrities is low, then the movie will be a Box Office Bust.
+2.	 If the number of celebrities is high and the budget is high, then the movie 
+will be a Mainstream Hit.
+3.	 If the number of celebrities is high and the budget is low, then the movie will 
+be a Critical Success.
+For reasons that will be made clear in the following section, the chief downside 
+to using a decision tree to generate rules is that the resulting rules are often more 
+complex than those learned by a rule learning algorithm. The divide and conquer 
+strategy employed by decision trees biases the results differently to that of a rule 
+learner. On the other hand, it is sometimes more computationally efficient to 
+generate rules from trees.
+The C5.0() function in the C50 package will generate a model using 
+classification rules if you specify rules = TRUE when training the 
+model.
+
+=== p.177 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 156 ]
+What makes trees and rules greedy?
+Decision trees and rule learners are known as greedy learners because they use 
+data on a first-come, first-served basis. Both the divide and conquer heuristic 
+used by decision trees and the separate and conquer heuristic used by rule learners 
+attempt to make partitions one at a time, finding the most homogeneous partition 
+first, followed by the next best, and so on, until all examples have been classified.
+The downside to the greedy approach is that greedy algorithms are not guaranteed 
+to generate the optimal, most accurate, or smallest number of rules for a particular 
+dataset. By taking the low-hanging fruit early, a greedy learner may quickly find 
+a single rule that is accurate for one subset of data; however, in doing so, the learner 
+may miss the opportunity to develop a more nuanced set of rules with better overall 
+accuracy on the entire set of data. However, without using the greedy approach to 
+rule learning, it is likely that for all but the smallest of datasets, rule learning would 
+be computationally infeasible.
+Figure 5.13: Both decision trees and classification rule learners are greedy algorithms
+Though both trees and rules employ greedy learning heuristics, there are subtle 
+differences in how they build rules. Perhaps the best way to distinguish them is 
+to note that once divide and conquer splits on a feature, the partitions created by 
+the split may not be re-conquered, only further subdivided. In this way, a tree is 
+permanently limited by its history of past decisions. In contrast, once separate and 
+conquer finds a rule, any examples not covered by all of the rule's conditions may 
+be re-conquered.
+To illustrate this contrast, consider the previous case in which we built a rule learner 
+to determine whether an animal was a mammal. The rule learner identified three 
+rules that perfectly classify the example animals:
+•	
+Animals that walk on land and have tails are mammals (bears, cats, dogs, 
+elephants, pigs, rabbits, rats, and rhinos)
+
+=== p.178 ===
+Chapter 5
+[ 157 ]
+•	
+If the animal does not have fur, it is not a mammal (birds, eels, fish, frogs, 
+insects, and sharks)
+•	
+Otherwise, the animal is a mammal (bats)
+In contrast, a decision tree built on the same data might have come up with four 
+rules to achieve the same perfect classification:
+•	
+If an animal walks on land and has a tail, then it is a mammal (bears, cats, 
+dogs, elephants, pigs, rabbits, rats, and rhinos)
+•	
+If an animal walks on land and does not have a tail, then it is not a mammal 
+(frogs)
+•	
+If the animal does not walk on land and has fur, then it is a mammal (bats)
+•	
+If the animal does not walk on land and does not have fur, then it is not 
+a mammal (birds, insects, sharks, fish, and eels)
+The different result across these two approaches has to do with what happens 
+to the frogs after they are separated by the "walk on land" decision. Where the 
+rule learner allows frogs to be re-conquered by the "do not have fur" decision, 
+the decision tree cannot modify the existing partitions and therefore must place 
+the frog into its own rule.
+Figure 5.14: The handling of frogs distinguishes divide and the conquer and separate and conquer heuristics. 
+The latter approach allows the frogs to be re-conquered by later rules.
+On the one hand, because rule learners can reexamine cases that were considered 
+but ultimately not covered as part of prior rules, rule learners often find a more 
+parsimonious set of rules than those generated from decision trees. On the other 
+hand, this reuse of data means that the computational cost of rule learners may 
+be somewhat higher than for decision trees.
+
+=== p.179 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 158 ]
+Example – identifying poisonous 
+mushrooms with rule learners
+Each year, many people fall ill and sometimes even die from ingesting poisonous 
+wild mushrooms. Since many mushrooms are very similar to each other in 
+appearance, occasionally even experienced mushroom gatherers are poisoned.
+Unlike the identification of harmful plants, such as a poison oak or poison ivy, there 
+are no clear rules like "leaves of three, let them be" for identifying whether a wild 
+mushroom is poisonous or edible. Complicating matters, many traditional rules such 
+as "poisonous mushrooms are brightly colored" provide dangerous or misleading 
+information. If simple, clear, and consistent rules were available for identifying 
+poisonous mushrooms, they could save the lives of foragers.
+As one of the strengths of rule learning algorithms is the fact that they generate 
+easy-to-understand rules, they seem like an appropriate fit for this classification 
+task. However, the rules will only be as useful as they are accurate.
+Step 1 – collecting data
+To identify rules for distinguishing poisonous mushrooms, we will utilize 
+the Mushroom dataset by Jeff Schlimmer of Carnegie Mellon University. The 
+raw dataset is available freely at the UCI Machine Learning Repository (http://
+archive.ics.uci.edu/ml).
+The dataset includes information on 8,124 mushroom samples from 23 species 
+of gilled mushrooms listed in the Audubon Society Field Guide to North American 
+Mushrooms (1981). In the field guide, each of the mushroom species is identified 
+as "definitely edible," "definitely poisonous," or "likely poisonous, and not 
+recommended to be eaten." For the purposes of this dataset, the latter group was 
+combined with the "definitely poisonous" group to make two classes: poisonous and 
+non-poisonous. The data dictionary available on the UCI website describes the 22 
+features of the mushroom samples, including characteristics such as cap shape, cap 
+color, odor, gill size and color, stalk shape, and habitat.
+This chapter uses a slightly modified version of the mushroom 
+data. If you plan on following along with the example, download 
+the mushrooms.csv file from the Packt Publishing website and save it 
+to your R working directory.
+
+=== p.180 ===
+Chapter 5
+[ 159 ]
+Step 2 – exploring and preparing the data
+We begin by using read.csv() to import the data for our analysis. Since all 
+22 features and the target class are nominal, we will set stringsAsFactors = 
+TRUE to take advantage of the automatic factor conversion:
+> mushrooms <- read.csv("mushrooms.csv", stringsAsFactors = TRUE)
+The output of the str(mushrooms) command notes that the data contains 8,124 
+observations of 23 variables as the data dictionary had described. While most of 
+the str() output is unremarkable, one feature is worth mentioning. Do you notice 
+anything peculiar about the veil_type variable in the following line?
+$ veil_type : Factor w/ 1 level "partial": 1 1 1 1 1 1 ...
+If you think it is odd that a factor has only one level, you are correct. The data 
+dictionary lists two levels for this feature: partial and universal, however, all 
+examples in our data are classified as partial. It is likely that this data element 
+was somehow coded incorrectly. In any case, since the veil type does not vary across 
+samples, it does not provide any useful information for prediction. We will drop this 
+variable from our analysis using the following command:
+> mushrooms$veil_type <- NULL
+By assigning NULL to the veil_type vector, R eliminates the feature from the 
+mushrooms data frame.
+Before going much further, we should take a quick look at the distribution of the 
+mushroom type variable in our dataset:
+> table(mushrooms$type)
+   edible poisonous
+     4208      3916
+About 52 percent of the mushroom samples (N = 4,208) are edible, while 48 percent 
+(N = 3,916) are poisonous.
+For the purposes of this experiment, we will consider the 8,214 samples in the 
+mushroom data to be an exhaustive set of all the possible wild mushrooms. This 
+is an important assumption because it means that we do not need to hold some 
+samples out of the training data for testing purposes. We are not trying to develop 
+rules that cover unforeseen types of mushrooms; we are merely trying to find rules 
+that accurately depict the complete set of known mushroom types. Therefore, we 
+can build and test the model on the same data.
+
+=== p.181 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 160 ]
+Step 3 – training a model on the data
+If we trained a hypothetical ZeroR classifier on this data, what would it predict? 
+Since ZeroR ignores all of the features and simply predicts the target's mode, in plain 
+language, its rule would state that "all mushrooms are edible." Obviously, this is not 
+a very helpful classifier because it would leave a mushroom gatherer sick or dead 
+for nearly half of the mushroom samples! Our rules will need to do much better 
+than this benchmark in order to provide safe advice that can be published. At the 
+same time, we need simple rules that are easy to remember.
+Since simple rules can still be useful, let's see how a very simple rule learner 
+performs on the mushroom data. Toward this end, we will apply the 1R classifier, 
+which will identify the single feature that is the most predictive of the target class 
+and use this feature to construct a rule.
+We will use the 1R implementation found in the OneR package by Holger von 
+Jouanne-Diedrich at the Aschaffenburg University of Applied Sciences. This is a 
+relatively new package, which implements 1R in native R code for speed and ease 
+of use. If you don't already have this package, it can be installed using the command 
+install.packages("OneR") and loaded by typing library(OneR).
+
+=== p.182 ===
+Chapter 5
+[ 161 ]
+The OneR() function uses the R formula syntax to specify the model to be 
+trained. The formula syntax uses the ~ operator (known as the tilde) to express 
+the relationship between a target variable and its predictors. The class variable to be 
+learned goes to the left of the tilde and the predictor features are written on the right, 
+separated by + operators. If you would like to model the relationship between the 
+class y and predictors x1 and x2, you would write the formula as y ~ x1 + x2. To 
+include all of the variables in the model, the period character is used. For example, 
+y ~ . specifies the relationship between y and all other features in the dataset.
+The R formula syntax is used across many R functions and offers some 
+powerful features to describe the relationships among predictor variables. 
+We will explore some of these features in later chapters. However, if 
+you're eager for a sneak peak, feel free to read the documentation using 
+the ?formula command.
+Using the formula type ~ . with OneR() allows our first rule learner to consider 
+all possible features in the mushroom data when predicting mushroom type:
+> mushroom_1R <- OneR(type ~ ., data = mushrooms)
+To examine the rules it created, we can type the name of the classifier object:
+> mushroom_1R
+Call:
+OneR.formula(formula = type ~ ., data = mushrooms)
+Rules:
+If odor = almond   then type = edible
+If odor = anise    then type = edible
+If odor = creosote then type = poisonous
+If odor = fishy    then type = poisonous
+If odor = foul     then type = poisonous
+If odor = musty    then type = poisonous
+If odor = none     then type = edible
+If odor = pungent  then type = poisonous
+If odor = spicy    then type = poisonous
+Accuracy:
+8004 of 8124 instances classified correctly (98.52%)
+
+=== p.183 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 162 ]
+Examining the output, we see that the odor feature was selected for rule generation. 
+The categories of odor, such as almond, anise, and so on, specify rules for whether 
+the mushroom is likely to be edible or poisonous. For instance, if the mushroom 
+smells fishy, foul, musty, pungent, spicy, or like creosote, the mushroom is likely 
+to be poisonous. On the other hand, mushrooms with more pleasant smells, like 
+almond and anise, and those with no smell at all, are predicted to be edible. For the 
+purposes of a field guide for mushroom gathering, these rules could be summarized 
+in a simple rule of thumb: "if the mushroom smells unappetizing, then it is likely to 
+be poisonous."
+Step 4 – evaluating model performance
+The last line of the output notes that the rules correctly predict the edibility 
+8,004 of the 8,124 mushroom samples, or nearly 99 percent. Anything short 
+of perfection, however, runs the risk of poisoning someone if the model were 
+to classify a poisonous mushroom as edible.
+To determine whether or not this occurred, let's examine a confusion matrix of 
+the predicted versus actual values. This requires us to first generate the 1R model's 
+predictions, then compare the predictions to the actual values:
+> mushroom_1R_pred <- predict(mushroom_1R, mushrooms)
+> table(actual = mushrooms$type, predicted = mushroom_1R_pred)
+           predicted
+actual      edible poisonous
+  edible      4208         0
+  poisonous    120      3796
+Here, we can see where our rules went wrong. The table's columns indicate the 
+predicted edibility of the mushroom while the table's rows divide the 4,208 actually 
+edible mushrooms and the 3,916 actually poisonous mushrooms. Examining 
+the table, we can see that although the 1R classifier did not classify any edible 
+mushrooms as poisonous, it did classify 120 poisonous mushrooms as edible—
+which makes for an incredibly dangerous mistake!
+Considering that the learner utilized only a single feature, it did reasonably well; 
+if you avoid unappetizing smells when foraging for mushrooms, you will almost 
+always avoid a trip to the hospital. That said, close does not cut it when lives are 
+involved, not to mention the field guide publisher might not be happy about the 
+prospect of a lawsuit when its readers fall ill. Let's see if we can add a few more 
+rules and develop an even better classifier.
+
+=== p.184 ===
+Chapter 5
+[ 163 ]
+Step 5 – improving model performance
+For a more sophisticated rule learner, we will use JRip(), a Java-based 
+implementation of the RIPPER algorithm. The JRip() function is included in 
+the RWeka package, which you may recall was described in Chapter 1, Introducing 
+Machine Learning, during the tutorial on installing and loading packages. If 
+you have not installed this package already, you will need to use the install.
+packages("RWeka") command after installing Java on your machine according 
+to the system-specific instructions. With these steps complete, load the package 
+using the library(RWeka) command.
+As shown in the syntax box, the process of training a JRip() model is very similar to 
+the training of a OneR() model. This is one of the pleasant benefits of the R formula 
+interface: the syntax is consistent across algorithms, which makes it simple to 
+compare a variety of models.
+Let's train the JRip() rule learner as we had done with OneR(), allowing it to find 
+rules among all of the available features:
+> mushroom_JRip <- JRip(type ~ ., data = mushrooms)
+
+=== p.185 ===
+Divide and Conquer – Classification Using Decision Trees and Rules
+[ 164 ]
+To examine the rules, type the name of the classifier:
+> mushroom_JRip
+JRIP rules:
+===========
+(odor = foul) => type=poisonous (2160.0/0.0)
+(gill_size = narrow) and (gill_color = buff)
+  => type=poisonous (1152.0/0.0)
+(gill_size = narrow) and (odor = pungent)
+  => type=poisonous (256.0/0.0)
+(odor = creosote) => type=poisonous (192.0/0.0)
+(spore_print_color = green) => type=poisonous (72.0/0.0)
+(stalk_surface_below_ring = scaly)
+  and (stalk_surface_above_ring = silky)
+    => type=poisonous (68.0/0.0)
+(habitat = leaves) and (gill_attachment = free)
+  and (population = clustered)
+  => type=poisonous (16.0/0.0)
+=> type=edible (4208.0/0.0)
+Number of Rules : 8
+The JRip() classifier learned a total of eight rules from the mushroom data. 
+An easy way to read these rules is to think of them as a list of if–else statements, 
+similar to programming logic. The first three rules could be expressed as:
+•	
+If the odor is foul, then the mushroom type is poisonous
+•	
+If the gill size is narrow and the gill color is buff, then the mushroom type 
+is poisonous
+•	
+If the gill size is narrow and the odor is pungent, then the mushroom type 
+is poisonous
+Finally, the eighth rule implies that any mushroom sample that was not covered 
+by the preceding seven rules is edible. Following the example of our programming 
+logic, this can be read as:
+•	
+Else, the mushroom is edible

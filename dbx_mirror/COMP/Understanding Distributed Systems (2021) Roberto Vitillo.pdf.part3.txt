@@ -1,0 +1,1806 @@
+
+=== p.128 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+126
+If messages belong to different users22 and are decorated with
+some kind of identiﬁer, consumers can decide to treat “noisy”
+users differently. For example, suppose messages from a speciﬁc
+user fail consistently. In that case, the consumers could decide
+to write these messages to an alternate low-priority channel and
+remove them from the main channel without processing them.
+The consumers can continue to read from the slow channel, but
+do so less frequently. This ensures that one single bad user can’t
+affect others.
+12.4.6
+Reference plus blob
+Transmitting a large binary object (blob) like images, audio ﬁles,
+or video can be challenging or simply impossible, depending on
+the medium. For example, message brokers limit the maximum
+size of messages that can be written to a channel; Azure Storage
+queues limit messages to 64 KB, AWS Kinesis to 1 MB, etc. So how
+do you transfer large blobs of hundreds of MBs with these strict
+limits?
+You can upload a blob to an object storage service, like AWS S3 or
+Azure Blob Storage, and then send the URL of the blob via mes-
+sage (this pattern is sometimes referred to as queue plus blob23).
+The downside is that now you have to deal with two services, the
+message broker and the object store, rather than just the message
+broker, which increases the system’s complexity.
+A similar approach can be used to store large blobs in databases
+— rather than storing a blob in a database directly, you only store
+some metadata containing an external reference to the actual blob.
+The advantage of this solution is that it minimizes data being trans-
+ferred back and forth to and from the data store, improving its per-
+formance while reducing the required bandwidth. Also, the cost
+per byte of an object store designed to persist large objects that in-
+frequently change, if at all, is lower than the one of a generic data
+store.
+22A user can be a human or an application.
+23https://github.com/dotnet/orleans/issues/2328#issuecomment-255306449
+
+=== p.129 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+127
+Of course, the downside is that you lose the ability to transac-
+tionally update the blob with its metadata and potentially other
+records in the data store.
+For example, suppose a transaction
+inserts a new record in the data store containing an image. In this
+case, the image won’t be visible until the transaction completes;
+that won’t be the case if the image is stored in an external store,
+though.
+Similarly, if the record is later deleted, the image is
+automatically deleted as well; but if the image lives outside the
+store, it’s your responsibility to delete it.
+Whether storing blobs outside of your data store is acceptable or
+not depends on your speciﬁc use cases.
+
+=== p.130 ===
+Chapter 13
+Partitioning
+Now it’s time to change gears and dive into another tool you have
+at your disposal to scale out application — partitioning or shard-
+ing.
+When a dataset no longer ﬁts on a single node, it needs to be par-
+titioned across multiple nodes. Partitioning is a general technique
+that can be used in a variety of circumstances, like sharding TCP
+connections across backends in a load balancer. To ground the dis-
+cussion in this chapter, we will anchor it to the implementation of
+a sharded key-value store.
+13.1
+Sharding strategies
+When a client sends a request to a partitioned data store to read or
+write a key, the request needs to be routed to the node responsible
+for the partition the key belongs to. One way to do that is to use a
+gateway service that can route the request to the right place know-
+ing how keys are mapped to partitions and partitions to nodes.
+The mapping between keys and partitions, and other metadata, is
+typically maintained in a strongly-consistent conﬁguration store,
+like etcd or Zookeeper. But how are keys mapped to partitions in
+
+=== p.131 ===
+CHAPTER 13. PARTITIONING
+129
+the ﬁrst place? At a high level, there are two ways to implement
+the mapping using either range partitioning or hash partitioning.
+13.1.1
+Range partitioning
+With range partitioning, the data is split into partitions by key
+range in lexicographical order, and each partition holds a continu-
+ous range of keys, as shown in Figure 13.1. The data can be stored
+in sorted order on disk within each partition, making range scans
+fast.
+Figure 13.1: A range partitioned dataset
+Splitting the key-range evenly doesn’t make much sense though if
+the distribution of keys is not uniform, like in the English dictio-
+nary. Doing so creates unbalanced partitions that contain signiﬁ-
+cantly more entries than others.
+Another issue with range partitioning is that some access patterns
+can lead to hotspots. For example, if a dataset is range partitioned
+by date, all writes for the current day end up in the same partition,
+which degrades the data store’s performance.
+13.1.2
+Hash partitioning
+The idea behind hash partitioning is to use a hash function to as-
+sign keys to partitions, which shufﬂes — or uniformly distributes
+
+=== p.132 ===
+CHAPTER 13. PARTITIONING
+130
+— keys across partitions, as shown in Figure 13.2. Another way
+to think about it is that the hash function maps a potentially non-
+uniformly distributed key space to a uniformly distributed hash
+space.
+For example, a simple version of hash partitioning can be imple-
+mented with modular hashing, i.e., hash(key) mod N.
+Figure 13.2: A hash partitioned dataset
+Although this approach ensures that the partitions contain more
+or less the same number of entries, it doesn’t eliminate hotspots
+if the access pattern is not uniform. If there is a single key that is
+accessed signiﬁcantly more often than others, then all bets are off.
+In this case, the partition that contains the hot key needs to be split
+further down. Alternatively, the key needs to be split into multiple
+sub-keys, for example, by adding an offset at the end of it.
+Using modular hashing can become problematic when a new par-
+tition is added, as all keys have to be reshufﬂed across partitions.
+Shufﬂing data is extremely expensive as it consumes network
+bandwidth and other resources from nodes hosting partitions.
+Ideally, if a partition is added, only 𝐾
+𝑁keys should be shufﬂed
+around, where 𝐾is the number of keys and 𝑁the number of
+partitions.
+A hashing strategy that guarantees this property is
+called stable hashing.
+
+=== p.133 ===
+CHAPTER 13. PARTITIONING
+131
+Ring hashing is an example of stable hashing. With ring hashing,
+a function maps a key to a point on a circle. The circle is then split
+into partitions that can be evenly or pseudo-randomly spaced, de-
+pending on the speciﬁc algorithm. When a new partition is added,
+it can be shown that most keys don’t need to be shufﬂed around.
+For example, with consistent hashing1, both the partition identiﬁers
+and keys are randomly distributed on a circle, and each key is as-
+signed to the next partition that appears on the circle in clockwise
+order (see Figure 13.3).
+Figure 13.3: With consistent hashing, partition identiﬁers and keys
+are randomly distributed on a circle, and each key is assigned to
+the next partition that appears on the circle in clockwise order.
+1https://en.wikipedia.org/wiki/Consistent_hashing
+
+=== p.134 ===
+CHAPTER 13. PARTITIONING
+132
+Now, when a new partition is added, only the keys mapped to it
+need to be reassigned, as shown in Figure 13.4.
+Figure 13.4: After partition P4 is added, key ’for’ is reassigned to
+P4, but the other keys are not reassigned.
+The main drawback of hash partitioning compared to range parti-
+tioning is that the sort order over the partitions is lost. However,
+the data within an individual partition can still be sorted based on
+a secondary key.
+
+=== p.135 ===
+CHAPTER 13. PARTITIONING
+133
+13.2
+Rebalancing
+When the number of requests to the data store becomes too large,
+or the dataset’s size becomes too large, the number of nodes serv-
+ing partitions needs to be increased. Similarly, if the dataset’s size
+keeps shrinking, the number of nodes can be decreased to reduce
+costs. The process of adding and removing nodes to balance the
+system’s load is called rebalancing.
+Rebalancing needs to be implemented in such a way to minimize
+disruption to the data store, which needs to continue to serve re-
+quests. Hence, the amount of data transferred during the rebalanc-
+ing act needs to be minimized.
+13.2.1
+Static partitioning
+Here, the idea is to create way more partitions than necessary
+when the data store is ﬁrst initialized and assign multiple parti-
+tions per node. When a new node joins, some partitions move
+from the existing nodes to the new one so that the store is always
+in a balanced state.
+The drawback of this approach is that the number of partitions
+is set when the data store is ﬁrst initialized and can’t be easily
+changed after that. Getting the number of partitions wrong can be
+problematic — too many partitions add overhead and decrease the
+data store’s performance, while too few partitions limit the data
+store’s scalability.
+13.2.2
+Dynamic partitioning
+An alternative to creating partitions upfront is to create them on-
+demand. One way to implement dynamic partitioning is to start
+with a single partition. When it grows above a certain size or be-
+comes too hot, it’s split into two sub-partitions, each containing
+approximately half of the data. Then, one sub-partition is trans-
+ferred to a new node. Similarly, if two adjacent partitions become
+small enough, they can be merged into a single one.
+
+=== p.136 ===
+CHAPTER 13. PARTITIONING
+134
+13.2.3
+Practical considerations
+Introducing partitions in the system adds a fair amount of com-
+plexity, even if it appears deceptively simple. Partition imbalance
+can easily become a headache as a single hot partition can bottle-
+neck the system and limit its ability to scale. And as each partition
+is independent of the others, transactions are required to update
+multiple partitions atomically.
+We have merely scratched the surface on the topic; if you are in-
+terested to learn more about it, I recommend reading Designing
+Data-Intensive Applications2 by Martin Kleppmann.
+2https://www.amazon.co.uk/Designing-Data-Intensive-Applications-
+Reliable-Maintainable/dp/1449373321
+
+=== p.137 ===
+Chapter 14
+Duplication
+Now it’s time to change gears and dive into another tool you have
+at your disposal to design horizontally scalable applications — du-
+plication.
+14.1
+Network load balancing
+Arguably the easiest way to add more capacity to a service is to
+create more instances of it and have some way of routing, or bal-
+ancing, requests to them. The thinking is that if one instance has
+a certain capacity, then 2 instances should have a capacity that is
+twice that.
+Creating more service instances can be a fast and cheap way to
+scale out a stateless service, as long as you have taken into account
+the impact on its dependencies. For example, if every service in-
+stance needs to access a shared data store, eventually, the data
+store will become a bottleneck, and adding more service instances
+to the system will only strain it further.
+The routing, or balancing, of requests across a pool of servers is
+implemented by a network load balancer. A load balancer (LB) has
+one or more physical network interface cards (NIC) mapped to one or
+more virtual IP (VIP) addresses. A VIP, in turn, is associated with a
+
+=== p.138 ===
+CHAPTER 14. DUPLICATION
+136
+pool of servers. The LB acts as a middle-man between clients and
+servers — the clients only see the VIP exposed by the LB and have
+no visibility of the individual servers associated with it.
+Distributing requests across servers has many beneﬁts. Because
+clients are decoupled from servers and don’t need to know their
+individual addresses, the number of servers behind the LB can be
+increased or reduced transparently. And since multiple redundant
+servers can interchangeably be used to handle requests, a LB can
+detect faulty ones and take them out of the pool, increasing the
+service’s availability.
+At a high level, a LB supports several core features beyond load
+balancing, like service discovery and health-checks.
+Load Balancing
+The algorithms used for routing requests can vary from simple
+round-robin to more complex ones that take into account the
+servers’ load and health. There are several ways for a LB to infer
+the load of the servers. For example, the LB could periodically
+hit a dedicated load endpoint of each server that returns a measure
+of how busy the server is (e.g., CPU usage). Hitting the servers
+constantly can be very costly though, so typically a LB caches
+these measures for some time.
+Using cached, and hence delayed, metrics to distribute requests to
+servers can create a herding effect. Suppose the load metrics are re-
+freshed periodically, and a server that just joined the pool reported
+a load of 0 — guess what happens next? The LB is going to hammer
+that server until the next time its load is sampled. When that hap-
+pens, the server is marked as busy, and the LB stops sending more
+requests to it, assuming it hasn’t become unavailable ﬁrst due to
+the volume of requests sent its way. This creates a ping-pong ef-
+fect where the server alternates between being very busy and not
+busy at all.
+Because of this herding effect, it turns out that randomly distribut-
+ing requests to servers without accounting for their load actually
+achieves a better load distribution. Does that mean that load bal-
+
+=== p.139 ===
+CHAPTER 14. DUPLICATION
+137
+ancing using delayed load metrics is not possible?
+Actually, there is a way, but it requires combining load metrics
+with the power of randomness. The idea is to randomly pick two
+servers from the pool and route the request to the least-loaded one
+of the two. This approach1 works remarkably well as it combines
+delayed load information with the protection against herding that
+randomness provides.
+Service Discovery
+Service discovery is the mechanism used by the LB to discover the
+available servers in the pool it can route requests to. There are
+various ways to implement it. For example, a simple approach is
+to use a static conﬁguration ﬁle that lists the IP addresses of all the
+servers. However, this is quite painful to manage and keep up-
+to-date. A more ﬂexible solution can be implemented with DNS.
+Finally, using a data store provides the maximum ﬂexibility at the
+cost of increasing the system’s complexity.
+One of the beneﬁts of using a dynamic service discovery mecha-
+nism is that servers can be added and removed from the LB’s pool
+at any time. This is a crucial functionality that cloud providers
+leverage to implement autoscaling2, i.e., the ability to automati-
+cally spin up and tear down servers based on their load.
+Health checks
+Health checks are used by the LB to detect when a server can no
+longer serve requests and needs to be temporarily removed from
+the pool. There are fundamentally two categories of health checks:
+passive and active.
+A passive health check is performed by the LB as it routes incoming
+requests to the servers downstream. If a server isn’t reachable, the
+request times out, or the server returns a non-retriable status code
+(e.g., 503), the LB can decide to take that server out from the pool.
+1https://brooker.co.za/blog/2012/01/17/two-random.html
+2https://docs.microsoft.com/en-us/azure/architecture/best-practices/auto-
+scaling
+
+=== p.140 ===
+CHAPTER 14. DUPLICATION
+138
+Instead, an active health check requires support from the down-
+stream servers, which need to expose a health endpoint signaling
+the server’s health state. Later in the book, we will describe in
+greater detail how to implement such a health endpoint.
+14.1.1
+DNS load balancing
+Now that we know what a load balancer’s job is, let’s take a closer
+look at how it can be implemented. While you probably won’t
+have to build your own LB given the plethora of off-the-shelf solu-
+tions available, a basic knowledge of how load balancing works is
+crucial. LB failures are very visible to your services’ clients since
+they tend to manifest themselves as timeouts and connection re-
+sets. Because the LB sits between your service and its clients, it also
+contributes to the end-to-end latency of request-response transac-
+tions.
+The most basic form of load balancing can be implemented with
+DNS. Suppose you have a couple of servers that you would like
+to load balance requests over.
+If these servers have publicly-
+reachable IP addresses, you can add those to the service’s DNS
+record and have the clients pick one3 when resolving the DNS
+address, as shown in Figure 14.1.
+Although this works, it doesn’t deal well with failures. If one of
+the two servers goes down, the DNS server will happily continue
+serving its IP address unaware of the failure. You can manually
+reconﬁgure the DNS record to take out the problematic IP, but as
+we have learned in chapter 4, changes are not applied immediately
+due to the nature of DNS caching.
+14.1.2
+Transport layer load balancing
+A more ﬂexible load balancing solution can be implemented with
+a load balancer that operates at the TCP level of the network stack4,
+3https://en.wikipedia.org/wiki/Round-robin_DNS
+4This is also referred to as layer 4 (L4) load balancing since layer 4 is the transport
+layer in the OSI model.
+
+=== p.141 ===
+CHAPTER 14. DUPLICATION
+139
+Figure 14.1: DNS load balancing
+through which all trafﬁc between clients and servers needs to go
+through.
+When a client creates a new TCP connection with a LB’s VIP,
+the LB picks a server from the pool and henceforth shufﬂes the
+packets back and forth for that connection between the client and
+the server. How does the LB assign connections to the servers,
+though?
+A connection is identiﬁed by a tuple (source IP/port, destination
+IP/port). Typically, some form of hashing is used to assign a con-
+nection tuple to a server. To minimize the disruption caused by a
+server being added or removed from the pool, consistent hashing5
+is preferred over modular hashing.
+To forward packets downstream, the LB translates6 each packet’s
+5https://www.youtube.com/watch?v=woaGu3kJ-xk
+6https://en.wikipedia.org/wiki/Network_address_translation
+
+=== p.142 ===
+CHAPTER 14. DUPLICATION
+140
+source address to the LB address and its destination address to the
+server’s address. Similarly, when the LB receives a packet from
+the server, it translates its source address to the LB address and its
+destination address to the client’s address (see Figure 14.2).
+Figure 14.2: Transport layer load balancing
+As the data going out of the servers usually has a greater volume
+than the data coming in, there is a way for servers to bypass the
+LB and respond directly to the clients using a mechanism called
+direct server return7, but this is beyond the scope of this section.
+Because the LB is communicating directly with the servers, it can
+detect unavailable ones (e.g., with a passive health check) and au-
+7https://blog.envoyproxy.io/introduction-to-modern-network-load-balancin
+g-and-proxying-a57f6ff80236
+
+=== p.143 ===
+CHAPTER 14. DUPLICATION
+141
+tomatically take them out of the pool improving the reliability of
+the backend service.
+Although load balancing connections at the TCP level is very fast,
+the drawback is that the LB is just shufﬂing bytes around with-
+out knowing what they actually mean. Therefore, L4 LBs gener-
+ally don’t support features that require higher-level network proto-
+cols, like terminating TLS connections or balancing HTTP sessions
+based on cookies. A load balancer that operates at a higher level of
+the network stack is required to support these advanced use cases.
+14.1.3
+Application layer load balancing
+An application layer load balancer8 is an HTTP reverse proxy that
+farms out requests over a pool of servers. The LB receives an HTTP
+request from a client, inspects it, and sends it to a backend server.
+There are two different TCP connections at play here, one between
+the client and the L7 LB and another between the L7 LB and the
+server. Because a L7 LB operates at the HTTP level, it can de-
+multiplex individual HTTP requests sharing the same TCP connec-
+tion. This is even more important with HTTP 2, where multiple
+concurrent streams are multiplexed on the same TCP connection,
+and some connections can be several orders of magnitude more
+expensive to handle than others.
+The LB can do smart things with application trafﬁc, like rate-
+limiting requests based on HTTP headers,
+terminate TLS
+connections, or force HTTP requests belonging to the same logical
+session to be routed to the same backend server.
+For example, the LB could use a speciﬁc cookie to identify which
+logical session a speciﬁc request belongs to. Just like with a L4 LB,
+the session identiﬁer can be mapped to a server using consistent
+hashing. The caveat is that sticky sessions can create hotspots as
+some sessions are more expensive to handle than others.
+If it sounds like a L7 LB has some overlapping functionality with
+8Also referred to as a layer 7 (L7) load balancer since layer 7 is the application
+layer in the OSI model
+
+=== p.144 ===
+CHAPTER 14. DUPLICATION
+142
+an API gateway, it’s because they both are HTTP proxies, and
+therefore their responsibilities can be blurred.
+A L7 LB is typically used as the backend of a L4 LB to load bal-
+ance requests sent by external clients from the internet (see Figure
+14.3). Although L7 LBs offer more functionality than L4 LBs, they
+have a lower throughput in comparison, which makes L4 LBs bet-
+ter suited to protect against certain DDoS attacks, like SYN ﬂoods.
+Figure 14.3: A L7 LB is typically used as the backend of a L4 one
+to load balance requests sent by external clients from the internet.
+A drawback of using a dedicated load-balancing service is that all
+the trafﬁc needs to go through it and if the LB goes down, the ser-
+
+=== p.145 ===
+CHAPTER 14. DUPLICATION
+143
+vice behind it is no longer reachable. Additionally, it’s one more
+service that needs to be operated and scaled out.
+When the clients are internal to an organization, the L7 LB function-
+ality can alternatively be bolted onto the clients directly using the
+sidecar pattern. In this pattern, all network trafﬁc from a client goes
+through a process co-located on the same machine. This process
+implements load balancing, rate-limiting, authentication, monitor-
+ing, and other goodies.
+The sidecar processes form the data plane of a service mesh9, which
+is conﬁgured by a corresponding control plane. This approach has
+been gaining popularity with the rise of microservices in organi-
+zations that have hundreds of services communicating with each
+other. Popular sidecar proxy load balancers as of this writing are
+NGINX, HAProxy, and Envoy. The advantage of using this ap-
+proach is that it distributes the load-balancing functionality to the
+clients, removing the need for a dedicated service that needs to be
+scaled out and maintained. The con is a signiﬁcant increase in the
+system’s complexity.
+14.1.4
+Geo load balancing
+When we ﬁrst discussed TCP in chapter 2, we talked about the
+importance of minimizing the latency between a client and a server.
+No matter how fast the server is, if the client is located on the other
+side of the world from it, the response time is going to be over 100
+ms just because of the network latency, which is physically limited
+by the speed of light. Not to mention the increased error rate when
+sending data across the public internet over long distances.
+To mitigate these performance issues, you can distribute the trafﬁc
+to different data centers located in different regions. But how do
+you ensure that the clients communicate with the geographically
+closest L4 load balancer?
+This is where DNS geo load balancing10 comes in — it’s an exten-
+9https://blog.envoyproxy.io/service-mesh-data-plane-vs-control-plane-
+2774e720f7fc
+10https://landing.google.com/sre/sre-book/chapters/load-balancing-
+
+=== p.146 ===
+CHAPTER 14. DUPLICATION
+144
+sion to DNS that considers the location of the client inferred from
+its IP, and returns a list of the geographically closest L4 LB VIPs
+(see Figure 14.4). The LB also needs to take into account the capac-
+ity of each data center and its health status.
+Figure 14.4: Geo load balancing infers the location of the client
+from its IP
+frontend/
+
+=== p.147 ===
+CHAPTER 14. DUPLICATION
+145
+14.2
+Replication
+If the servers behind a load balancer are stateless, scaling out is as
+simple as adding more servers. But when there is state involved,
+some form of coordination is required.
+Replication is the process of storing a copy of the same data in
+multiple nodes. If the data is static, replication is easy: just copy
+the data to multiple nodes, add a load balancer in front of it, and
+you are done. The challenge is dealing with dynamically changing
+data, which requires coordination to keep it in sync.
+Replication and sharding are techniques that are often combined,
+but are orthogonal to each other. For example, a distributed data
+store can divide its data into N partitions and distribute them over
+K nodes. Then, a state-machine replication algorithm like Raft can
+be used to replicate each partition R times (see Figure 14.5).
+We have already discussed one way of replicating data in chap-
+ter 10. This section will take a broader, but less detailed, look at
+replication and explore different approaches with varying trade-
+offs. To keep things simple, we will assume that the dataset is
+small enough to ﬁt on a single node, and therefore no partitioning
+is needed.
+14.2.1
+Single leader replication
+The most common approach to replicate data is the single leader,
+multiple followers/replicas approach (see Figure 14.6). In this ap-
+proach, the clients send writes exclusively to the leader, which up-
+dates its local state and replicates the change to the followers. We
+have seen an implementation of this when we discussed the Raft
+replication algorithm.
+At a high level, the replication can happen either fully syn-
+chronously, fully asynchronously, or as a combination of the
+two.
+Asynchronous replication
+In this mode, when the leader receives a write request from a client,
+
+=== p.148 ===
+CHAPTER 14. DUPLICATION
+146
+Figure 14.5: A replicated and partitioned data store. A node can
+be the replication leader for a partition while being a follower for
+another one.
+
+=== p.149 ===
+CHAPTER 14. DUPLICATION
+147
+Figure 14.6: Single leader replication
+it asynchronously sends out requests to the followers to replicate it
+and replies to the client before the replication has been completed.
+Although this approach is fast, it’s not fault-tolerant. What hap-
+pens if the leader crashes right after accepting a write, but before
+replicating it to the followers? In this case, a new leader could be
+elected that doesn’t have the latest updates, leading to data loss,
+which is one of the worst possible trade-offs you can make.
+The other issue is consistency. A successful write might not be vis-
+ible by some or all replicas because the replication happens asyn-
+chronously. The client could send a write to the leader and later
+fail to read the data from a replica because it doesn’t exist there yet.
+The only guarantee is that if the writes stop, eventually, all replicas
+will catch up and be identical (eventual consistency).
+Synchronous replication
+Synchronous replication waits for a write to be replicated to all fol-
+
+=== p.150 ===
+CHAPTER 14. DUPLICATION
+148
+lowers before returning a response to the client, which comes with
+a performance penalty. If a replica is extremely slow, every request
+will be affected by it. To the extreme, if any replica is down or not
+reachable, the store becomes unavailable and it can no longer write
+any data. The more nodes the data store has, the more likely a fault
+becomes.
+As you can see, fully synchronous or asynchronous replication are
+extremes that provide some advantages at the expense of others.
+Most data stores have replication strategies that use a combination
+of the two. For example, in Raft, the leader replicates its writes to
+a majority before returning a response to the client. And in Post-
+greSQL, you can conﬁgure a subset of replicas to receive updates
+synchronously11 rather than asynchronously.
+14.2.2
+Multi-leader replication
+In multi-leader replication, there is more than one node that can
+accept writes. This approach is used when the write throughput
+is too high for a single node to handle, or when a leader needs to
+be available in multiple data centers to be geographically closer to
+its clients.
+The replication happens asynchronously since the alternative
+would defeat the purpose of using multiple leaders in the ﬁrst
+place. This form of replication is generally best avoided when
+possible as it introduces a lot of complexity. The main issue with
+multiple leaders are conﬂicting writes; if the same data item is
+updated concurrently by two leaders, which one should win?
+To resolve conﬂicts, the data store needs to implement a conﬂict
+resolution strategy.
+The simplest strategy is to design the system so that conﬂicts are
+not possible; this can be achieved under some circumstances if
+the data has a homing region. For example, if all the European
+customer requests are always routed to the European data center,
+which has a single leader, there won’t be any conﬂicting writes.
+There is still the possibility of a data center going down, but that
+11https://www.postgresql.org/docs/9.6/runtime-config-replication.html
+
+=== p.151 ===
+CHAPTER 14. DUPLICATION
+149
+Figure 14.7: Multi-leader replication
+can be mitigated with a backup data center in the same region,
+replicated with single-leader replication.
+If assigning requests to speciﬁc leaders is not possible, and every
+client needs to be able to write to every leader, conﬂicting writes
+will inevitably happen.
+One way to deal with a conﬂict updating a record is to store the
+concurrent writes and return them to the next client that reads
+the record. The client will try to resolve the conﬂict and update
+the data store with the resolution. In other words, the data store
+“pushes the can down the road” to the clients.
+Alternatively, an automatic conﬂict resolution method needs to be
+implemented, for example:
+• The data store could use the timestamps of the writes and
+let the most recent one win. This is generally not reliable
+because the nodes’ physical clocks aren’t perfectly synchro-
+nized. Logical clocks are better suited for the job in this case.
+• The data store could allow the client to upload a custom con-
+
+=== p.152 ===
+CHAPTER 14. DUPLICATION
+150
+ﬂict resolution procedure, which can be executed by the data
+store whenever a conﬂict is detected.
+• Finally, the data store could leverage data structures that pro-
+vide automatic conﬂict resolution, like a conﬂict-free replicated
+data type (CRDT). CRDTs12 are data structures that can be
+replicated across multiple nodes, allowing each replica to up-
+date its local version independently from others while resolv-
+ing inconsistencies in a mathematically sound way.
+14.2.3
+Leaderless replication
+What if any replica could accept writes from clients? In that case,
+there wouldn’t be any leader(s), and the responsibility of repli-
+cating and resolving conﬂicts would be ofﬂoaded entirely to the
+clients.
+For this to work, a basic invariant needs to be satisﬁed. Suppose
+the data store has N replicas. When a client sends a write request to
+the replicas, it waits for at least W replicas to acknowledge it before
+moving on. And when it reads an entry, it does so by querying R
+replicas and taking the most recent one from the response set. Now,
+as long as 𝑊+ 𝑅> 𝑁, the write and replica set intersect, which
+guarantees that at least one record in the read set will reﬂect the
+latest write.
+The writes are always sent to all N replicas in parallel; the W pa-
+rameter determines just the number of responses the client has to
+receive to complete the request. The data store’s read and write
+throughput depend on how large or small R and W are. For exam-
+ple, a workload with many reads beneﬁts from a smaller R, but in
+turn, that makes writes slower and less available.
+Like in multi-leader replication, a conﬂict resolution strategy
+needs to be used when two or more writes to the same record
+happen concurrently.
+Leaderless replication is even more complex than multi-leader
+replication, as it’s ofﬂoading the leader responsibilities to the
+12https://josephg.com/blog/crdts-are-the-future/
+
+=== p.153 ===
+CHAPTER 14. DUPLICATION
+151
+clients, and there are edge cases that affect consistency even when
+𝑊+ 𝑊> 𝑁is satisﬁed. For example, if a write succeeded on
+less than W replicas and failed on the others, the replicas are left
+in an inconsistent state.
+
+=== p.154 ===
+CHAPTER 14. DUPLICATION
+152
+14.3
+Caching
+Let’s take a look now at a very speciﬁc type of replication that only
+offers best effort guarantees: caching.
+Suppose a service requires retrieving data from a remote depen-
+dency, like a data store, to handle its requests. As the service scales
+out, the dependency needs to do the same to keep up with the
+ever-increasing load. A cache can be introduced to reduce the load
+on the dependency and improve the performance of accessing the
+data.
+A cache is a high-speed storage layer that temporarily buffers re-
+sponses from downstream dependencies so that future requests
+can be served directly from it — it’s a form of best effort replication.
+For a cache to be cost-effective, there should be a high probability
+that requested data can be found in it. This requires the data access
+pattern to have a high locality of reference, like a high likelihood
+of accessing the same data again and again over time.
+14.3.1
+Policies
+When a cache miss occurs13, the missing data item has to be re-
+quested from the remote dependency, and the cache has to be up-
+dated with it. This can happen in two ways:
+• The client, after getting an “item-not-found” error from the
+cache, requests the data item from the dependency and up-
+dates the cache. In this case, the cache is said to be a side
+cache.
+• Alternatively, if the cache is inline, the cache communicates
+directly with the dependency and requests the missing data
+item. In this case, the client only ever accesses the cache.
+Because a cache has a maximum capacity for holding entries, an
+entry needs to be evicted to make room for a new one when its ca-
+pacity is reached. Which entry to remove depends on the eviction
+13A cache hit occurs when the requested data can be found in the cache, while a
+cache miss occurs when it cannot.
+
+=== p.155 ===
+CHAPTER 14. DUPLICATION
+153
+policy used by the cache and the client’s access pattern. One com-
+monly used policy is to evict the least recently used (LRU) entry.
+A cache also has an expiration policy that dictates for how long
+to store an entry. For example, a simple expiration policy deﬁnes
+the maximum time to live (TTL) in seconds. When a data item has
+been in the cache for longer than its TTL, it expires and can safely
+be evicted.
+The expiration doesn’t need to occur immediately, though, and it
+can be deferred to the next time the entry is requested. In fact, that
+might be preferable — if the dependency is temporarily unavail-
+able, and the cache is inline, it can opt to return an entry with an
+expired TTL to the client rather than an error.
+14.3.2
+In-process cache
+The simplest possible cache you can build is an in-memory dictio-
+nary located within the clients, such as a hash-table with a limited
+size and bounded to the available memory that the node offers.
+Figure 14.8: In-process cache
+Because each cache is completely independent of the others, con-
+sistency issues are inevitable since each client potentially sees a
+
+=== p.156 ===
+CHAPTER 14. DUPLICATION
+154
+different version of the same entry. Additionally, an entry needs
+to be fetched once per cache, creating downstream pressure pro-
+portional to the number of clients.
+This issue is exacerbated when a service with an in-process cache is
+restarted or scales out, and every newly started instance requires to
+fetch entries directly from the dependency. This can cause a “thun-
+dering herd” effect where the downstream dependency is hit with
+a spike of requests. The same can happen at run-time if a speciﬁc
+data item that wasn’t accessed before becomes all of a sudden very
+popular.
+Request coalescing can be used to reduce the impact of a thunder-
+ing herd. The idea is that there should be at most one outstanding
+request at the time to fetch a speciﬁc data item per in-process cache.
+For example, if a service instance is serving 10 concurrent requests
+requiring a speciﬁc record that is not yet in the cache, the instance
+will send only a single request out to the remote dependency to
+fetch the missing entry.
+14.3.3
+Out-of-process cache
+An external cache, shared across all service instances, addresses
+some of the drawbacks of using an in-process cache at the expense
+of greater complexity and cost.
+Because the external cache is shared among the service instances,
+there can be only a single version of each data item at any given
+time.
+And although the cached item can be out-of-date, every
+client accessing the cache will see the same version, which reduces
+consistency issues. The load on the dependency is also reduced
+since the number of times an entry is accessed no longer grows as
+the number of clients increases.
+Although we have managed to decouple the clients from the de-
+pendency, we have merely shifted the load to the external cache.
+If the load increases, the cache will eventually need to be scaled
+out.
+As little data as possible should be moved around when
+that happens to guarantee that the cache’s availability doesn’t
+
+=== p.157 ===
+CHAPTER 14. DUPLICATION
+155
+Figure 14.9: Out-of-process cache
+drop and that the number of cache misses doesn’t signiﬁcantly
+increase. Consistent hashing, or a similar partitioning technique,
+can be used to reduce the amount of data that needs to be moved
+around.
+Maintaining an external cache comes with a price as it’s yet another
+service that needs to be maintained and operated. Additionally,
+the latency to access it is higher than accessing an in-process cache
+because a network call is required.
+If the external cache is down, how should the service react? You
+would think it might be okay to temporarily bypass the cache
+and directly hit the dependency. But in that case, the dependency
+might not be prepared to withstand a surge of trafﬁc since it’s
+usually shielded by the cache. Consequently, the external cache
+becoming unavailable could easily cause a cascading failure
+resulting in the dependency to become unavailable as well.
+
+=== p.158 ===
+CHAPTER 14. DUPLICATION
+156
+The clients can leverage an in-process cache as a defense against
+the external cache becoming unavailable.
+Similarly, the depen-
+dency also needs to be prepared to handle these sudden “attacks.”
+Load shedding is a technique that can be used here, which we will
+discuss later in the book.
+What’s important to understand is that a cache introduces a bi-
+modal behavior in the system14. Most of the time, the cache is
+working as expected, and everything is ﬁne; when it’s not for what-
+ever reason, the system needs to survive without it. It’s a design
+smell if your system can’t cope at all without a cache.
+14Remember when we talked about the bi-modal behavior of message channels
+in section 12.4? As we will learn later, you always want to minimize the number of
+modes in your applications to make them simple to understand and operate.
+
+=== p.159 ===
+Part IV
+Resiliency
+
+=== p.160 ===
+Introduction
+As you scale out your applications, any failure that can happen will
+eventually happen. Hardware failures, software crashes, memory
+leaks — you name it. The more components you have, the more
+failures you will experience.
+Suppose you have a buggy service that leaks 1 MB of memory on
+average every hundred requests. If the service does a thousand
+requests per day, chances are you will restart the service to deploy
+a new build before the leak reaches any signiﬁcant size. But if your
+service is doing 10 million requests per day, then by the end of the
+day you lose 100 GB of memory! Eventually, the servers won’t
+have enough memory available and they will start to trash due to
+the constant swapping of pages in and out from disk.
+This nasty behavior is caused by cruel math; given an operation that
+has a certain probability of failing, the total number of failures in-
+creases with the total number of operations performed. In other
+words, the more you scale out your system to handle more load,
+and the more operations and moving parts there are, the more fail-
+ures your systems will experience.
+Remember when we talked about availability and “nines” in chap-
+ter 1? Well, to guarantee just two nines, your system can be un-
+available for up to 15 min a day. That’s very little time to take any
+manual action. If you strive for 3 nines, then you only have 43 min-
+utes per month available. Although you can’t escape cruel math,
+you can mitigate it by implementing self-healing mechanisms to
+reduce the impact of failures.
+
+=== p.161 ===
+159
+Chapter 15 describes the causes of the most common failures in
+distributed systems: single points of failure, unreliable networks,
+slow processes, and unexpected load.
+Chapter 16 dives into resiliency patterns that help shield a ser-
+vice against failures in downstream dependencies, like timeouts,
+retries, and circuit breakers.
+Chapter 17 discusses resiliency patterns that help protect a service
+against upstream pressure, like load shedding, load leveling, and
+rate-limiting.
+
+=== p.162 ===
+Chapter 15
+Common failure causes
+In order to protect your systems against failures, you ﬁrst need to
+have an idea of what can go wrong. The most common failures you
+will encounter are caused by single points of failure, the network
+being unreliable, slow processes, and unexpected load. Let’s take
+a closer look at these.
+15.1
+Single point of failure
+A single point of failure is the most glaring cause of failure in a
+distributed system; if it were to fail, that one component would
+bring down the entire system with it. In practice, systems can have
+multiple single points of failure.
+A service that starts up by needing to read a conﬁguration from a
+non-replicated database is an example of a single point of failure;
+if the database isn’t reachable, the service won’t be able to (re)start.
+A more subtle example is a service that exposes an HTTP API on
+top of TLS using a certiﬁcate that needs to be manually renewed.
+If the certiﬁcate isn’t renewed by the time it expires, then all clients
+trying to connect to it wouldn’t be able to open a connection with
+the service.
+Single points of failure should be identiﬁed when the system is
+
+=== p.163 ===
+CHAPTER 15. COMMON FAILURE CAUSES
+161
+architected before they can cause any harm. The best way to detect
+them is to examine every component of the system and ask what
+would happen if that component were to fail. Some single points
+of failure can be architected away, e.g., by introducing redundancy,
+while others can’t. In that case, the only option left is to minimize
+the blast radius.
+15.2
+Unreliable network
+When a client makes a remote network call, it sends a request to
+a server and expects to receive a response from it a while later. In
+the best case, the client receives a response shortly after sending
+the request. But what if the client waits and waits and still doesn’t
+get a response? In that case, the client doesn’t know whether a
+response will eventually arrive or not. At that point it has only
+two options: it can either continue to wait, or fail the request with
+an exception or error.
+As discussed when the concept of failure detection was introduced
+in chapter 7, there are several reasons why the client hasn’t re-
+ceived a response so far:
+• the server is slow;
+• the client’s request has been dropped by a network switch,
+router or proxy;
+• the server has crashed while processing the request;
+• or the server’s response has been dropped by a network
+switch, router or proxy.
+Slow network calls are the silent killers1 of distributed systems. Be-
+cause the client doesn’t know whether the response is on its way or
+not, it can spend a long time waiting before giving up, if it gives up
+at all. The wait can in turn cause degradations that are extremely
+hard to debug. In chapter 16 we will explore ways to protect clients
+from the unreliability of the network.
+1https://en.wikipedia.org/wiki/Fallacies_of_distributed_computing
+
+=== p.164 ===
+CHAPTER 15. COMMON FAILURE CAUSES
+162
+15.3
+Slow processes
+From an observer’s point of view, a very slow process is not very
+different from one that isn’t running at all — neither can perform
+useful work. Resource leaks are one of the most common causes
+of slow processes. Whenever you use resources, especially when
+they have been leased from a pool, there is a potential for leaks.
+Memory is the most well-known source of leaks. A memory leak
+causes a steady increase in memory consumption over time. Run-
+times with garbage collection don’t help much either; if a reference
+to an object that is no longer needed is kept somewhere, the object
+won’t be deleted by the garbage collector.
+A memory leak keeps consuming memory until there is no more
+of it, at which point the operating system starts swapping memory
+pages to disk constantly, while the garbage collector kicks in more
+frequently trying its best to release any shred of memory. The con-
+stant paging and the garbage collector eating up CPU cycles make
+the process slower. Eventually, when there is no more physical
+memory, and there is no more space in the swap ﬁle, the process
+won’t be able to allocate more memory, and most operations will
+fail.
+Memory is just one of the many resources that can leak. For exam-
+ple, if you are using a thread pool, you can lose a thread when it
+blocks on a synchronous call that never returns. If a thread makes
+a synchronous blocking HTTP call without setting a timeout, and
+the call never returns, the thread won’t be returned to the pool.
+Since the pool has a ﬁxed size and keeps losing threads, it will
+eventually run out of threads.
+You might think that making asynchronous calls, rather than syn-
+chronous ones, would help in the previous case. However, mod-
+ern HTTP clients use socket pools to avoid recreating TCP connec-
+tions and pay a hefty performance fee as discussed in chapter 2.
+If a request is made without a timeout, the connection is never re-
+turned to the pool. As the pool has a limited size, eventually there
+won’t be any connections left.
+
+=== p.165 ===
+CHAPTER 15. COMMON FAILURE CAUSES
+163
+On top of that, the code you write isn’t the only one accessing mem-
+ory, threads, and sockets. The libraries your application depends
+on access the same resources, and they can do all kinds of shady
+things. Without digging into their implementation, assuming it’s
+open in the ﬁrst place, you can’t be sure whether they can wreak
+havoc or not.
+15.4
+Unexpected load
+Every system has a limit to how much load it can withstand with-
+out scaling. Depending on how the load increases, you are bound
+to hit that brick wall sooner or later. One thing is an organic in-
+crease in load that gives you the time to scale out your service ac-
+cordingly, but another is a sudden and unexpected spike.
+For example, consider the number of requests received by a service
+in a period of time. The rate and the type of incoming requests
+can change over time, and sometimes suddenly, for a variety of
+reasons:
+• The requests might have a seasonality — depending on the
+hour of the day, the service is going to get hit by users in
+different countries.
+• Some requests are much more expensive than others and
+abuse the system in ways you might have not anticipated,
+like scrapers slurping in data from your site at super-human
+speed.
+• Some requests are malicious, like DDoS attacks that try to
+saturate your service’s bandwidth, denying access to the ser-
+vice for legitimate users.
+To withstand unexpected load, you need to prepare beforehand.
+The patterns in chapter 17 will teach you some techniques on how
+to do just that2.
+2These techniques might look simple but are very effective. During the COVID-
+19 outbreak, I have witnessed many of the systems I was responsible for at the time
+doubling trafﬁc nearly overnight without causing any incidents.
+
+=== p.166 ===
+CHAPTER 15. COMMON FAILURE CAUSES
+164
+15.5
+Cascading failures
+You would think that if your system has hundreds of processes, it
+shouldn’t make much difference if a small percentage are slow or
+unreachable. The thing about failures is that they tend to spread
+like cancer, propagating from one process to the other until the
+whole system crumbles to its knees. This effect is also referred to
+as a cascading failure, which occurs when a portion of an overall
+system fails, increasing the probability that other portions fail.
+For example, suppose there are multiple clients querying two
+database replicas A and B, which are behind a load balancer. Each
+replica is handling about 50 transactions per second (see Figure
+15.1).
+Figure 15.1: Two replicas behind an LB; each is handling half the
+load.
+Suddenly, replica B becomes unavailable because of a network
+fault. The load balancer detects that B is unavailable and removes
+it from its pool.
+Because of that, replica A has to pick up the
+slack for replica B, doubling the load it was previously under (see
+Figure 15.2).
+As replica A starts to struggle to keep up with the incoming re-
+quests, the clients experience more failures and timeouts. In turn,
+they retry the same failing requests several times, adding insult to
+injury.
+
+=== p.167 ===
+CHAPTER 15. COMMON FAILURE CAUSES
+165
+Figure 15.2: When replica B becomes unavailable, A will be hit
+with more load, which can strain it beyond its capacity.
+Eventually, replica A is under so much load that it can no longer
+serve requests promptly and becomes unavailable, causing replica
+A to be removed from the load balancer’s pool. In the meantime,
+replica B becomes available again and the load balancer puts it
+back in the pool, at which point it’s ﬂooded with requests that kill
+the replica instantaneously. This feedback loop of doom can repeat
+several times.
+Cascading failures are very hard to get under control once they
+have started. The best way to mitigate one is to not have it in the
+ﬁrst place. The patterns introduced in the next chapters will help
+you stop the cracks in the system from spreading.
+15.6
+Risk management
+As we have just seen, a distributed system needs to embrace that
+failures will happen and needs to be prepared for it. Just because a
+failure has a chance of happening doesn’t always mean you have
+necessarily to do something about it. The day has only so many
+hours, and you will need to make tough decisions about where to
+spend your engineering time.
+Given a speciﬁc failure, you have to consider its probability of
+
+=== p.168 ===
+CHAPTER 15. COMMON FAILURE CAUSES
+166
+happening and the impact it causes to your system if it does hap-
+pen. By multiplying the two factors together, you get a risk score3,
+which you can then use to decide which failures to prioritize and
+act upon (see Figure 15.3). A failure that is very likely to happen,
+and has an extensive impact, should be dealt with swiftly; on the
+other hand, a failure with a low likelihood and low impact can
+wait.
+Figure 15.3: Risk matrix
+To address a failure, you can either ﬁnd a way to reduce the prob-
+ability of it happening, or reduce its impact.
+3https://en.wikipedia.org/wiki/Risk_matrix
+
+=== p.169 ===
+Chapter 16
+Downstream resiliency
+In this chapter, we will explore patterns that shield a service
+against failures in its downstream dependencies.
+16.1
+Timeout
+When you make a network call, you can conﬁgure a timeout to fail
+the request if there is no response within a certain amount of time.
+If you make the call without setting a timeout, you tell your code
+that you are 100% conﬁdent that the call will succeed. Would you
+really take that bet?
+Unfortunately, some network APIs don’t have a way to set a time-
+out in the ﬁrst place. When the default timeout is inﬁnity, it’s all
+too easy for a client to shoot itself in the foot. As mentioned ear-
+lier, network calls that don’t return lead to resource leaks at best.
+Timeouts limit and isolate failures, stopping them from cascading
+to the rest of the system. And they are useful not just for network
+calls, but also for requesting a resource from a pool and for syn-
+chronization primitives like mutexes.
+To drive the point home on the importance of setting timeouts, let’s
+take a look at some concrete examples. JavaScript’s XMLHttpRe-
+quest is the web API to retrieve data from a server asynchronously.
+
+=== p.170 ===
+CHAPTER 16. DOWNSTREAM RESILIENCY
+168
+Its default timeout is zero1, which means there is no timeout:
+var xhr = new XMLHttpRequest();
+xhr.open('GET', '/api', true);
+// No timeout by default!
+xhr.timeout = 10000;
+xhr.onload = function () {
+// Request finished
+};
+xhr.ontimeout = function (e) {
+// Request timed out
+};
+xhr.send(null);
+Client-side timeouts are as crucial as server-side ones. There is a
+maximum number of sockets your browser2 can open for a partic-
+ular host. If you make network requests that never return, you are
+going to exhaust the socket pool. When the pool is exhausted, you
+are no longer able to connect to the host.
+The fetch web API is a modern replacement for XMLHttpRequest
+that uses Promises. When the fetch API was initially introduced,
+there was no way to set a timeout at all3. Browsers have recently
+added experimental support for the Abort API4 to support time-
+outs.
+const controller = new AbortController();
+const signal = controller.signal;
+const fetchPromise = fetch(url, {signal});
+// No timeout by default!
+setTimeout(() => controller.abort(), 10000);
+fetchPromise.then(response => {
+// Request finished
+})
+1https://developer.mozilla.org/en-US/docs/Web/API/XMLHttpRequest/t
+imeout
+2https://hpbn.co/primer-on-browser-networking/#connection-manageme
+nt-and-optimization
+3https://github.com/whatwg/fetch/issues/951
+4https://developer.mozilla.org/en-US/docs/Web/API/AbortController
+
+=== p.171 ===
+CHAPTER 16. DOWNSTREAM RESILIENCY
+169
+Things aren’t much rosier for Python. The popular requests library
+uses a default timeout of inﬁnity5:
+# No timeout by default!
+response = requests.get('https://github.com/', timeout=10)
+Go’s HTTP package doesn’t use timeouts6 by default, either:
+var client = &http.Client{
+// No timeout by default!
+Timeout: time.Second * 10,
+}
+response, _ := client .Get(url)
+Modern HTTP clients for Java and .NET do a much better job and
+usually come with default timeouts. For example, .NET Core Http-
+Client has a default timeout of 100 seconds7. It’s lax but better than
+not setting a timeout at all.
+As a rule of thumb, always set timeouts when making network
+calls, and be wary of third-party libraries that do network calls or
+use internal resource pools but don’t expose settings for timeouts.
+And if you build libraries, always set reasonable default timeouts
+and make them conﬁgurable for your clients.
+Ideally, you should set your timeouts based on the desired false
+timeout rate8. Say you want to have about 0.1% false timeouts; to
+achieve that, you should set the timeout to the 99.9th percentile
+of the remote call’s response time, which you can measure empiri-
+cally.
+You also want to have good monitoring in place to measure the en-
+tire lifecycle of your network calls, like the duration of the call, the
+status code received, and if a timeout was triggered. We will talk
+about monitoring later in the book, but the point I want to make
+here is that you have to measure what happens at the integration
+5https://requests.readthedocs.io/en/master/user/quickstart/#timeouts
+6https://github.com/golang/go/issues/24138
+7https://docs.microsoft.com/en-us/dotnet/api/system.net.http.httpclient.t
+imeout?view=netcore-3.1#remarks
+8https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-
+with-jitter/
+
+=== p.172 ===
+CHAPTER 16. DOWNSTREAM RESILIENCY
+170
+points of your systems, or you won’t be able to debug production
+issues when they show up.
+Ideally, you want to encapsulate a remote call within a library that
+sets timeouts and monitors it for you so that you don’t have to re-
+member to do this every time you make a network call. No matter
+which language you use, there is likely a library out there that im-
+plements some of the resiliency and transient fault-handling pat-
+terns introduced in this chapter, which you can use to encapsulate
+your system’s network calls.
+Using a language-speciﬁc library is not the only way to wrap your
+network calls; you can also leverage a reverse proxy co-located on
+the same machine which intercepts all the remote calls that your
+process makes9. The proxy enforces timeouts and also monitors
+the calls, relinquishing your process from the responsibility to do
+so.
+16.2
+Retry
+You know by now that a client should conﬁgure a timeout when
+making a network request. But, what should it do when the re-
+quest fails, or the timeout ﬁres? The client has two options at that
+point: it can either fail fast or retry the request at a later time.
+If the failure or timeout was caused by a short-lived connectivity
+issue, then retrying after some backoff time has a high probability of
+succeeding. However, if the downstream service is overwhelmed,
+retrying immediately will only make matters worse. This is why
+retrying needs to be slowed down with increasingly longer delays
+between the individual retries until either a maximum number of
+retries is reached or a certain amount of time has passed since the
+initial request.
+9We talked about this in section 14.1.3 when discussing the sidecar pattern and
+the service mesh.
+
+=== p.173 ===
+CHAPTER 16. DOWNSTREAM RESILIENCY
+171
+16.2.1
+Exponential backoff
+To set the delay between retries, you can use a capped exponential
+function, where the delay is derived by multiplying the initial back-
+off duration by a constant after each attempt, up to some maxi-
+mum value (the cap):
+delay = 𝑚𝑖𝑛(cap, initial-backoff ⋅2attempt)
+For example, if the cap is set to 8 seconds, and the initial backoff
+duration is 2 seconds, then the ﬁrst retry delay is 2 seconds, the
+second is 4 seconds, the third is 8 seconds, and any further delay
+will be capped to 8 seconds.
+Although exponential backoff does reduce the pressure on the
+downstream dependency, there is still a problem.
+When the
+downstream service is temporarily degraded, it’s likely that mul-
+tiple clients see their requests failing around the same time. This
+causes the clients to retry simultaneously, hitting the downstream
+service with load spikes that can further degrade it, as shown in
+Figure 16.1.
+Figure 16.1: Retry storm
+
+=== p.174 ===
+CHAPTER 16. DOWNSTREAM RESILIENCY
+172
+To avoid this herding behavior, you can introduce random jitter10
+in the delay calculation. With it, the retries spread out over time,
+smoothing out the load to the downstream service:
+delay = 𝑟𝑎𝑛𝑑𝑜𝑚(0, 𝑚𝑖𝑛(cap, initial-backoff ⋅2attempt))
+Actively waiting and retrying failed network requests isn’t the
+only way to implement retries. In batch applications that don’t
+have strict real-time requirements, a process can park failed
+requests into a retry queue. The same process, or possibly another,
+reads from the same queue later and retries the requests.
+Just because a network call can be retried doesn’t mean it should
+be. If the error is not short-lived, for example, because the process
+is not authorized to access the remote endpoint, then it makes no
+sense to retry the request since it will fail again. In this case, the
+process should fail fast and cancel the call right away.
+You should also not retry a network call that isn’t idempotent, and
+whose side effects can affect your application’s correctness. Sup-
+pose a process is making a call to a payment provider service, and
+the call times out; should it retry or not? The operation might have
+succeeded and retrying would charge the account twice, unless the
+request is idempotent.
+16.2.2
+Retry ampliﬁcation
+Suppose that handling a request from a client requires it to go
+through a chain of dependencies. The client makes a call to ser-
+vice A, which to handle the request talks to service B, which in
+turn talks to service C.
+If the intermediate request from service B to service C fails, should
+B retry the request or not? Well, if B does retry it, A will perceive a
+longer execution time for its request, which in turn makes it more
+likely to hit A’s timeout. If that happens, A retries its request again,
+making it more likely for the client to hit its timeout and retry.
+10https://aws.amazon.com/blogs/architecture/exponential-backoff-and-
+jitter/
+
+=== p.175 ===
+CHAPTER 16. DOWNSTREAM RESILIENCY
+173
+Having retries at multiple levels of the dependency chain can am-
+plify the number of retries; the deeper a service is in the chain, the
+higher the load it will be exposed to due to the ampliﬁcation (see
+Figure 16.2).
+Figure 16.2: Retry ampliﬁcation in action
+And if the pressure gets bad enough, this behavior can easily bring
+down the whole system. That’s why when you have long depen-
+dency chains, you should only retry at a single level of the chain,
+and fail fast in all the other ones.
+16.3
+Circuit breaker
+Suppose your service uses timeouts to detect communication fail-
+ures with a downstream dependency, and retries to mitigate tran-
+sient failures. If the failures aren’t transient and the downstream
+dependency keeps being unresponsive, what should it do then?
+If the service keeps retrying failed requests, it will necessarily be-
+come slower for its clients. In turn, this slowness can propagate to
+the rest of the system and cause cascading failures.
+To deal with non-transient failures, we need a mechanism that
+detects long-term degradations of downstream dependencies and
+stops new requests from being sent downstream in the ﬁrst place.
+After all, the fastest network call is the one you don’t have to
+make. This mechanism is also called a circuit breaker, inspired by
+the same functionality implemented in electrical circuits.
+A circuit breaker’s goal is to allow a sub-system to fail without
+bringing down the whole system with it. To protect the system,
+calls to the failing sub-system are temporarily blocked.
+Later,
+when the sub-system recovers and failures stop, the circuit breaker
+
+=== p.176 ===
+CHAPTER 16. DOWNSTREAM RESILIENCY
+174
+allows calls to go through again.
+Unlike retries, circuit breakers prevent network calls entirely,
+which makes the pattern particularly useful for long-term degra-
+dations. In other words, retries are helpful when the expectation
+is that the next call will succeed, while circuit breakers are helpful
+when the expectation is that the next call will fail.
+16.3.1
+State machine
+The circuit breaker is implemented as a state machine that can be
+in one of three states: open, closed and half-open (see Figure 16.3).
+Figure 16.3: Circuit breaker state machine
+In the closed state, the circuit breaker is merely acting as a pass-
+through for network calls. In this state, the circuit breaker tracks
+the number of failures, like errors and timeouts. If the number
+goes over a certain threshold within a predeﬁned time-interval, the
+circuit breaker trips and opens the circuit.
+When the circuit is open, network calls aren’t attempted and fail
+immediately. As an open circuit breaker can have business im-
+plications, you need to think carefully what should happen when
+a downstream dependency is down. If the down-stream depen-
+dency is non-critical, you want your service to degrade gracefully,
+
+=== p.177 ===
+CHAPTER 16. DOWNSTREAM RESILIENCY
+175
+rather than to stop entirely.
+Think of an airplane that loses one of its non-critical sub-systems
+in ﬂight; it shouldn’t crash, but rather gracefully degrade to a state
+where the plane can still ﬂy and land. Another example is Ama-
+zon’s front page; if the recommendation service is not available,
+the page should render without recommendations. It’s a better
+outcome than to fail the rendering of the whole page entirely.
+After some time has passed, the circuit breaker decides to give the
+downstream dependency another chance, and transitions to the
+half-open state. In the half-open state, the next call is allowed to
+pass-through to the downstream service. If the call succeeds, the
+circuit breaker transitions to the closed state; if the call fails instead,
+it transitions back to the open state.
+That’s really all there is to understand how a circuit breaker works,
+but the devil is in the details. How many failures are enough to
+consider a downstream dependency down? How long should the
+circuit breaker wait to transition from the open to the half-open
+state? It really depends on your speciﬁc case; only by using data
+about past failures can you make an informed decision.
+
+=== p.178 ===
+Chapter 17
+Upstream resiliency
+So far, we have discussed patterns that protect against down-
+stream failures, like failures to reach an external dependency.
+In this chapter, we will shift gears and discuss mechanisms to
+protect against upstream pressure.
+17.1
+Load shedding
+A server has very little control over how many requests it receives
+at any given time, which can deeply impact its performance.
+The operating system has a connection queue per port with a lim-
+ited capacity that, when reached, causes new connection attempts
+to be rejected immediately. But typically, under extreme load, the
+server crawls to a halt before that limit is reached as it starves out
+of resources like memory, threads, sockets, or ﬁles. This causes the
+response time to increase to the point the server becomes unavail-
+able to the outside world.
+When a server operates at capacity, there is no good reason for it to
+keep accepting new requests since that will only end up degrading
+it. In that case, the process should start rejecting excess requests1
+1https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-
+
+=== p.179 ===
+CHAPTER 17. UPSTREAM RESILIENCY
+177
+so that it can focus on the ones it is already processing.
+The deﬁnition of overload depends on your system, but the gen-
+eral idea is that it should be measurable and actionable. For exam-
+ple, the number of concurrent requests being processed is a good
+candidate to measure a server’s load; all you have to do is to incre-
+ment a counter when a new request comes in and decrease it when
+the server has processed it and sent back a response to the client.
+When the server detects that it’s overloaded, it can reject incoming
+requests by failing fast and returning a 503 (Service Unavailable) sta-
+tus code in the response. This technique is also referred to as load
+shedding. The server doesn’t necessarily have to reject arbitrary
+requests though; for example, if different requests have different
+priorities, the server could reject only the lower-priority ones.
+Unfortunately, rejecting a request doesn’t completely ofﬂoad from
+the server the cost of handling it. Depending on how the rejec-
+tion is implemented, the server might still have to pay the price of
+opening a TLS connection and read the request just to ﬁnally reject
+it. Hence, load shedding can only help so much, and if the load
+keeps increasing, eventually, the cost of rejecting requests takes
+over, and the service starts to degrade.
+17.2
+Load leveling
+Load leveling is an alternative to load shedding, which can be used
+when clients don’t expect a response within a short time frame.
+The idea is to introduce a messaging channel between the clients
+and the service. The channel decouples the load directed to the
+service from its capacity, allowing the service to process requests
+at its own pace — rather than requests being pushed to the service
+by the clients, they are pulled by the service from the channel. This
+pattern is referred to as load leveling and it’s well suited to fend
+off short-lived spikes, which the channel smoothes out (see Figure
+17.1).
+overload
+
+=== p.180 ===
+CHAPTER 17. UPSTREAM RESILIENCY
+178
+Figure 17.1: The channel smooths out the load for the consuming
+service.
+Load-shedding and load leveling don’t address an increase in load
+directly, but rather protect a service from getting overloaded. To
+handle more load, the service needs to be scaled out. This is why
+these protection mechanisms are typically combined with auto-
+scaling2, which detects that the service is running hot and auto-
+matically increases its scale to handle the additional load.
+17.3
+Rate-limiting
+Rate-limiting, or throttling, is a mechanism that rejects a request
+when a speciﬁc quota is exceeded. A service can have multiple
+quotas, like for the number of requests seen, or the number of bytes
+received within a time interval. Quotas are typically applied to
+speciﬁc users, API keys, or IP addresses.
+For example, if a service with a quota of 10 requests per second,
+per API key, receives on average 12 requests per second from a
+speciﬁc API key, it will on average, reject 2 requests per second
+tagged with that API key.
+When a service rate-limits a request, it needs to return a response
+with a particular error code so that the sender knows that it failed
+because a quota has been breached. For services with HTTP APIs,
+2https://en.wikipedia.org/wiki/Autoscaling
+
+=== p.181 ===
+CHAPTER 17. UPSTREAM RESILIENCY
+179
+the most common way to do that is by returning a response with
+status code 429 (Too Many Requests). The response should include
+additional details about which quota has been breached and by
+how much; it can also include a Retry-After header indicating how
+long to wait before making a new request:
+HTTP/1.1 429 Too Many Requests
+Retry-After: 60
+If the client application plays by the rules, it stops hammering the
+service for some time, protecting it from non-malicious users mo-
+nopolizing it by mistake. This protects against bugs in the clients
+that, for one reason or another, cause a client to repeatedly hit a
+downstream service for no good reason.
+Rate-limiting is also used to enforce pricing tiers; if a user wants
+to use more resources, they also need to be prepared to pay more.
+This is how you can ofﬂoad your service’s cost to your users: have
+them pay proportionally to their usage and enforce pricing tiers
+with quotas.
+You would think that rate-limiting also offers strong protection
+against a denial-of-service3 (DDoS) attack, but it only partially
+protects a service from it. Nothing forbids throttled clients from
+continuing to hammer a service after getting 429s. And no, rate-
+limited requests aren’t free either — for example, to rate-limit a
+request by API key, the service has to pay the price to open a TLS
+connection, and to the very least download part of the request to
+read the key. Although rate-limiting doesn’t fully protect against
+DDoS attacks, it does help reduce their impact.
+Economies of scale are the only true protection against DDoS at-
+tacks. If you run multiple services behind one large frontend ser-
+vice, no matter which of the services behind it are attacked, the
+frontend service will be able to withstand the attack by rejecting
+the trafﬁc upstream. The beauty of this approach is that the cost
+of running the frontend service is amortized across all the services
+that are using it.
+3https://en.wikipedia.org/wiki/Denial-of-service_attack
+
+=== p.182 ===
+CHAPTER 17. UPSTREAM RESILIENCY
+180
+Although rate-limiting has some similarities to load shedding,
+they are different concepts. Load shedding rejects trafﬁc based
+on the local state of a process, like the number of requests concur-
+rently processed by it; rate-limiting instead sheds trafﬁc based on
+the global state of the system, like the total number of requests
+concurrently processed for a speciﬁc API key across all service
+instances.
+17.3.1
+Single-process implementation
+The implementation of rate-limiting is interesting in its own right,
+and it’s well worth spending some time studying it, as a similar ap-
+proach can be applied to other use cases. We will start with single-
+process implementation ﬁrst and then proceed with a distributed
+one.
+Suppose we want to enforce a quota of 2 requests per minute, per
+API key. A naive approach would be to use a doubly-linked list
+per API key, where each list stores the timestamps of the last N
+requests received. Every time a new request comes in, an entry
+is appended to the list with its corresponding timestamp. Then
+periodically, entries older than a minute are purged from the list.
+By keeping track of the list’s length, the process can rate-limits
+incoming requests by comparing it with the quota. The problem
+with this approach is that it requires a list per API key, which be-
+comes quickly expensive in terms of memory as it grows with the
+number of requests received.
+To reduce memory consumption, we need to come up with a way
+to compress the storage required. One way to do this is to divide
+time into buckets of ﬁxed time duration, for example of 1 minute,
+and keep track of how many requests have been seen within each
+bucket (see Figure 17.2).
+A bucket contains a numerical counter. When a new request comes
+in, its timestamp is used to determine the bucket it belongs to. For
+example, if a request arrives at 12.00.18, the counter of the bucket
+for minute “12.00” is incremented by 1 (see Figure 17.3).
+
+=== p.183 ===
+CHAPTER 17. UPSTREAM RESILIENCY
+181
+Figure 17.2: Buckets divide time into 1-minute intervals, which
+keep track of the number of requests seen.
+Figure 17.3: When a new request comes in, its timestamp is used
+to determine the bucket it belongs to.
+
+=== p.184 ===
+CHAPTER 17. UPSTREAM RESILIENCY
+182
+With bucketing, we can compress the information about the num-
+ber of requests seen in a way that doesn’t grow as the number of
+requests does. Now that we have a memory-friendly representa-
+tion, how can we use it to implement rate-limiting? The idea is to
+use a sliding window that moves in real-time across the buckets,
+keeping track of the number of requests within it.
+The sliding window represents the interval of time used to decide
+whether to rate-limit or not. The window’s length depends on the
+time unit used to deﬁne the quota, which in our case is 1 minute.
+But, there is a caveat: a sliding window can overlap with multiple
+buckets. To derive the number of requests under the sliding win-
+dow, we have to compute a weighted sum of the bucket’s counters,
+where each bucket’s weight is proportional to its overlap with the
+sliding window (see Figure 17.4).
+Figure 17.4: A bucket’s weight is proportional to its overlap with
+the sliding window.
+Although this is an approximation, it’s a reasonably good one for
+our purposes. And, it can be made more accurate by increasing
+the granularity of the buckets. For example, you can reduce the
+approximation error using 30-second buckets rather than 1-minute
+ones.
+We only have to store as many buckets as the sliding window can
+overlap with at any given time. For example, with a 1-minute win-
+dow and a 1-minute bucket length, the sliding window can touch
+
+=== p.185 ===
+CHAPTER 17. UPSTREAM RESILIENCY
+183
+at most 2 buckets. And if it can touch at most two buckets, there
+is no point to store the third oldest bucket, the fourth oldest one,
+and so on.
+To summarize, this approach requires two counters per API key,
+which is much more efﬁcient in terms of memory than the naive
+implementation storing a list of requests per API key.
+17.3.2
+Distributed implementation
+When more than one process accepts requests, the local state no
+longer cuts it, as the quota needs to be enforced on the total number
+of requests per API key across all service instances. This requires
+a shared data store to keep track of the number of requests seen.
+As discussed earlier, we need to store two integers per API key,
+one for each bucket. When a new request comes in, the process
+receiving it could fetch the bucket, update it and write it back to the
+data store. But, that wouldn’t work because two processes could
+update the same bucket concurrently, which would result in a lost
+update. To avoid any race conditions, the fetch, update, and write
+operations need to be packaged into a single transaction.
+Although this approach is functionally correct, it’s costly. There
+are two issues here: transactions are slow, and executing one per
+request would be crazy expensive as the database would have to
+scale linearly with the number of requests. On top of that, for each
+request a process receives, it needs to do an outgoing call to a re-
+mote data store. What should it do if it fails?
+Let’s address these issues.
+Rather than using transactions, we
+can use a single atomic get-and-increment operation that most
+data stores provide.
+Alternatively, the same can be emulated
+with a compare-and-swap4. Atomic operations have much better
+performance than transactions.
+Now, rather than updating the database on each request, the pro-
+cess can batch bucket updates in memory for some time, and ﬂush
+them asynchronously to the database at the end of it (see Figure
+4https://en.wikipedia.org/wiki/Compare-and-swap
+
+=== p.186 ===
+CHAPTER 17. UPSTREAM RESILIENCY
+184
+17.5).
+This reduces the shared state’s accuracy, but it’s a good
+trade-off as it reduces the load on the database and the number
+of requests sent to it.
+Figure 17.5: Servers batch bucket updates in memory for some
+time, and ﬂush them asynchronously to the database at the end
+of it.
+What happens if the database is down? Remember the CAP theo-
+rem’s essence: when there is a network fault, we can either sacri-
+ﬁce consistency and keep our system up, or maintain consistency
+and stop serving requests. In our case, temporarily rejecting all
+incoming requests just because the database used for rate-limiting
+is not reachable could be very damaging to the business. Instead,
+it’s safer to keep serving requests based on the last state read from
+the store.
+17.4
+Bulkhead
+The goal of the bulkhead pattern is to isolate a fault in one part of a
+service from taking the entire service down with it. The pattern is
+named after the partitions of a ship’s hull. If one partition is dam-
+aged and ﬁlls up with water, the leak is isolated to that partition
+and doesn’t spread to the rest of the ship.
+Some clients can create much more load on a service than others.
+Without any protections, a single greedy client can hammer the sys-
+
+=== p.187 ===
+CHAPTER 17. UPSTREAM RESILIENCY
+185
+tem and degrade every other client. We have seen some patterns,
+like rate-limiting, that help prevent a single client from using more
+resources than it should. But rate-limiting is not bulletproof. You
+can rate-limit clients based on the number of requests per second;
+but what if a client sends very heavy or poisonous requests that
+cause the servers to degrade? In that case, rate-limiting wouldn’t
+help much as the issue is intrinsic with the requests sent by that
+client, which could eventually lead to degrading the service for
+every other client.
+When everything else fails, the bulkhead pattern provides guar-
+anteed fault isolation by design. The idea is to partition a shared
+resource, like a pool of service instances behind a load balancer,
+and assign each user of the service to a speciﬁc partition so that its
+requests can only utilize resources belonging to the partition it’s
+assigned to.
+Consequently, a heavy or poisonous user can only degrade the re-
+quests of users within the same partition. For example, suppose
+there are 10 instances of a service behind a load balancer, which are
+divided into 5 partitions (see Figure 17.6). In that case, a problem-
+atic user can only ever impact 20 percent of the service’s instances.
+The problem is that the unlucky users who happen to be on the
+same partition as the problematic one are fully impacted. Can we
+do better?
+Figure 17.6: Service instances partitioned into 5 partitions
+We can introduce virtual partitions that are composed of a random
+
+=== p.188 ===
+CHAPTER 17. UPSTREAM RESILIENCY
+186
+subset of instances. This can make it much more unlikely for an-
+other user to be allocated to the exact same virtual partition.
+In our example, we can extract 45 combinations of 2 instances (vir-
+tual partitions) from a pool of 10 instances. When a virtual par-
+tition is degraded, other virtual partitions are only partially im-
+pacted as they don’t fully overlap (see Figure 17.7). If you combine
+this with a health check on the load balancer, and a retry mecha-
+nism on the client side, what you get is much better fault isolation.
+Figure 17.7: Virtual partitions are far less likely to fully overlap
+with each other.
+You need to be careful when applying the bulkhead pattern; if
+you take it too far and create too many partitions, you lose all the
+economy-of-scale beneﬁts of sharing costly resources across a set
+of users that are active at different times.
+You also introduce a scaling problem. Scaling is simple when there
+are no partitions and every user can be served by any instance, as
+you can just add more instances. It’s not that easy with a parti-
+tioned pool of instances as some partitions are much hotter than
+others.
+
+=== p.189 ===
+CHAPTER 17. UPSTREAM RESILIENCY
+187
+17.5
+Health endpoint
+So far, we have explored patterns that allow a process to shed or
+reject incoming requests. Those are mitigations a server can apply
+only after it has received a request. Wouldn’t it be nice to have
+a way to control the incoming trafﬁc so that it doesn’t reach a de-
+graded server in the ﬁrst place?
+If the server is behind a load balancer and can communicate that
+it’s overloaded, the balancer can stop sending requests to it. The
+process can expose a health endpoint that when queried performs
+a health check that either returns 200 (OK) if the process can serve
+requests, or an error code if it’s overloaded and doesn’t have more
+capacity to serve requests.
+The health endpoint is periodically queried by the load balancer.
+If the endpoint returns an error, the load balancer considers the
+process unhealthy and takes it out of the pool. Similarly, if the
+request to the health endpoint times out, the process is also taken
+out of the pool.
+Health checks are critical to achieving high availability; if you have
+a service with 10 servers and one is unresponsive for some reason,
+then 10% of the requests will fail, which will cause the service’s
+availability to drop to 90%.
+Let’s have a look at the different types of health checks that you
+can leverage in your service.
+17.5.1
+Health checks
+A liveness health test is the most basic form of checking the health
+of a process. The load balancer simply performs a basic HTTP
+request to see whether the process replies with a 200 (OK) status
+code.
+A local health test checks whether the process is degraded or in some
+faulty state. The process’s performance typically degrades when
+a local resource, like memory, CPU, or disk, is either close enough
+to be fully saturated, or is completely saturated. To detect a degra-
+
+=== p.190 ===
+CHAPTER 17. UPSTREAM RESILIENCY
+188
+dation, the process compares one or more local metrics, like mem-
+ory available or remaining disk space, with some ﬁxed upper and
+lower-bound thresholds. When a metric is above an upper-bound
+threshold, or below a lower-bound one, the process reports itself
+as unhealthy.
+A more advanced, and also harder check to get right, is the depen-
+dency health check. This type of health check detects a degradation
+caused by a remote dependency, like a database, that needs to be
+accessed to handle incoming requests. The process measures the
+response time, timeouts, and errors of the remote calls directed to
+the dependency. If any measure breaks a predeﬁned threshold,
+the process reports itself as unhealthy to reduce the load on the
+downstream dependency.
+But here be dragons5: if the downstream dependency is temporar-
+ily unreachable, or the health-check has a bug, then it’s possible
+that all the processes behind the load balancer fail the health check.
+In that case, a naive load balancer would just take all service in-
+stances out of rotation, bringing the entire service down!
+A smart load balancer instead detects that a large fraction of the
+service instances is being reported as unhealthy and considers the
+health check to no longer be reliable. Rather than continuing to re-
+move processes from the pool, it starts to ignore the health-checks
+altogether so that new requests can be sent to any process in the
+pool.
+17.6
+Watchdog
+One of the main reasons to build distributed services is to be able
+to withstand single-process failures. Since you are designing your
+system under the assumption that any process can crash at any
+time, your service needs to be able to deal with that eventuality.
+For a process’s crash to not affect your service’s health, you should
+ensure ideally that:
+5https://aws.amazon.com/builders-library/implementing-health-checks/
+
+=== p.191 ===
+CHAPTER 17. UPSTREAM RESILIENCY
+189
+• there are other processes that are identical to the one that
+crashed that can handle incoming requests;
+• requests are stateless and can be served by any process;
+• any non-volatile state is stored on a separate and dedicated
+data store so that when the process crashes its state isn’t lost;
+• all shared resources are leased so that when the process
+crashes, the leases expire and the resources can be accessed
+by other processes;
+• the service is always running slightly over-scaled to with-
+stand the occasional individual process failures.
+Because crashes are inevitable and your service is prepared for
+them, you don’t have to come up with complex recovery logic
+when a process gets into some weird degraded state — you can just
+let it crash. A transient but rare failure can be hard to diagnose and
+ﬁx. Crashing and restarting the affected process gives operators
+maintaining the service some breathing room until the root-cause
+can be identiﬁed, giving the system a kind of self-healing property.
+Imagine that a latent memory leak causes the available memory to
+decrease over time. When a process doesn’t have more physical
+memory available, it starts to swap back and forth to the page ﬁle
+on disk. This swapping is extremely expensive and degrades the
+process’s performance dramatically. If left unchecked, the memory
+leak would eventually bring all processes running the service on
+their knees. Would you rather have the processes detect they are
+degraded and restart themselves, or try to debug the root cause for
+the degradation at 3 AM?
+To implement this pattern, a process should have a separate back-
+ground thread that wakes up periodically — a watchdog — that
+monitors its health. For example, the watchdog could monitor
+the available physical memory left. When any monitored metric
+breaches a conﬁgured threshold, the watchdog considers the pro-
+cess degraded and deliberately restarts it.
+The watchdog’s implementation needs to be well-tested and moni-
+tored since a bug could cause the processes to restart continuously.
+
+=== p.192 ===
+Part V
+Testing and operations
+
+=== p.193 ===
+Introduction
+When all resiliency mechanisms fail, humans operators are the last
+line of defense. Historically, developers, testers, and operators
+were part of different teams. The developers handed over their
+software to a team of QA engineers responsible for testing it. When
+the software passed that stage, it moved to an operations team
+responsible for deploying it to production, monitoring it, and re-
+sponding to alerts.
+This model is being phased out in the industry as it has become
+commonplace for the development team to also be responsible for
+testing and operating the software they write. This forces the de-
+velopers to embrace an end-to-end view of their applications, ac-
+knowledging that faults are inevitable and need to be accounted
+for.
+Chapter 18 describes the different types of tests — unit, integration,
+and end-to-end tests — you can leverage to increase the conﬁdence
+that your distributed applications work as expected.
+Chapter 19 dives into continuous delivery and deployment
+pipelines used to release changes safely and efﬁciently to produc-
+tion.
+Chapter 20 discusses how to use metrics and service-level indica-
+tors to monitor the health of distributed systems. It then describes
+how to deﬁne objectives that trigger alerts when breached. Finally,
+the chapter lists best practices for dashboard design.
+Chapter 21 introduces the concept of observability and how it re-
+
+=== p.194 ===
+192
+lates to monitoring. Then it describes how traces and logs can help
+developers debug their systems.

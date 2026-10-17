@@ -1,0 +1,1746 @@
+
+=== p.1 ===
+Path-Speciﬁc Counterfactual Fairness
+Silvia Chiappa 1 Thomas P. S. Gillam 1
+Abstract
+We consider the problem of learning fair deci-
+sion systems in complex scenarios in which a
+sensitive attribute might affect the decision along
+both fair and unfair pathways. We introduce a
+causal approach to disregard effects along unfair
+pathways that simpliﬁes and generalizes previous
+literature. Our method corrects observations ad-
+versely affected by the sensitive attribute, and uses
+these to form a decision. This avoids disregarding
+fair information, and does not require an often
+intractable computation of the path-speciﬁc effect.
+We leverage recent developments in deep learning
+and approximate inference to achieve a solution
+that is widely applicable to complex, non-linear
+scenarios.
+1. Introduction
+Machine learning is increasingly being used to take deci-
+sions that can severely affect people’s lives, e.g. in policing,
+education, hiring (Hoffman et al., 2015), lending, and crimi-
+nal risk assessment (Dieterich et al., 2016). However, most
+often the training data contains bias that exists in our society.
+This bias can be absorbed or even ampliﬁed by the systems,
+leading to decisions that are unfair with respect to sensitive
+attributes (e.g. race and gender).
+In response to calls from governments and institutions, the
+research community has recently started to address the issue
+of fairness through a variety of perspectives and frameworks.
+The simplest solution to this challenge is to down-weight or
+discard the sensitive attribute (Zeng et al., 2016). This can
+adversely impact model accuracy, and most often does not
+result in a fair procedure as the sensitive attribute might be
+correlated with the other attributes. A more sophisticated
+approach is to pre-process the data or extract representa-
+tions that do not contain information about the sensitive
+attribute (Zemel et al., 2013; Feldman et al., 2015; Edwards
+& Storkey, 2016; Louizos et al., 2016; Calmon et al., 2017).
+1DeepMind, London, UK. Correspondence to: Silvia Chiappa
+<csilvia@google.com>.
+Both types of approach assume that the inﬂuence of the
+sensitive attribute on the decision is entirely unfair.
+In an attempt to formalize different notions of fairness, the
+community has introduced several statistical criteria for es-
+tablishing whether a decision system is fair (Dwork et al.,
+2012; Feldman et al., 2015; Chouldechova, 2017; Corbett-
+Davies et al., 2017), and algorithms have been developed
+to attain a given fairness criterion by imposing constraints
+into the optimization, or by using an adversary (Zafar et al.,
+2017; Zhang et al., 2018). However, it is often unclear
+which criterion is most appropriate for a given decision
+problem. Even more problematic is the fact that criteria that
+intuitively seem to correspond to similar types of fairness
+cannot always be concurrently satisﬁed on a dataset (Klein-
+berg et al., 2016; Berk et al., 2017; Chouldechova, 2017).
+Finally, approaches based on statistical relations among ob-
+servations are in danger of not discerning correlation from
+causation, and are unable to distinguish the different ways
+in which the sensitive attribute might inﬂuence the decision.
+It was recently argued (Qureshi et al., 2016; Bonchi et al.,
+2017; Kilbertus et al., 2017; Kusner et al., 2017; Nabi & Sh-
+pitser, 2018; Russell et al., 2017; Zhang et al., 2017; Zhang
+& Wu, 2017; Zhang & Bareinboim, 2018) that using a causal
+framework (Pearl, 2000; Dawid, 2007; Pearl et al., 2016;
+Peters et al., 2017) would lead to a more intuitive, powerful,
+and less error-prone way of reasoning about fairness. The
+suggestion is to view unfairness as the presence of an unfair
+causal effect of the sensitive attribute on the decision, as
+already done in Pearl (2000) and Pearl et al. (2016), e.g., to
+analyse the case of Berkeley’s alleged sex bias in graduate
+admission.
+Kusner et al. (2017) recently introduced a causal deﬁnition
+of fairness, called counterfactual fairness, which states that
+a decision is fair toward an individual if it coincides with the
+one that would have been taken in a counterfactual world in
+which the sensitive attribute were different, and suggested
+a general algorithm to achieve this notion. This deﬁnition
+considers the entire effect of the sensitive attribute on the
+decision as problematic. However, in many practical scenar-
+ios this is not the case. For example, in the Berkeley alleged
+sex bias case, female applicants were rejected more often
+than male applicants as they were more often applying to
+departments with lower admission rates. Such an effect of
+arXiv:1802.08139v1  [stat.ML]  22 Feb 2018
+
+=== p.2 ===
+Path-Speciﬁc Counterfactual Fairness
+C
+A
+Y
+(a)
+M
+A
+Y
+(b)
+C
+M
+A
+Y
+(c)
+Figure 1. (a): GCM with a confounder C for the causal effect of A
+on Y . (b): GCM with one direct and one indirect causal path from
+A to Y . (c): GCM with a confounder C for the effect of M on Y .
+gender through department choice is not unfair.
+To deal with such scenarios, we propose a novel fairness def-
+inition called path-speciﬁc counterfactual fairness, which
+states that a decision is fair toward an individual if it coin-
+cides with the one that would have been taken in a coun-
+terfactual world in which the sensitive attribute along the
+unfair pathways were different.
+In order to achieve path-speciﬁc counterfactual fairness,
+a decision system needs to be able to discern the causal
+effect of the sensitive attribute on the decision along the
+fair and unfair pathways, and to disregard the effect along
+the latter pathways. Kilbertus et al. (2017) and Nabi &
+Shpitser (2018) propose to constrain the learning of the
+model parameters such that the unfair effect is eliminated
+or reduced. However, this approach has several limitations
+and restrictions:
+• It requires speciﬁcation of the constraints.
+Nabi &
+Shpitser (2018) explicitly compute an approximation
+of the unfair effect, and perform optimization of the
+model parameters under that constraint that the effect
+must lie in a small range. Instead, Kilbertus et al. (2017)
+directly identify a set of constraints on the conditional
+distribution of the decision variable that eliminate the
+unfair effect. Both approaches share the limitation of
+relying on linear relations among the random variables
+of the model. Furthermore, imposing constraints on the
+model parameters distorts the underlying data-generation
+process.
+• To take a decision, the system in Nabi & Shpitser (2018)
+requires averaging over all variables that are descendants
+of the sensitive attribute through unfair pathways. This
+can negatively impact the system’s predictive accuracy.
+Kilbertus et al. (2017) also unnecessarily remove
+information from a subset of such descendants.
+We propose a different approach in which, rather than im-
+posing constraints on the model parameters to eliminate
+unfair effects, the system takes a fair decision by correcting
+the variables that are descendants of the sensitive attribute
+through unfair pathways. The correction aims at eliminating
+the unfair information contained in the descendants, induced
+by the sensitive attribute, while retaining the remaining fair
+information. This approach more naturally achieves path-
+speciﬁc counterfactual fairness without completely disre-
+garding information from the problematic descendants. By
+leveraging recent developments in deep learning and ap-
+proximate inference, we are able to propose a method that
+is widely applicable to complex, non-linear scenarios.
+2. Background on Causality
+Causal relationships among random variables can be vi-
+sually expressed using Graphical Causal Models (GCMs),
+which are a special case of Graphical Models (see Chiappa
+(2014) for a quick introduction on GMs). GCMs comprise
+nodes representing the variables, and links describing statis-
+tical and causal relationships among them. In this work, we
+will restrict ourselves to directed acyclic graphs, i.e. graphs
+in which a node cannot be an ancestor of itself. In directed
+acyclic graphs, the joint distribution over all nodes is given
+by the product of the conditional distributions of each node
+Xi given its parents par(Xi), p(Xi|par(Xi)).
+GCMs enable us to give a graphical deﬁnition of causes and
+causal effects: if a variable Y is a child of another variable
+A, then A is a direct cause of Y . If Y is a descendant of A,
+then A is a potential cause of Y .
+It follows that the causal effect of A on Y can be seen as
+the information that A sends to Y through causal paths,
+i.e. directed paths, or as the conditional distribution of Y
+given A restricted to those paths. This implies that the
+causal effect of A on Y coincides with p(Y |A) only if there
+are no open noncausal, i.e. undirected, paths between A and
+Y . An example of an open undirected path from A to Y is
+given by A ←C →Y in Fig. 1(a): the variable C is said
+to be a confounder for the effect of A on Y .
+If confounders are present, then the causal effect can be
+retrieved by intervening on A, which replaces the condi-
+tional distribution of A with, in the case considered in this
+paper, a ﬁxed value a. For the model in Fig. 1(a), in-
+tervening on A by setting it to the ﬁxed value a would
+correspond to replacing p(A|C) with a delta distribution
+δA=a, thereby removing the link from C to A and leaving
+the remaining conditional distributions p(Y |A, C) and p(C)
+unaltered. After intervention, the causal effect is given by
+the conditional distribution in the intervened graph, namely
+by p∗(Y |A = a) = P
+C p(Y |A = a, C)p(C).
+We deﬁne YA=a to be the random variable that results
+from such constrained conditioning, i.e. with distribution
+p(YA=a) = p∗(Y |A = a). YA=a is called a potential out-
+come variable and, when not ambiguous, we will refer to it
+with the shorthand Ya.
+
+=== p.3 ===
+Path-Speciﬁc Counterfactual Fairness
+3. Causal Effect along Different Pathways
+We are interested in separating the causal effect of a sensitive
+attribute A on the decision variable Y into the contribution
+along fair and unfair causal pathways. For simplicity, we
+assume that A can only take two values a and a′, and that
+a′ is a baseline value (these assumptions can readily be re-
+laxed). For example, in the Berkeley alleged sex bias case,
+a and a′ would correspond to female and male applicants
+respectively. Under these assumptions, path-speciﬁc coun-
+terfactual fairness is achieved when the difference between
+the causal effects along the unfair pathways for A = a and
+A = a′ is small. In the remainder of the paper, we will refer
+to (the average of) this difference as the path-speciﬁc effect
+(PSE).
+Nabi & Shpitser (2018) suggest explicitly computing the
+PSE and constraining it to lie in a small range during learn-
+ing of the model parameters. Pearl (2001; 2012) and Sh-
+pitser (2013) indicate how and when the PSE can be ex-
+pressed through integrations over conditional distributions
+involving only observed variables. However, except for lin-
+ear/low dimensional scenarios, the actual computation of
+the PSE can be non-trivial, due to the intractability of the
+integrations. This issue is addressed with approximations
+and linearity assumptions. Another disadvantage of this
+approach is that, to take a decision, the system requires av-
+eraging over all variables that are descendants of A through
+unfair pathways, losing their predictive power.
+To avoid these difﬁculties and limitations, we instead pro-
+pose to implicitly remove the PSE from the decision by
+intervening on A, setting it to the baseline value along the
+unfair pathways. This correction procedure enables us to
+remove the PSE without explicitly computing it and to retain
+the fair information contained in the problematic descen-
+dants of A.
+Before introducing our approach, for completeness we sum-
+marize the method outlined in Pearl (2001; 2012) and Sh-
+pitser (2013) for the explicit computation of the PSE. Read-
+ers already familiar with this topic can skip to §4.
+3.1. Direct and Indirect Effect
+The simplest scenarios for the identiﬁcation of the effect of
+A on Y along a subset of pathways are the identiﬁcation
+along the direct path A →Y (direct effect) and along the
+indirect causal paths A →. . . →Y (indirect effect).
+The direct effect can be estimated by computing the differ-
+ence between 1) the effect when A = a along the direct
+path A →Y and A = a′ along the indirect causal paths
+A →. . . →Y and 2) the effect when A = a′ along all
+causal paths.
+Similarly, the indirect effect can be estimated by computing
+the difference between 1) the effect when A = a along all
+causal paths and 2) the effect when A = a along the direct
+path A →Y and A = a′ along the indirect causal paths
+A →. . . →Y .
+Suppose that the GCM contains only one indirect path
+through a variable M, as in Fig. 1(b). We deﬁne Ya(M(a′))
+to be the counterfactual random variable that results from
+the intervention A = a along A →Y and the intervention
+A = a′ along A →M →Y . The average direct effect
+(ADE) and the average indirect effect (AIE) are given by1
+ADE: ⟨Ya(M(a′))⟩−⟨Ya′⟩,
+AIE: ⟨Ya⟩−⟨Ya(M(a′))⟩,
+where, e.g., ⟨Ya⟩=
+R
+Ya Yap(Ya). Under the independence
+assumption Ya,m ⊥⊥Ma′ (sequential ignorability), the coun-
+terfactual distribution p(Ya(M(a′))) can be estimated from
+non-counterfactual distributions, i.e.
+p(Ya(M(a′))) =
+Z
+m
+p(Ya(M(a′))|Ma′ = m)p(Ma′ = m)
+=
+Z
+m
+p(Ya,m|Ma′ = m)p(Ma′ = m)
+=
+Z
+m
+p(Ya,m)p(Ma′ = m) ,
+(1)
+where to obtain the second line we have used the consistency
+property (Pearl et al., 2016). As there are no confounders,
+intervening coincides with conditioning, namely p(Ya,m) =
+p(Y |A = a, M = m) and p(Ma′) = p(M|A = a′).
+If the GCM contains a confounder for the effect of either A
+or M on Y , e.g. C in Fig. 1(c), then p(Ya,m)̸ = p(Y |A =
+a, M = m). In this case, by following similar arguments
+as used in Eq. (1) but conditioning on C (and therefore
+assuming Ya,m ⊥⊥Ma′|C), we obtain
+p(Ya(M(a′))) =
+Z
+m,c
+p(Y |a, m, c)p(m|a′, c)p(c) .
+(2)
+If C is unobserved, then the conditional distributions in Eq.
+(2) cannot be computed with simple methods such as regres-
+sion. In this case, the effect is said to be non-identiﬁable.
+However, these distributions could be learned by maxi-
+mizing the model likelihood p(A, M, Y ) using e.g. latent-
+variable methods.
+3.2. Path-Speciﬁc Effect
+In the more complex scenario in which, rather than comput-
+ing the direct and indirect effects, we want to compute the
+effect along a speciﬁc set of paths, we can use the formula
+for the ADE with the appropriate counterfactual variable.
+1In this paper, we consider the natural effect, which gener-
+ally differs from the controlled effect; the latter corresponds to
+intervening on M.
+
+=== p.4 ===
+Path-Speciﬁc Counterfactual Fairness
+This variable can be derived using the following recursive
+rule (Shpitser, 2013). Set X′ = Y . Until X′ = A, repeat
+1. For each direct cause X of X′ along a black arrow:
+If X is A, set A to the baseline a′ along A →X′.
+If X is not A, set X to the value X(a′) attained by
+setting A to the baseline a′ along A →X.
+2. For each direct cause X of X′ along a green arrow:
+If X is A, set A to a along A →X′.
+If X is not A, set X to the value γX attained under the
+effect along the path A →, . . . , →X. Set X′ = X.
+For example, the required counterfactual variable for the
+effect along the path A →W →Y in Fig.
+2(a) is
+Ya′(M(a′), W(a, M(a′))). Indeed, in the ﬁrst iteration,
+as A and M are direct causes of Y along black arrows,
+whilst W is a direct cause of Y along a green arrow, we
+obtain Ya′(M(a′), γW ). In the second iteration, as M is
+a direct cause of W along a black arrow, whilst A is a di-
+rect cause of W along a green arrow, we obtain γW =
+W(a, M(a′)).
+To compute the counterfactual distribu-
+tion p(Ya′(M(a′), W(a, M(a′)))) from non-counterfactual
+ones, we need to assume {Ya′,m,w, Ma′} ⊥⊥Wa,m. This
+gives
+p(Ya′(M(a′), W(a, M(a′))))
+=
+Z
+m,w
+p(Ya′,m,w|Ma′ = m)p(Ma′ = m)p(Wa,m = w) ,
+where p(Ya′,m,w|Ma′ = m) = p(Y |a′, m, w), p(Ma′) =
+p(M|a′), and p(Wa,m) = p(W|a, m).
+For the path A →Y in Fig. 2(b), we would need instead
+p(Ya(M(a′), W(a′))). Under the assumption Ya,m,w ⊥⊥
+{Ma′, Wa′}, we would obtain p(Ya(M(a′), W(a′))) =
+R
+m,w p(Ya,m,w)p(Ma′, Wa′).
+However, p(Ya,m,w)̸
+=
+p(Y |a, m, w) and therefore we would need to condition
+on C as in Eq. (2). If C is unobserved, then the effect
+along this path is not identiﬁable. In the Appendix, we de-
+scribe the graphical method introduced in Shpitser (2013)
+for understanding whether a PSE is identiﬁable.
+4. Path-Speciﬁc Counterfactual Fairness
+To gain insights into the problem of path-speciﬁc fairness,
+consider the following linear model
+A = Bernoulli(π), C = ϵc ,
+M = θm + θm
+a A + θm
+c C + ϵm ,
+L = θl + θl
+aA + θl
+cC + θl
+mM + ϵl ,
+Y = θy + θy
+aA + θy
+c C + θy
+mM + θy
+l L + ϵy .
+(3)
+The variables A, C, M, L and Y are observed, whilst ϵa,
+ϵc, ϵm and ϵl are unobserved independent zero-mean Gaus-
+sian terms with variance σ2
+a, σ2
+c, σ2
+m, σ2
+l and σ2
+y. The GCM
+corresponding to this model is depicted in Fig. 2(c).
+C
+M
+W
+A
+Y
+(a)
+C
+M
+W
+A
+Y
+(b)
+C
+A
+M
+L
+Y
+(c)
+Figure 2. (a)-(b): GCMs in which we are interested in the effects
+along the green paths. (c): GCM corresponding to Eq. (3).
+We want to learn to predict Y from A, C, M and L. How-
+ever, A is a sensitive attribute, and its direct effect on Y
+and effect through M is considered unfair. Therefore, to
+obtain a fair decision system, we need to disregard the PSE
+of A on Y along the direct path A →Y and the paths pass-
+ing through M, A →M →, . . . , →Y , namely along the
+green and dashed green-black links of Fig. 2(c). Notice
+that the dashed green-black links differ fundamentally from
+the green links; they contain unfairness only as a conse-
+quence of A →M, corresponding to the parameter θm
+a ,
+being unfair.
+Assume a′ = 0 is the baseline value of A. Using the recur-
+sive rule described in §3.2, we can deduce that the coun-
+terfactual variable required to estimate the desired PSE is
+Ya(M(a), L(a′, M(a))) and has distribution
+Z
+C,M,L
+p(Y |a, C, M, L)p(L|a′, C, M)p(M|a, C)p(C) .
+The mean of this distribution is θy + θy
+mθm + θy
+l (θl +
+θl
+mθm) + θy
+aa + θy
+mθm
+a a + θy
+l (θl
+aa′ + θl
+mθm
+a a). The PSE,
+namely difference between this quantity and the mean
+of the effect of A = a′, is therefore given by PSE =
+θy
+a(a −a′) + θy
+mθm
+a (a −a′) + θy
+l θl
+mθm
+a (a −a′) which, as
+a′ = 0 and a = 1, simpliﬁes to
+PSE = θy
+a + θm
+a (θy
+m + θy
+l θl
+m) .
+Nabi & Shpitser (2018) suggest learning the subset of param-
+eters θ = {θm, θm
+a , θm
+c , θl, θl
+a, θl
+c, θl
+m, θy, θy
+a, θy
+c , θy
+m, θy
+l }
+whilst constraining the PSE to lie in a small range.
+They then form a prediction ˆyn of a new instance
+{an, cn, mn, ln}
+as
+the
+mean
+of
+p(Y |an, cn)
+=
+R
+M,L p(Y |an, cn, M, L)p(L|an, cn, M)p(M|an, cn),
+i.e. by integrating out M and L. Therefore, to form ˆyn,
+the individual-speciﬁc information within mn and ln is
+disregarded. With Θm = θm + θm
+a + θm
+c cn and an = 1,
+ˆyn = θy+θy
+a+θy
+c cn+θy
+mΘm+θy
+l (θl+θl
+a+θl
+ccn+θl
+mΘm).
+If an = 0 the terms in red are omitted.
+Nabi & Shpitser (2018) justify averaging over M and L due
+to the need to account for the constraints that are potentially
+imposed on θm
+a and θl
+m, and suggest that this is an inherent
+limitation of path-speciﬁc fairness. It is true that, if a con-
+straint is imposed on a parameter, the corresponding variable
+
+=== p.5 ===
+Path-Speciﬁc Counterfactual Fairness
+needs to be integrated out to ensure that such a constraint
+is taken into account in the prediction. However, all the
+descendants of A along unfair pathways must be integrated
+out, regardless of whether or not constraints are imposed on
+the corresponding parameters. Indeed the observations mn
+and ln contain the unfair part of the effect from A, which
+needs to be disregarded. To better understand this point, no-
+tice that we could obtain PSE = θy
+a + θm
+a (θy
+m + θy
+l θl
+m) = 0
+by a priori imposing the constraints θy
+a = 0 and θm
+a = 0,
+which would not constrain θl
+m. However, to form a pre-
+diction ˆyn, we would still need to integrate over L, as the
+observation ln contains the problematic term θy
+l θl
+mθm
+a .
+In this simple case, we could avoid having to integrate over
+M and L by a priori imposing the constraints θy
+a = 0 and
+θy
+m = −θy
+l θl
+m, i.e. constraining the conditional distribu-
+tion used to form the prediction ˆyn, p(Y |A, C, M, L). This
+coincides with the constraint proposed in Kilbertus et al.
+(2017) to avoid proxy discrimination. However, this ap-
+proach achieves removal of the problematic terms in mn
+and ln by canceling out the entire mn from the prediction.
+This is also suboptimal, as all information within mn is
+disregarded. Furthermore, it is not clear how to extend this
+approach to more complex scenarios.
+Our insight is to notice that we can achieve a fair prediction
+of a new instance {an = 1, cn, mn, ln} whilst retaining all
+fair information using ˆyn
+fair = ⟨Y ⟩p(Y |an,cn,mn,ln) −PSE
+ˆyn
+fair = θy + θy
+c cn + θy
+mmn + θy
+l ln −θm
+a (θy
+m + θy
+l θl
+m) .
+Alternatively, the same solution can be achieved as follows.
+We ﬁrst estimate the values of the noise terms ϵn
+m and ϵn
+l
+from an, cn, mn, ln and the model equations, i.e. ϵn
+m =
+mn −θm −θm
+a −θm
+c cn and ϵn
+l = θl −θl
+a −θl
+ccn −θl
+mmn.
+We then obtain fair transformations of mn and ln and a fair
+prediction ˆyn
+fair by substituting ϵn
+m and ϵn
+l into the model
+equations with the problematic terms θm
+a and θl
+a removed,
+mn
+fair = θm +
+θm
+a + θm
+c cn + ϵn
+m ,
+ln
+fair = θl + θl
+a + θl
+ccn + θl
+mmn
+fair + ϵn
+l ,
+ˆyn
+fair = θy +  θy
+a + θy
+c cn + θy
+mmn
+fair + θy
+l ln
+fair
+= θy + θy
+a −θy
+a + θy
+c cn + θy
+m(mn −θm
+a )
++ θy
+l (ln −θl
+mθm
+a ) .
+(4)
+In other words, we compute a fair prediction by intervening
+on A, setting it to the baseline value along the links that
+create unfairness A →M and A →Y . This is effectively
+an extension of the procedure for performing counterfac-
+tual reasoning in structural equation models (Pearl, 2000),
+where the counterfactual correction is only restricted to the
+problematic links A →M and A →Y .
+Model-Observations Mismatch.
+Whilst this approach
+provides us with an elegant and straightforward way to
+-10
+-5 
+0  
+5  
+10 
+A=0
+A=1
+(a)
+Hm
+C
+A
+M
+L
+Y
+(b)
+Figure 3. (a): Empirical distribution of ϵn
+m for the case in which
+mn is generated by Eq. (3) with an extra non-linear term f(A, C)
+(continuous lines). Histograms of ˜p(Hm|A) (crossed lines), see
+(b). (b): Modiﬁcation of the GCM corresponding to Eq. (3) to
+include an explicit latent variable Hm for the generation of M.
+impose path-speciﬁc counterfactual fairness, if there is a
+mismatch between the data-generation processes assumed
+by the learned model and underlying the observations, fair-
+ness is most likely not achieved.
+Consider, for example, the case in which we assume the
+data-generation process of Eq. (3), but the observed mn,
+n = 1, . . . , N, are generated from a modiﬁed version of
+Eq. (3) containing an extra non-linear term f(A, C). The
+learned θ would not be able to describe this non-linear term,
+which would therefore be absorbed into the noise values ϵn
+m,
+making the noise and A dependent, as shown in Fig. 3(a).
+To solve this issue, we propose to introduce an explicit latent
+variable Hm for the generation of M, i.e. M = θm+θm
+a A+
+θm
+c C + Hm + ϵm, obtaining the GCM of Fig. 3(b). Deﬁne
+˜p(Hm|A = a) = 1
+Na
+Na
+X
+n=1
+p(Hm|an = a, cn, mn, ln) ,
+where Na indicates the number of observations for which
+an = a. We encourage ˜p(Hm|A = a) to have small de-
+pendence on A during training through the maximum mean
+discrepancy (MMD) criterion (Gretton et al., 2012). We
+can then use, e.g., the mean of p(Hm|an, cn, mn, ln), rather
+than ϵn
+m, in Eq. (4). (p(Hm|an, cn, mn, ln) is Gaussian and
+can be computed analytically, see the Appendix).
+Kusner et al. (2017), who also use a latent-variable approach,
+do not enforce small dependence. To demonstrate that this is
+necessary, we learned the parameters of the modiﬁed model
+with Gaussian distribution p(Hm), using an expectation
+maximization approach. ˜p(Hm|A) is shown in Fig. 3(a). As
+we can see, the extra term f(A, C) is absorbed by the latent
+variable. In other words, even if p(Hm|A) = p(Hm), the
+mismatch between the model and the observations implies
+˜p(Hm|A)̸ = ˜p(Hm).
+In the next section, we explain how the approach described
+above can be implemented in a general algorithm that is
+
+=== p.6 ===
+Path-Speciﬁc Counterfactual Fairness
+applicable to complex, non-linear models.
+4.1. Latent Inference-Projection Approach
+For addressing a more general data-generation process mis-
+match than the one considered above, we need to explicitly
+incorporate a latent variable for each descendant of the sen-
+sitive attribute that needs to be corrected. General equations
+for the GCM of Fig. 2(c) with extra latent variables Hm and
+Hl are
+A ∼pθ(A), C ∼pθ(C) ,
+M ∼pθ(M|A, C, Hm), L ∼pθ(L|A, C, M, Hl) ,
+Y ∼pθ(Y |A, C, M, L) .
+If M is categorical, pθ(M|A, C, Hm) = fθ(A, C, Hm),
+where fθ(A, C, Hm) can be any function, e.g. a neural net-
+work. If M is continuous, pθ(M|A, C, Hm) is Gaussian
+with mean fθ(A, C, Hm).
+The model likelihood pθ(A, C, M, L, Y ), and posterior
+distributions pθ(Hm|A, C, M, L) and pθ(Hl|A, C, M, L)
+required to form fair predictions,
+are generally in-
+tractable. We address this with a variational approach that
+computes Gaussian approximations qφ(Hm|A, C, L, M)
+and
+qφ(Hl|A, C, L, M),
+of
+pθ(Hm|A, C, M, L)
+and
+pθ(Hl|A, C, M, L) respectively, parametrized by φ, as dis-
+cussed in detail below.
+After learning θ and φ, to form a fair prediction ˆyn
+fair of
+a new instance {an = a, cn, mn, ln}, we proceed anal-
+ogously to Eq. (4) using a Monte-Carlo approach: we
+ﬁrst draw samples hn,i
+m
+∼qφ(Hm|an, cn, mn, ln) and
+hn,i
+l
+∼qφ(Hl|an, cn, mn, ln), for i = 1, . . . , I, and then
+form
+mn,i
+fair ∼pθ(M|a′, cn, hn,i
+m ) ,
+ln,i
+fair ∼pθ(L|an, cn, mn,i
+fair, hn,i
+l
+) ,
+ˆyn
+fair = 1
+I
+I
+X
+i=1
+⟨Y ⟩pθ(Y |a′,cn,mn,i
+fair ,ln,i
+fair ) .
+(5)
+If we group the observed and latent variables as V
+=
+{A, C, M, L, Y } and H = {Hm, Hl} respectively, the
+variational approximation qφ(H|V ) to the intractable pos-
+terior pθ(H|V ) is obtained by ﬁnding the variational pa-
+rameters φ that minimize the Kullback-Leibler divergence
+KL(qφ(H|V )||pθ(H|V )). This is equivalent to maximiz-
+ing a lower bound Fθ,φ on the log marginal likelihood
+log pθ(V ) ≥Fθ,φ with
+Fθ,φ = −⟨log q(H|V )⟩q(H|V ) + ⟨log p(V, H)⟩q(H|V ) .
+In our case, rather than q(H|V ), we use q(H|V ∗≡V \ Y ).
+Our approach is therefore to learn simultaneously the la-
+tent embedding and predictive distributions in Eq.
+(5).
+Hm
+C
+Hl
+Hr
+A
+M
+L
+R
+Y
+S
+A
+C
+R
+Hs
+Y
+Figure 4. (a): GCM for the UCI Adult dataset. (b): GCM for the
+UCI German Credit dataset.
+This could be preferable to other causal latent variable ap-
+proaches such as the FairLearning algorithm proposed in
+Kusner et al. (2017), which separately learns a predictor of
+Y using samples from the previously inferred latent vari-
+ables and from the non-descendants of A.
+In order for Fθ,φ to be tractable conjugacy is required, which
+heavily restricts the family of models that can be used.
+This issue can be addressed with a Monte-Carlo approx-
+imation recently introduced in Kingma & Welling (2014)
+and Rezende et al. (2014). This approach represents H as a
+non-linear transformation H = fφ(E) of a random variable
+E from a parameter free distribution qϵ. As we choose q
+to be Gaussian, H = µφ + σφE with qϵ = N(0, 1) for the
+univariate case. This enables us to rewrite the bound as
+Fθ,φ = −⟨log q(H =fφ(E)) + log p(V, H =fφ(E))⟩qϵ .
+The ﬁrst part of the gradient of Fθ,φ with respect to φ,
+∇φFθ,φ, can be computed analytically, whilst the second
+part is approximated by
+⟨∇φ log p(V,H = fφ(E))⟩qϵ
+≈1
+I
+I
+X
+i=1
+∇φ log p(V, hi = fφ(ϵi)), ϵi ∼qϵ .
+The variational parameters φ are parametrized by a neural
+network taking as input V ∗. In order to ensure that ˜q(H|A)
+does not depend on A, we follow a MMD penalization
+approach as in Louizos et al. (2016). This approach adds a
+MMD estimator term, approximated using random Fourier
+features, to the bound Fθ,φ, weighted by a factor β.
+5. Experiments
+In this section, we ﬁrst show that our approach can disregard
+unfair information without a big loss in accuracy on a biased
+version of the Berkeley Admission dataset. We then test
+our method on two datasets previously considered in the
+causal and fairness literature, namely the UCI Adult and
+German Credit datasets. Experimental details are given in
+the Appendix.
+5.1. The Berkeley Admission Dataset
+In order to provide a test-case for our methodology, we con-
+sider the Berkeley Admission dataset, which contains sex A,
+
+=== p.7 ===
+Path-Speciﬁc Counterfactual Fairness
+department choice D, and admission decision Y for 4,526
+applicants (all variables are categorical). Counts indicate
+that 45.5% of male applicants are admitted, versus only
+30.4% of female applicants, i.e. p(Y |A = 0)̸ = p(Y |A =
+1). This discrepancy would appear to indicate gender bias.
+However, the potential outcome variable YD, resulting from
+intervening on D, does not depend on A. Therefore the de-
+pendence of Y on A is entirely through department choice
+D: the reason being that women are applying to departments
+with lower admission rates.
+We modiﬁed the dataset to favor male applicants and to
+discriminate against female applicants, i.e. we added a direct
+path A →Y making YD dependent on A. On this new
+dataset, when predicting using only the link D →Y through
+p(YD) we obtained 67.9% accuracy, whilst when predicting
+using both D →Y and A →Y through p(Y |A, D) (=
+p(YD|A)) we obtained 71.6% accuracy, indicating that the
+link A →Y has a strong impact on the decision.
+We used the latent inference-projection approach described
+in §4.1 to disregard the effect along the direct path A →Y .
+Whilst D does not require correction, we nevertheless used
+a latent variable Hd to test how much information about D
+we lose by projecting into a latent space and back. As the
+bias along the path A →Y affects both male and female
+applicants, we could not use either of the two sexes as a
+baseline – instead, we averaged over values of A sampled
+from p(A).
+We divided the dataset into training and test sets of sizes
+3,500 and 1,026 respectively, and used I = 1000 for the
+Monte-Carlo approximation in Eq. (5). Our method gave a
+test accuracy of 67.1%, which is close to the desired 67.9%,
+indicating that we are disregarding the unfair information
+whilst only losing a small amount of information through
+latent inference-projection.
+5.2. The UCI Adult Dataset
+The Adult dataset from the UCI repository (Lichman, 2013)
+contains 14 attributes including age, working class, edu-
+cation level, marital status, occupation, relationship, race,
+gender, capital gain and loss, working hours, and nationality
+for 48,842 individuals; 32,561 and 16,281 for the training
+and test sets respectively. The goal is to predict whether the
+individual’s annual income is above or below $50,000. We
+assume the GCM of Fig. 4(a), where A corresponds to the
+protected attribute sex, C to the duple age and nationality,
+M to marital status, L to level of education, R to the triple
+working class, occupation, and hours per week, and Y to
+the income class2. Age, level of education and hours per
+2We omit race, and capital gain and loss (although including
+capital gain and loss would increase test accuracy from 82.9% to
+84.7%) to use the same attributes as in Nabi & Shpitser (2018).
+Table 1. In order columns represent: unfair test accuracy, fair test
+accuracy, and MMD values for Hm, Hl, and Hr (× 10,000) for
+the UCI Adult dataset. Rows represent values after 5,000, 8,000,
+15,000, and 20,000 training steps.
+82.88%
+81.66%
+610.85
+13.31
+3.73
+3.10
+3.12
+82.85%
+80.21%
+6.73
+2.80
+3.75
+2.88
+3.10
+82.71%
+79.41%
+2.97
+3.45
+0.25
+0.07
+0.49
+80.60%
+73.98%
+3.19
+6.31
+0.22
+0.10
+0.47
+week are continuous, whilst sex, nationality, marital status,
+working class, occupation, and income are categorical. Be-
+sides the direct effect A →Y , we would like to remove the
+effect of A on Y through marital status, namely along the
+paths A →M →, . . . , →Y . This GCM is similar to the
+one analyzed in §3.2 and, except for the latent variables, is
+the same as the one used in Nabi & Shpitser (2018).
+Nabi & Shpitser (2018) assume that all variables, except
+A and Y are continuous, and linearly related, except Y for
+which p(Y = 1|par(Y )) = π = σ(θy +P
+Xi∈par(Y ) θy
+xiXi)
+where σ(·) is the sigmoid function. With the encoding
+A ∈{0, 1}, where 0 indicates the male baseline value,
+and under the approximation log(π/(1 −π)) ≈log π,
+we can write the PSE in the odds ratio scale as PSE ≈
+exp(θy
+a+θy
+mθm
+a +θy
+l θl
+mθm
+a +θy
+r(θr
+mθm
+a +θr
+l θl
+mθm
+a )). A new
+instance from the test set {an, cn, mn, ln, rn} is classiﬁed
+by using p(Yan = 1|cn) =
+R
+M,L,R p(Y |an, cn, M, L, R)×
+p(R|an, cn, M, L)p(L|an, cn, M)p(M|an, cn).
+The test
+accuracy obtained by constraining the PSE to lie between
+0.95 and 1.05 is 72%, compared to 82% of the unconstrained
+case.
+In our method, for the MMD penalization we used a two
+stage approach, where a factor β = 0 (no penalization) was
+used for the ﬁrst 5,000 training steps, and a factor β = 1000
+was used for the remaining training steps. For the Monte-
+Carlo approximation in Eq. (5), we used I = 500. These
+values were chosen based on accuracy/computational cost
+on the training set.
+In Table 1, we show the unfair and fair accuracy on the test
+set at different stages of the training, together with the corre-
+sponding MMD values for Hm, Hl and Hr. As we can see,
+the MMD value for Hm is drastically reduced from 5,000 to
+8,000 and 15,000 training steps, without drastic loss in accu-
+racy. After 20,000 training steps, the fair accuracy reduces
+to that of a dummy classiﬁer. These results were obtained
+by performing counterfactual correction for both males and
+females, even if not required for males. Fair accuracy when
+performing counterfactual correction only for females is
+instead 82.80%, 80.05%, 80.87%, and 76.44% after 5,000,
+8,000, 15,000 and 20,000 training steps respectively.
+In Fig. 5, we show histograms of ˜q(Hm|A) separately for
+
+=== p.8 ===
+Path-Speciﬁc Counterfactual Fairness
+10
+5
+0
+5
+10
+15
+male
+female
+20
+10
+0
+10
+20
+30
+male
+female
+20
+10
+0
+10
+20
+30
+male
+female
+3
+2
+1
+0
+1
+2
+3
+4
+5
+6
+male
+female
+Figure 5. Histograms of (one dimension of) ˜q(Hm|A) after 5,000,
+8,000, 15,000 and 20,000 training steps.
+males and females for increasing numbers of training steps.
+The remaining variables are shown in the Appendix. As
+can be seen, the addition of the MMD penalization to the
+variational bound for more training steps has the effect of
+reducing the number of modes in the posterior. From the
+evidence available, it is unclear if the shape changes are a
+necessary consequence of enforcing them to be similar, or
+if a simpliﬁcation of the latent space is a more fundamen-
+tal drawback of the MMD method. We leave any further
+investigations into such constraints for future work.
+5.3. The UCI German Credit Dataset
+The German Credit dataset from the UCI repository contains
+20 attributes of 1,000 individuals applying for loans. Each
+applicant is classiﬁed as a good or bad credit risk, i.e. as
+likely or not likely to repay the loan. We assume the GCM
+in Fig. 4(b), where A corresponds to the protected attribute
+sex, C to age, S to the triple status of checking account,
+savings, and housing, and R the duple credit amount and
+repayment duration. The attributes age, credit amount, and
+repayment duration are continuous, whilst checking account,
+savings, and housing are categorical. Besides the direct
+effect A →Y , we would like to remove the effect of A on
+Y through S. We only need to introduce a hidden variable
+Hs for S, as R does not need to be corrected.
+We divided the dataset into training and test sets of sizes
+700 and 300 respectively. We used β = 0 for the ﬁrst 2,000
+training steps, and β = 100 afterward. For the Monte-Carlo
+approximation in Eq. (5), we used I = 1000. Counterfac-
+tual correction was performed for both males and females.
+5
+4
+3
+2
+1
+0
+1
+2
+3
+4
+male
+female
+8
+6
+4
+2
+0
+2
+4
+6
+8
+male
+female
+Figure 6. Histograms of ˜q(Hs|A) after 2,000 and 8,000 training
+steps for one dimension of the variable housing.
+Table 2. In order columns represent: unfair test accuracy, fair test
+accuracy, and MMD values for Hs (× 100) for the UCI German
+Credit dataset. Rows represent values after 2,000, 4,000, and 8,000
+training steps.
+74.67%
+73.67%
+1.12
+2.82
+5.47
+76.33%
+76.00%
+1.23
+2.38
+2.27
+76.00%
+76.00%
+1.27
+2.20
+1.79
+In Table 2, we show the unfair and fair test accuracy and the
+MMD values for Hs after 2,000, 4,000, and 8,000 training
+steps (the results remain similar with a higher number of
+training steps). As we can see, unfair and fair accuracy, and
+MMD values are similar for all iterations. This indicates
+that, unlike the Adult dataset, model-observations mismatch
+is not problematic. This is conﬁrmed by ˜q(Hs|A); we learn
+a structured distribution which does not differ signiﬁcantly
+for females and males. In Fig. 6, we show ˜q(Hs|A) for
+one dimension of the variable housing, which shows the
+most signiﬁcant difference between females and males. The
+remaining variables are shown in the Appendix.
+6. Conclusions
+We have introduced a latent inference-projection method
+to achieve path-speciﬁc counterfactual fairness which sim-
+pliﬁes, generalizes and outperforms previous literature. A
+fair decision is achieved by correcting the variables that are
+descendants of the protected attribute along unfair pathways,
+rather than by imposing constraints on the model parame-
+ters. This enables us to retain fair information contained in
+the problematic descendants and to leave unaltered the un-
+derlying data-generation mechanism. In the future, we plan
+to investigate alternative techniques to MMD for enforcing
+independence between the latent space and the sensitive
+attribute.
+
+=== p.9 ===
+Path-Speciﬁc Counterfactual Fairness
+References
+Berk, R., Heidari, H., Jabbari, S., Kearns, M., and Roth, A.
+Fairness in criminal justice risk assessments: The state
+state of the art. 2017.
+Bonchi, F., Hajian, S., Mishra, B., and Ramazzotti, D. Ex-
+posing the probabilistic causal structure of discrimination.
+International Journal of Data Science and Analytics, 3
+(1):1–21, 2017.
+Calmon, F., Wei, D., Vinzamuri, B., Ramamurthy, K. N.,
+and Varshney, K. R. Optimized pre-processing for dis-
+crimination prevention. In Advances in Neural Informa-
+tion Processing Systems 30, pp. 3995–4004, 2017.
+Chiappa, S. Explicit-duration Markov switching models.
+Foundations and Trends in Machine Learning, 7(6):803–
+886, 2014.
+Chouldechova, A. Fair prediction with disparate impact: A
+study of bias in recidivism prediction instruments. Big
+Data, 5(2):153–163, 2017.
+Corbett-Davies, S., Pierson, E., Feller, A., Goel, S., and Huq,
+A. Algorithmic decision making and the cost of fairness.
+In Proceedings of the 23rd ACM SIGKDD International
+Conference on Knowledge Discovery and Data Mining,
+pp. 797806, 2017.
+Dawid, P. Fundamentals of statistical causality. Technical
+report, University Colledge London, 2007.
+Dieterich, W., Mendoza, C., and Brennan, T. Compas risk
+scales: Demonstrating accuracy equity and predictive
+parity, 2016.
+Dwork, C., Hardt, M., Pitassi, T., Reingold, O., and Zemel,
+R. Fairness through awareness. In Proceedings of the 3rd
+Innovations in Theoretical Computer Science Conference,
+pp. 214–226, 2012.
+Edwards, H. and Storkey, A. Censoring representations
+with an adversary. In 4th International Conference on
+Learning Representations, 2016.
+Feldman, M., Friedler, S. A., Moeller, J., Scheidegger, C.,
+and Venkatasubramanian, S. Certifying and removing dis-
+parate impact. In Proceedings of the 21th ACM SIGKDD
+International Conference on Knowledge Discovery and
+Data Mining, pp. 259–268, 2015.
+Gretton, A., Borgwardt, K. M., Rasch, M. J., Sch¨olkopf,
+B., and Smola, A. A kernel two-sample test. Journal of
+Machine Learning Research, 13:723–773, 2012.
+Hoffman, M., Kahn, L. B., and Li, D. Discretion in hiring,
+2015.
+Kilbertus, N., Rojas-Carulla, M., Parascandolo, G., Hardt,
+M., Janzing, D., and Sch¨olkopf, B. Avoiding discrimi-
+nation through causal reasoning. In Advances in Neural
+Information Processing Systems 30, pp. 656–666, 2017.
+Kingma, D. P. and Ba, J. Adam: A method for stochastic op-
+timization. In 3rd International Conference on Learning
+Representations, 2015.
+Kingma, D. P. and Welling, M. Auto-encoding variational
+Bayes. In 2nd International Conference on Learning
+Representations, 2014.
+Kleinberg, J., Mullainathan, S., and Raghavan, M. Inherent
+trade-offs in the fair determination of risk scores. In 8th
+Innovations in Theoretical Computer Science Conference,
+pp. 43:1–43:23, 2016.
+Kusner, M. J., Loftus, J. R., Russell, C., and Silva, R. Coun-
+terfactual fairness. In Advances in Neural Information
+Processing Systems 30, pp. 4069–4079, 2017.
+Lichman, M. UCI machine learning repository, 2013. URL
+http://archive.ics.uci.edu/ml.
+Louizos, C., Swersky, K., Li, Y., Welling, M., and Zemel,
+R. The variational fair autoencoder. In 4th International
+Conference on Learning Representations, 2016.
+Nabi, R. and Shpitser, I. Fair inference on outcomes. In
+Thirty-Second AAAI Conference on Artiﬁcial Intelligence,
+2018.
+Pearl, J. Causality: Models, Reasoning, and Inference.
+Cambridge University Press, 2000.
+Pearl, J. Direct and indirect effects. In Proceedings of
+the Seventeenth Conference on Uncertainty in Artiﬁcial
+Intelligence, pp. 411–420, 2001.
+Pearl, J. The causal mediation formula – a guide to the
+assessment of pathways and mechanisms. Prevention
+Science, 13:426–436, 2012.
+Pearl, J., Glymour, M., and Jewell, N. P. Causal Inference
+in Statistics: A Primer. Wiley, 2016.
+Peters, J., Janzing, D., and Sch¨olkopf, B. Elements of Causal
+Inference: Foundations and Learning Algorithms. MIT
+Press, 2017.
+Qureshi, B., Kamiran, F., Karim, A., and Ruggieri, S. Causal
+discrimination discovery through propensity score analy-
+sis. ArXiv e-prints, 2016.
+Rezende, D. J., Mohamed, S., and Wierstra, D. Stochastic
+backpropagation and approximate inference in deep gen-
+erative models. In Proceedings of the 31st International
+Conference on Machine Learning, pp. 1278–1286, 2014.
+
+=== p.10 ===
+Path-Speciﬁc Counterfactual Fairness
+Russell, C., Kusner, M. J., Loftus, J., and Silva, R. When
+worlds collide: Integrating different counterfactual as-
+sumptions in fairness. In Advances in Neural Information
+Processing Systems 30, pp. 6417–6426, 2017.
+Shpitser, I. Counterfactual graphical models for longitu-
+dinal mediation analysis with unobserved confounding.
+Cognitive Science, 37(6):1011–1035, 2013.
+Zafar, B., Valera, I., Gomez-Rodriguez, M., and Gummadi,
+K. Fairness constraints: Mechanisms for fair classiﬁ-
+cation. In 20th International Conference on Artiﬁcial
+Intelligence and Statistics, 2017.
+Zemel, R, Wu, Y., Swersky, K., Pitassi, T., and Dwork,
+C. Learning fair representations. In Proceedings of the
+30th International Conference on Machine Learning, pp.
+325–333, 2013.
+Zeng, J., Ustun, B., and Rudin, C. Interpretable classiﬁ-
+cation models for recidivism prediction. Journal of the
+Royal Stat. Soc.: Series A (Statistics in Society), 2016.
+Zhang, B., Lemoine, H, and Mitchell, M. Mitigating un-
+wanted biases with adversarial learning. In Proceedings
+of the 1st AAAI/ACM Conference on AI, Ethics, and Soci-
+ety, 2018.
+Zhang, J. and Bareinboim, E. Fairness in decision-making
+– the causal explanation formula. In Proceedings of the
+32nd AAAI Conference on Artiﬁcial Intelligence, 2018.
+Zhang, L. and Wu, X.
+Anti-discrimination learning: a
+causal modeling-based framework. International Journal
+of Data Science and Analytics, pp. 1–16, 2017.
+Zhang, L., Wu, Y., and Wu, X. A causal framework for dis-
+covering and removing direct and indirect discrimination.
+In IJCAI, pp. 3929–3935, 2017.
+
+=== p.11 ===
+Path-Speciﬁc Counterfactual Fairness
+C
+M
+W
+A
+Y
+(a)
+M
+W
+A
+Y
+(b)
+Figure 7. (a): GCM with an unobserved confounder C indicated with a gray node. (b): ADMG corresponding to (a). The causal effect
+along the green path A →Y cannot be identiﬁed by only using observed variables.
+A. Identiﬁability of PSE
+We summarize the method described in Shpitser (2013) to graphically establish whether a PSE is identiﬁable.
+Acyclic Directed Mixed Graph (ADMG):
+An ADMG is a causal graph containing two kinds of links, directed links
+(either green or black depending on whether we are interested in the corresponding causal path), and red bidirected links,
+indicating the presence of an unobserved common cause. The ADMG corresponding to Fig. 7(a) is given by Fig. 7(b).
+District:
+The set of nodes in an ADMG that are reachable from A through bidirected paths is called the district of A. For
+example, the district of Y in Fig. 7(b) is {M, Y }.
+Recanting District:
+Let G be an ADMG, and π a subset of causal paths which start in A and end in Y . Let V be the set of
+potential causes of Y that differ from A and that inﬂuence Y through causal paths that do not intersect A. Let GV be the
+subgraph of G containing only the nodes in V. A district D in GV is called the recanting district for the effect of A on Y
+along the paths in π if there exist nodes Xi, Xj ∈D such that there is a causal path A →Xi →. . . →Y ∈π and a causal
+path A →Xj →. . . →Y /∈π. If GV contains a recanting district for π, then the effect along π is non-identiﬁable.
+For example, the set V in Fig. 7(b) is {M, W, Y }. The districts in GV are {M, Y }. This district is recanting for the effect
+along A →Y , as A →Y ∈π, whilst A →M →Y /∈π. (This district is not recanting for the effect along A →W →Y .)
+B. Latent-Variable Conditional Distribution
+Consider the GCM in Fig. 3(a), corresponding to Eq. (3) with the addition of a Gaussian latent variable Hm ∼N(θh, σ2
+h)
+in the equation for M. The joint distribution p(Z = {Y, L, M, C, Hm}|A) is Gaussian with exponent proportional to
+−1
+2(Z′NZ −2n) with
+N =
+
+
+
+
+
+
+
+
+
+
+
+1
+σ2y
+−θy
+l
+σ2y
+−θy
+m
+σ2y
+−θy
+c
+σ2y
+0
+−θy
+l
+σ2y
+1
+σ2
+l + (θy
+l )2
+σ2y
+θy
+l θy
+m
+σ2y
+−θl
+m
+σ2
+l
+θy
+l θy
+c
+σ2y −θl
+c
+σ2
+l
+0
+−θy
+m
+σ2y
+θy
+l θy
+m
+σ2y
+−θl
+m
+σ2
+l
+1
+σ2m + (θy
+m)2
+σ2y
++ (θl
+m)2
+σ2
+l
+θy
+mθy
+c
+σ2y
++ θl
+mθl
+c
+σ2
+l
+−θm
+c
+σ2m
+−θm
+h
+σ2m
+−θy
+c
+σ2
+y
+θy
+l θy
+c
+σ2
+y −θl
+c
+σ2
+l
+θy
+mθy
+c
+σ2
+y
++ θl
+mθl
+c
+σ2
+l
+−θm
+c
+σ2
+m
+1
+σ2
+c + (θy
+c )2
+σ2
+y
++ (θl
+c)2
+σ2
+l
++ (θm
+c )2
+σ2
+m
+θm
+c θm
+h
+σ2
+m
+0
+0
+−θm
+h
+σ2m
+θm
+c θm
+h
+σ2m
+1
+σ2
+h + (θm
+h )2
+σ2m
+
+
+
+
+
+
+
+
+
+
+
+,
+n =
+
+
+
+
+
+
+
+
+
+
+θy+θy
+aA
+σ2y
+−θy
+l (θy+θy
+aA)
+σ2y
++ θl+θl
+aA
+σ2
+l
+−θy
+m(θy+θy
+aA)
+σ2y
+−θl
+m(θl+θl
+aA)
+σ2
+l
++ θm+θm
+a A
+σ2m
+−θy
+c (θy+θy
+aA)
+σ2y
+−θl
+c(θl+θl
+aA)
+σ2
+l
+−θm
+c (θm+θm
+a A)
+σ2m
++ θc
+σ2c
+−θm
+h (θm+θm
+a A)
+σ2m
++ θh
+σ2
+h
+
+
+
+
+
+
+
+
+
+
+.
+The Gaussian conditional p(Hm|A, C, M, L) can be computed through the formulas for Gaussian marginalization and
+conditioning.
+
+=== p.12 ===
+Path-Speciﬁc Counterfactual Fairness
+8
+6
+4
+2
+0
+2
+4
+6
+8
+male
+female
+10
+5
+0
+5
+10
+15
+4
+3
+2
+1
+0
+1
+2
+3
+4
+10
+8
+6
+4
+2
+0
+2
+4
+6
+8
+6
+4
+2
+0
+2
+4
+6
+8
+8
+6
+4
+2
+0
+2
+4
+6
+8
+8
+6
+4
+2
+0
+2
+4
+6
+8
+8
+6
+4
+2
+0
+2
+4
+6
+8
+8
+6
+4
+2
+0
+2
+4
+6
+8
+10
+5
+0
+5
+10
+(a)
+8
+6
+4
+2
+0
+2
+4
+6
+8
+10
+5
+0
+5
+10
+15
+4
+3
+2
+1
+0
+1
+2
+3
+4
+12 10
+8
+6
+4
+2
+0
+2
+4
+6
+8
+6
+4
+2
+0
+2
+4
+6
+8
+8
+6
+4
+2
+0
+2
+4
+6
+8
+8
+6
+4
+2
+0
+2
+4
+6
+8
+8
+6
+4
+2
+0
+2
+4
+6
+8
+8
+6
+4
+2
+0
+2
+4
+6
+8
+6
+4
+2
+0
+2
+4
+6
+8
+(b)
+Figure 8. (a): Histograms of ˜q(Hm|A) (two-dimensional), ˜q(Hl|A) (two-dimensional), and ˜q(Hr|A) (six-dimensional) after 5,000
+training steps. (b): Prior distributions p(Hm), p(Hl), and p(Hr) corresponding to mixtures of ten two-dimensional Gaussians.
+C. Experimental Details
+For all datasets, as the prior distribution p for each latent variable we used a mixture of two-dimensional Gaussians with
+ten mixture components and diagonal covariances. As the variational posterior distribution q we used a two-dimensional
+Gaussian with diagonal covariance, with means and log variances obtained as the outputs of a neural network with two linear
+layers of size 20 and tanh activation, followed by a linear layer. In the conditional distributions, fθ was a neural network
+with one linear layer of size 100 with tanh activation, followed by a linear layer. The outputs were Gaussian means for
+continuous variables and logits for categorical variables. We used the Adam optimizer (Kingma & Ba, 2015) with learning
+rate 0.01, mini-batch size 128, and default values β1 = 0.9, β2 = 0.999, and ϵ = 1e-8.
+C.1. UCI Adult Dataset
+In Fig. 8 we show histograms for prior and posterior distributions in the latent space.
+
+=== p.13 ===
+Path-Speciﬁc Counterfactual Fairness
+4
+3
+2
+1
+0
+1
+2
+3
+4
+male
+female
+6
+4
+2
+0
+2
+4
+6
+4
+2
+0
+2
+4
+6
+4
+3
+2
+1
+0
+1
+2
+3
+4
+4
+3
+2
+1
+0
+1
+2
+3
+4
+5
+6
+4
+2
+0
+2
+4
+6
+12 10
+8
+6
+4
+2
+0
+2
+4
+6
+10
+5
+0
+5
+10
+15
+6
+4
+2
+0
+2
+4
+6
+8
+10
+5
+0
+5
+10
+Figure 9. Histograms of ˜q(Hs|A) after 2,000 (ﬁrst row) and 8,000 (second row) training steps. From left to right: status of checking
+account (two dimensions), savings (two dimensions), and housing (one dimension).
+C.2. UCI German Credit Dataset
+In Fig. 9 we show histograms for posterior distributions in the latent space.

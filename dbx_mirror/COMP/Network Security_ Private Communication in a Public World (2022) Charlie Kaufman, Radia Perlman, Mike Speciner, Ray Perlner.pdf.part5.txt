@@ -1,0 +1,1842 @@
+
+=== p.136 ===
+5.4.10
+NIFTY THINGS TO DO WITH A HASH
+115
+to be able to compute a MAC of a longer message beginning with M, given message M and
+hash(KAB|M) .
+Assume hash is a function that acts as described in Figure 5-2. Assume the input to hash is
+KAB|M. Hash will add some padding at the end to make sure the input is an integral number of
+blocks, but to make the example simpler, let’s ignore the padding for now. Hash breaks the input
+into blocks. At each stage, hash uses a function we’ll call compress, which takes two inputs: the
+next block of message and the output of the previous stage of the hash (called intermediate hash in
+Figure 5-2), and outputs a new intermediate value. The final intermediate hash is the hash of the
+message.
+There’s an attack that we’ll call an append attack. Let’s assume Carol (who does not know
+KAB) would like to send a different message to Bob, and have it look like it came from Alice.
+Assume Carol doesn’t care what’s in most of the message. She only cares that the end of the mes-
+sage says P.S. Give Carol a promotion and triple her salary. Alice has transmitted to Bob some
+message M, and hash(KAB|M). Carol can see both of those quantities. She concatenates whatever
+she likes to the end of M and initializes the intermediate hash computation with hash(KAB|M). In
+other words, in Figure 5-2, she sets IV to the value that Alice sent to Bob as the MAC of M. Carol
+does not need to know the shared secret KAB in order to continue the hash computation from the
+end of M.
+How can we avoid this flaw? One technique that would work is to use only some of the bits of
+the hash as the MAC. For instance, use the low-order 64 bits of a 256-bit hash. The attacker doesn’t
+have enough information to continue the hash computation (other than correctly guessing the miss-
+ing 192 bits of the hash). Using only 64 bits of the hash as a MAC is not any less secure since there
+IV
+M1
+compress
+intermediate hash
+M2
+compress
+intermediate hash
+…
+…
+…
+hash
+Figure 5-2.  Hash structure vulnerable to append attack
+M
+e
+s
+s
+a
+g
+e
+…
+pad
+
+=== p.137 ===
+116
+CRYPTOGRAPHIC HASHES
+5.4.11
+is no way, without knowing the secret, that an attacker can calculate or verify the MAC. The best
+that can be done is to generate a random 64-bit MAC for the message you’d like to send and hope
+that you’ll be really, really lucky (1 in 264 lucky). Note that SHA2-384 and (to a lesser extent
+because it only truncates by 32 bits) SHA-224 effectively do this because they compute a larger
+hash (512 and 256, respectively) and truncate.
+The solution the industry has settled on is HMAC (§5.4.11). HMAC concatenates the secret
+to the front of the message, hashes the combination, concatenates the secret to the front of the hash,
+and hashes the combination again. The actual construction is a little more complicated than this and
+is described in §5.4.11. HMAC has lower performance than truncating the hash because it does a
+second hash. But the second hash is only computed over the secret and a hash, so it does not add
+much cost to large messages. In the worst case, if the message concatenated with the key fit into a
+single (m-bit) block, HMAC would be four times as expensive as using a truncated hash. However,
+if many small messages are to be HMAC’d with the same key, it is possible to reuse the part of the
+computation that hashes the key, so that HMAC would only be twice as slow. With a large enough
+message, HMAC’s performance is only negligibly worse.
+We call any hash combining the secret key and the data a keyed hash.
+5.4.11 HMAC
+HMAC resulted from an effort to find a MAC algorithm that could be proven to be secure if the
+underlying hash’s compression function was secure. HMAC was proven to have these two proper-
+ties (given the underlying hash was secure):
+•
+collision resistance (infeasible to find two inputs that yield the same output)
+•
+an attacker who doesn’t know the key K cannot compute HMAC(K,x) for data x, even if they
+can see the value of HMAC(K,y), for arbitrarily many values of y not equal to x
+In essence, HMAC prepends the key to the data, hashes it, and then prepends the key to the result
+and hashes that. This nested hash with secret inputs to both iterations prevents the extension attacks
+that would be possible if you simply hashed the key and message once. In detail, HMAC takes a
+variable-length key and a variable-sized message and produces a fixed-size output that is the same
+size as the output of the underlying hash. (See Figure 5-3.)
+The number of bits in the output of HMAC is equal to the number of bits in the underlying
+hash function. HMAC also pads differently depending on the blocksize (in bits) of the underlying
+hash. Let’s call the blocksize B. B=4096 bits (512 octets) in SHA-1, SHA2-224, and SHA2-256.
+B=8192 bits (1024 octets) in SHA2-384 and SHA2-512. B=1152 bits (144 octets) in SHA3-224.
+B=1088 bits (136 octets) in SHA3-256. B=832 bits (104 octets) in SHA3-384. B=576 bits (72
+octets) in SHA3-512. 
+
+=== p.138 ===
+5.4.11
+NIFTY THINGS TO DO WITH A HASH
+117
+If the key is smaller than B bits, HMAC pads it out to B bits by appending 0s. If the key is
+larger than B bits, HMAC first hashes the key, and if the hash is smaller than B bits, HMAC pads
+the result out to B bits. It then ⊕s (bitwise exclusive ors) the padded key with a constant bit string
+repeating 00110110, concatenates it with the message to be protected, and computes a hash. It ⊕s
+the padded key with another constant bit string repeating 01011100, concatenates that with the
+result of the first hash, and computes a second hash on the result.
+Note that with HMAC, it is possible to find pairs of keys that result in the same HMAC values. For
+example, if a key K is shorter than B bits, say, 200 bits, then K|0, K|00,… will all result in the same
+HMAC of any message. Likewise, if K is longer than B bits, HMAC first hashes the key, and if the
+hash is smaller than B bits, HMAC pads the result out to B bits. Therefore, K and the hash of K
+would be equivalent keys. This issue is not a problem for most applications, especially if the appli-
+cation requires a fixed-size key.
+You can use HMAC with SHA-3. However, since SHA-3 is not vulnerable to the append
+attack, there’s no need for the added complication of hashing twice and using the key twice. NIST
+has specified a simple prepend MAC based on SHA-3 (with different padding for domain separa-
+tion) called KMAC [NIST16]. KMAC has the additional advantage that, in the unlikely event that
+the equivalent key property of HMAC is a problem for your application, you don’t have to think
+about it, because KMAC does not have the equivalent key problem (unless of course you can find
+SHA-3 collisions).
+key
+0
+const2
+⊕
+⊕
+const1
+message
+hash
+hash
+HMAC(key, message)
+Figure 5-3.  HMAC
+
+=== p.139 ===
+118
+CRYPTOGRAPHIC HASHES
+5.4.12
+5.4.12 Encryption with a Secret and a Hash Algorithm
+“Encryption with a hash algorithm is easy!” you say. “But let me see you do decryption!” Hash
+algorithms are not reversible, so the trick is to design a scheme in which both encryption and
+decryption run the hash algorithm in the forward direction. The scheme we’ll describe is reminis-
+cent of CTR mode (§4.2.3) used by block ciphers.
+CTR mode generates a pseudorandom bit stream that can be used as a one-time pad. Encryp-
+tion (and decryption) consist of ⊕ing the message with the pseudorandom bit stream. CTR mode
+uses a block cipher to generate the bit stream. We can just as easily use a hash algorithm to generate
+a pseudorandom bit stream.
+Alice and Bob need a shared secret, KAB. Alice wants to send Bob a message. She computes
+hash(KAB|1). That gives the first block of the bit stream, b1. Then she computes hash(KAB|2) and
+uses that as b2. In general, bi is hash(KAB|i). To encrypt multiple messages with the same key, a
+unique IV is needed. In that case the first block would be hash(KAB|IV|1).
+Note that there are not only many ways of doing this securely, but there are also ways of
+doing it insecurely. For example, if the secret, the IV, and the counter are variable length, concate-
+nation of these quantities could lead to different triples resulting in the same value to be hashed.
+Alice can generate the bit stream in advance, before the message is known. Then when Alice
+wishes to send the message, she ⊕s it with as much of the generated bit stream as necessary.
+It is not secure to use the same bit stream twice, so Alice must use a unique key or a unique
+IV for each message she sends to Bob. She must transmit the IV to Bob. Alice can generate the bit
+stream in advance of encrypting the message, but Bob cannot generate the bit stream until he sees
+the IV. As with CTR mode, this mode of encryption gives no integrity protection, so it should be
+used with a separate MAC scheme.
+b1 = hash(KAB|1)
+c1 = p1⊕b1
+b2 = hash(KAB|2)
+c2 = p2⊕b2
+…
+…
+bi = hash(KAB| i)
+ci = pi⊕bi
+…
+…
+
+=== p.140 ===
+5.5
+CREATING A HASH USING A BLOCK CIPHER
+119
+5.5 CREATING A HASH USING A BLOCK CIPHER 
+Secret key block ciphers do a great job of scrambling their inputs, but they don’t work as hash func-
+tions because they are reversible. If you think of a block cipher as a function that takes two inputs
+(plaintext and key) and produces one output (ciphertext), a design goal of a good block cipher is
+that it is impossible to figure out what key is being used even if you see arbitrary amounts of plain-
+text and ciphertext. That suggests that if you supply the quantity to be hashed as the key and
+encrypt a constant, the output could be used as a hash of the input.
+The original UNIX password hash did just that. It used a block cipher, a slightly modified
+version of DES, to compute a hash of a password. It never had to reverse the hash to obtain a pass-
+word. Instead, when the user typed a password, UNIX used the same algorithm to hash the entered
+quantity and compared the result with the stored password hash.
+The hashing algorithm first converted the password into a secret key. This key was then used
+to encrypt a block of 0s. The method of turning a text string into a secret key was simply to pack the
+7-bit ASCII associated with each of the first eight characters of the password into a 56-bit quantity
+into which DES parity was inserted. (UNIX passwords were allowed to be longer than eight charac-
+ters, but only the first eight characters were checked, so the passwords PASSWORDqv and
+PASSWORDxyz would both work if the user’s password was PASSWORD.)
+A 12-bit random number, known as salt, was stored with the hashed password. For an expla-
+nation of why salt is useful, see §9.8 Off-Line Password Guessing. A modified DES was used
+instead of standard DES to prevent hardware accelerators designed for DES from being used to
+reverse the password hash. The salt was used to modify the DES algorithm.
+To summarize, each time a password was set, a 12-bit salt was generated. The salt was not
+chosen by, or visible to, the user. The first eight characters of the password was converted into a
+secret key. The salt was used to define a modified DES algorithm. The modified DES algorithm
+used the converted password as a key to encrypt a block of 0s. The result was stored along with the
+salt as the user’s hashed password.
+Block ciphers are used internally in many hash algorithms, as we’ll see in §5.6.1.
+5.6 CONSTRUCTION OF HASH FUNCTIONS
+As with encryption systems, hash functions (which can hash arbitrary-length messages) are con-
+structed from simpler functions that take fixed-length inputs. The hash function applies the simpler
+function iteratively over fixed-size chunks of the (padded to an integral number of chunks) mes-
+sage. In this section, we just give an intuitive understanding of these algorithms. If you need to
+
+=== p.141 ===
+120
+CRYPTOGRAPHIC HASHES
+5.6.1
+implement them, you will need to refer to the standards. Or, if you like to read code, you can find
+(courtesy of me3) Python implementations in https://github.com/ms0/crypto. That code is
+intended to be readable rather than efficient, and is also not designed to be secure against
+side-channel attacks.
+5.6.1 Construction of MD4, MD5, SHA-1 and SHA-2
+All these hash functions have the same structure, known as the Merkle–Damgård construction (see
+Figure 5-4), but they have different padding, hash size, block size, and compression functions. A
+compression function takes n bits of input and produces m bits of output, where m < n.
+A hash algorithm using this construction keeps an m-bit state, where m is the size of the hash
+to be produced. In Figure 5-4, we refer to the state as the intermediate hash. The intermediate hash
+is initialized to an m-bit constant defined by the algorithm. We’ve called the initial state IV, since it
+acts very similarly to an IV in an encryption algorithm. The output of the final stage is the m-bit
+hash.
+The (padded) message is broken into k-bit chunks. At each stage, the compression function
+takes as input the previous m-bit intermediate hash and k bits of the message and outputs the next
+m-bit intermediate hash.
+The hash functions (MD4, MD5, SHA-1, and the SHA-2 family) build their compression
+algorithm out of an encryption algorithm with a k-bit key and an m-bit blocksize. The k-bit chunk of
+the message is used to encrypt the m-bit intermediate state. For more detail on the structure of their
+encryption algorithms, see §5.8.1 and §5.8.2.
+IV
+M1
+compress
+intermediate hash
+M2
+compress
+intermediate hash
+…
+…
+…
+hash
+Figure 5-4.  Merkle–Damgård Structure
+M
+e
+s
+s
+a
+g
+e
+…
+pad
+
+=== p.142 ===
+5.6.1
+CONSTRUCTION OF HASH FUNCTIONS
+121
+You might think that the encryption algorithm could be the compression algorithm, but there
+is a security problem with doing so. Assume we have an encryption algorithm with an m-bit block-
+size. We would like a brute-force search for a preimage of a particular m-bit hash value v to require
+work approximately 2m. However, if the compression function in Figure 5-4 were just an encryp-
+tion function, an attack known as the meet-in-the-middle attack (described in the next paragraph)
+allows a brute-force search for a preimage to v to only require work proportional to about 2m/2.
+The meet-in-the-middle attack works as follows. To review, the hash size is m, and the
+block size of the message fed in at each stage of the hash is k. The preimage we will find with this
+attack is a message that is two blocks (2k bits) long. It doesn’t matter how big the block size k is.
+The work required for this attack depends solely on m (the hash size). The beginning state is con-
+strained to be the constant value specified as the IV, and the final output is constrained to equal v
+(because we want to find a preimage of v). 
+Choose 2m/2 random k-bit quantities and encrypt the IV with each one (so you will have 2m/2
+encryptions of IV). Then start with v, choose another 2m/2 random k-bit quantities, and decrypt v
+with each. Now, by the birthday problem, you will probably have a match, i.e., an intermediate hash
+that equals the encryption of IV with key1 and that also equals the decryption of v with key2. The
+concatenation of key1 and key2 would therefore be a preimage of v.
+The Davies-Meyer construction (Figure 5-5) defends against the meet-in-the-middle attack.
+In the Davies-Meyer construction, the compression function is not simply an encryption function.
+Instead, at each stage, the intermediate state is not only encrypted with the next block of the mes-
+sage, but also ⊕’d into the output of the encryption function.
+IV
+M1
+key
+encrypt
+⊕
+M2
+key
+encrypt
+⊕
+…
+…
+…
+hash
+Figure 5-5.   Davies-Meyer Hash Using Secret Key Cryptography
+
+=== p.143 ===
+122
+CRYPTOGRAPHIC HASHES
+5.6.2
+This prevents the meet-in-the-middle attack. For each potential intermediate state resulting
+from one of the encryptions of IV, the result needs to be compared, not with decryptions of v, but
+with decryptions of v ⊕’d with the candidate intermediate state. In other words, the attacker needs
+to try decrypting 2m/2 different values with 2m/2 different keys, making the attacker’s work propor-
+tional to 2m. Note that all the hash functions we discuss in this section use a variant of
+Davies-Meyer where, instead of ⊕, + is used on each 32- or 64-bit word (throwing away the carry).
+Either operation has the same effect.
+5.6.2 Construction of SHA-3
+SHA-3 is based on KECCAK, the winner of NIST’s SHA-3 Cryptographic Hash Algorithm Compe-
+tition. The specification can be found in [NIST15c]. The designers of the chosen algorithm were
+Guido Bertoni, Joan Daemen, Michaël Peeters, and Gilles Van Assche.
+The hash algorithms we’ve discussed before take as input an arbitrary-sized input and gener-
+ate a fixed-length output. In contrast, KECCAK is much more flexible, and allows both an arbi-
+trary-sized input and an arbitrary-sized output, as well as having parameters that allow trading off
+performance against security.
+NIST standard FIPS 202 defines KECCAK parameter settings for SHA3-224, SHA3-256,
+SHA3-384, and SHA3-512 (where the number after the hyphen refers to the number of bits in the
+hash). It also defines parameter settings for two additional functions called SHAKE128 and
+SHAKE256. Both of the SHAKE functions can generate an arbitrary number of hash bits. The dif-
+ference is the security strength. SHAKE128 is equivalent in security to AES128 and is faster than
+SHAKE256, which is equivalent in security strength to AES256. The SHAKE functions are known
+as extendable output functions (XOFs). If instead of a known message, the input were a secret
+seed, the SHAKE functions could be used to compute a stream of pseudorandom bits, e.g., for a
+stream cipher.
+The central part of the algorithm is called the SPONGE construction, so named because an
+arbitrary number of input bits are absorbed and an arbitrary number of output bits are squeezed out.
+Referring to Figure 5-6, the intermediate state is 1600 bits, regardless of the desired size of the hash
+or the desired security level. The 1600 bits are partitioned into two parts, one of size r bits (rate)
+and one of size c bits (capacity). If c is larger, then r will be smaller (because their sum is 1600),
+and it will require more stages to compute the hash. Let’s call the r-sized portion of the state the
+r-bits and the c-sized portion of the state the c-bits. Note that in the standard terminology, the c-bits
+are referred to as the inner part, and the r-bits are referred to as the outer part, but we think our ter-
+minology is clearer. In SHA-3, the number of c-bits is twice the size of the hash, and r is always
+larger than the size of the hash. In SHAKE128, c is 256, and in SHAKE256, c is 512.
+At each stage, the next r bits of the message are ⊕’d into the r-bits of the state. Then the
+entire 1600 bits of state (both the r-bits and the c-bits) are fed into a function f, which outputs 1600
+
+=== p.144 ===
+5.6.2
+CONSTRUCTION OF HASH FUNCTIONS
+123
+bits as the state for the next stage. Note that both the input and the output to f are 1600 bits, so f is
+not a compression function. It is actually a permutation, a reversible mapping of each possible
+value of the input to a unique value of the output. f is defined as a mathematical function that is fast
+to compute in both hardware and software.
+SHA-3 continues until all the bits of the message are absorbed. Then the top bits of the state
+are output as the SHA-3 hash. The portion of the SPONGE construction that is ⊕ing bits of the mes-
+sage is known as the absorb phase.
+For SHAKE, the algorithm outputs bits after the message is completely absorbed. This phase
+is known as the squeeze phase. At each stage in the squeeze phase, the 1600 bits of state are input
+into f, and the r-bits of the state are copied into the output.
+absorb
+…
+squeeze
+P a d d e d 
+r bits
+c bits
+O u t p u t
+0
+0
+…
+r bits
+c bits
+⊕
+f
+f
+M e s s a g e
+R a n d o m
+⊕
+f
+f
+P s e u d o
+…
+…
+f
+…
+⊕
+SHAKE
+f
+SHA3
+hash
+Figure 5-6.  SPONGE Construction
+
+=== p.145 ===
+124
+CRYPTOGRAPHIC HASHES
+5.7
+Notice that the larger the value of c, the more stages will be required to hash the message,
+because only r bits of the message will be absorbed at each stage. Also, during the squeeze phase, if
+c is larger, the number of bits copied into the output at each stage (r) will be smaller.
+If there were no c-bits, it would be easy to find a preimage (see Homework Problem 12).
+5.7 PADDING
+Hash algorithms break a message into fixed-sized blocks and at each stage input the next block of
+the message. The message is always padded first, even if it is already a multiple of the block size.
+Suppose you simply padded a message with 0s to make it be a multiple of the block size. In
+that case, how would you distinguish a message that was an integral number of blocks, but just hap-
+pened to end in a 0, from one that was one bit short of an integral number of blocks with one bit of
+padding added? And if it ended in, say, five 0s, how would you know how many of those 0s were
+part of the message and how many were padding? Note that HMAC padding of the key does exactly
+that (pad with 0s), and, therefore, it is possible to find different keys that will result in the same
+HMAC (see §5.4.11).
+5.7.1 MD4, MD5, SHA-1, and SHA2-256 Message Padding
+The message to be fed into the hash computation must be a multiple of 512 bits long. The original
+message is padded by adding a 1 bit followed by enough 0 bits to leave the message 64 bits less
+than a multiple of 512 bits long. Then a 64-bit big-endian number representing the bit-length of the
+unpadded message is appended to the message. (See Figure 5-7.)
+The case that would need the most padding is if the final block of the message were 64 bits
+less than a block. Then there wouldn’t be room for a 1 followed by a 64-bit length, so the final mes-
+sage block would need to be padded with a 1 followed by 63 0s, and then a new final block would
+need to have 448 bits of 0 followed by the 64-bit length.
+1 to 512 bits
+64 bits
+original message
+1000…000 original length in bits
+multiple of 512 bits
+Figure 5-7.  Padding for MD4, MD5, SHA-1, and SHA2-256
+
+=== p.146 ===
+5.7.1
+PADDING
+125
+Note that since the length field is only 64 bits, the message must be less than 264 bits long.
+We don’t consider that a problem. Such a message would take over a decade to transmit at a hun-
+dred gigabits per second. As our grandmothers would surely have said, had the occasion arisen,
+If you can’t say something in less than 264 bits, you shouldn’t say it at all.
+Note that SHA2-512 has a blocksize of 1024, and the padding has 128 bits for the original length.
+So if you really wanted to say something in more than 264 bits (but less than 2128 bits), you could
+use SHA2-512. And if you are nervous about being limited to 2128 bits, you will be pleased to know
+that SHA-3 has no limit on message length at all.
+Why is the length field useful in the padding? Given that these hashes use the Merkle–
+Damgård Structure (see Figure 5-4), without the length field it would be slightly easier to find a
+second preimage, which is a message M2, given a message M1, such that M2’s hash is the same as
+M1’s hash. Let’s assume M1 is, say, 256 blocks long. That means hashing would produce 256 inter-
+mediate hashes. So, if the attacker computes all 256 intermediate hashes for M1, say M1:1,M1:2,…,
+M1:256, and if the attacker tries random messages and finds one, say M3, that matches any of these
+intermediate hashes, say M1:207, then M2 = M3|M1:208|…|M1:256 would be a second preimage of
+the hash of M1. This means it would be 256 times easier to find a second preimage than a first pre-
+image, which translates to eight bits less security strength.
+Unfortunately, even with the length field, there is another somewhat more complicated attack
+to find a second preimage. Since finding collisions is so much easier than finding a preimage (2n/2
+compared with 2n), we can think of searching for collisions as free. Ignore padding for now. Choose
+a bunch of single-block and double-block messages at random, search for one of each size whose
+SHA-2 hashes (without padding) match, and call the common SHA-2 value H1. Now use H1 as an
+IV, search for a collision of one-block messages and three-block messages, and call the common
+SHA-2 value H2. Now use H2 as an IV, search for a collision of single-block messages and
+five-block messages, and call the common SHA-2 value H3. With these three colliding pairs, you
+can construct a message with anywhere from three to ten blocks with a hash of H3. If you keep
+doing this up to H8, you will be able to construct a message of any length from 8 to 263 blocks long
+with hash H8 (by concatenating the correct-length messages from the collisions). Now, as in the
+attack without the length field, you can search for a block that maps from H8 to any of the interme-
+diate hashes of the message for which you’d like to find a second preimage (other than the last
+eight). If you can find one, you can construct a message that is the appropriate length with the cor-
+rect hash.
+So the length field in the padding doesn’t provide significant protection against any known
+threat. It does, however, allow for a nicer security proof. In particular, with length padding it’s pos-
+sible to prove that the hash function is collision resistant as long as the compression function is col-
+lision resistant.
+In contrast, without the length padding, it’s possible to create a plausible-looking hash func-
+tion with an adversarially chosen IV that makes it easy to find collisions in the hash function
+
+=== p.147 ===
+126
+CRYPTOGRAPHIC HASHES
+5.7.2
+without finding collisions in the compression function. To do this, use a Davies-Meyer compression
+function (Figure 5-5) and set the IV to the decryption of 0, using some message block M as a key.
+Then any message of the form M|X will have the same hash as M|M|X or M|M|M|X or ….
+5.7.2 SHA-3 Padding Rule
+SHA-3 and SHAKE do padding differently than earlier hashes.
+•
+There is no length field. The length field is unnecessary in SHA-3 because an attacker
+attempting to find a second preimage would have to find a collision on the c-bits, which are
+set in the SHA-3 standard to be twice as long as the full hash.
+•
+The pad field ends with 1 rather than 0. This prevents someone from constructing two strings
+where the SHA3-256 value of the first string equals the SHA3-512 value of the second string
+(this applies to any two SHA3 lengths or SHAKE strengths).
+•
+The SHA-3 specification inserts an extra field between the message and the padding (that we
+will lump in with the padding) that they call the domain separator. This is intended to pre-
+vent a SHAKE output from having the same value as a SHA-3 hash. The domain separator
+for SHA-3 is 01. The domain separator for SHAKE is 1111. They could have accomplished
+the same thing by using a different initial state, but instead, SHA-3 (and SHAKE) always
+start with the initial state equal to zero. One might wonder why they didn’t use a single bit to
+distinguish SHA-3 and SHAKE, but they are leaving room in the domain separator for distin-
+guishing potential additional uses of KECCAK.
+The padding after the domain separator consists of 100…001, where the number of 0s is between
+0 and r−1, inclusive. (Remember the state length is 1600 bits, consisting of some number of r-bits,
+and the remainder being c-bits. Given that c can be between 256 and 1024, r will be between 576
+and 1344). (See Figure 5-8 and Figure 5-9.)
+m bits
+4 to r+3 bits
+unpadded bitstring
+01100…001
+multiple of r bits
+Figure 5-8.  Padding for SHA-3
+
+=== p.148 ===
+5.8
+THE INTERNAL ENCRYPTION ALGORITHMS
+127
+5.8 THE INTERNAL ENCRYPTION ALGORITHMS
+Recall that SHA-1 and SHA-2 use the Davies-Meyer construction (Figure 5-5), which incorporates
+an encryption function. Although the encryption functions used by SHA1 and SHA2 differ, they are
+both Feistel-like (see §3.3.3 Feistel Ciphers) in that each round is reversible. MD4 and MD5 are
+similar, but with 128 bits instead of 160 and having fewer rounds. But our description will only be
+for SHA-1 and SHA-2.
+5.8.1 SHA-1 Internal Encryption Algorithm
+The exact details are not important (unless you need to implement it, of course), but the structure is
+rather interesting. SHA-1’s hash is 160 bits, so it has a 160-bit intermediate state. It treats the state
+as five 32-bit words (labeled v0, v1, v2, v3, v4 in the diagram). We’ll call the five words in the output
+of a round w0, w1, w2, w3, w4. (They become the vis for the next round.) (See Figure 5-10.)
+The internal encryption algorithm inputs a 512-octet chunk of the message that is used to
+generate eighty 32-bit per-round keys (because there are eighty rounds, and each round uses a
+32-bit key). It treats the 5-word value (v0, v1, v2, v3, v4) as the quantity to be encrypted.
+m bits
+6 to r+5 bits
+unpadded bitstring
+1111100…001
+multiple of r bits
+Figure 5-9.  Padding for SHAKE
+⊕
+16 words
+of message
+160-bit intermediate hash value
+v0
+v1
+v2
+v3
+v4
+generated
+data
+complicated
+function
+w0
+w1
+w2
+w3
+w4
+Figure 5-10.  Inner Loop of SHA-1—80 Iterations per Block
+↵ 30
+↵ 1
++
+
+=== p.149 ===
+128
+CRYPTOGRAPHIC HASHES
+5.8.2
+The first sixteen round keys are simply the sixteen 32-bit words of the 512-bit message
+chunk. After that, the 32-bit key for round i is generated as the ⊕ of four previous 32-bit keys (i-16,
+i-14, i-8, and i-3), and then rotated left one bit.
+Each of the eighty rounds uses a complicated nonreversible function, which takes as input the
+next 32-bit key and v0, v1, v2, and v3. Note how the Feistel-like structure enables each round to be
+reversible even though the complicated function is not. Notice that starting with the output of a
+round (w0, w1, w2, w3, w4), the input values v0, v1, v2, and v3 are trivially derived from w1, w2, w3,
+w4 by simply being copied into a different position, though when v1 is copied into the output posi-
+tion w2, it is rotated right by 2 bits (or equivalently, rotated left by 30 bits).
+So how can we recover v4 from w0, w1, w2, w3, w4? We know all the inputs to the complicated
+function (the 32-bit round key, v0, v1, v2, and v3) so we can calculate the complicated function in the
+forward direction, and if we subtract the result from w0, we will get v4.
+If you are curious about the insides of the complicated function, it takes as input the 32-bit
+quantities v0, v1, v2, v3, the round key, and a per-round constant. The per-round constant is the same
+for the first twenty rounds, then a different constant is used in the next twenty rounds, and so on, so
+there are four different constants. And to show nothing nefarious was done by choosing the con-
+stants, the four constants are the largest integer smaller than 230 times the square root of 2, 3, 5, and
+10, respectively. 
+The complicated function adds v0 (but rotated left 5 bits), 32 bits of key, the 32-bit constant,
+and then a round-specific function of v1, v2, and v3 that is the same for each set of twenty rounds,
+but then changes to a different function for the next twenty rounds. The round-specific function is
+either a bitwise ⊕ of v1, v2, and v3, or a bitwise majority, or a bitwise selection. Majority means that
+if two or three input bits are 1, then the output bit is 1, else the output bit is 0. Selection means that
+if the bit in v1 is 0, then the output is the corresponding bit in v2; otherwise, the output is the corre-
+sponding bit in v3.
+5.8.2 SHA-2 Internal Encryption Algorithm
+SHA-2 is actually a family of algorithms producing different hash sizes. SHA2-512 differs from
+SHA2-256 in the number of rounds in the internal encryption algorithm (sixty-four for SHA2-256,
+eighty for SHA2-512), and the sizes of the blocks are doubled in SHA2-512. The intermediate state
+in both consists of eight words (v0, v1, v2, v3, v4, v5, v6, v7) with the state at the output of the round
+being eight words (w0, w1, w2, w3, w4, w5, w6, w7). SHA2-256 uses 32-bit words; SHA2-512 uses
+64-bit words. SHA2-256 processes 512-bit chunks at each stage; SHA2-512 processes 1024-bit
+chunks. (See Figure 5-11.)
+The key schedule takes the 16-word message block and expands it with 48 more words (for
+SHA2-256) or 64 more words (for SHA2-512).
+
+=== p.150 ===
+5.9
+SHA-3 F FUNCTION (ALSO KNOWN AS KECCAK-F)
+129
+Now, referring to Figure 5-11, just as with SHA-1, the Feistel-like structure allows reversing
+a round, i.e., computing v0, v1, v2, v3, v4, v5, v6, v7 if you know w0, w1, w2, w3, w4, w5, w6, w7 and
+the per-round key. Note that all the vis other than v3 and v7 are easily derived from the wis, because
+v0, v1, v2, v4, v5, v6 are simply copied (shifted by a word). The tricky part is deriving v3 and v7. 
+There are two nonreversible complex functions. Complex function 1 takes as input v0, v1, v2.
+We know all those inputs, so we can compute complex function 1.
+Complex function 2 takes as input v4, v5, v6, which we also know, and the per-round key, and
+a per-round constant. So we can also compute complex function 2.
+Now we can compute v7 by subtracting the outputs of the two complex functions from w0.
+Now that we know v7, we can compute v3 by subtracting v7 and the output of complex function 2
+from w4.
+If you’re still awake, you’ll notice that we haven’t described what’s inside the two complex
+functions. As with the SHA-1 functions, they are easy to compute (constructed out of ⊕, majority,
+rotation, +, and selection). Each complex function takes three of the vis as input, and complex func-
+tion 2 adds in the per-round constant Kt and the round key Wt.
+5.9 SHA-3 f Function (Also Known as KECCAK-f)
+In §5.6.2 Construction of SHA-3, we described most of the operation of the SHA-3 (and SHAKE)
+families. We did not say what happens inside the function f (see Figure 5-6). The f function is a
+one-to-one mapping of 1600-bit inputs to 1600-bit outputs. In theory, this could be done with a sin-
+gle table lookup in a table with 21600 entries, but that would be an impractically large table.
+v0
+v1
+v2
+v3
+v4
+v5
+v6
+v7
+Kt
+16-word
+message 
+block
+complex 
+function1
+complex 
+function2
+Wt
+48- or 64-word
+expansion
++
++
+w0
+w1
+w2
+w3
+w4
+w5
+w6
+w7
+Figure 5-11.  Inner Loop of SHA-2—64 or 80 Iterations per Block
+
+=== p.151 ===
+130
+CRYPTOGRAPHIC HASHES
+5.9
+As discussed in §3.7.2, a common component of both secret key encryption algorithms and
+hashes consists of alternating operations (usually called layers), where in each round, the input bits
+are partitioned into small groups, and each group is operated on with a nonlinear operation (often
+referred to as an S-box). Then a linear layer spreads the bits around and mixes them with one
+another so that the output bits of each S-box affect the inputs of multiple S-boxes in the next round.
+After enough rounds, every bit will influence all the bits of output.
+The design philosophy of the f permutation in SHA-3 is broadly similar to that of AES. In
+fact, one of the designers of AES, Joan Daemen, was also on the KECCAK design team. The func-
+tion f is a one-to-one mapping of 1600-bit inputs to 1600-bit outputs, using twenty-four rounds
+each comprising one substitution (nonlinear) operation and four linear operations. All these opera-
+tions are reversible, so it’s easy to show f is one-to-one, which makes analysis of the algorithm
+easier.
+The function f is called each time the next r-bit block of message is processed (in the absorp-
+tion phase) or each time r bits are output (during the squeezing phase). The 1600 bits can be visual-
+ized as a three-dimensional array of 5×5×64 bits. The SHA-3 specification [NIST15c] has lots of
+pretty pictures, intended to help people visualize what the bit transformations are. f is made up of
+twenty-four nearly identical rounds. Each round performs five bit-scrambling operations, known as
+θ (theta), ρ (rho), π (pi), χ (chi), and ι (iota), which are done in that order.
+The three dimensions in the 5×5×64 array of bits are known as rows, columns, and lanes. The
+rows and columns are five bits long, and the lanes are 64 bits long. Why are the bits organized this
+way? The reason is that 64-bit processors naturally organize data into 64-bit words, so the obvious
+way to implement this data structure is as a 5×5 array of words (where each lane is represented by a
+64-bit word). In this arrangement, all the component functions of the round can be efficiently
+implemented using common CPU instructions—in particular, bitwise ⊕ (exclusive or), bitwise ∧
+(and), and bit rotation operations.
+Let’s look at the five component functions (θ, ρ, π, χ, and ι) in order.
+θ is probably the least intuitive of the five operations. A parity bit is computed for each col-
+umn by ⊕ing together the five bits in the column, and these parity bits are ⊕’d into all the bits in
+two adjacent columns. The point of this operation is to increase the number of bits that each bit can
+affect by the end of the round. θ is a linear transformation since each output bit is the ⊕ of eleven
+specific input bits. The fact that these eleven bits are all in different lanes and all in different rows
+helps supplement the mixing provided by the other functions. 
+In contrast, the ρ and π operations (also linear) really are what we would call bit shuffles
+(since each output bit is determined by a single input bit). They do not change any bits; they just
+rearrange them. The ρ operation rotates each of the 25 lanes, each by a different number of bits.
+The Greek letter ρ was presumably chosen because it sounds like the first syllable of “rotate”. The
+π operation takes each of the 25 bits in each 5×5 slice, and moves it to a new specified location
+within the slice. Together, ρ and π thoroughly mix the bits around in all three dimensions, though
+the 64 bits in a lane remain together in a lane (albeit rotated).
+
+=== p.152 ===
+5.9
+SHA-3 F FUNCTION (ALSO KNOWN AS KECCAK-F)
+131
+χ is the only nonlinear operation. It acts independently on each of the 320 5-bit rows, so it is
+an S-box with 5-bit inputs and outputs. Each bit in the row is affected by the two bits that follow
+according to the formula b1=b1⊕(~b2∧b3). In processing bits at the end of the row, the row is con-
+sidered to wrap around. Since this S-box performs exactly the same operations on each of the 64
+5×5 sheets in the 1600-bit state, it can be implemented efficiently by performing bitwise ∧ and ⊕
+operations on the 25 lanes of the state. This implementation strategy is called bit-slicing the S-box
+layer. This stands in contrast to the design strategy for the AES S-box. The AES S-box was initially
+intended to be implemented by table lookup, but it was soon found that due to the behavior of CPU
+caches, a table lookup took a variable amount of time in a way that can allow side-channel attackers
+to get secret information by carefully observing how long it took the encryptor and decryptor to
+perform cryptographic operations.
+The ι function uses a 7-bit per-round constant. It ⊕s those bits into seven particular bits in the
+1600-bit structure. The value of this per-round constant is the only difference between the opera-
+tions performed in the twenty-four rounds of the f permutation. The ι function is linear.
+For the exact bit transformations of the five functions, we refer the reader to [NIST15c]. The
+characteristics of these functions are:
+•
+With θ, each bit affects ten nearby bits.
+•
+With π and ρ, bits are only rearranged and do not affect other bits.
+•
+With χ, each bit affects only two nearby bits and does so with probability only ½.
+•
+ι touches at most seven bits in the whole structure in each round, and usually only about ½ of
+those bits are flipped in a round. Which bits are flipped depends only on the round number.
+If all the input bits were 0s, ι is the only function that can create any 1s, and it can create at most
+seven of them in any given round. It may seem surprising that the mixing is so thorough in a mere
+twenty-four rounds, but if each bit can affect 32 others in each round, the compounding adds up. In
+fact, nine rounds are enough to avoid all known attacks costing less than 2512 operations.
+
+=== p.153 ===
+132
+CRYPTOGRAPHIC HASHES
+5.10
+5.10 HOMEWORK
+1.
+Draw the Merkle tree associated with a file containing eight data blocks (b1,b2,…,b8). Which
+items do you need to know in order to verify that b3 has not been modified? If you need to
+modify b3, which items in the Merkle tree need to be modified?
+2.
+Suppose Alice and Bob want to play Rock Paper Scissors Lizard Spock* (Figure 5-12).
+Suppose they are talking on walkie talkies, where they have to take turns talking. If Alice tells
+Bob her choice, Bob can simply make a choice that beats Alice’s choice. What protocol can
+they use so that neither of them can cheat?
+3.
+Why do SHA-1 and SHA-2 require padding for messages that are already a multiple of 512
+bits?
+4.
+Open-ended project: Implement one or more of the hash algorithms and test how “random”
+the output appears. For example, test the percentage of 1 bits in the output or test how many
+bits of output change with minor changes in the input. Also, design various simplifications of
+the hash functions (such as reducing the number of rounds) and see how these change things.
+5.
+What are the minimal and maximal amounts of padding that would be required in each of the
+hash functions?
+6.
+In section §5.7.1, we stated that without a length field and if the attacker can choose the IV,
+“any message of the form M|X will have the same hash as M|M|X or M|M|M|X”. Assume a
+hash that follows the Davies-Meyer construction (Figure 5-5) and that the attacker can choose
+the IV. Explain why the attacker can find an IV and a block M such that repeating M will
+result in collisions. For example, what does the IV need to be? What will the output of the
+encrypt function be? What will be the input of the second encrypt function be?
+*Rock Paper Scissors Spock Lizard was invented by Sam Kass and Karen Bryla. After it was popularized by the TV show 
+Big Bang Theory, which called it Rock Paper Scissors Lizard Spock, most everyone uses that name.
+0: Rock
+1: Paper
+2: Scissors
+3: Spock
+4: Lizard
+• Scissors cuts Paper
+• Paper covers Rock
+• Rock crushes Lizard
+• Lizard poisons Spock
+• Spock smashes Scissors
+• Scissors decapitates Lizard
+• Lizard eats Paper
+• Paper disproves Spock
+• Spock vaporizes Rock
+• Rock crushes Scissors
+Figure 5-12.  Rock Paper Scissors Lizard Spock
+
+=== p.154 ===
+5.10
+HOMEWORK
+133
+7.
+Assume a secure 128-bit hash function and a 128-bit value d. Suppose you want to find a
+message that has a hash equal to d. Given that there are many more 2000-bit messages that
+map to a particular 128-bit hash than 1000-bit messages, would you theoretically have to test
+fewer 2000-bit messages to find one that has a hash of d than if you were to test 1000-bit mes-
+sages?
+8.
+For you statistics fans, calculate the mean and standard deviation of the number of 1 bits in a
+randomly chosen 256-bit number.
+9.
+For purposes of this exercise, we will define random as having all elements equally likely to
+be chosen. So a function that selects a 100-bit number will be random if every 100-bit
+number is equally likely to be chosen. Using this definition, if we look at the function x+y,
+then the output will be random if at least one of x and y is random. For instance, y can always
+be 51, and yet the output will be random if x is random. For the following functions, find suf-
+ficient conditions for x, y, and z under which the output will be random:
+•
+∼x
+•
+x⊕y
+•
+x∨y
+•
+x∧y
+•
+The choice function: Ch(x,y,z) = (x∧y) ∨ (∼x∧z)
+•
+The majority function: Maj(x,y,z) = (x∧y) ∨ (y∧z) ∨ (z∧x)
+•
+The parity function: Parity(x,y,z) = x⊕y⊕z
+•
+y⊕(x∨∼z)
+10. Prove that the function (x∧y)⊕(x∧z)⊕(y∧z) and the function (x∧y)∨(x∧z)∨(y∧z) are
+equivalent. (Sorry—this isn’t too relevant to cryptography, but we’d stumbled on two differ-
+ent versions of the majority function in different documentation, and we had to think about it
+for a bit to realize they were the same. We figured you should have the same fun.)
+11. In §5.4.10 Computing a MAC with a Hash, we describe the append attack and listed the algo-
+rithms MD4, MD5, SHA-1, SHA2-256, and SHA2-512 as being vulnerable to this attack.
+Why aren’t SHA2-224 and SHA2-384 vulnerable to this attack?
+12. Show how to compute a preimage of a hash in a modified form of SHA-3, where there are no
+c-bits. In other words, assume r=1600 and c=0, but otherwise, the algorithm is the same.
+13. Show how in SHA-3 the work factor for finding a preimage is dependent on the size of c.
+14. Suppose Alice and Bob share a key KAB, and Alice uses, as a MAC for message M to Bob,
+SHA-3(M|KAB). Would this be vulnerable to the append attack discussed in §5.4.10?
+15. In §5.8.1 SHA-1 Internal Encryption Algorithm, we mention three bitwise operations, ⊕,
+majority, and selection. Write the truth table for these three functions assuming the three
+
+=== p.155 ===
+134
+CRYPTOGRAPHIC HASHES
+5.10
+inputs are each one bit long. Now what would the output be if the inputs a, b, and c are 32 bits
+long, in these cases:
+•
+Each of a, b, c is all 0s
+•
+Each of a, b, c is all 1s
+•
+a, b, and c are random numbers (meaning that for each of them, about half the bits are 0)
+What is the probability of 0 versus 1 in a specified bit of the output under each of these
+functions?
+
+=== p.156 ===
+135
+6
+FIRST-GENERATION  PUBLIC 
+KEY ALGORITHMS
+6.1 INTRODUCTION
+This chapter describes the most common public key algorithms that have been deployed as of 2022
+and that will probably remain the most common public key algorithms in use for several years. As
+we will show in Chapter 7 Quantum Computing, if someone could build a quantum computer of
+sufficient size, the algorithms in this chapter would no longer be secure. The world will soon be
+converting to different public key algorithms (see Chapter 8 Post-Quantum Cryptography). But the
+current algorithms, the focus of this chapter, are widely deployed and fascinating to understand.
+Public key algorithms are a motley crew. All the hash algorithms do the same thing—they
+take a message and perform an irreversible transformation on it. All the secret key algorithms do
+the same thing—they take a block and encrypt it in a reversible way, and there are modes (Chapter
+4 Modes of Operation) to convert the block ciphers into message ciphers. But public key algorithms
+look very different from each other not only in how they perform their functions but in what func-
+tions they perform. The post-quantum algorithms are also public key algorithms, but we will defer
+discussion of them until after we’ve discussed quantum computers in Chapter 7 Quantum Comput-
+ing. In this chapter, we’ll describe:
+•
+RSA, which does encryption and digital signatures
+•
+ElGamal and DSA and ECDSA (elliptic curve DSA), which do digital signatures
+•
+Diffie-Hellman and ECDH (elliptic curve Diffie-Hellman), which establish a shared secret
+and can also do encryption
+The thing that all public key algorithms have in common is the concept that a principal has a pair of
+related quantities, one private and one public.
+As we discussed in §2.7 Numbers, cryptographic algorithms require a type of mathematics in
+which numbers can be represented exactly and with a guaranteed upper limit on the number of bits
+required to represent them. Most of them use modular arithmetic. We introduced modular arith-
+metic in §2.7.1 Finite Fields, but we’ll go into a bit more detail here.
+
+=== p.157 ===
+136
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.2
+6.2 MODULAR ARITHMETIC
+There was a young fellow named Ben
+Who could only count modulo ten.
+He said, “When I go
+Past my last little toe
+I shall have to start over again.”
+—Anonymous
+Modular arithmetic uses the non-negative integers less than some positive integer n, performs ordi-
+nary arithmetic operations such as addition and multiplication, and then replaces the result with its
+remainder when divided by n. The result is said to be modulo n or mod n. When we write “x mod
+n”, we mean the remainder of x when divided by n. Sometimes we’ll leave out “mod n” when it’s
+clear from context.
+6.2.1 Modular Addition
+Let’s look at mod 10 addition. 3 + 5 = 8, just like in regular arithmetic. The answer is already
+between 0 and 9. In regular arithmetic, 7 + 6 = 13, but the mod 10 answer is 3. Basically, one can
+perform mod 10 arithmetic by using the last digit of the answer. For example,
+Let’s look at the mod 10 addition table (Figure 6-1).
+Addition of a constant mod 10 can be used as a scheme for encrypting digits, in that it maps each
+decimal digit to a different decimal digit in a way that is reversible; the constant is our secret key.
+5 + 5 = 0 
+3 + 9 = 2
+2 + 2 = 4
+9 + 9 = 8
++
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+0
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+1
+1
+2
+3
+4
+5
+6
+7
+8
+9
+0
+2
+2
+3
+4
+5
+6
+7
+8
+9
+0
+1
+3
+3
+4
+5
+6
+7
+8
+9
+0
+1
+2
+4
+4
+5
+6
+7
+8
+9
+0
+1
+2
+3
+5
+5
+6
+7
+8
+9
+0
+1
+2
+3
+4
+6
+6
+7
+8
+9
+0
+1
+2
+3
+4
+5
+7
+7
+8
+9
+0
+1
+2
+3
+4
+5
+6
+8
+8
+9
+0
+1
+2
+3
+4
+5
+6
+7
+9
+9
+0
+1
+2
+3
+4
+5
+6
+7
+8
+Figure 6-1.  Addition Modulo 10
+
+=== p.158 ===
+6.2.2
+MODULAR ARITHMETIC
+137
+It’s not a good cipher, of course, but it is a cipher. (It’s actually a Caesar cipher.) Decryption would
+be done by subtracting the secret key modulo 10, which is an easy operation—just do ordinary sub-
+traction, and if the result is less than 0, add 10.
+Just like in regular arithmetic, subtracting x can be done by adding −x, also known as the
+additive inverse of x. The additive inverse of x is the number you’d add to x to get 0. For example,
+4’s additive inverse will be 6, because in mod 10 arithmetic 4 + 6 = 0. If the secret key were 4, then
+to encrypt we’d add 4 (mod 10), and to decrypt we’d add 6 (mod 10).
+6.2.2 Modular Multiplication
+Now let’s look at the mod 10 multiplication table (Figure 6-2). 
+Multiplication by 1, 3, 7, or 9 works as a cipher (again, not a secure cipher), because it performs a
+one-to-one substitution of the digits. But multiplication by any of the other numbers will not work
+as a cipher. For instance, if you tried to encrypt by multiplying by 5, half the numbers would
+encrypt to 0, and the other half would encrypt to 5. You’ve lost information. You can’t decrypt the
+ciphertext 5, since the plaintext could be any of {1, 3, 5, 7, 9}. So multiplication mod 10 can be
+used for encryption provided that you choose the multiplier wisely. But how do you decrypt? Well,
+just like with addition, where we undid the addition by adding the additive inverse, we’ll undo the
+multiplication by multiplying by the multiplicative inverse. In ordinary (real or rational numbers)
+arithmetic, x’s multiplicative inverse is 1/x. If x is an integer, then its multiplicative inverse is a frac-
+tion. In modular arithmetic, though, the only numbers that exist are integers. The multiplicative
+inverse of x (written x−1) is the number by which you’d multiply x to get 1. Only the numbers {1, 3,
+7, 9} have multiplicative inverses mod 10. For example, 7 is the multiplicative inverse of 3. So
+encryption could be performed by multiplying by 3, and decryption could be performed by multi-
+plying by 7. 9 is its own inverse. And 1 is its own inverse. Multiplication mod n is not a secure
+×
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+1
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+2
+0
+2
+4
+6
+8
+0
+2
+4
+6
+8
+3
+0
+3
+6
+9
+2
+5
+8
+1
+4
+7
+4
+0
+4
+8
+2
+6
+0
+4
+8
+2
+6
+5
+0
+5
+0
+5
+0
+5
+0
+5
+0
+5
+6
+0
+6
+2
+8
+4
+0
+6
+2
+8
+4
+7
+0
+7
+4
+1
+8
+5
+2
+9
+6
+3
+8
+0
+8
+6
+4
+2
+0
+8
+6
+4
+2
+9
+0
+9
+8
+7
+6
+5
+4
+3
+2
+1
+Figure 6-2.  Multiplication Modulo 10
+
+=== p.159 ===
+138
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.2.3
+cipher, but it works in the sense that we can scramble the digits by multiplying by x and get back to
+the original digits by multiplying by x−1 (assuming the “key” is a number with a multiplicative
+inverse mod n).
+It is by no means obvious how you find a multiplicative inverse in mod n arithmetic,
+especially if n is very large. For instance, if n was a 100-digit number, you would not be able to do
+a brute-force search for an inverse. But it turns out there is an algorithm (see §2.7.5 Euclidean Algo-
+rithm) that will efficiently find multiplicative inverses mod n. Given x and n, it finds the number y
+such that x×y mod n = 1 (if there is one).
+What’s special about the numbers {1, 3, 7, 9}? Why is it they’re the only ones, mod 10, with
+multiplicative inverses? The answer is that those numbers are all relatively prime to 10. Relatively
+prime means they do not share any common factors other than 1. For instance, the largest integer
+that divides both 9 and 10 is 1. The largest integer that divides both 7 and 10 is 1. In contrast, 6 is
+not one of {1, 3, 7, 9}, and it does not have a multiplicative inverse mod 10. It’s also not relatively
+prime to 10 because 2 divides both 10 and 6. In general, when we’re working mod n, all the num-
+bers relatively prime to n will have multiplicative inverses, and none of the other numbers will.
+Mod n multiplication by any number x relatively prime to n will work as a cipher because we can
+multiply by x to encrypt, and then multiply by x−1 to decrypt. Again let us hasten to reassure you
+that we’re not claiming it’s a good cipher in the sense of being secure. What we mean by its being a
+cipher is that we can modify the information through one algorithm (multiplication by x mod n) and
+then reverse the process (by multiplying by x−1 mod n).
+How many numbers less than n are relatively prime to n? Why would anyone care? Well, it
+turns out to be so useful that it’s been given its own notation—φ(n). φ is called the totient function,
+supposedly from total and quotient. How big is φ(n)? If n is prime, then all the integers
+{1, 2,…n−1} are relatively prime to n, so φ(n) = n−1. If n is a product of two distinct primes, say p
+and q, then there are (p−1)(q−1) numbers relatively prime to n, so φ(n) = (p−1)(q−1). Why is that?
+Well, there are n = pq total numbers in {0, 1, 2,…n−1}, and we want to exclude those numbers that
+aren’t relatively prime to n. Those are the numbers that are either multiples of p or of q. There are p
+multiples of q less than pq and q multiples of p less than pq. So there are p+q−1 numbers less than
+pq that aren’t relatively prime to pq. (We can’t count 0 twice!). Thus φ(pq) = pq − (p+q−1) =
+(p−1)(q−1).
+6.2.3 Modular Exponentiation
+Modular exponentiation is again just like ordinary exponentiation. Once you get the answer, you
+divide by n and get the remainder. For instance, 46 = 6 mod 10 because 46 = 4096 in ordinary arith-
+metic, and 4096 = 6 mod 10. Let’s look at the exponentiation table mod 10. We are purposely put-
+ting in extra columns because in exponentiation, xy mod n is not the same as xy+n mod n. For
+instance, 31 = 3 mod 10, but 311 = 7 mod 10 (it’s 177147 in ordinary arithmetic).
+
+=== p.160 ===
+6.2.4
+MODULAR ARITHMETIC
+139
+Let’s look at mod 10 exponentiation (Figure 6-3).
+Note that exponentiation by 3 would act as an encryption of the digits in that it rearranges all the
+digits. Exponentiation by 2 would not, because both 22 and 82 are 4 mod 10.
+How would you decrypt if exponentiation was used to encrypt? Is there an exponentiative
+inverse like there is a multiplicative inverse? Just like with multiplication, the answer is sometimes.
+(Note we invented the term exponentiative inverse, because it’s useful, it’s obvious what it means,
+and there really is no other word. Mathematicians might wince if you use the term, though.)
+6.2.4 Fermat’s Theorem and Euler’s Theorem
+Fermat’s theorem states that if p is prime and 0<a<p, a p−1=1 mod p. Euler generalized Fermat’s
+theorem to non-prime moduli. Euler’s theorem states that for any a relatively prime to n,
+aφ(n)=1 mod n. 
+The implication is that if we can find two numbers e and d that are multiplicative inverses
+mod φ(n), they will be exponentiative inverses mod n, meaning that if we exponentiate x mod n by
+e, and then exponentiate the result mod n by d, we’ll wind up with x mod n.
+The Euclidean algorithm (§2.7.5) allows us to calculate multiplicative inverses mod n. There
+is no efficient algorithm for finding exponentiative inverses mod n directly. However, if we know
+how to factor n, we will be able to calculate φ(n), and we can then find multiplicative inverses mod
+φ(n). Therefore, if we know how to factor n, we will be able to calculate exponentiative inverses
+mod n, but if we do not know how to factor n, we will not be able to calculate φ(n), and we will not
+be able to efficiently find an exponentiative inverse mod n.
+Armed with this knowledge, let’s look at RSA.
+x y
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+2
+1
+2
+4
+8
+6
+2
+4
+8
+6
+2
+4
+8
+6
+3
+1
+3
+9
+7
+1
+3
+9
+7
+1
+3
+9
+7
+1
+4
+1
+4
+6
+4
+6
+4
+6
+4
+6
+4
+6
+4
+6
+5
+1
+5
+5
+5
+5
+5
+5
+5
+5
+5
+5
+5
+5
+6
+1
+6
+6
+6
+6
+6
+6
+6
+6
+6
+6
+6
+6
+7
+1
+7
+9
+3
+1
+7
+9
+3
+1
+7
+9
+3
+1
+8
+1
+8
+4
+2
+6
+8
+4
+2
+6
+8
+4
+2
+6
+9
+1
+9
+1
+9
+1
+9
+1
+9
+1
+9
+1
+9
+1
+Figure 6-3.  Exponentiation Modulo 10
+
+=== p.161 ===
+140
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.3
+6.3 RSA
+RSA is named after its inventors, Rivest, Shamir, and Adleman. It is a public key cryptographic
+algorithm that does encryption, decryption, signature generation, and signature verification. The
+key length is variable. Anyone using RSA can choose a long key for enhanced security or a short
+key for efficiency. The most commonly used key length for RSA is 2048 bits.
+The block size in RSA (the chunk of data to be encrypted) is also variable. The plaintext
+block must be smaller than the key length. The ciphertext block will be the length of the key. RSA
+is much slower to compute than popular secret key algorithms like AES. As a result, RSA is not
+used for encrypting long messages. Instead, RSA is used to encrypt a secret key, and then secret key
+cryptography is used to actually encrypt the message. Likewise, instead of signing a large message,
+RSA is used to sign a hash of the message.
+6.3.1 RSA Algorithm
+First, you need to generate a public key and a corresponding private key. Choose two large primes p
+and q (probably around 1024 bits each). Multiply them together and call the result n. The factors p
+and q will remain secret. The modulus n will be part of your public key, so people will know n.
+However, you won’t tell anybody the factors p and q, and it’s practically impossible to factor num-
+bers as large as a 2048-bit n.
+You’ve now chosen the modulus n. To generate the rest of your public key, choose a number e
+that is relatively prime to φ(n). Since you know p and q, you can easily compute φ(n)—it’s
+(p−1)(q−1). Your public key is the pair 〈e,n〉.
+To generate your private key, use the extended Euclidean algorithm to find the number d that
+is the multiplicative inverse of e mod φ(n). Your private key is 〈d,n〉. Someone that sees your public
+key 〈e,n〉, will not be able to calculate your private key unless they can factor n.
+Note that there is an optimization. When Alice is computing her two exponents e and d, she
+can compute e’s multiplicative inverse, d, mod λ(n) rather than φ(n). The quantity λ(n) is the small-
+est integer x such that for every integer a with 1<a<n, ax mod n = 1. With an RSA number n being
+the product of two odd primes p and q, λ(n) will be at most (p−1)(q−1)/2 and might be smaller if
+p−1 and q−1 have other common factors. The d she’d compute using φ(n) may be different from the
+d she’d compute using λ(n), but either d will be an exponentiative inverse mod n of her chosen
+exponent e. So that means that for a given e, there will be at least two exponentiative inverses
+mod n.
+To encrypt a quantity m, someone using your public key should compute ciphertext c =
+me mod n. (Again, the quantity m being encrypted will usually not be an entire message, but will be
+a single block that contains the AES key that will be used to encrypt a long message.) Only you,
+
+=== p.162 ===
+6.3.2
+RSA
+141
+using your private key, will be able to decrypt c, by computing m = cd mod n. Also, only you can
+create a signature s for a quantity m, using your private key, by computing s = md mod n. Anyone
+can verify your signature by checking that m = se mod n. (Again, you would be signing a hash of a
+message, and not signing a long message.) That’s all there is to RSA. Now, there are some ques-
+tions we should ask:
+•
+Why does it work? Will decrypting an encrypted message get the original message back?
+•
+Why is it secure? Given e and n, why can’t someone easily compute d?
+•
+Are the operations encryption, decryption, signing, and verifying signatures all sufficiently
+efficient to be practical?
+•
+How do we find big primes?
+6.3.2 Why Does RSA Work?
+RSA does arithmetic mod n, where n=pq. We know that φ(n)=(p−1)(q−1). We’ve chosen d and e
+such that de=1modφ(n). Therefore, by Euler’s Theorem, for any x, xde=x mod n. An RSA encryp-
+tion consists of taking x and raising it to e. If we take the result and raise it to the d (i.e., perform
+RSA decryption), we’ll get (xe)d, which equals xed, which is the same as x. So we see that decryp-
+tion reverses encryption.
+In the case of signature generation, x is first raised to the d power to get the signature, and
+then the signature is raised to the e power for verification; the result, xde mod n, will equal x. 
+6.3.3 Why Is RSA Secure?
+We don’t know for sure that RSA is secure. We can only depend on the Fundamental Tenet of Cryp-
+tography—lots of smart people have been trying to figure out how to break RSA, and they haven’t
+come up with anything yet (§2.1.1 The Fundamental Tenet of Cryptography).
+The real premise behind RSA’s security is the assumption that factoring a big number is hard.
+The best known factoring methods are really slow. To factor a 2048-bit number with the fastest
+known technique (the general number field sieve) would take more than 1020 MIPS-years. We sus-
+pect that a better technique is to wait a few hundred years and then use the fastest known technique.
+If you can factor quickly, you can break RSA. Suppose you are given Alice’s public key 〈e,n〉.
+If you could find e’s exponentiative inverse mod n, then you’d have figured out Alice’s private key
+〈d,n〉. How can you find e’s exponentiative inverse? Alice did it by knowing the factors of n, allow-
+ing her to compute φ(n). She found the number that was e’s multiplicative inverse mod φ(n). She
+didn’t have to factor n—she started with primes p and q and multiplied them together to get n. You
+can do what Alice did if you can factor n to get p and q.
+
+=== p.163 ===
+142
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.3.4
+We do not know that factoring n is the only way of breaking RSA. We know that breaking
+RSA (for example, having an efficient means of finding d, given e and n) is no more difficult than
+factoring [CORM91], but there might be some other means of breaking RSA.
+Note that it’s possible to misuse RSA. For instance, let’s say Bob is holding an auction where
+bids must be an integral number of dollars and the item being auctioned is worth about $1000.
+Alice will bid $742. Trudy would like to find out what Alice’s bid is, so that Trudy can bid just a
+tiny bit more. Let’s say Alice encrypts her bid (742) with Bob’s public key. What can Trudy learn
+from eavesdropping on Alice’s encrypted message?
+Trudy can’t decrypt something encrypted with Bob’s public key, but she can encrypt using
+his public key. She can try all thousand possible bids that Alice might be making, encrypt each with
+Bob’s public key, and find the one that matches the ciphertext that Alice sent.
+The defense that prevents Trudy from guessing and verifying plaintext is that Alice should
+concatenate her bid with a large random number, say 128 bits long. Then instead of a thousand pos-
+sible messages for Trudy to check, there are 1000×2128, and checking that many messages is com-
+putationally infeasible.
+6.3.4 How Efficient Are the RSA Operations?
+The operations that need to be routinely performed with RSA are encryption, decryption, generat-
+ing a signature, and verifying a signature. These need to be very efficient because they will be used
+a lot. Finding an RSA key (which means picking appropriate n, d, and e) also needs to be reason-
+ably efficient, but it isn’t as performance critical as the other operations since it is done less fre-
+quently. As it turns out, finding an RSA key is substantially more computationally intensive than
+using one.
+6.3.4.1 Exponentiating with Big Numbers
+Encryption, decryption, signing, and verifying signatures all involve taking a large number m, rais-
+ing it to a large power x, and finding the remainder mod a large number n. For the sizes the numbers
+have to be for RSA to be secure, these operations would be prohibitively expensive if done in the
+most straightforward way (multiplying m by itself x times, and then reducing mod n). The follow-
+ing will illustrate some tricks for doing the calculation faster.
+Suppose you want to compute 12354 mod 678. The straightforward thing to do (assuming
+your computer has a multiple-precision arithmetic package) is to multiply 123 by itself 54 times,
+getting a really big product (about 100 digits), and then to divide by 678 to get the remainder. A
+computer could do this with ease, but for RSA to be secure, the numbers must be on the order of
+600 digits. Raising a 600-digit number to a 600-digit power by this method would exhaust the
+
+=== p.164 ===
+6.3.4.1
+RSA
+143
+capacity of all existing computers for more than the expected life of the universe and thus would not
+be cost-effective.
+Luckily, you can do better than that. If you do the modular reduction after each multiplica-
+tion, it keeps the number from getting really ridiculous. To illustrate:
+This reduces the problem to 54 small multiplications and 54 small divisions, but it would still
+be unacceptable for exponents of the size used with RSA.
+However, there is a much more efficient method. To raise a number m to an exponent that is a
+power of 2, say 32, you could start with m and multiply by m 31 times, which is reasonable if you
+have nothing better to do with your time. A much better scheme is to first square m, then square the
+result, and so on. Then you’ll be done after five squarings (five multiplications and five divisions):
+What if you’re not lucky enough to be raising something to a power of 2? First note that if
+you know what 123x is, then it’s easy to compute 1232x—you get that by squaring 123x. It’s also
+easy to compute 1232x+1—you get that by multiplying 1232x by 123. Now you use this observation
+to compute 12354.
+Well, 54 is 1101102 (represented in binary). You’ll compute 123 raised to a sequence of
+powers—12, 112, 1102, 11012, 110112, 1101102. Each successive power concatenates one more
+bit of the desired exponent. And each successive power is either twice the preceding power or one
+more than twice the preceding power:
+The idea is that squaring is the same as doubling the exponent, which, in turn, is the same as shift-
+ing the exponent left by one bit. And multiplying by the base is the same as adding one to the expo-
+nent.
+1232 = 123 × 123 = 15129 = 213 mod 678
+1233 = 123 × 213 = 26199 = 435 mod 678
+1234 = 123 × 435 = 53505 = 621 mod 678
+1232 = 123 × 123 = 15129 = 213 mod 678
+1234 = 213 × 213 = 45369 = 621 mod 678
+1238 = 621 × 621 = 385641 = 537 mod 678
+12316 = 537 × 537 = 288369 = 219 mod 678
+12332 = 219 × 219 = 47961 = 501 mod 678
+1232 = 123×123 = 15129 = 213 mod 678
+1233 = 1232×123 = 213×123 = 26199 = 435 mod 678
+1236 = (1233)2 = 4352 = 189225 = 63 mod 678
+12312 = (1236)2 = 632 = 3969 = 579 mod 678
+12313 = 12312×123 = 579×123 = 71217 = 27 mod 678
+12326 = (12313)2 = 272 = 729 = 51 mod 678
+12327 = 12326×123 = 51×123 = 6273 = 171 mod 678
+12354 = (12327)2 = 1712 = 29241 = 87 mod 678
+
+=== p.165 ===
+144
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.3.4.2
+In general, to perform exponentiation of a base to an exponent, you start with your value set
+to 1. As you read the exponent in binary bit by bit from high-order bit to low-order bit, you square
+your value, and if the bit is a 1, you then multiply by the base. You perform modular reduction after
+each operation to keep the intermediate results small.
+By this method you’ve reduced the computation of 12354 to eight multiplications and eight
+divisions. More importantly, the number of multiplications and divisions rises linearly with the
+length of the exponent in bits rather than with the value of the exponent itself.
+RSA operations using this technique are sufficiently efficient to be practical.
+Note that as we explained in §2.7.3 Avoiding a Side-Channel Attack, this implementation
+would allow a side-channel attack, because the implementation would behave differently on each
+bit of the exponent, depending on whether the bit was a 0 or a 1. An implementation should avoid
+providing a side channel by behaving the same way on each bit, as explained in §2.7.3.
+6.3.4.2 Generating RSA Keys
+Most uses of public key cryptography do not require frequent generation of RSA keys. If genera-
+tion of an RSA key is only done, for instance, when an employee is hired, then it need not be as
+efficient as the operations that use the keys. However, it still has to be reasonably efficient.
+6.3.4.2.1.  Finding Big Primes p and q
+There is an infinite supply of primes. However, they thin out as numbers get bigger and bigger. The
+probability of a randomly chosen number n being prime is approximately 1/ln n. The natural loga-
+rithm function, ln, rises linearly with the size of the number represented in digits or bits. For a
+ten-digit number, there is about one chance in 23 of it being prime. For a 300-digit number (a size
+of prime that would be useful for RSA), there is about one chance in 690.
+So, we’ll choose a random odd number and test if it is prime. On the average, we’ll only have
+to try 690 of them before we find one that is a prime. So, how do we test if a number n is prime?
+One naive method is to divide n by all numbers ≤
+and see if there is always a nonzero
+remainder. The problem is that it would take several universe lifetimes (with numbers the size used
+in RSA) to verify that a candidate is prime. We said finding p and q didn’t need to be as easy as
+generating or verifying a signature, but forever is too long.
+For a long time, there was no sufficiently fast way for absolutely determining that a number
+of this size is prime. Mathematicians have now invented such an algorithm [AGRA04], but almost
+no one uses it. That’s because there is a much faster test for determining that a number is almost
+certainly prime, and the more time we spend testing a number the more assured we can be that the
+number is prime.
+n
+
+=== p.166 ===
+6.3.4.2
+RSA
+145
+Recall Fermat’s Theorem: If p is prime and 0<a<p, a p−1 = 1 mod p. Does an−1=1mod n
+hold even when n is not prime? The answer is—usually not! A primality test, then, for a number n
+is to pick a number a<n, compute an−1 mod n, and see if the answer is 1. If it is not 1, n is certainly
+not prime. If it is 1, n may or may not be prime. If n is a randomly generated number of about 300
+digits, the probability that n isn’t prime but an−1mod n=1, is less than 1 in 1040 [POME81,
+CORM91]. Most people would decide they could live with that risk of falsely assuming n was
+prime when it wasn’t. The cost of such a mistake would be either that (1) RSA might fail—they
+could not decrypt a message addressed to them, or (2) someone might be able to compute their pri-
+vate exponent with less effort than anticipated. There aren’t many applications where a risk of fail-
+ure of 1 in 1040 is a problem.
+But if the risk of 1 in 1040 is unacceptable, the primality test can be made more reliable by
+using multiple values of a. If for any given n, each value of a had a probability of 1 in 1040 of
+falsely reporting primality, a few tests would assure even the most paranoid person. Unfortunately,
+there exist numbers n that are not prime but which satisfy a n−1=1 mod n for all values of a. They
+are called Carmichael numbers. Carmichael numbers are sufficiently rare that the chance of
+selecting one at random is nothing to lose sleep over. Nevertheless, mathematicians have come up
+with an enhancement to the above primality test that will detect non-primes (even Carmichael num-
+bers) with high probability and negligible additional computation, so we may as well use it.
+The method of choice for testing whether a number is prime is due to Miller and Rabin
+[RABI80]. We can always express n−1 as a power of two times an odd number, say 2bc. We can
+then compute an−1 mod n by computing ac mod n and then squaring the result b times. If the result
+is not 1, then n is not prime and we’re done. If the result is 1, we can go back and look at those last
+few intermediate squarings. (If we’re really clever, we’ll be checking the intermediate results as we
+compute them.) If ac mod n is not 1, then one of the squarings took a number that was not 1 and
+squared it to produce 1. That number is a mod n square root of 1. It turns out that if n is prime, then
+the only modn square roots of 1 are ±1. Further, if n is not a power of a prime, then 1 has multiple
+square roots, and all are equally likely to be found by this test. A square root other than ±1 is known
+as a nontrivial square root of 1. So if you can find a nontrivial square root of n, you know n is not
+prime. For more on why, see §6.3.4.3 Why a Non-Prime Has Multiple Square Roots of One. 
+So if the Miller-Rabin test finds a square root of 1 that is not ±1, then n is not prime. Further-
+more, if n is not prime (even if it is a Carmichael number), at least ¾ of all possible values of a will
+fail the Miller-Rabin primality test. By trying many values for a, we can make the probability of
+falsely identifying n as prime inconceivably small. In actual implementations, how many values of
+a to try is a trade-off between performance and paranoia.
+
+=== p.167 ===
+146
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.3.4.3
+To summarize, an efficient method of finding primes is:
+1.
+Pick an odd random number n with the desired number of bits.
+2.
+Test n’s divisibility by small primes and go back to step 1 if you find a factor. (Obviously, this
+step isn’t necessary, but it’s worth it since it has a high enough probability of catching some
+non-primes and is much faster than the next step.)
+3.
+Repeat the following until n is proven not prime (in which case go back to step 1) or as many
+times as you feel necessary to show that n is probably prime:
+Pick an a at random and compute ac mod n (where c is the odd number for which n −1 = 2bc).
+If ac = ±1 mod n, pick a different a and repeat. Otherwise, keep squaring the result mod n
+until you get a value that equals ±1 mod n, or until the exponent is n −1. If the value is +1, the
+value you just squared is a square root of 1 other than ±1, so the number is definitely not
+prime. If the exponent is n−1, the number is definitely not prime because an−1modn ≠1. Oth-
+erwise, n has passed the primality test for this a, and if you want, you can try another a.
+6.3.4.3 Why a Non-Prime Has Multiple Square Roots of One
+By the Chinese remainder theorem (§2.7.6), there are four ways that a number y can be a square
+root of 1 mod n when n=pq:
+1.
+y is 1 mod p and 1 mod q. In this case, y will be 1 mod n.
+2.
+y is −1 mod p and −1 mod q. In this case, y will be −1 mod n.
+3.
+y is 1 mod p and −1 mod q. In this case, y will be a nontrivial square root of 1 mod n.
+4.
+y is −1 mod p and 1 mod q. In this case, y will be a nontrivial square root of 1 mod n.
+Note that if you find a nontrivial square root of 1 mod n, you can factor n (Homework Problem 9).
+6.3.4.3.1.  Finding d and e
+How do we find d and e given p and q? As we said earlier, for e we can choose any number that is
+relatively prime to (p−1)(q−1), and then all we need to do is find the number d such that
+ed = 1 mod φ(n). Τhis we can do with the extended Euclidean algorithm.
+There are two strategies one can use to ensure that e and (p−1)(q−1) are relatively prime.
+1.
+After p and q are selected, choose e at random. Test to see if e is relatively prime
+to (p−1)(q−1). If not, select another e.
+2.
+Don’t pick p and q first. Instead, first choose e, then select p and q carefully so that (p−1) and
+(q−1) are guaranteed to be relatively prime to e. The next section will explain why you’d want
+to do this.
+
+=== p.168 ===
+6.3.4.4
+RSA
+147
+6.3.4.4 Having a Small Constant e
+A rather astonishing discovery is that RSA is no less secure (as far as anyone knows) if e is always
+chosen to be the same number. And if e is chosen to be small, then the operations of encryption and
+signature verification become much more efficient. Given that the procedure for finding a 〈d, e〉
+pair is to pick one and then derive the other, it is straightforward to make e be a small constant. This
+makes public key operations faster while leaving private key operations unchanged. You might
+wonder whether it would be possible to select small values for d to make private key operations fast
+at the expense of public key operations. The answer is that you can’t. If d were a constant, the
+scheme would not be secure because d is the secret. If d were small, an attacker could search small
+values to find d.
+Two popular values of e are 3 and 65537.
+Why 3? The number 2 doesn’t work because it is not relatively prime to (p−1)(q−1) (which
+must be even because p and q are both odd). 3 can work, and with 3, public key operations require
+only two multiplications. Using 3 as the public exponent maximizes performance.
+As far as anyone knows, using 3 as a public exponent does not weaken the security of RSA if
+some practical constraints on its use are followed. Most dramatically, if a message m to be
+encrypted is small—in particular, smaller than 
+—then raising m to the power 3 and reducing
+mod n will simply produce the value m3. Anyone seeing such an encrypted message could decrypt
+it simply by taking a cube root. This problem can be avoided by padding each message with a ran-
+dom number before encryption so that m3 is always large enough to be guaranteed to need to be
+reduced mod n.
+A second problem with using 3 as an exponent is that if the same message is sent encrypted to
+three or more recipients, each of whom has a public exponent of 3, the message can be derived from
+the three encrypted values and the three public keys 〈3,n1〉, 〈3,n2〉, 〈3,n3〉.
+Suppose a bad guy sees m3 mod n1, m3 mod n2, and m3 mod n3 and knows 〈3,n1〉, 〈3,n2〉,
+〈3,n3〉. Then by the Chinese Remainder computation, the bad guy can compute m3 mod n1n2n3.
+Since m is smaller than each of the ni s (because RSA can only encrypt messages smaller than the
+modulus), m3 will be smaller than n1n2n3, so m3 mod n1n2n3 will just be m3. Therefore, the bad
+guy can compute the ordinary cube root of m3 (which again is easy if you are a computer) to get m.
+Now this isn’t anything to get terribly upset about. In practical uses of RSA, the message to
+be encrypted is usually a key for a secret key encryption algorithm and in any case is much smaller
+than n. As a result, the message must be padded before it is encrypted. If the padding is randomly
+chosen (and it should be for a number of reasons), and if it is re-chosen for each recipient, then
+there is no threat from an exponent of 3 no matter how many recipients there are. The padding
+doesn't really have to be random—for example, the recipient’s ID would work fine.
+Finally, an exponent of 3 works only if 3 is relatively prime to φ(n) (in order for it to have an
+inverse d). How do we choose p and q so that 3 will be relatively prime to φ(n)=(p−1)(q−1)?
+Clearly, (p−1) and (q−1) must each be relatively prime to 3. To ensure that p−1 is relatively prime
+n
+3
+
+=== p.169 ===
+148
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.3.4.5
+to 3, we want p to be 2 mod 3. That will ensure p−1 is 1 mod 3. Similarly we want q to be 2 mod 3.
+We can make sure that the only primes we select are congruent to 2 mod 3 by choosing a random
+number, multiplying by 3 and adding 2, and using that as the number we will test for primality.
+Indeed, we want to make sure the number we test is odd (since if it’s even it is unlikely to be
+prime), so we should start with an odd number, multiply by 3, and add 2. This is equivalent to start-
+ing with any random number, multiplying by 6, and then adding 5.
+An even more popular value of e is 65537. Why 65537? The appeal of 65537 (as opposed to
+others of the same approximate size) is that 65537 = 216+1, and it is prime. Because its binary rep-
+resentation contains only two 1s, it takes only 17 multiplications to exponentiate. While this is
+much slower than the two multiplications required with an exponent of 3, it is much faster than the
+3072 (on average) required with a randomly chosen 2048-bit value (the typical size of an RSA
+modulus in practical use today). Also, using the number 65537 as a public exponent largely avoids
+the problems with the exponent 3.
+The first problem with 3 occurs if m3< n. Unless n is much longer than the 2048 bits in typi-
+cal use today, there aren’t too many values of m for which m65537< n, so being able to take a normal
+65537th root is not a threat.
+The second problem with 3 occurs when the same message is sent to at least 3 recipients. In
+theory, with 65537 there is a threat if the same message is sent encrypted to at least 65537 recipi-
+ents. A cynic would argue that under such circumstances, the message couldn’t be very secret.
+The third problem with 3 is that we have to choose n so that φ(n) is relatively prime to 3. For
+65537, the easiest thing to do is just reject any p or q that is equal to 1 mod 65537. The probability
+of rejection is very small (2−16) so this doesn’t make finding n significantly harder.
+6.3.4.5 Optimizing RSA Private Key Operations
+There is a way to speed up RSA exponentiations in generating signatures and decrypting (the oper-
+ations using the private key) by taking advantage of knowledge of p and q. Feel free to skip this sec-
+tion—it isn’t a prerequisite for anything else in the book, and it requires more than the usual level of
+concentration.
+In RSA, d and n are 2048-bit numbers, or about 617 digits. p and q are 1024 bits, or about 308
+digits. RSA private key operations involve taking some c (usually a 2048-bit number) and comput-
+ing cd mod n. It’s easy to say “raise a 2048-bit number to a 2048-bit exponent mod a 2048-bit num-
+ber”, but it’s certainly processor intensive, even if you happen to be a silicon-based computer. A
+way to speed up RSA operations is to do all the computation mod p and mod q, then use the Chi-
+nese Remainder Theorem to compute what the answer is mod pq.
+So suppose you want to compute m = cd mod n. Instead of computing cd mod n, you can take
+cp= c mod p and cq= c mod q and compute mp= cp
+d mod p and mq= cq
+d mod q, then use the Chi-
+nese Remainder Theorem to convert back to what m would equal mod n, which would give you cd
+mod n. Also, it is not necessary to raise to the dth power mod p, given that d is going to be bigger
+
+=== p.170 ===
+6.3.5
+RSA
+149
+than p (by a factor of about q). Since (by Euler’s Theorem) any a p−1=1 mod p, we can take d’s
+value mod p−1 and use that as the exponent instead. In other words, if d = k(p−1)+r, then cd mod p
+= cr mod p.
+So, let us compute dp= d mod (p−1) and dq= d mod (q−1). Then, instead of doing the
+expected RSA operation of m = cd mod n (which involves 2048-bit numbers), we’ll compute both
+mp= cp
+dp mod p and mq= cq
+dq mod q and then compute m from the Chinese Remainder Theorem.
+To save ourselves work, since we’ll be using dp and dq a lot (every time we do an RSA private key
+computation), we’ll compute them once and remember them. Similarly, to use the Chinese Remain-
+der Theorem at the end, we need to know p−1 mod q and q−1 mod p, so we’ll precompute and
+remember them as well.
+ All told, instead of one 2048-bit exponentiation, this modified calculation does two 1024-bit
+exponentiations, followed by two 1024-bit multiplications and a 2048-bit addition. This might not
+seem like a net gain, but because the exponents are half as long, using this variant makes RSA about
+twice as fast.
+Note that to do these optimizations for RSA operations, we need to know p and q. Someone
+who is only supposed to know the public key will not know p and q (or else they can easily compute
+d). Therefore, these optimizations are only useful for the private key operations (decryption and
+generating signatures). However, that’s okay because we can choose e to be a convenient value (like
+3 or 65537) so that raising a 2048-bit number to e will be easy enough without the Chinese Remain-
+der optimizations.
+6.3.5 Arcane RSA Threats
+Any number x<n is a signature of xe mod n. So it’s trivial to forge someone’s signature if you don’t
+care what you’re signing. The following sections explain the vulnerabilities that PKCS #1 [see
+§6.3.6 Public-Key Cryptography Standard (PKCS)] is attempting to avoid.
+The goal is to constrain what is being signed so that a random number has negligible proba-
+bility of being a valid message. For example, often what is being signed is a hash value, which is
+sufficiently smaller than an RSA modulus that there is plenty of room for padding the hash before
+digitally signing it. If the pad in a valid signature is required to include hundreds of bits of a spe-
+cific constant, it is extremely unlikely that a random number will look like a valid padded hash. An
+attacker knowing only Alice’s public key would have to find a value x that when raised to e (mod n)
+would have valid padding.
+Note: RSA deals with large numbers, and there is, unfortunately, more than one way to repre-
+sent such numbers. In what follows, we have chosen to order the octets left to right from most sig-
+nificant to least significant. This is called big-endian format.
+
+=== p.171 ===
+150
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.3.5.1
+6.3.5.1 Smooth Numbers
+A smooth number is defined as one that is the product of reasonably small primes. There’s no
+absolute definition of a smooth number, since there’s no real definition of reasonably small. The
+more compute power the attacker has at her disposal, and the more signatures she has access to, the
+larger the “reasonably small” primes need to be, to prevent an attacker from taking advantage of
+this threat.
+The threat we are about to describe is known as the smooth number threat. It is really only
+of theoretical interest because of the immense amount of computation, the immense numbers of
+signed messages that need to be gathered, and the luck involved. However, it costs very little to
+have an encoding that avoids this threat. The smooth number threat was discovered by Desmedt
+and Odlyzko [DESM86].
+The first observation is that if you have signed m1 and m2, and a bad guy Carol can see your
+signature on m1 and m2, she can compute your signature on m1×m2, on m1/m2, on m1
+j, and on
+m1
+j×m2
+k. For instance, if Carol sees m1
+d mod n (which is your signature on m1), then she can com-
+pute your signature on m1
+2 by computing (m1
+d mod n)2 mod n (see Homework Problem 5).
+If Carol collects a lot of your signed messages, she will be able to compute your signature on
+any message that can be computed from her collection by multiplication and division. If the mes-
+sages you sign are mostly smooth, there will be a lot of other smooth messages on which she will
+be able to forge your signature.
+Suppose she collects your signatures on two messages whose ratio is a prime. Then she can
+compute your signature on that prime. If she’s lucky enough to get many such message pairs, she
+can compute your signature on lots of primes, and then she can forge your signature on any mes-
+sage that is the product of any subset of those primes, each raised to any power. With enough pairs,
+she will be able to forge your signature on any message that is a smooth number.
+Actually, Carol does not have to be nearly that lucky. With as few as k signatures on messages
+that are products of different subsets of k distinct primes, she will be able to isolate the signatures
+on the individual primes through a carefully chosen set of multiplications and divisions.
+The typical thing being signed with RSA is a padded hash. If it is padded with zeroes, it is
+much more likely to be smooth than is a random mod n number. A random mod n quantity is
+extremely unlikely to be smooth (low enough probability so that if you are signing random mod n
+numbers, we can assume Carol would have to have a lot of resources and a lot of luck to find even
+one smooth number you’ve signed, and she might need millions of them in order to mount the
+attack).
+Padding on the left with zeroes keeps the padded message digest small and therefore likely to
+be smooth. Padding on the right with zeroes is merely multiplying the message digest by some
+power of two, and so isn’t any better.
+Another tempting padding scheme is to pad on the right with random data. That way, since
+you are signing fairly random mod n numbers, it is very unlikely that any of the messages you sign

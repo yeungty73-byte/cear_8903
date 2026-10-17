@@ -1,0 +1,1732 @@
+
+=== p.125 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 115 ]
+Let's select those 26 features in a new dataframe, then add to the dataframe the
+response, train_y. This will get our data ready for training the KNN model:
+> vars <- knnProfile$optVariables
+> x_selected <-
+    train_df[, (colnames(train_df) %in% vars)]
+> knn_df <- cbind(x_selected, train_y)
+What I like to do is use the train.kknn() function from the kknn package. We use cross-
+validation again within the train.kknn() function to select the best parameters for the
+optimal k neighbors and a kernel function.
+The kernel function allows you to specify an unweighted k neighbors algorithm using the
+Euclidian distance and weighted functions for distance. 
+For the weighting of the distances, many different methods are available. For our purpose,
+the package that we'll use has ten different weighting schemas, which includes unweighted.
+They're rectangular (unweighted), triangular, Epanechnikov, biweight, triweight, cosine,
+inversion, Gaussian, rank, and optimal. A full discussion of these weighting techniques is
+available in Hechenbichler K. and Schliep K.P. (2004).
+For simplicity, let's focus on just two: triangular and epanechnikov. Before having the
+weights assigned, the algorithm standardizes all of the distances so that they're between
+zero and one. The triangular weighting method multiplies the observation distance by one
+minus the distance. With Epanechnikov, the distance is multiplied by ¾ times (one minus
+the distance). For our problem, we'll incorporate these weighting methods along with the
+standard unweighted version for comparison purposes.
+After specifying a random seed, we'll create the train set object with kknn(). This
+function asks for the maximum number of k-nearest neighbor values (kmax), distance
+(one is equal to Euclidean and two is equal to absolute), kcv for the number of k-fold cross-
+validation, and kernel. For this model, kmax will be set to 25 and distance will be 1:
+> knn_fit <-
+    kknn::train.kknn(
+    train_y ~ .,
+    data = knn_df,
+    distance = 1,
+    kmax = 25,
+    kcv = 10,
+    kernel = c("rectangular", "triangular", "epanechnikov")
+ )
+
+=== p.126 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 116 ]
+A nice feature of the package is the ability to plot and compare the results, as follows:
+> plot(knn_fit)
+The following is the output of the preceding command:
+This plot shows k on the x axis and the percentage of misclassified observations by the
+kernel on the y axis. The weighted (triangular) version at k: 17 performs the best. You
+can also call the object to see what the classification error and the best parameter are in the
+following way:
+> knn_fit
+Call:
+kknn::train.kknn(formula = train_y ~ ., data = knn_df, kmax = 25, distance
+= 1, kernel = c("rectangular", "triangular", "epanechnikov"), kcv = 10)
+Type of response variable: nominal
+Minimal misclassification: 0.154754
+Best kernel: triangular
+Best k: 17
+With the model object created, it's time to see how it performs, starting with the predicted
+probabilities on the training data:
+> knn_pred_train <-
+    data.frame(predict(knn_fit, newdata = knn_df, type = "prob"))
+> classifierplots::density_plot(train_y, knn_pred_train$X1)
+
+=== p.127 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 117 ]
+The output of the preceding code is as follows:
+The plot shows quality separation between the probability densities for events versus non-
+events. This should have a high area under the curve value:
+> Metrics::auc(train_y, knn_pred_train$X1)
+[1] 0.9460519
+Almost 0.95! Well, let me say that it's quite good, but I sense that we've overfitted and will
+see this low bias on train turn into a miss on the test set. Let's have a look, but also
+determine the probability cut point to minimize misclassification error:
+> InformationValue::optimalCutoff(train_y, knn_pred_train$X1)
+[1] 0.48
+So, 0.48 minimizes error on the training data. This will help us produce a confusion
+matrix, but first, here's the density plot and AUC for test data:
+> knn_pred_test <-
+    data.frame(predict(knn_fit, newdata = test, type = "prob"))
+> classifierplots::density_plot(test_y, knn_pred_test$X1)
+
+=== p.128 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 118 ]
+The output of the preceding code is as follows:
+Given the different skews in the density plots from before, it sure does look like we lost
+some predictive power on the test data:
+> Metrics::auc(test_y, knn_pred_test$X1)
+[1] 0.8592589
+Indeed, our area under the curve has fallen from 0.95 to 0.86. We can drill down further
+into this model's performance with a confusion matrix and associated results. We'll use
+the caret package and the confusionMatrix() function. This version provides a
+considerable amount of detail, and it will produce all of the statistics that we need to
+evaluate and select the best model. You need to specify your predictions as a factor, not
+probability, and the actual values need to be structured as a factor. I recommend you
+specify the positive class—in other words, our events:
+> pred_class <- as.factor(ifelse(knn_pred_test$X1 >= 0.48, "1", "0"))
+> caret::confusionMatrix(data = pred_class, reference = test_y, positive =
+"1")
+Confusion Matrix and Statistics
+          Reference
+Prediction    0   1
+         0 1262 178
+         1  191 292
+               Accuracy : 0.8081
+                 95% CI : (0.7898, 0.8255)
+    No Information Rate : 0.7556
+    P-Value [Acc > NIR] : 0.00000002214
+
+=== p.129 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 119 ]
+                  Kappa : 0.4853
+ Mcnemar's Test P-Value : 0.5322
+            Sensitivity : 0.6213
+            Specificity : 0.8685
+         Pos Pred Value : 0.6046
+         Neg Pred Value : 0.8764
+             Prevalence : 0.2444
+         Detection Rate : 0.1518
+   Detection Prevalence : 0.2512
+      Balanced Accuracy : 0.7449
+       'Positive' Class : 1
+The function produces some items that we already covered such as Accuracy and Kappa.
+Here are the other statistics that it provides:
+No Information Rate is the proportion of the largest class: 76 % of no events.
+P-Value is used to test the hypothesis that the accuracy is actually better than No
+Information Rate.
+We'll not concern ourselves with Mcnemar's Test, which is used for the
+analysis of matched pairs, primarily in epidemiology studies.
+Sensitivity is the true positive rate.
+Specificity is the true negative rate. 
+The positive predictive value (Pos Pred Value) is the probability of an
+observation being classified as being an event and it truly is an event. The
+following formula is used:
+The negative predictive value (Neg Pred Value) is the probability of an
+observation being classified as a non-event and it truly isn't an event. The
+formula for this is as follows:
+Prevalence is the estimated population prevalence of events, calculated here as
+the total of the second column (the 1 column) divided by the total observations.
+Detection Rate is the rate of the true positives that have been identified.
+
+=== p.130 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 120 ]
+Detection Prevalence is the predicted prevalence rate or, in our case, the
+bottom row divided by the total observations.
+Balanced Accuracy is the average accuracy obtained from either class. This
+measure accounts for a potential bias in the classifier algorithm, thus potentially
+over predicting the most frequent class. This is simply: 
+Sensitivity + Specificity divided by 2.
+You can discern some model weakness in Sensitivity and positive predictive value. Feel
+free to try on your own changing different distance weighting options and see if you can
+improve performance. Otherwise, let's proceed to SVM and compare the performance
+alongside what we just completed.
+Support vector machine
+If you recall from a previous section, the first thing we did was perform RFE to reduce our
+input features. We'll repeat that step in the following. We'll redo our control function:
+> ctrl <- caret::rfeControl(
+    functions = caret::lrFuncs,
+    method = "cv",
+    number = 10,
+    verbose = TRUE
+ )
+I say we shoot for around 20 to 30 total features and set our random seed:
+> subsets <- c(20:30)
+> set.seed(54321)
+Now, in selecting the features you can use the SVM linear or the kernel functions. Let's
+proceed with linear, which means our specification for the following method will be
+svmLinear. If, for instance, you wanted to change to a polynomial kernel, then you would
+specify svmPoly instead or svmRadial for the radial basis function:
+> svmProfile <- caret::rfe(
+    train_df,
+    train_y,
+    sizes = subsets,
+    rfeControl = ctrl,
+    method = "svmLinear",
+    metric = "Kappa"
+ )
+
+=== p.131 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 121 ]
+> svmProfile
+Recursive feature selection
+Outer resampling method: Cross-Validated (10 fold)
+Resampling performance over subset size:
+ Variables Accuracy Kappa  AccuracySD KappaSD Selected
+        20   0.8357 0.5206   0.008253 0.02915
+        21   0.8350 0.5178   0.008624 0.03091
+        22   0.8359 0.5204   0.008277 0.02948
+        23   0.8361 0.5220   0.009435 0.02979
+        24   0.8383 0.5292   0.008560 0.02572 *
+        25   0.8375 0.5261   0.008067 0.02323
+        26   0.8379 0.5290   0.010193 0.02905
+        27   0.8375 0.5276   0.009205 0.02667
+        28   0.8372 0.5259   0.008770 0.02437
+        29   0.8361 0.5231   0.008074 0.02319
+        30   0.8368 0.5252   0.008069 0.02401
+        39   0.8377 0.5290   0.009290 0.02711
+The top 5 variables (out of 24):
+   V74, V35, V22, V78, V20
+The optimal Kappa and accuracy are with 24 features. Notice that the top five features are
+the same as when we ran this with KNN. Here's how to plot the Kappa score per number of
+features:
+> svm_results <- svmProfile$results
+> ggplot2::ggplot(svm_results, aes(Variables, Kappa)) +
+    ggplot2::geom_line(color = 'steelblue', size = 2) +
+    ggthemes::theme_fivethirtyeight()
+The output of the preceding code is as follows:
+
+=== p.132 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 122 ]
+Let's select a dataframe with only the optimal features:
+> svm_vars <- svmProfile$optVariables
+> x_selected <-
+    train_df[, (colnames(train_df) %in% svm_vars)]
+With our features selected, we can train a model with cross-validation, and in the process
+tune the hyperparameter, C. If you recall from previously, this is the regularization
+parameter. We'll go forward with caret's train() function:
+> grid <- expand.grid(.C = c(1, 2, 3))
+> svm_control <- caret::trainControl(method = 'cv', number = 10)
+> set.seed(1918)
+> svm <- caret::train(x_selected,
+    train_y,
+    method = "svmLinear",
+    trControl = svm_control,
+    tuneGrid = grid,
+    metric = "Kappa")
+> svm
+Support Vector Machines with Linear Kernel
+4491 samples
+  24 predictor
+   2 classes: '0', '1'
+No pre-processing
+Resampling: Cross-Validated (10 fold)
+Summary of sample sizes: 4041, 4042, 4042, 4041, 4042, 4043, ...
+Resampling results across tuning parameters:
+  C Accuracy Kappa
+  1 0.8372287 0.5223355
+  2 0.8367833 0.5210972
+  3 0.8374514 0.5229846
+Kappa was used to select the optimal model using the
+ largest value.
+The final value used for the model was C = 3.
+
+=== p.133 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 123 ]
+Excellent! We have optimal C = 3, so let's build that model. By the way, be sure to specify
+we want a probability model with prob.model = TRUE. The linear kernel is specified with
+vanilladot:
+> svm_fit <-
+    kernlab::ksvm(
+    as.matrix(x_selected),
+    train_y,
+    kernel = "vanilladot",
+    prob.model = TRUE,
+    kpar = "automatic",
+    C = 3
+ )
+Do we want a dataframe of predicted probabilities on the train data? I'm glad you asked:
+> svm_pred_train <-
+    kernlab::predict(svm_fit, x_selected, type = "probabilities")
+> svm_pred_train <- data.frame(svm_pred_train)
+Our density plot in the following looks about as good as what we saw with KNN:
+> classifierplots::density_plot(train_y, svm_pred_train$X1)
+The output of the preceding code is as follows:
+
+=== p.134 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 124 ]
+Two things before moving on to the test data, and that is AUC and the optimal score cutoff:
+> Metrics::auc(train_y, svm_pred_train$X1)
+[1] 0.8940114
+> InformationValue::optimalCutoff(train_y, svm_pred_train$X1)
+[1] 0.3879227
+OK, the AUC is inferior to KNN on the training data, but the proof must be in our test data:
+> test_svm <- test[, (colnames(test) %in% svm_vars)]
+> svm_pred_test <-
+    kernlab::predict(svm_fit, test_svm, type = "probabilities")
+> svm_pred_test <- as.data.frame(svm_pred_test)
+I insist we take a look at the density plot:
+> classifierplots::density_plot(test_y, svm_pred_test$`1`)
+The output of the preceding code is as follows:
+I would put forward that we have a good overall fit here:
+> Metrics::auc(test_y, svm_pred_test$`1`)
+[1] 0.8951011
+
+=== p.135 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 125 ]
+That's more like it: excellent bias/variance tradeoff. We can start the overall comparison
+with KNN by moving forward with the confusion matrix and relevant stats:
+> svm_pred_class <- as.factor(ifelse(svm_pred_test$`1` >= 0.275, "1", "0"))
+> caret::confusionMatrix(data = svm_pred_class, reference = test_y,
+positive = "1")
+Confusion Matrix and Statistics
+          Reference
+Prediction    0   1
+         0 1206 104
+         1  247 366
+               Accuracy : 0.8175
+                 95% CI : (0.7995, 0.8345)
+    No Information Rate : 0.7556
+    P-Value [Acc > NIR] : 0.00000000004314737
+                  Kappa : 0.5519
+ Mcnemar's Test P-Value : 0.00000000000003472
+            Sensitivity : 0.7787
+            Specificity : 0.8300
+         Pos Pred Value : 0.5971
+         Neg Pred Value : 0.9206
+             Prevalence : 0.2444
+         Detection Rate : 0.1903
+   Detection Prevalence : 0.3188
+      Balanced Accuracy : 0.8044
+       'Positive' Class : 1
+When you compare the results across methods, we see better values for the SVM almost
+across the board, especially a better Kappa as well as better balanced accuracy. In the past
+couple of chapters, we've produced ROC plots where the various models were overlaid on
+the same plot. We can recreate that same plot here as well, as follows:
+> pred.knn <- ROCR::prediction(knn_pred_test$X1, test_y)
+> perf.knn <- ROCR::performance(pred.knn, "tpr", "fpr")
+> ROCR::plot(perf.knn, main = "ROC", col = 1)
+> pred.svm <- ROCR::prediction(svm_pred_test$`1`, test_y)
+> perf.svm <- ROCR::performance(pred.svm, "tpr", "fpr")
+> ROCR::plot(perf.svm, col = 2, add = TRUE)
+> legend(0.6, 0.6, c("KNN", "SVM"), 1:2)
+
+=== p.136 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 126 ]
+The output of the preceding code is as follows:
+The plot shows a clear separation in the curves between the two models. Therefore, given
+what we've done here, the SVM algorithm performed better than KNN. Indeed, we could
+try a number of different methods to improve either algorithm, which could include a
+different feature selection and a different weighting for KNN (or kernels for SVM). 
+Summary
+In this chapter, we reviewed two classification techniques: KNN and SVM. The goal was to
+discover how these techniques work and ascertain the differences between them, by
+building and comparing models on a common dataset. KNN involved both unweighted
+and weighted nearest neighbor algorithms, and for SVM, only a linear model was
+developed, which outperformed all other models.
+We examined how to use Recursive Feature Elimination to find an optimal set of features
+for both methods. We used the extremely versatile caret package to train the models. We
+expanded our exploration of model performance using a confusion matrix, and the relevant
+statistics that one can derive from the matrix. We'll now use tree-based classifiers, which
+are very powerful and very popular.
+
+=== p.137 ===
+6
+Tree-Based Classification
+"The classifiers most likely to be the best are the random forest (RF) versions, the best of
+which (implemented in R and accessed via caret), achieves 94.1 percent of the maximum
+accuracy, overcoming 90 percent in 84.3 percent of the data sets."
+- Fernández-Delgado et al. (2014)
+This quote from Fernández-Delgado et al. in the Journal of Machine Learning Research is
+meant to demonstrate that the techniques in this chapter are quite powerful, particularly
+when used for classification problems. 
+In previous chapters, we examined techniques used to predict label classification on three
+different datasets. Here, we'll apply tree-based methods with an eye to see whether we can
+improve our predictive power on the Santander data used in Chapter 3, Logistic Regression,
+and the data used in Chapter 4, Advanced Feature Selection in Linear Models.
+The first item of discussion is the basic decision tree, which is simple to both build and to
+understand. However, the single decision tree method isn't likely to perform as well as the
+other methods that you've already learned, for example, Support Vector Machines
+(SVMs), or the ones that we've yet to learn, such as neural networks. Therefore, we'll
+discuss the creation of multiple, sometimes hundreds, of different trees with their
+individual results combined, leading to a single overall prediction.
+These methods, as the paper referenced at the beginning of this chapter states, perform as
+well as, or better than, any technique in this book. These methods are known as random
+forests and gradient boosted trees. Additionally, we'll work on how to use the random
+forest method to assist in feature elimination/selection. 
+Following are the topics that we'll be covering in this chapter:
+An overview of the techniques
+Datasets and modeling
+
+=== p.138 ===
+Tree-Based Classification
+Chapter 6
+[ 128 ]
+An overview of the techniques
+We'll now get to an overview of the techniques, covering classification trees, random
+forests, and gradient boosting. This will set the stage for their practical use.
+Understanding a regression tree
+To establish an understanding of tree-based methods, it's probably easier to start with a
+quantitative outcome and then move on to how it works in a classification problem. The
+essence of a tree is that the features are partitioned, starting with the first split that
+improves the RSS the most. These binary splits continue until the termination of the tree.
+Each subsequent split/partition isn't done on the entire dataset, but only on the portion of
+the prior split that it falls under. This top-down process is referred to as recursive
+partitioning. It's also a process that's greedy, a term you may stumble upon in reading
+about machine learning (ML) methods. Greedy means that during each split in the process,
+the algorithm looks for the greatest reduction in the RSS without any regard to how well it
+will perform on the later partitions. The result is that you may end up with a full tree of
+unnecessary branches leading to a low bias but a high variance. To control this effect, you
+need to appropriately prune the tree to an optimal size after building a full tree.
+This diagram provides a visualization of this technique in action:
+Regression tree with three splits and four terminal nodes, and the corresponding node average and number of observations
+
+=== p.139 ===
+Tree-Based Classification
+Chapter 6
+[ 129 ]
+The data is hypothetical with 30 observations, a response ranging from 1 to 10, and two
+predictor features, both ranging in value from 0 to 10 named X1 and X2. The tree has three
+splits leading to four terminal nodes. Each split is basically an if...then statement or uses
+the R syntax ifelse(). The first split is: if X1 is less than 3.5, then the response is split into
+four observations with an average value of 2.4 and the remaining 26 observations. The left
+branch of four observations is a terminal node as any further splits would not substantially
+improve the RSS. The predicted value for these four observations is that the partition of the
+tree becomes the average. The next split is at X2 < 4, and finally X1 < 7.5.
+An advantage of this method is that it can handle highly nonlinear relationships; however,
+can you see a couple of potential problems? The first issue is that an observation is given
+the average of the terminal node under which it falls. This can hurt the overall predictive
+performance (high bias). Conversely, if you keep partitioning the data further and further
+to achieve a low bias, a high variance can become an issue. As with the other methods, you
+can use cross-validation to select the appropriate tree depth size.
+Classification trees
+Classification trees operate under the same principle as regression trees, except that the
+splits aren't determined by the RSS but by an error rate. The error rate used isn't what you
+would expect where the calculation is simply the misclassified observations divided by the
+total observations. As it turns out, when it comes to tree-splitting, a misclassification rate,
+by itself, may lead to a situation where you can gain information with a further split but not
+improve the misclassification rate. Let's look at an example.
+Suppose we have a node, let's call it N0, where you have seven observations labeled No and
+three observations labeled Yes. We can say that the misclassified rate is 30%. With this in
+mind, let's calculate a common alternative error measure called the Gini index. The 
+formula for a single node Gini index is as follows:
+Then, for N0, the Gini is 1 - (.7)
+2 - (.3)
+2, which is equal to 0.42, versus the misclassification
+rate of 30%.
+
+=== p.140 ===
+Tree-Based Classification
+Chapter 6
+[ 130 ]
+Taking this example further, we'll now create node N1 with three observations from Class
+1 and none from Class 2, along with N2, which has four observations from Class 1 and
+three from Class 2. Now, the overall misclassification rate for this branch of the tree is still
+30%, but look at how the overall Gini index has improved:
+Gini(N1) = 1 - (3/3)
+2 - (0/3)
+2 = 0
+Gini(N2) = 1 - (4/7)
+2 - (3/7)
+2 = 0.49
+New Gini index = (proportion of N1 x Gini(N1)) + (proportion of N2 x Gini(N2)),
+which is equal to (0.3 x 0) + (0.7 x 0.49) or 0.343
+By doing a split on a surrogate error rate, we actually improved our model impurity,
+reducing it from 0.42 to 0.343, whereas the misclassification rate didn't change. This is the
+methodology that's used by the rpart() package, which we'll be using in this chapter.
+Random forest
+To greatly improve our model's predictive ability, we can produce numerous trees and
+combine the results. The random forest technique does this by applying two different tricks
+in model development. The first is the use of bootstrap aggregation, or bagging, as it's
+called.
+In bagging, an individual tree is built on a random sample of the dataset, roughly two-
+thirds of the total observations (note that the remaining one-third is referred to as out-of-
+bag (oob)). This is repeated dozens or hundreds of times and the results are averaged. Each
+of these trees is grown and not pruned based on any error measure, and this means that the
+variance of each of these individual trees is high. However, by averaging the results, you
+can reduce the variance without increasing the bias.
+The next thing that random forest brings to the table is that concurrently with the random
+sample of the data—that is, bagging—it also takes a random sampling of the input features
+at each split. In the randomForest package, we'll use the default random number of the
+predictors that're sampled, which, for classification problems, is the square root of the total
+predictors, and for regression, is the total number of the predictors divided by three. The
+number of predictors the algorithm randomly chooses at each split can be changed via the
+model tuning process.
+
+=== p.141 ===
+Tree-Based Classification
+Chapter 6
+[ 131 ]
+By doing this random sample of the features at each split and incorporating it into the
+methodology, you can mitigate the effect of a highly correlated predictor becoming the
+main driver in all of your bootstrapped trees, preventing you from reducing the variance
+that you hoped to achieve with bagging. The subsequent averaging of the trees that're less
+correlated to each other is more generalizable and robust to outliers than if you only
+performed bagging.
+Gradient boosting
+Boosting methods can become extremely complicated to learn and understand, but you
+should keep in mind what's fundamentally happening behind the curtain. The main idea is
+to build an initial model of some kind (linear, spline, tree, and so on) called the base learner,
+examine the residuals, and fit a model based on these residuals around the so-called loss
+function. A loss function is merely the function that measures the discrepancy between the
+model and desired prediction, for example, a squared error for regression or the logistic
+function for classification. The process continues until it reaches some specified stopping
+criterion. This is sort of like the student who takes a practice exam and gets 30 out of 100
+questions wrong and, as a result, studies only these 30 questions that were missed. In the
+next practice exam, they get 10 out of those 30 wrong and so only focus on those 10
+questions, and so on. If you would like to explore the theory behind this further, a great
+resource for you is available in Frontiers in Neurorobotics, Gradient boosting machines, a
+tutorial, Natekin A., Knoll A. (2013), at
+http://www.ncbi.nlm.nih.gov/pmc/articles/PMC3885826/.
+As just mentioned, boosting can be applied to many different base learners, but here, we'll
+only focus on the specifics of tree-based learning. Each tree iteration is small and we'll
+determine how small with one of the tuning parameters referred to as interaction depth. In
+fact, it may be as small as one split, which is referred to as a stump.
+Trees are sequentially fitted to the residuals, according to the loss function, up to the
+number of trees that we specified (our stopping criterion).
+There're a number of parameters that require tuning in the model-building process using
+the Xgboost package, which stands for eXtreme Gradient Boosting. This package has
+become quite popular for online data contests because of its winning performance. There's
+excellent background material on boosting trees and on Xgboost at the following website:
+http:/​/​xgboost.​readthedocs.​io/​en/​latest/​model.​html.
+
+=== p.142 ===
+Tree-Based Classification
+Chapter 6
+[ 132 ]
+In the practical examples, we'll learn how to begin to optimize the hyperparameters and
+produce meaningful output and predictions. These parameters can interact with each other
+and, if you just tinker with one without considering the other, your model may worsen the
+performance. The caret package will help us in the tuning endeavor.
+Datasets and modeling
+We're going to be using two of the prior datasets, the simulated data from Chapter
+4, Advanced Feature Selection in Linear Models, and the customer satisfaction data from
+Chapter 3, Logistic Regression. We'll start by building a classification tree on the simulated
+data. This will help us to understand the basic principles of tree-based methods. Then, we'll
+move on to random forest and boosted trees applied to the customer satisfaction data. This
+exercise will provide an excellent comparison to the generalized linear models from before.
+Finally, I want to show you an interesting feature selection method using random forest,
+using the simulated data. By interesting, I mean it's a valuable technique to add to your
+feature selection arsenal, but I'll point out a couple of caveats for you to consider in
+practical application.
+Classification tree
+This exercise will be an excellent introduction to tree-based methods. I recommend
+applying this method to any supervised learning method because, at a minimum, you'll get
+a better understanding of the data and establish a good baseline of predictive performance.
+It may also be the only thing you need to do to solve a problem for your business partners.
+An example I can share was where the marketing team tasked me to try and reverse-
+engineer a customer segmentation done by an external vendor nearly two years in the past.
+We had the original survey data and the customer segment labels, but no understanding of
+how the data drove the segmentation.
+Well, I just used the methods described in this section, and we could predict a segment with
+almost 100% accuracy. Plus, as you'll see, it was easy to explain why:
+Let's get the packages installed if needed:
+1.
+library(magrittr)
+install.packages("Boruta")
+install.packages("caret")
+install.packages("classifierplots")
+install.packages("InformationValue")
+install.packages("MLmetrics")
+install.packages("randomForest")
+
+=== p.143 ===
+Tree-Based Classification
+Chapter 6
+[ 133 ]
+install.packages("ROCR")
+install.packages("rpart")
+install.packages("rpart.plot")
+install.packages("tidyverse")
+install.packages("xgboost")
+options(scipen=999)
+As for the simulated data, I discuss how I created it in Chapter 4, Advanced
+2.
+Feature Selection in Linear Models. You can find it on GitHub at this link: https:/​/
+github.​com/​datameister66/​MMLR3rd/​blob/​master/​sim_​df.​csv.
+We now load it into R:
+3.
+> sim_df <- read.csv("~/sim_df.csv", stringsAsFactors = FALSE)
+The response we'll try and predict is called y. It's a numeric value of either 0 or 1
+4.
+with 1 being the outcome of interest. It's slightly unbalanced, with about 30% of
+the responses labeled a 1. Let's confirm that and turn it into a factor, which will
+tell our tree function we're interested in classification:
+ > table(sim_df$y)
+   0    1
+7072 2928
+> sim_df$y <- as.factor(sim_df$y)
+Create the train/test split using the same random seed as in Chapter 4, Advanced
+5.
+Feature Selection in Linear Models:
+> set.seed(1066)
+> index <- caret::createDataPartition(sim_df$y, p = 0.7, list = F)
+> train <- sim_df[index, ]
+> test <- sim_df[-index, ]
+To create our classification tree, we'll be using the rpart() function, using the
+6.
+common formula syntax:
+> tree_fit <- rpart::rpart(y ~ ., data = train)
+The next thing I like to do is look at the cptable from our model object:
+7.
+> tree_fit$cptable
+          CP nsplit rel error    xerror       xstd
+1 0.20878049      0 1.0000000 1.0000000 0.01857332
+
+=== p.144 ===
+Tree-Based Classification
+Chapter 6
+[ 134 ]
+2 0.19609756      1 0.7912195 0.7595122 0.01697342
+3 0.01585366      2 0.5951220 0.6029268 0.01556234
+4 0.01219512      6 0.5297561 0.5775610 0.01530000
+5 0.01000000      8 0.5053659 0.5395122 0.01488626
+This is an interesting table to analyze. The first column labeled CP is the cost
+complexity parameter. The second column, nsplit, is the number of splits in the
+tree. The rel error column stands for relative error. Both xerror and xstd are
+based on ten-fold cross-validation, with xerror being the average error and xstd
+the standard deviation of the cross-validation process. We can see that eight splits
+produced the lowest error on the full dataset and on cross-validation.
+You can examine this using plotcp():
+8.
+> rpart::plotcp(tree_fit)
+The output of the preceding actions is as follows:
+The plot shows us the cross-validated relative error by tree size with the corresponding
+error bars. The horizontal line on the plot is the upper limit of the lowest standard error.
+Selecting a different tree size, say seven, you would create an object of your desired cp and
+prune the tree simply by specifying that object in the prune() function, or you can just give
+the function the cp number. It would look as follows:
+> cp = tree_fit$cptable[4, 1]
+
+=== p.145 ===
+Tree-Based Classification
+Chapter 6
+[ 135 ]
+> cp
+[1] 0.01219512
+> cp <- min(tree_fit$cptable[, 3])
+# not run
+# rpart::prune(tree_fit, cp = cp)
+# Or
+# rpart::prune(tree_fit, cp = 0.01219512)
+You can plot and explore the tree in a number of different ways. I prefer the version from
+the rpart.plot package. There's an excellent vignette on how to use it at the
+following website:
+http:/​/​www.​milbo.​org/​rpart-​plot/​prp.​pdf.
+Here's the first one, type = 3 with extra = 2 (see the vignette for more options):
+> rpart.plot::rpart.plot(
+    tree_fit,
+    type = 3,
+    extra = 2,
+    branch = .75,
+    under = TRUE
+ )
+The output of the preceding command is as follows:
+
+=== p.146 ===
+Tree-Based Classification
+Chapter 6
+[ 136 ]
+The preceding plot shows the feature at each split and the value related to that split. The
+first split in the tree is the feature TwoFactor1. If the value is less than -1.8 then those
+observations end up in a terminal node. In this version of the tree, 772 observations are in
+that node (because the feature value is less than -1.8, and 600 of those observations are
+labeled 1. So, you can say that the node probability is 78% (600/772) that an observation is a
+1. Now, if the value is equal to or greater than -1.8, then it goes to the next feature to split,
+which is TwoFactor2, and so forth until all observations are in a terminal node. 
+If you want to see all of those terminal node probabilities, a simple change to the syntax
+will suffice:
+> rpart.plot::rpart.plot(
+ tree_fit,
+ type = 1,
+ extra = 6,
+ branch = .75,
+ under = TRUE
+ )
+The output of the preceding command is as follows:
+This different look shows the percentage of 1 in each terminal node and complements the
+preceding plot. If you want to see all of the rules leading for the nodes, you can run this:
+> rpart.plot::rpart.rules(tree_fit)
+    y
+
+=== p.147 ===
+Tree-Based Classification
+Chapter 6
+[ 137 ]
+ 0.10 when TwoFactor1 >= -1.75 & TwoFactor2 < 1.69 & Linear2 >= -0.70
+ 0.17 when TwoFactor1 >= -0.85 & TwoFactor2 < 0.92 & Linear2 < -0.70
+ 0.33 when TwoFactor1 >= -1.75 & TwoFactor2 is 1.69 to 2.20 & Linear2 >=
+0.31
+ 0.34 when TwoFactor1 is -1.75 to -0.85 & TwoFactor2 < 0.92 & Linear2 <
+-0.70 &
+           Linear3 < -0.14
+ 0.63 when TwoFactor1 >= -1.75 & TwoFactor2 is 0.92 to 1.69 & Linear2 <
+-0.70
+ 0.72 when TwoFactor1 is -1.75 to -0.85 & TwoFactor2 < 0.92 & Linear2 <
+-0.70 &
+           Linear3 >= -0.14
+ 0.78 when TwoFactor1 < -1.75
+ 0.80 when TwoFactor1 >= -1.75 & TwoFactor2 >= 2.20 & Linear2 >= 0.31
+ 0.88 when TwoFactor1 >= -1.75 & TwoFactor2 >= 1.69 & Linear2 < 0.31
+We shall now see how this simple model performs on the test set. You may recall that with 
+elastic net, we had an area under the curve (AUC) of over 0.87 and a log-loss of 0.37:
+> rparty.test <- predict(tree_fit, newdata = test)
+> rparty.test <- rparty.test[, 2]
+> classifierplots::density_plot(test$y, rparty.test)
+The output of the preceding code is as follows:
+
+=== p.148 ===
+Tree-Based Classification
+Chapter 6
+[ 138 ]
+Notice the spikes in the density. The plot is capturing the probabilities from those terminal
+nodes. The real test will be our two favorite metrics, AUC and log-loss:
+> ynum <- as.numeric(ifelse(test$y == "1", 1, 0))
+> MLmetrics::AUC(rparty.test, ynum)
+[1] 0.8201691
+> MLmetrics::LogLoss(rparty.test, ynum)
+[1] 0.4140015
+OK, the performance isn't as good as using elastic net and so on, but overall I don't believe
+that's too bad for such a simple model that even someone in marketing can understand.
+We'll see if complicating things with a random forest can surpass elastic net when we look
+at using it for feature selection. Our next task is to use random forest and boosted trees in a
+classification problem.
+Random forest
+The customer satisfaction data was covered in Chapter 3, Logistic Regression. The GitHub
+links to the CSV and an RData file are as follows:
+https:/​/​github.​com/​datameister66/​MMLR3rd/​blob/​master/​santander_​prepd.
+RData
+https:/​/​github.​com/​datameister66/​MMLR3rd/​blob/​master/​santander_​prepd.
+csv
+I'll show you how to load the RData file:
+> santander <- readRDS("santander_prepd.RData")
+The data has an unbalanced response:
+> table(santander$y)
+    0    1
+73012 3008
+We'll split the train and test sets using the same random seed as in Chapter 3, Logistic
+Regression:
+> set.seed(1966)
+> trainIndex <- caret::createDataPartition(santander$y, p = 0.8, list =
+FALSE)
+
+=== p.149 ===
+Tree-Based Classification
+Chapter 6
+[ 139 ]
+> train <- santander[trainIndex, ]
+> test <- santander[-trainIndex, ]
+With this split, we end up with one zero variance features, which we'll find and remove:
+> train_zero <- caret::nearZeroVar(train, saveMetrics = TRUE)
+> table(train_zero$zeroVar)
+FALSE TRUE
+  142    1
+> train <- train[, train_zero$zeroVar == 'FALSE']
+I like to put the predictors in a matrix, and we'll need the response as a factor:
+> x <- as.matrix(train[, -142])
+> y <- as.factor(train$y)
+We're now ready to start training a model. Recall that we have a highly unbalanced
+response. One of the things I highly recommend in such an instance is to structure your
+sample size. In fact, this can actually become a key parameter to tune. In the training data,
+there are only 2,405 ones alongside 58,411 zeros. I'll show an example of forcing the sample
+at each bagged sample in the algorithm. Again, this will take some trial and error on your
+part to identify the right ratio of downsampling the majority class to minority class. In the
+following example, I'm sampling 1,200 of the minority class and 3,600 of the majority class.
+This was some simple trial and error on my part, so see if you can do better. What this does
+to your predicted probabilities is skew them towards the minority class—in other words,
+you have a relative probability. This might not be what the business desires, so you can
+apply a correction to produce the corrected probability:
+The population proportion is the actual, or the estimated proportion of the minority class,
+and the sample proportion is from your oversample. Predicted probability equates to the
+model's probability for a given observation.
+The other thing I specify here is the number of trees, and 200 for starters is sufficient. In
+some instances, you may need a thousand or more:
+> set.seed(1999)
+> forest_fit <- randomForest::randomForest(x = x, y = y,
+    ntree = 200,
+    sampsize = c(3600, 1200))
+
+=== p.150 ===
+Tree-Based Classification
+Chapter 6
+[ 140 ]
+Calling the fitted object gives us the following results:
+> forest_fit
+Call:
+ randomForest(x = x, y = y, ntree = 200, sampsize = c(3600, 1200))
+               Type of random forest: classification
+                     Number of trees: 200
+No. of variables tried at each split: 11
+        OOB estimate of error rate: 9.51%
+Confusion matrix:
+      0    1 class.error
+0 53946 4465  0.07644108
+1  1321 1084  0.54927235
+You can notice that the out-of-bag error rate is under 10%, and it gives us a confusion
+matrix. My advice is to not pay that much attention to this and just make a note of it. We'll
+use our relative probabilities to find the best split. Besides, as we've talked about in other
+chapters, error/accuracy isn't the best metric to judge a model. One thing that's good to look
+at is the number of trees that minimized the error. That way, you can limit the number of
+trees in an attempt to avoid overfitting:
+> which.min(forest_fit$err.rate[, 1])
+[1] 105
+> forest_fit$err.rate[105]
+[1] 0.0934458
+There you have it: only 105 trees are needed to minimize the error versus all 200. In this
+model, we used all 142 features. That's just computationally inefficient and prone to cause
+overfitting.
+I'll show you what has worked quite well for me on a number of projects to reduce features.
+Before we go there, here's the standard feature importance plot:
+> randomForest::varImpPlot(forest_fit)
+
+=== p.151 ===
+Tree-Based Classification
+Chapter 6
+[ 141 ]
+The output of the preceding code is as follows:
+The feature importance is based on the average decrease in Gini. We can see that there're
+roughly a dozen or so features driving predictions, and the V2 feature is quite suspicious. I
+talk about the notorious V2 feature in Chapter 3, Logistic Regression so I won't belabor the
+point here. 
+What I'm about to present you may find controversial or unscientific. Well, I have to agree.
+However, it works. What I do is find the descriptive statistics for feature importance and
+decide, based on some experimental value or business expertise, where to filter the features.
+It's best to demonstrate how in our example:
+> ff <- data.frame(unlist(forest_fit$importance))
+> ff$var <- row.names(ff)
+> summary(ff)
+ MeanDecreaseGini             var
+ Min.    :  0.00000         Length:141
+ 1st Qu. :  0.02172         Class :character
+ Median  :  0.36412          Mode :character
+ Mean    :  6.12824
+ 3rd Qu. :  4.02137
+ Max.    :155.86878
+
+=== p.152 ===
+Tree-Based Classification
+Chapter 6
+[ 142 ]
+In the lack of subject matter expertise or otherwise, we can cut the features based on mean
+Gini decrease above the third quantile:
+> my_forest_vars <- dplyr::filter(ff, MeanDecreaseGini > 4.02)
+> my_forest_vars <- my_forest_vars$var
+> x_reduced <- x[, my_forest_vars]
+> dim(x_reduced)
+[1] 60816 36
+That gave us just 36 input features. We could reduce it even further, but I'll let you
+experiment with different results. Now, build the new model with reduced features:
+> set.seed(567)
+> forest_fit2 <- randomForest::randomForest(x = x_reduced, y = y,
+    ntree = 110,
+    sampsize = c(3600, 1200))
+> which.min(forest_fit2$err.rate[, 1])
+[1] 98
+Examine how it does on the training data first:
+> rf_prob <- predict(forest_fit, type = "prob")
+> y_prob <- rf_prob[, 2]
+> classifierplots::density_plot(y, y_prob)
+
+=== p.153 ===
+Tree-Based Classification
+Chapter 6
+[ 143 ]
+The output of the preceding code is as follows:
+Now, pursue identifying the metrics:
+> ynum <- as.numeric(ifelse(y == "1", 1, 0))
+> MLmetrics::AUC(y_prob, ynum)
+[1] 0.8154905
+> MLmetrics::LogLoss(y_prob, ynum)
+[1] 0.2652151
+The AUC seems about what came about what we would expect, but the log-loss is quite a
+bit worse. Why? Ah, yes, our problem is the relative probabilities. We need to adjust the
+predicted probabilities, then recalculate log-loss. I'll make it straightforward to do this by
+taking the formula I discussed previously and putting it into a function:
+> corrected_prob <- function(result, population_fraction, sample_fraction){
+    value <- 1/(1+(1/population_fraction-1) /
+(1/sample_fraction-1)*(1/result-1))
+    return(value)
+}
+
+=== p.154 ===
+Tree-Based Classification
+Chapter 6
+[ 144 ]
+Then, we apply the function to the predicted results:
+> yprob_corrected <- corrected_prob(result = y_prob,
+    population_fraction = 0.04,
+    sample_fraction = .33
+We can see that the AUC hasn't changed, but the log-loss has improved:
+> MLmetrics::AUC(yprob_corrected, ynum)
+[1] 0.8154905
+> MLmetrics::LogLoss(yprob_corrected, ynum)
+[1] 0.188308
+In fact, it's more in line now with what we saw in Chapter 3, Logistic Regression. It's worth
+exploring whether it can be close to the 0.14 log-loss and 0.81 AUC values we achieved with
+the MARS model on the test set:
+> rf_test <- predict(forest_fit, type = "prob", newdata = test)
+> rf_test <- rf_test[, 2]
+> ytest <- as.numeric(ifelse(test$y == "1", 1, 0))
+> MLmetrics::AUC(rf_test, ytest)
+[1] 0.8149009
+Nicely done on the AUC! Correct those probabilities and get the log-loss:
+> rftest_corrected <- corrected_probability(result = rf_test,
+    population_fraction = 0.04,
+    sample_fraction = 0.33)
+> MLmetrics::LogLoss(rftest_corrected, ytest)
+[1] 0.1787402
+We actually improved the log-loss versus the training data, but didn't win the battle versus
+MARS. What to do? Well, we're going to give XGboost a try next. We could go back and
+and tune the number of trees, oversampling fraction, or the number of features sampled per
+tree or even just say that, on this dataset, MARS did its job. It's been my experience that, on
+unbalanced labels, random forest will outperform MARS.
+
+=== p.155 ===
+Tree-Based Classification
+Chapter 6
+[ 145 ]
+However, this case does demonstrate the power of MARS as your go-to baseline model.
+Let's do one further drill-down and plot the AUC curves of random forest versus MARS.
+Please note that this last step requires you to have executed the code in Chapter 3, Logistic
+Regression. If you haven't saved the results, go back and run the MARS example before
+proceeding with the following:
+pred.rf <- ROCR::prediction(rftest_corrected, test$y)
+perf.rf <- ROCR::performance(pred.rf, "tpr", "fpr")
+ROCR::plot(perf.rf, main = "ROC", col = 1)
+pred.earth <- ROCR::prediction(test_pred, test$y)
+perf.earth <- ROCR::performance(pred.earth, "tpr", "fpr")
+ROCR::plot(perf.earth, col = 2, add = TRUE)
+legend(0.6, 0.6, c("RF", "MARS"), 1:2)
+The output of the preceding code is as follows:
+This is quite revealing. Here, we to very distinct curves where the AUC values are almost
+identical. Indeed, from a true positive rate of 0.4 to 0.8, random forest outperforms MARS.
+The key learning here is that a model performance value in and of itself isn't enough to
+guide model selection. 
+While random forest once again proved itself a capable tool for classification, let's see
+how gradient boosting trees can perform.
+
+=== p.156 ===
+Tree-Based Classification
+Chapter 6
+[ 146 ]
+Extreme gradient boosting – classification
+As mentioned previously, we'll be using the xgboost package in this section. Given the
+method's well-earned reputation, let's try it on the santander data.
+As stated in the boosting overview, you can tune a number of parameters:
+nrounds: This is the maximum number of iterations (number of trees in the final
+model).
+colsample_bytree: This is the number of features, expressed as a ratio, to
+sample when building a tree. The default is 1 (100% of the features).
+min_child_weight: This is the minimum weight in the trees being boosted. The
+default is 1.
+eta: This is the learning rate, which is the contribution of each tree to the
+solution. The default is 0.3.
+gamma: This is the minimum loss reduction required to make another leaf
+partition in a tree.
+subsample: This is the ratio of data observations. The default is 1 (100%).
+max_depth: This is the maximum depth of the individual trees.
+Using the expand.grid() function, we'll build our experimental grid to
+run through the training process of the caret package. If you don't
+specify values for all of the preceding parameters, even if it's just a
+default, you'll receive an error message when you execute the function.
+The following values are based on a number of training iterations I've
+done previously. I encourage you to try your own tuning values.
+Tuning this can be a daunting task computationally speaking. For our example, we'll just
+focus on tuning eta and gamma. Let's build the grid as follows:
+> grid = expand.grid(
+    nrounds = 100,
+    colsample_bytree = 1,
+    min_child_weight = 1,
+    eta = c(0.1, 0.3, 0.5), #0.3 is default,
+    gamma = c(0.25, 0.5),
+    subsample = 1,
+    max_depth = c(3)
+ )
+
+=== p.157 ===
+Tree-Based Classification
+Chapter 6
+[ 147 ]
+This creates a grid of six different models that the caret package will run to determine the
+best tuning parameters. A note of caution is in order. On a dataset of the size that we'll be
+working with, this process takes only a few minutes. However, in large datasets or tuning
+more parameters with more values per parameter, this can take hours. As such, you must
+apply your judgment and possibly experiment with smaller samples of the data in order to
+identify the tuning parameters, in case time is of the essence or you're constrained by the
+size of your hard drive.
+Before using the train() function from the caret package, I would like to specify the
+trainControl argument by creating an object called control. This object will store the
+method that we want so as to train the tuning parameters. We'll use 5 fold cross-validation,
+as follows:
+> cntrl = caret::trainControl(
++ method = "cv",
++ number = 5,
++ verboseIter = TRUE,
++ returnData = FALSE,
++ returnResamp = "final"
++ )
+To utilize the train.xgb() function, just specify the formula as we did with the other
+models: the train dataset input values, labels, method, train control, metric, and
+experimental grid. Remember to set the random seed:
+> set.seed(123)
+> train.xgb = caret::train(
+    x = x_reduced,
+    y = y,
+    trControl = cntrl,
+    tuneGrid = grid,
+    method = "xgbTree",
+    metric = "Kappa"
+ )
+Since in trControl I set verboseIter to TRUE, you should have seen each training
+iteration within each k-fold.
+Calling the object gives us the optimal parameters and the results of each of the parameter
+settings, as follows (this is abbreviated for simplicity):
+> train.xgb
+eXtreme Gradient Boosting
+No pre-processing
+Resampling: Cross-Validated (5 fold)
+
+=== p.158 ===
+Tree-Based Classification
+Chapter 6
+[ 148 ]
+Summary of sample sizes: 48653, 48653, 48653, 48652, 48653
+Resampling results across tuning parameters:
+  eta gamma  Accuracy       Kappa
+  0.1  0.25 0.9604545 0.001525813
+  0.1  0.50 0.9604709 0.002323003
+  0.3  0.25 0.9604216 0.014214973
+  0.3  0.50 0.9604052 0.014215605
+  0.5  0.25 0.9600434 0.015513354
+  0.5  0.50 0.9599776 0.013964451
+Tuning parameter 'nrounds' was held constant at a value of 100
+ 1
+Tuning parameter 'min_child_weight' was held constant at a value of
+ 1
+Tuning parameter 'subsample' was held constant at a value of 1
+Kappa was used to select the optimal model using the largest value.
+The final values used for the model were nrounds = 100, max_depth = 3, eta
+ = 0.5, gamma = 0.25, colsample_bytree = 1, min_child_weight = 1
+ and subsample = 1.
+The best results are with eta = 0.5, and gamma = 0.25. Now it gets a little tricky, but this is
+what I've seen as best practice. First, create a list of parameters that will be used by the
+xgboost training function, xgb.train(). Then, turn the dataframe into a matrix of input
+features and a list of labeled numeric outcomes (0s and 1s). Then, turn the features and
+labels into the input required, as xgb.Dmatrix. Try this:
+> param <- list( objective = "binary:logistic",
+    booster = "gbtree",
+    eval_metric = "error",
+    eta = 0.5,
+    max_depth = 3,
+    subsample = 1,
+    colsample_bytree = 1,
+    gamma = 0.25
+ )
+> train.mat <- xgboost::xgb.DMatrix(data = x_reduced, label = ynum)
+With all of that prepared, just create the model:
+> set.seed(1232)
+> xgb.fit <- xgboost::xgb.train(params = param, data = train.mat, nrounds =
+    100)
+
+=== p.159 ===
+Tree-Based Classification
+Chapter 6
+[ 149 ]
+Before seeing how it does on the test set, let's check the variable importance and plot it. You
+can examine three items: gain, cover, and frequency. Gain is the improvement in accuracy
+that feature brings to the branches it's on. Cover is the relative number of total observations
+related to this feature. Frequency is the percentage of times that feature occurs in all of the
+trees. The following code produces the desired output:
+> impMatrix <- xgboost::xgb.importance(feature_names = dimnames(x)[[2]],
+    model = xgb.fit)
+> xgboost::xgb.plot.importance(impMatrix, main = "Gain by Feature")
+The output of the preceding command is as follows:
+How does the feature importance compare to random forest? Feature V2 remains the most
+important, and roughly the top ten are the same. Note that it does very well on the training
+data:
+> pred <- predict(xgb.fit, x_reduced)
+> MLmetrics::AUC(pred, y) #.88
+[1] 0.8839242
+> MLmetrics::LogLoss(pred, ynum) #.12
+[1] 0.1209341
+Impressed? Well, here is how we see it performed on the test set, which, like the training
+data, must be in a matrix:
+> test_xgb <- as.matrix(test)
+> test_xgb <- test_xgb[, my_forest_vars]
+
+=== p.160 ===
+Tree-Based Classification
+Chapter 6
+[ 150 ]
+> xgb_test_matrix <- xgboost::xgb.DMatrix(data = test_xgb, label = ytest)
+> xgb_pred <- predict(xgb.fit, xgb_test_matrix)
+> Metrics::auc(ytest, xgb_pred) #.83
+[1] 0.8282241
+> MLmetrics::LogLoss(xgb_pred, ytest) #.138
+[1] 0.1380904
+What happened here is that the model had the lowest bias on the training data, but the
+performance falls off on the test data. Even so, it still has the highest AUC and lowest log-
+loss. Like we did with random forest, let's compare the ROC plot with xgboost added:
+> ROCR::plot(perf.rf, main = "ROC", col = "black")
+> ROCR::plot(perf.earth, col = "red", add = TRUE)
+> pred.xgb <- ROCR::prediction(xgb_pred, test$y)
+> perf.xgb <- ROCR::performance(pred.xgb, "tpr", "fpr")
+> ROCR::plot(perf.xgb, col = "green", add = TRUE)
+> legend(x = .75, y = .5,
+    legend = c("RF", "MARS", "XGB"),
+    fil = c("black", "red", "green"),
+    col = c(1,2,3))
+The output of the proceeding code is as follows:
+
+=== p.161 ===
+Tree-Based Classification
+Chapter 6
+[ 151 ]
+The xgboost model sort of combines the best of random forest and MARS in performance.
+All that will minimal tuning of hyperparameters. This clearly shows the power of the
+method and why it has become so popular.
+Before we bring this chapter to a close, I want to introduce the powerful method of feature
+elimination using random forest techniques.
+Feature selection with random forests
+So far, we've looked at several feature selection techniques, such as regularization,
+stepwise, and recursive feature elimination. I now want to introduce an effective feature
+selection method for classification problems with random forests using the
+Boruta package. A paper is available that provides details on how it works in providing
+all the relevant features: Kursa M., Rudnicki W. (2010), Feature Selection with the Boruta
+Package, Journal of Statistical Software, 36(11), 1 - 13.
+What I'll do here is provide an overview of the algorithm and then apply it to the simulated
+dataset. I've found it to be highly effective at eliminating unimportant features, but be
+advised it can be computationally intensive. However, it's usually time well spent.
+At a high level, the algorithm creates shadow attributes by copying all of the input values
+and shuffling the order of their observations to decorrelate them. Then, a random forest
+model is built on all of the input values and a Z-score of the mean accuracy loss for each
+feature, including the shadow ones. Features with significantly higher Z-scores or
+significantly lower Z-scores than the shadow attributes are deemed important and
+unimportant respectively. The shadow attributes and those features with known
+importance are removed and the process repeats itself until all features are assigned an
+importance value. You can also specify the maximum number of random forest iterations.
+After completion of the algorithm, each of the original features will be labeled as
+confirmed, tentative, or rejected. You must decide on whether or not to include the
+tentative features for further modeling. Depending on your situation, you have some
+options:
+Change the random seed and rerun the methodology multiple (k) times and
+select only those features that are confirmed in all of the k runs
+Divide your data (training data) into k folds, run separate iterations on each fold,
+and select those features which are confirmed for all of the k folds
+
+=== p.162 ===
+Tree-Based Classification
+Chapter 6
+[ 152 ]
+Note that all of this can be done with just a few lines of code. To get started, load the
+simulated data, sim_df, again. We'll create train and test sets as before:
+> sim_df$y <- as.factor(sim_df$y)
+> set.seed(1066)
+> index <- caret::createDataPartition(sim_df$y, p = 0.7, list = F)
+> train <- sim_df[index, ]
+> test <- sim_df[-index, ]
+To run the algorithm, you just need to call the Boruta package and create a formula in the
+boruta() function. Keep in mind that the labels must be a factor or the algorithm won't
+work. If you want to track the progress of the algorithm, specify doTrace = 1. But, I shall
+forgot that option in the following. Also, don't forget to set the random seed:
+> set.seed(5150)
+> rf_fs <- Boruta::Boruta(y ~ ., data = train)
+As mentioned, this can be computationally intensive. Here's how long it took on my old-
+fashioned laptop:
+> rf_fs$timeTaken #2.84 minutes workstation, 28.22
+Time difference of 22.15982 mins
+I ran this same thing on a high-powered workstation and it ran in two minutes.
+A simple table will provide the count of the final importance decision. We see that the
+algorithm rejects five features and selects 11:
+> table(rf_fs$finalDecision)
+Tentative Confirmed Rejected
+        0        11        5
+
+=== p.163 ===
+Tree-Based Classification
+Chapter 6
+[ 153 ]
+Using these results, it's simple to create a new dataframe with our selected features. We
+start out using the getSelectedAttributes() function to capture the feature names. In
+this example, let's only select those that are confirmed. If we wanted to include confirmed
+and tentative, we just specify withTentative = TRUE in the function:
+> fnames <- Boruta::getSelectedAttributes(rf_fs) #withTentative = TRUE
+> fnames
+ [1] "TwoFactor1" "TwoFactor2" "Linear2"    "Linear3"    "Linear4"
+"Linear5"
+ [7] "Linear6"    "Nonlinear1" "Nonlinear2" "Nonlinear3" "random1"
+Using the feature names, we create our subset of the data:
+> boruta_train <- train[, colnames(train) %in% fnames]
+> boruta_train$y <- train$y
+We'll go ahead now and build a random forest algorithm with the selected features and see
+how it performs:
+> boruta_fit <- randomForest::randomForest(y ~ ., data = train)
+> boruta_pred <- predict(boruta_fit, type = "prob", newdata = test)
+> boruta_pred <- boruta_pred[, 2]
+> ytest <- as.numeric(ifelse(test$y == "1", 1, 0))
+> MLmetrics::AUC(boruta_pred, ytest)
+[1] 0.9604841
+> MLmetrics::LogLoss(boruta_pred, ytest)
+[1] 0.2704204
+This is quite an impressive performance when you compare to the results from Chapter 4,
+Advanced Feature Selection in Linear Models. I think this example serves as a good validation
+of the technique. Go get some computing horsepower and start using it!
+
+=== p.164 ===
+Tree-Based Classification
+Chapter 6
+[ 154 ]
+Summary
+In this chapter, you learned both the power of tree-based learning methods for classification
+problems. Single trees, while easy to build and interpret, may not have the necessary
+predictive power for many of the problems that we're trying to solve. To improve on the
+predictive ability, we have the tools of random forest and gradient-boosted trees at our
+disposal. With random forest, hundreds or even thousands of trees are built and the results
+aggregated for an overall prediction. Each tree of the random forest is built using a sample
+of the data called bootstrapping as well as a sample of the predictive variables. As for
+gradient boosting, an initial, and a relatively small, tree is produced. After this initial tree is
+built, subsequent trees are produced based on the residuals/misclassifications. The intended
+result of such a technique is to build a series of trees that can improve on the weakness of
+the prior tree in the process, resulting in decreased bias and variance. We also saw that, in
+R, we can utilize random forests as an effective feature selection/reduction method.
+While these methods are extremely powerful, they aren't some sort of nostrum in the world
+of machine learning. Different datasets require judgment on the part of the analyst as to
+which techniques are applicable. The techniques to be applied to the analysis, and the
+selection of the tuning parameters is equally important. This fine tuning can make all of the
+difference between a good predictive model and a great predictive model.
+In the next chapter, we'll turn our attention to using R to build neural networks and deep
+learning models.
+
+=== p.165 ===
+7
+Neural Networks and Deep
+Learning
+"Forget artificial intelligence – in the brave new world of big data, it's artificial idiocy we
+should be looking out for."
+– Tom Chatfield
+I recall that at some meeting circa mid-2012, I was part of a group discussing the results of
+some analysis or other, when one of the people around the table sounded off with a hint of
+exasperation mixed with a tinge of fright: this isn't one of those neural networks, is it? I knew
+of his past run-ins with, and deep-seated anxiety regarding, neural networks, so I assuaged
+his fears, making some sarcastic comment that neural networks have basically gone the
+way of the dinosaur. No one disagreed! Several months later, I was gobsmacked when I
+attended a local meeting where the discussion focused on, of all things, neural networks
+and this mysterious deep learning. Machine learning pioneers, such as Ng, Hinton,
+Salakhutdinov, and Bengio have revived neural networks and improved their performance.
+Much media hype revolves around these methods, with high-tech companies such as
+Facebook, Google, and Netflix investing tens, if not hundreds, of millions of dollars. These
+methods have yielded promising results in voice recognition, image recognition,
+automation, and any practical data science project. If self-driving cars ever stop running off
+the road and into each other, it will certainly be due to the methods we've discussed here.
+In this chapter, we will discuss how the methods work, their benefits, and their inherent
+drawbacks so that you can become conversationally competent about them. We will start
+slowly by working through a simple application of a neural network, which will give you a
+feel for what is happening. Then, we will pursue the deep learning methodology that has
+burst on the scene the past couple of years, TensorFlow, using Keras as the frontend.
+
+=== p.166 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 156 ]
+The following topics will be covered in this chapter:
+Introduction to neural networks
+Deep learning, a not-so-deep overview
+Creating a simple neural network
+An example of deep learning
+Introduction to neural networks
+Neural network is a fairly broad term that covers a number of related methods but, in our
+case, we will focus on a feedforward network that trains with backpropagation. I'm not
+going to waste our time discussing how the machine learning methodology is similar or
+dissimilar to how a biological brain works. We only need to start with a working definition
+of what a neural network is.
+To know more about artificial neural networks, I think the Wikipedia
+entry is a good start: https:/​/​en.​wikipedia.​org/​wiki/​Artificial_
+neural_​network.
+To summarize, in machine learning and cognitive science, artificial neural networks
+(ANNs) are a family of statistical learning models inspired by biological neural networks
+(the central nervous systems of animals, the brain) and are used to estimate or approximate
+functions that can depend on a large number of inputs and are generally unknown.
+The motivation or benefit of ANNs is that they allow the modeling of highly complex
+relationships between inputs/features and response variable(s), especially if the
+relationships are highly nonlinear. No underlying assumptions are required to create and
+evaluate the model, and it can be used with qualitative and quantitative responses. If this is
+the yin, then the yang is the common criticism that the results are a black box, which means
+that there is no equation with the coefficients to examine and share with the business
+partners. In fact, the results are almost uninterpretable. The other criticisms revolve around
+how results can differ by just changing the initial random inputs and that training ANNs is
+computationally expensive and time-consuming.
+The mathematics behind ANNs is not trivial by any measure. However, it is crucial to at
+least get a working understanding of what is happening. A good way to intuitively develop
+this understanding is to start with a diagram of a simplistic neural network.
+
+=== p.167 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 157 ]
+In this simple network, the inputs or covariates consist of two nodes or neurons. The
+neuron labeled as 1 represents a constant or, more appropriately, the intercept. X1
+represents a quantitative variable. W represents the weights that are multiplied by the
+input node values. These values become input nodes to the hidden node. You can have
+multiple hidden nodes, but the principle of what happens in just this one is the same. In the
+hidden node, H1, the weight * value computations are summed. As the intercept is notated
+as 1, then that input value is simply the weight, W1. Now the magic happens. The summed
+value is then transformed with the activation function, turning the input signal to an
+output signal. In this example, as it is the only the hidden node, it is multiplied by W3 and
+becomes the estimate of Y, our response. This is the feedforward portion of the algorithm:
+But wait, there's more! To complete the cycle or epoch, as it is known, backpropagation
+happens and trains the model based on what was learned. To initiate backpropagation, an
+error is determined based on a loss function such as sum of squared error or cross-entropy,
+among others. As the weights, W1 and W2, were set to some initial random values between
+[-1, 1], the initial error may be high. Working backward, the weights are changed to
+minimize the error in the loss function. The following diagram portrays the
+backpropagation portion:
+
+=== p.168 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 158 ]
+This completes one epoch. This process continues, using gradient descent (discussed in
+Chapter 5, K-Nearest Neighbors and Support Vector Machines) until the algorithm converges
+to the minimum error or a pre-specified number of epochs. If we assume that our activation
+function is simply linear, in this example, we would end up with the following:
+The networks can get complicated if you add numerous input neurons, multiple neurons in
+a hidden node, and even multiple hidden nodes. It is important to note that the output
+from a neuron is connected to all the subsequent neurons and has weights assigned to all
+these connections. This greatly increases the model's complexity. Adding hidden nodes and
+increasing the number of neurons in the hidden nodes has not improved the performance
+of ANNs as we had hoped. Thus, the development of deep learning occurs, which in part
+relaxes the requirement of all these neuron connections.
+There are a number of activation functions that you can use/try, including a simple linear
+function, or for a classification problem, the sigmoid function, which is a special case of the
+logistic function (Chapter 3, Logistic Regression). Other common activation functions are
+Rectifier, Maxout, and tanh (hyperbolic tangent).
+We can plot a sigmoid function in R, first creating an R function to calculate the sigmoid
+function values:
+    > sigmoid = function(x) {
+     1 / ( 1 + exp(-x) )
+     }
+Then, it is a simple matter of plotting the function over a range of values, say -5 to 5:
+    > x <- seq(-5, 5, .1)
+    > plot(sigmoid(x))
+
+=== p.169 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 159 ]
+The output of the preceding command is as follows:
+The tanh function (hyperbolic tangent) is a rescaling of the logistic sigmoid with the
+output between -1 and 1. The tanh function relates to sigmoid as follows, where x is the
+sigmoid function:
+Let's plot the tanh and sigmoid functions for comparison purposes. Let's also use ggplot:
+> install.packages("ggplot2")
+> s <- sigmoid(x)
+> t <- tanh(x)
+> z <- data.frame(cbind(x, s, t))
+> ggplot2::ggplot(z, ggplot2::aes(x)) +
+    ggplot2::geom_line(ggplot2::aes(y = s, color = "sigmoid")) +
+    ggplot2::geom_line(ggplot2::aes(y = t, color = "tanh"))
+
+=== p.170 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 160 ]
+The output of the preceding command is as follows:
+So, why use the tanh function versus sigmoid? It seems there are many opinions on the
+subject. In short, assuming you have scaled data with mean 0 and variance 1, the tanh
+function permits weights that are on average, close to zero (zero-centered). This helps in
+avoiding bias and improves convergence. Think about the implications of always having
+positive weights from an output neuron to an input neuron like in a sigmoid function
+activation. During backpropagation, the weights will become either all positive or all
+negative between layers. This may cause performance issues. Also, since the gradient at the
+tails of a sigmoid (0 and 1) are almost zero, during backpropagation, it can happen that
+almost no signal will flow between neurons of different layers. A full discussion of the issue
+is available from LeCun (1998). Keep in mind it is not a foregone conclusion that tanh is
+always better.
+This all sounds fascinating, but the ANN almost went the way of disco as it just did not
+perform as well as advertised, especially when trying to use deep networks with many
+hidden layers and neurons. It seems that a slow, yet gradual revival came about with the
+seminal paper by Hinton and Salakhutdinov (2006) in the reformulated and, dare I say,
+rebranded neural network, deep learning.
+
+=== p.171 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 161 ]
+Deep learning – a not-so-deep overview
+So, what is this deep learning that is grabbing our attention and headlines? Let's turn to
+Wikipedia again to form a working definition: Deep learning is a branch of machine learning
+based on a set of algorithms that attempt to model high-level abstractions in data by using model
+architectures, with complex structures or otherwise, composed of multiple nonlinear
+transformations. That sounds as if a lawyer wrote it. The characteristics of deep learning are
+that it is based on ANNs where the machine learning techniques, primarily unsupervised
+learning, are used to create new features from the input variables. We will dig into some
+unsupervised learning techniques in the next couple of chapters, but you can think of it as
+finding structure in data where no response variable is available.
+A simple way to think of it is the periodic table of elements, which is a classic case of
+finding a structure where no response is specified. Pull up this table online and you will see
+that it is organized based on atomic structure, with metals on one side and non-metals on
+the other. It was created based on latent classification/structure. This identification of latent
+structure/hierarchy is what separates deep learning from your run-of-the-mill ANN. Deep
+learning sort of addresses the question of whether there is an algorithm that better
+represents the outcome than just the raw inputs. In other words, can our model learn to
+classify pictures other than with just the raw pixels as the only input? This can be of great
+help in a situation where you have a small set of labeled responses but a vast amount of
+unlabeled input data. You could train your deep learning model using unsupervised
+learning and then apply this in a supervised fashion to the labeled data, iterating back and
+forth.
+Identification of these latent structures is not trivial mathematically, but one example is the
+concept of regularization that we looked at in Chapter 4, Advanced Feature Selection in Linear
+Models. In deep learning, you can penalize weights with regularization methods such as L1
+(penalize non-zero weights), L2 (penalize large weights), and dropout (randomly ignore
+certain inputs and zero their weight out). In standard ANNs, none of these regularization
+methods take place.
+
+=== p.172 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 162 ]
+Another way is to reduce the dimensionality of the data. One such method is the
+autoencoder. This is a neural network where the inputs are transformed into a set of
+reduced dimension weights. In the following diagram, notice that Feature A is not
+connected to one of the hidden nodes:
+This can be applied recursively and learning can take place over many hidden layers. What
+you have seen happening, in this case, is that the network is developing features of features
+as they are stacked on each other. Deep learning will learn the weights between two layers
+in sequence first and then use backpropagation to fine-tune these weights. Other feature
+selection methods include restricted Boltzmann machine and sparse coding model.
+The details of restricted Boltzmann machine and sparse coding model are
+beyond our scope, and many resources are available to learn about the
+specifics. Here are a couple of starting points:
+http://www.cs.toronto.edu/~hinton/
+and http:/​/​deeplearning.​net/​.
+Deep learning has performed well on many classification problems, including winning a
+Kaggle contest or two. It still suffers from the problems of ANNs, especially the black box
+problem. Try explaining to the uninformed what is happening inside a neural network,
+regardless of the use of various in vogue methods. However, it is appropriate for problems
+where an explanation of how is not a problem and the important question is what. After all,
+do we really care why an autonomous car avoided running into a pedestrian, or do we care
+about the fact that it did not? Additionally, the Python community has a bit of a head start
+on the R community in deep learning usage and packages. As we will see in the practical
+exercise, the gap is closing.
+
+=== p.173 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 163 ]
+While deep learning is an exciting undertaking, be aware that to achieve the full benefit of
+its capabilities, you will need a high degree of computational power along with taking the
+time to train the best model by fine-tuning the hyperparameters. Here is a list of some
+things that you will need to consider:
+An activation function
+Size and number of the hidden layers
+Dimensionality reduction, that is, restricted Boltzmann versus autoencoder
+The number of epochs
+The gradient descent learning rate
+The loss function
+Regularization
+Deep learning resources and advanced methods
+One of the more interesting visual tools you can use for both learning and explaining is the
+interactive widget provided by TensorFlow: http:/​/​playground.​tensorflow.​org/​. This
+tool allows you to explore, or tinker, as the site calls it, the various parameters and how they
+impact on the response, be it a classification problem or a regression problem. I could spend
+– well, I have spent – hours tinkering with it.
+Here is an interesting task: create your own experimental design and see
+how the various parameters affect your prediction.
+At this point, the fastest-growing deep learning open source tool is TensorFlow. You can
+access TensorFlow with R, but it requires you to install Python first. What we will go
+through in the practical exercise is Keras, which is an API that can run on top of
+TensorFlow, or other backend neural networks such as Theano. The creators of Keras
+designed it to simplify the development and testing of deep neural networks. We will
+discuss TensorFlow and Keras a little more in-depth, prior to our implementation of a
+problem.
+I also really like using MXNet, which does not require the installation of Python and is
+relatively easy to install and make operational. It also offers a number of trained models
+that allow you to start making predictions quickly. Several R tutorials are available at
+http:/​/​mxnet.​io/​.
+
+=== p.174 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 164 ]
+I now want to take the time to enumerate some of the variations of deep neural networks
+along with the learning tasks where they have performed well.
+Convolutional neural networks (CNNs) make the assumption that the inputs are images
+and create features from slices or small portions of the data, which are combined to create a
+feature map. Think of these small slices as filters or, probably more appropriately, kernels
+that the network learns during training. The activation function for a CNN is a rectified
+linear unit (ReLU). It is simply f(x) = max(0, x), where x is the input to the neuron. CNNs
+perform well on image classification, and object detection.
+Recurrent neural networks (RNNs) are created to make use of sequential information. In
+traditional neural networks, the inputs and outputs are independent of each other. With
+RNNs, the output is dependent on the computations of previous layers, permitting
+information to persist across layers. So, take an output from a neuron (y); it is calculated not
+only on its input (t) but on all previous layers (t-1, t-n...). It is effective at handwriting and
+speech detection.
+Long short-term memory (LSTM) is a special case of an RNN. The problem with an RNN
+is that it does not perform well on data with long signals. Thus, LSTMs were created to
+capture complex patterns in data. RNNs combine information during training from
+previous steps in the same way, regardless of the fact that information in one step is more
+or less valuable than other steps. LSTMs seek to overcome this limitation by deciding what
+to remember at each step during training. This multiplication of a weight matrix by the data
+vector is referred to as a gate, which acts as an information filter. A neuron in an LSTM will
+have two inputs and two outputs. The input from prior outputs and the memory vector
+passed from the previous gate. Then, it produces the output values and output memory as
+inputs to the next layer. LSTMs have the limitation of requiring a healthy dose of training
+data and are computationally intensive. LSTMs have performed well on speech recognition
+problems and in complicated time series analysis.
+With that, let's move on to some practical applications.
+
+=== p.175 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 165 ]
+Creating a simple neural network
+For this task, we will develop a neural network to answer the question of when the now-
+defunct Space Shuttle should use its autolanding system. The default decision is to let the
+crew land the craft. However, the autoland capability may be required for situations of
+crew incapacitation or adverse effects of gravity upon re-entry after extended orbital
+operations. This data is based on computer simulations, not actual flights. In reality, the
+autoland system went through some trials and tribulations and, for the most part, the
+shuttle astronauts were in charge during the landing process. Here are a couple of links for
+further background information:
+http:/​/​www.​spaceref.​com/​news/​viewsr.​html?​pid=​10518
+https:/​/​waynehale.​wordpress.​com/​2011/​03/​11/​breaking-​through/​
+Data understanding and preparation
+To start, we will load the necessary packages and put the required ones in the environment.
+The data is in the MASS package:
+> library(magrittr)
+> install.packages(caret)
+> install.packages(MASS)
+> library(MASS)
+> install.packages("neuralnet")
+> install.packages("vtreat")
+The neuralnet package will be used for building the model and caret for data
+preparation. Let's load the data and examine its structure:
+> data(shuttle)
+> str(shuttle)
+
+=== p.176 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 166 ]
+The data consists of 256 observations and 7 features. Notice that all of the features are
+categorical and the response is use with two levels, auto and noauto, as follows:
+stability: This is stable positioning or not (stab/xstab)
+error: This is the size of the error (MM / SS / LX)
+sign: This is the sign of the error, positive or negative (pp/nn)
+wind: This is the wind sign (head / tail)
+magn: This is the wind strength (Light / Medium / Strong / Out of Range)
+vis: This is the visibility (yes / no)
+Here, we will look at a table of the response/outcome:
+> table(shuttle$use)
+ auto noauto
+ 145     111
+Almost 57% of the time, the decision is to use the autolander. We'll now get our training
+and testing data set up for modeling:
+> set.seed(1942)
+> trainIndex <-
+    caret::createDataPartition(shuttle$use, p = .6, list = FALSE)
+> shuttleTrain <- shuttle[trainIndex, -7]
+> shuttleTest <- shuttle[-trainIndex, -7]
+We are going to treat the data to create numeric features, and also drop the cat_P features
+that the function creates. We covered the idea of treating a dataframe in Chapter 1,
+Preparing and Understanding Data:
+> treatShuttle <- vtreat::designTreatmentsZ(shuttleTrain,
+colnames(shuttleTrain))
+> train_treated <- vtreat::prepare(treatShuttle, shuttleTrain)
+> train_treated <- train_treated[, c(-1,-2)]
+> test_treated <- vtreat::prepare(treatShuttle, shuttleTest)
+> test_treated <- test_treated[, c(-1, -2)]
+
+=== p.177 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 167 ]
+The next couple portions of code I find awkward. Because neuralnet() requires a formula
+and the data in a dataframe, we have to turn the response into a numeric list and then add
+it to our treated train and test data:
+> shuttle_trainY <- shuttle[trainIndex, 7]
+> train_treated$y <- ifelse(shuttle_trainY == "auto", 1, 0)
+> shuttle_testY <- shuttle[-trainIndex, 7]
+> test_treated$y <- ifelse(shuttle_testY == "auto", 1, 0)
+The function in neuralnet will call for the use of a formula as we used elsewhere, such as
+y~x1+x2+x3+x4, data = df. In the past, we used y~ to specify all the other variables in the data
+as inputs. However, neuralnet does not accommodate this at the time of writing. The way
+around this limitation is to use the as.formula() function. After first creating an object of
+the variable names, we will use this as an input to paste the variables properly on the right-
+hand side of the equation:
+> n <- names(train_treated)
+> form <- as.formula(paste("y ~", paste(n[!n %in% "y"], collapse = " + ")))
+The object form give us what we need to build our model.
+Modeling and evaluation
+In the neuralnet package, the function that we will use is appropriately named
+neuralnet(). Other than the formula, there are four other critical arguments that we will
+need to examine:
+hidden: This is the number of hidden neurons in each layer, which can be up to
+three layers; the default is 1
+act.fct: This is the activation function with the default logistic and tanh
+available
+err.fct: This is the function used to calculate the error with the default sse; as
+we are dealing with binary outcomes, we will use ce for cross-entropy
+linear.output: This is a logical argument on whether or not to ignore act.fct
+with the default TRUE, so for our data, this will need to be FALSE
+
+=== p.178 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 168 ]
+You can also specify the algorithm. The default is resilient with backpropagation and we
+will use it along with the default of one hidden neuron for simplicity:
+> nnfit <- neuralnet::neuralnet(form, data = train_treated, err.fct = "ce",
+linear.output = FALSE)
+Here is an abbreviated output of weights for the overall result:
+> head(nnfit$result.matrix)
+1
+error                                0.024293436369
+reached.threshold                    0.009929147409
+steps                              181.000000000000
+Intercept.to.1layhid1                0.573783967352
+stability_lev_x_stab.to.1layhid1    -2.072585716776
+stability_lev_x_xstab.to.1layhid1    6.859369770672
+We can see that the error is extremely low at 0.024. The number of steps required for the
+algorithm to reach the threshold, which is when the absolute partial derivatives of the error
+function, become smaller than this error (default = 0.1).
+You can also look at what is known as generalized weights. According to the authors of the
+neuralnet package, the generalized weight is defined as the contribution of the ith
+covariate to the log-odds:
+The generalized weight expresses the effect of each covariate xi and thus has an analogous
+interpretation as the ith regression parameter in regression models. However, the generalized weight
+depends on all other covariates (Gunther and Fritsch, 2010).
+The weights can be called and examined. I've abbreviated the output to
+the first four variables and six observations only. Note that if you sum
+each row, you will get the same number, which means that the weights
+are equal for each covariate combination. Please note that your results
+might be slightly different because of random weight initialization.
+The results are as follows:
+> head(fit$generalized.weights[[1]])
+            [,1]             [,2]             [,3]              [,4]
+1 0.0004057906237 -0.001342992917 -0.0010654093452 -0.00010947079069
+2 0.0003792401307 -0.001255122173 -0.0009957006291 -0.00010230822138
+3 0.0003929874040 -0.001300619751 -0.0010317943007 -0.00010601684547
+4 0.0003672745975 -0.001215521390 -0.0009642849428 -0.00009908026019
+5 0.0273129186450 -0.090394045943 -0.0717104759663 -0.00736825009054
+6 0.0255281981170 -0.084487386479 -0.0670246655557 -0.00688678315678
+
+=== p.179 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 169 ]
+To visualize the neural network, simply use the plot() function:
+> plot(fit)
+The following is the output of the preceding command:
+This plot shows the weights of the features and intercepts.
+We now want to see how well the model performs. This is done with the compute()
+function and specifying the fit model and covariates:
+> test_pred <- neuralnet::compute(nnfit, test_treated[, 1:16])
+> test_prob <- test_pred$net.result
+These results are in probabilities, so let's turn them into 0 or 1 and follow this up with a
+confusion matrix and log-loss:
+> pred <- ifelse(test_prob >= 0.5, 1, 0)
+> table(pred, test_treated$y)
+pred  0  1
+   0 41  0
+
+=== p.180 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 170 ]
+   1  3 58
+> MLmetrics::LogLoss(test_prob, test_treated$y)
+[1] 0.2002453861
+The model achieved near-perfect accuracy on the test set but had three false negatives. I'll
+leave it to you to see if you can build a neural network that achieves 100% accuracy!
+An example of deep learning
+Shifting gears away from the Space Shuttle, let's work through how to set up, train, and
+evaluate a deep learning model. You see these used quite a bit for image classification,
+NLP, and so on. However, let's look at using it for regression. You don't find too many
+examples of that in my opinion. As such, let's go with our Ames housing price data we
+used back in Chapter 2, Linear Regression. Before that, let's briefly discuss what Tensor,
+TensorFlow, and Keras are.
+Keras and TensorFlow background
+I mentioned earlier that Keras is an API, a frontend if you will, for several deep learning
+backends. It was originally available only for Python but has been available in R since,
+mid-2017. It is important to spend some time reviewing its capabilities at its documentation
+source: https:/​/​keras.​io/​why-​use-​keras/​.
+I must confess my colleagues brought me into Keras and using TensorFlow kicking and
+screaming. If I can get this to work, I would say that you certainly can. I must thank them,
+as it is very powerful, even though I have a slight bias toward MXNet. As the old saying
+goes, it is tough to teach old dogs new tricks!
+The backend of choice, of course, is TensorFlow. We must now take a few sentences to put
+in plain English what a tensor is, and what TensorFlow is. A tensor is an n-dimensional
+array. Thus, a vector is a one-dimensional tensor, a matrix is a two-dimensional tensor and
+so forth. Let's say you have a multivariate time series, which would consist of a three-
+dimensional tensor: one dimension is the observations or length of your data, another
+dimension is the features, and another the timesteps or, more concretely, the lagged values.
+TensorFlow as a backend is an open source platform, created by Google, that uses tensors,
+of course, for high-performance and scalable computation. The base frontend for
+TensorFlow is Python. Therefore, to use Keras and R as the frontend, you must install
+Python, in particular the Python platform Anaconda: https:/​/​www.​anaconda.​com/​.
+
+=== p.181 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 171 ]
+So, if installing Anaconda becomes an issue, then the following exercise will require you to
+use a different backend, which is outside the scope of this discussion. Let's look at how to
+get this up and running. Keep in mind that I'm using a Windows-based computer:
+As a caveat, it is important to inform you that I in no way guarantee that
+the following code will work for you as I exactly lay it out. I've installed
+this on several computers, and each time I encountered different problems
+that required me to search the internet for a specific solution. The one
+common factor is that you have installed Anaconda on your computer
+and that it is fully functional.
+# Install reticulate package as it allows R to call python
+> install.packages("reticulate")
+> install.packages("keras")
+> keras::install_keras() # loads the necessary python packages and may take
+some time to complete
+> library(keras)
+> library(reticulate)
+That was the code that worked for me on this laptop. Again, your results may vary. Also,
+note that I've run into a number of issues that required me to run install_keras() again
+to get it working properly.
+Assuming all is well, let's get our data loaded.
+Loading the data
+As for this data, it is the same that we used in Chapter 2, Linear Regression. What is
+different is that I've prepared the data exactly as before, but saved the features and
+response as an RData file. You can download that from GitHub: https:/​/​github.​com/
+datameister66/​MMLR3rd/​blob/​master/​amesDL.​RData.
+Once you have that in your working directory, load it into the environment:
+> load("amesDL.RData")

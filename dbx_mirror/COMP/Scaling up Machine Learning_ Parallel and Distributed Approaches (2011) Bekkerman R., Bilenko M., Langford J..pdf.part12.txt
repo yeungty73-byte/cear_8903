@@ -1,0 +1,1773 @@
+
+=== p.378 ===
+17.3 parallelizing feature selection algorithms
+361
+17.3.3 Parallel Grafting
+We can also apply a similar MapReduce framework to other feature evaluation method-
+ologies, such as grafting (Perkins et al., 2003). The grafting approach to feature evalu-
+ation chooses the feature that has the largest magnitude gradient. Formally, we choose
+the next feature using
+arg max
+β′
+d
+
+∂L
+∂β′
+d
+ = arg max
+β′
+d
+
+
+i
+x′
+id(yi −pi)
+
+(17.13)
+Here, we note that we can compute the gradient independently for each record and
+aggregate the sum of the gradients independently for each feature.
+The grafting MapReduce algorithm (Algorithms 53 and 54) consists of three steps:
+1. Map Phase (parallel over records): Iterate over the training records (⃗xi, yi,⃗xi′), comput-
+ing which new features are active in⃗xi′, the predicted probability of the current model
+pi = f⃗β(⃗xi), and the gradient:
+∂Li
+∂β′
+d
+= yi −pi
+∀x′
+id ∈⃗xi
+′
+(17.14)
+2. Reduce Phase (parallel over features): For each evaluated feature β′
+d, compute the
+absolute value of the sum of the per-record gradients.
+3. Post-Processing: Aggregate the gradients for all features in the same feature class.
+Since the features are always treated independently up to the post-processing phase,
+we can trivially explore all potential feature classes in parallel.
+Algorithm 53: The Grafting Map Function (Takes a data block {X,⃗y} and a
+vector of coefﬁcients⃗β. Produces a dataset Td for each candidate feature.)
+For each record {⃗xi, yi,⃗xi′} in the data {X,⃗y} do
+Compute the gradient for that record: gi = yi −f⃗β(⃗xi)
+For each active candidate feature x′
+id ∈⃗xi′ do
+Output gi: Td = Td ∪{gi}
+Algorithm 54: The Grafting reduce() Function (Takes a dataset Td for a candidate
+feature. Produces an absolute sum of gradient Gd.)
+Gd = 0
+For each record gi ∈Td do
+Gd = Gd + gi
+17.3.4 Other Related Algorithms
+There exist a wide range of other feature selection algorithms and methodologies
+that can also be parallelized to improve scalability. Although a full discussion of
+approaches is beyond the scope of this chapter, we provide here a brief high-level
+
+=== p.379 ===
+362
+17 parallel large-scale feature selection
+discussion of some other types of feature selection methodologies. Many of these
+techniques can easily be adapted to use the parallelization techniques described in this
+chapter.
+In this chapter, we focus on the category of wrapper methods. One easy approach
+to scaling techniques of this type is to parallelize the evaluation of features as de-
+scribed in Section 17.3.1. For example, Garcia et al. (2006) describe an approach
+that evaluates many random subsets of features in parallel and then merges the best
+performing subsets. L´opez et al. (2006) describe an evolutionary algorithm that par-
+allelizes the evaluation, combination, and improvement of the solution population by
+distributing the work for different subsets of the population. This general approach
+could also be applied to many other recent forward-wrapper techniques, such as the
+algorithm of Della Pietra, Della Pietra, and Lafferty (1997) and that of McCallum
+(2003), by evaluating new features in parallel. Della Pietra et al. (1997) describe
+a feature selection method for random ﬁelds that holds the features in the current
+model ﬁxed and selects the new feature by minimizing the KL-divergence between the
+model and the empirical distribution. McCallum (2003) introduces a similar method
+for conditional random ﬁelds, but like SFO his algorithm chooses the feature that
+maximizes the new model’s log-likelihood. The same approach could apply to back-
+ward elimination techniques, which start with a full feature set and iteratively re-
+move the least helpful feature. As noted by Abe (2005), backward feature selection
+also suffers from potentially high computational costs when the models are fully
+relearned.
+In contrast to wrapper methods, ﬁlter methods attempt to select features using sig-
+nals independent of the underlying model. Again, some of these techniques could
+naturally be parallelized by distributing the computation by records or features. Some
+techniques such as mutual information feature selection, which uses the mutual in-
+formation between a feature and the class label (Lewis, 1992; Battiti, 1994), could
+even be implemented within the MapReduce framework. In this case, the map phase
+would consist of counting feature occurrences and the reduction phase would consist
+of summing these counts and computing the mutual information. Similarly, Fleuret
+(2004) proposes a ﬁlter method based on conditional mutual information that chooses
+the feature that maximizes the minimum mutual information with the response vari-
+able conditioned on each of the features already in the model. This technique could
+also be implemented similarly to the SFO algorithm with the current feature set used
+during mapping to compute counts of joint occurrences between the response variable,
+candidate features, and the current features.
+Another general approach to feature selection is to automatically select features
+during the model training process. For example, LASSO (Tibshirani, 1996) is a well-
+known algorithm of this type. It uses regularization with an L1 penalty to force the
+coefﬁcients of non-useful attributes toward zero, encouraging sparsity in the model.
+Genkin, Lewis, and Madigan (2005) provide a good discussion on using regularization
+for sparsity in high-dimensional problems. More recently Krishnapuram, Carin, and
+Hartemink (2004) proposed Bayesian methods for joint learning and feature selection.
+Since these algorithms rely on the learning algorithm itself for feature selection, both
+the parallelization and scalability are determined by the algorithms.
+
+=== p.380 ===
+17.4 experimental results
+363
+17.4 Experimental Results
+We conduct a series of experiments to test the algorithms’ effectiveness in determining
+the “next” feature to add to a model. Since our intention is to provide an accurate
+approximation of a full forward selection step, we empirically evaluate the performance
+of the approximate algorithms by using full forward feature selection as the ground
+truth. Note that it is not our intention to compare greedy forward selection against the
+full space of feature selection approaches.
+In the following experiments, we consider feature selection starting with differently
+sized base models. We randomly choose a set FB of base features from a pool of
+frequently occurring features and train a full model. By varying the size of the base
+feature set, we can examine the algorithms’ performance as the incremental beneﬁt of
+adding features decreases. We also choose a set FE of candidate evaluation features from
+the remaining features to be evaluated for inclusion in the model. We then evaluate each
+of the candidate features with each algorithm and compare the results to full forward
+feature selection.
+We also ran the same experimental setup to examine the accuracy of the resulting
+learning models. In these runs, we held out a 10% test set and computed the AUC and
+log-likelihood on these data. Each evaluation model was trained on all of the training
+data using the full set of base features and the feature selected by the feature selection
+algorithm. Results are reported for average improvement in AUC and average percent
+improvement in log-likelihood. This test gives an indication of how much the selected
+feature helps on the actual prediction task.
+In addition to SFO and grafting, we also consider two baseline feature evaluation
+approaches: random selection (rand) and mutual information (MI). Random selection
+provides a baseline by choosing the best feature to add at random without using the
+current model or data. Mutual information, a common ﬁlter algorithm, provides a
+more principled baseline by choosing the feature with the highest mutual information
+between that feature and the label:
+MId =
+
+y∈{0,1}
+
+x′
+d∈{0,1}
+P(x′
+d, y) log
+ P(x′
+d, y)
+P(x′
+d)P(y)
+
+,
+(17.15)
+where P(x′
+d, y), P(x′
+d), and P(y) are the probabilities empirically computed from the
+data. It is important to note that, when we evaluate the performance of the algorithms
+in choosing the same features as forward feature selection, we do not try to compare
+the overall accuracy of mutual information versus the other techniques. Instead, we use
+mutual information as a baseline to help compare how well the approximate forward
+feature selection algorithms perform relative to each other.
+We use a publicly available IRLS logistic regression package1 to learn the logistic
+regression models (Komarek and Moore, 2005). In particular, this solver is used to learn
+the base models, fully retrained models, and full-forward feature selection models.
+1 Available at http://www.autonlab.org/.
+
+=== p.381 ===
+364
+17 parallel large-scale feature selection
+Table 17.1. Empirical results on the UCI Internet Ads
+data. The fraction of runs where SFO, grafting, mutual
+information, and random selection selected the same
+feature as full forward feature selection.
+|FB|
+SFO
+Grafting
+MI
+Rand
+0
+0.96
+0.96
+0.84
+0.00
+50
+1.00
+0.88
+0.68
+0.00
+100
+0.84
+0.84
+0.64
+0.00
+150
+0.96
+0.64
+0.52
+0.00
+200
+0.88
+0.84
+0.72
+0.04
+250
+0.88
+0.80
+0.72
+0.00
+17.4.1 UCI Internet Ads Dataset
+First, we examine the performance of the algorithms on a small-scale simple dataset
+from the UCI repository (Asuncion and Newman, 2007), the Internet Ads dataset. The
+Internet Ads dataset includes 3,279 image instances that are labeled as “Ad” or “Non-
+Ad” and contains 1,558 features. We use the 1,555 binary features for our candidate
+feature set. As described previously, we examine the performance of the algorithms as
+the size of the base features is increased. Experiments are run 25 times in each setting
+with randomly chosen base features and 100 candidate features.
+The results of the empirical evaluation, given in Table 17.1, show a strong perfor-
+mance for the parallel algorithms in approximating full forward feature evaluation.
+Both SFO and grafting perform well above random selection (∼1% accuracy). As
+expected, the results also show that the features selected by mutual information often
+differ from those by forward feature selection.
+Table 17.2 presents the average improvement in accuracy as a result of adding
+the feature selected by each method. Here, we see a strong and often comparable
+performance on all four feature selection approaches. All four approaches perform
+better than random selection.
+Table 17.2. Empirical accuracy results on the UCI Internet Ads data
+using a 10% holdout test set. Average improvement of AUC (top) and
+percent improvement on log-likelihood (bottom) for a full trained model
+containing the feature selected by each technique.
+|FB|
+Full
+SFO
+Grafting
+MI
+Rand
+0
+0.064
+0.065
+0.068
+0.065
+0.005
+50
+0.058
+0.057
+0.055
+0.056
+0.004
+100
+0.012
+0.014
+0.007
+0.011
+0.002
+200
+0.010
+0.009
+0.008
+0.008
+0.001
+0
+3.28
+3.33
+3.36
+3.27
+0.04
+50
+4.21
+4.09
+4.12
+4.10
+0.10
+100
+2.29
+2.33
+2.15
+2.26
+0.05
+200
+2.06
+1.91
+1.80
+1.60
+0.15
+
+=== p.382 ===
+17.4 experimental results
+365
+17.4.2 RCV1 Dataset
+To demonstrate a more realistic data size for the distributed algorithms, we apply the
+algorithms to the RCV1 data (Lewis et al., 2004). These data consist of stemmed tokens
+from text articles on a range of topics. We examine accuracy for the binary prediction
+problem for each of the ﬁve largest subcategories (C15, C18, GPOL, M13, and M14) as the
+size of the base model is increased. For our purposes, we combine the original training
+set and four test datasets into a single dataset with N = 804,679 records. Furthermore,
+in order to bias the set of evaluation features to potentially beneﬁcial features, we ﬁlter
+the feature set to include only those features that appear at least 5,000 times in the data.
+This results in D = 1,992 possible features. Experiments were run 25 times in each
+setting with randomly chosen base features and 25 candidate features.
+On the task of selecting the same features as full forward feature selection, the results
+in Table 17.3 show that the parallel algorithms perform well. Both SFO and grafting
+perform well above random selection (∼4% accuracy), but below the performance of
+the full forward evaluation. Of the two approximate parallel algorithms, SFO often
+outperforms grafting.
+It is also interesting to note that the mutual information selects many of the same
+features as full forward feature selection when the number of base features is small.
+In fact, for empty models, |FB| = 0, mutual information is often one of the top per-
+forming algorithms on this metric. However, as the size of the base model increases,
+the selections of mutual information begin to differ. This is expected, because, unlike
+both SFO and grafting, mutual information does not use information about the features
+currently in the model. Thus, it can select features that look good on their own, but
+correlate with features already in the model.
+Table 17.4 shows the average percent improvement in test set log-likelihood as a
+result of adding the feature selected by each method. Both full forward feature selection
+Table 17.3. Empirical results on the RCV1 data. The fraction of
+runs where SFO, grafting, mutual information, and random
+selection selected the same feature as full forward feature selection.
+Label
+|FB|
+SFO
+Grafting
+MI
+Rand
+C15
+0
+0.96
+0.68
+0.96
+0.08
+C15
+100
+0.76
+0.72
+0.60
+0.04
+C15
+500
+0.60
+0.44
+0.36
+0.00
+C18
+0
+0.88
+0.88
+0.96
+0.00
+C18
+100
+0.72
+0.72
+0.68
+0.04
+C18
+500
+0.68
+0.72
+0.52
+0.08
+GPOL
+0
+1.00
+0.80
+1.00
+0.00
+GPOL
+100
+0.80
+0.44
+0.52
+0.04
+GPOL
+500
+0.76
+0.80
+0.60
+0.00
+M13
+0
+0.96
+0.72
+0.96
+0.00
+M13
+100
+0.76
+0.56
+0.56
+0.04
+M13
+500
+0.84
+0.72
+0.64
+0.00
+M14
+0
+0.88
+0.64
+0.96
+0.00
+M14
+100
+0.96
+0.72
+0.80
+0.04
+M14
+500
+0.88
+0.64
+0.52
+0.00
+
+=== p.383 ===
+366
+17 parallel large-scale feature selection
+Table 17.4. Empirical accuracy results on the RCV1 data using a 10%
+holdout test set. Average percent improvement of log-likelihood on a full
+trained model containing the feature selected by each technique.
+Label
+|FB|
+Full
+SFO
+Grafting
+MI
+Rand
+C15
+0
+530.8
+530.8
+500.2
+530.8
+85.0
+C15
+100
+318.9
+314.6
+291.4
+270.0
+76.0
+C15
+200
+203.2
+201.0
+186.4
+188.4
+5.5
+C18
+0
+86.6
+86.3
+80.5
+86.3
+8.0
+C18
+100
+110.5
+98.0
+101.3
+103.8
+25.5
+C18
+200
+82.9
+81.9
+78.4
+80.7
+1.5
+GPOL
+0
+385.8
+385.1
+375.7
+385.8
+38.0
+GPOL
+100
+123.7
+123.1
+118.3
+117.2
+21.9
+GPOL
+200
+90.4
+89.4
+87.8
+85.5
+6.6
+M13
+0
+165.9
+165.7
+154.4
+166.2
+12.9
+M13
+100
+236.6
+236.0
+227.2
+228.8
+6.6
+M13
+200
+129.8
+122.9
+120.1
+123.6
+2.8
+M14
+0
+334.8
+332.6
+257.4
+334.8
+58.0
+M14
+100
+183.3
+196.9
+167.1
+190.2
+27.3
+M14
+200
+162.1
+161.1
+152.9
+136.9
+25.1
+and SFO perform well, often selecting the features that provide good improvement in
+test set log-likelihoods. Mutual information is often also a strong contender, especially
+for smaller base models. As in the Internet Ads experiments, the test set AUC results,
+which are not shown here to save space, show little difference among the feature
+selection approaches.
+17.4.3 Timing Results
+To examine the effectiveness of using the MapReduce framework, we can examine the
+wall clock running time of the algorithm as we vary the number of machines K. In the
+following, we look at the speedup over the single machine:
+Speedup(K) = Running time with 1 machine
+Running time with K machines
+(17.16)
+An ideal speedup is linear in K indicating perfect parallelization.
+Simulated Data
+We initially look at SFO’s speedup over two simulated datasets: one with 1,000,000
+records and 50,000 features, and the other with 10,000,000 records and 100,000 fea-
+tures. The data were generated from random models with coefﬁcients in the range
+[−0.5, 0.5]. Each record contains exactly 20 active features selected randomly without
+replacement. The base model has a uniform prior probability of 0.5 of generating a
+true label.
+Figure 17.2 shows a clear beneﬁt as we increase the number of machines. The
+deviation from ideal when using a higher number of machines in the speedup plots
+(Figures 17.2a and b) occurs since the beneﬁt of adding machines decreases as the
+per-machine startup costs begin to become an increasing factor. These overheads can
+
+=== p.384 ===
+17.4 experimental results
+367
+(a)
+(b)
+Figure 17.2 Speedup plots of parallel SFO versus the number of machines used on simulated
+data for (a) 1,000,000 records/50,000 features and (b) 10,000,000 records/100,000 features.
+The dashed lines represent ideal behavior.
+include such factors as launching the relevant programs and copying the data to the
+machine. For example, in Figure 17.2a, we do not see a beneﬁt past seven machines,
+because at that point we are dealing with a small problem of less than 150,000 records
+per machine.
+Despite the decreasing returns with the number of machines, we expect this paral-
+lelization to provide signiﬁcant wall clock savings for large datasets or feature sets. As
+observed, this happens because the deviation from ideal is less for the larger dataset
+(for the same number of machines). Further, we expect the marginal beneﬁt of adding
+machines to increase with the computational cost of computing the features. This type
+of parallelization becomes more important when considering nontrivial features, such
+as those requiring string parsing, because we distribute the expensive computation over
+more machines.
+RCV1 Data
+In looking at the RCV1 data, we can further scale up the size of the problem by using the
+fact that the RCV1 is actually a multi-class problem. We can choose C labels and learn
+binary models to predict the outcome for each label. As discussed in Section 17.2.4, we
+can learn independent models for each class label by effectively replicating the dataset
+C times. For each class label L we create a new copy of the dataset such that:
+1. A record is positive if and only if its class label is L in the original data.
+2. We create new copies of each attribute that include the label.
+For example, in the RCV1 data, we could modify the record { world, qualify, · · · }
+to be { C15:world, C15:qualify, · · · } in the dataset for the C15 label. Once we have
+the C datasets, we can merge them into a single large dataset and train a single model
+over them. In doing so, we effectively learn a separate binary model for each label.
+Further, we can use a single iteration of the feature selection algorithms to choose the
+best feature for each model by selecting the best feature for each label.
+
+=== p.385 ===
+368
+17 parallel large-scale feature selection
+Figure 17.3 Speedup plot of parallel SFO versus the number of machines on the RCV1 data.
+The dashed line represents ideal behavior.
+We used the previous multi-class approach to test the scalability of the SFO algo-
+rithm. In our tests, we looked at feature evaluation for the C = 9 subcategories that
+have ≥40,000 positive records: C15, C17, C18, C31, E21, GPOL, M11, M13, M14.
+This provides a total data size of approximately 7.2 million records and 2.6 million
+features.
+Figure 17.3 shows a clear beneﬁt as we increase the number of machines. Although
+we have increased both the number of records and the dimensionality by a factor of
+9, we have also increased the sparsity of dataset. In particular, in the reduce phase the
+workers only need to process the data from the records that contain a given feature in
+the context of a given class label. This means that they have C ∗D smaller chunks of
+work instead of D larger ones.
+17.5 Conclusions
+In this chapter, we have described three parallel algorithms for forward feature selection
+in logistic regression: full forward feature selection, SFO, and grafting. Both SFO and
+grafting provide computationally efﬁcient approximations of the full evaluation of
+which features provide the most signal to the model. Both of these approximations are
+easily parallelizable within the MapReduce framework.
+Empirically, we show that the SFO heuristic results in a good performance and is
+comparable to techniques that relearn the whole model. In addition, the approximate
+model can also be used to evaluate the feature’s impact on a range of other metrics and
+on validation set performance. Further, the coefﬁcients estimated by the SFO heuristic
+can provide useful starting points to relearn the model and can provide insights into
+the structure of the problem.
+References
+Abe, S. 2005. Modiﬁed backward feature selection by cross validation. In: 13th European Symposium
+on Artiﬁcial Neural Networks.
+Asuncion, A., and Newman, D. 2007. UCI Machine Learning Repository.
+
+=== p.386 ===
+references
+369
+Battiti, R. 1994. Using Mutual Information for Selecting Features in Supervised Neural Net Learning.
+IEEE Transactions on Neural Networks, 5, 537–550.
+Caruana, R., Karampatziakis, N., and Yessenalina, A. 2008. An Empirical Evaluation of Supervised
+Learning in High Dimensions. In: Proceedings of the 25th International Conference on Machine
+Learning (ICML 2008).
+Dean, J., and Ghemawat, S. 2004. MapReduce: Simpliﬁed Data Processing on Large Clusters. In:
+OSDI’04: Sixth Symposium on Operating System Design and Implementation.
+Della Pietra, S., Della Pietra, V., and Lafferty, J. 1997. Inducing Features of Random Fields. IEEE
+Transactions on Pattern Analysis and Machine Intelligence, 19(4), 380–393.
+Fleuret, F. 2004. Fast Binary Feature Selection with Conditional Mutual Information. Journal of
+Machine Learning Research, 5, 1531–1555.
+Friedman, J., Hastie, T., and Tibshirani, R. 2008. Regularized Paths for Generalized Linear Models
+via Coordinate Descent. http://www stat.stanford.edu/∼hasti/Papers/glmnet.pdf.
+Garcia, D., Hall, L., Goldgof, D., and Kramer, K. 2006. A parallel feature selection algorithm from
+random subsets. In: Proceedings of the 17th European Conference on Machine Learning and the
+10th European Conference on Principles and Practice of Knowledge Discovery in Databases.
+Genkin, A., Lewis, D., and Madigan, D. 2005. Sparse Logistic Regression for Text Categorization.
+Guyon, I., and Elisseeff, A. 2003. An Introduction to Variable and Feature Selection. Journal of
+Machine Learning Research, 3(March), 1157–1182.
+Hastie, T., Tibshirani, R., and Friedman, J. 2001. The Elements of Statistical Learning. New York:
+Springer.
+John, G., Kohavi, R., and Pﬂeger, K. 1994. Irrelevant Features and the Subset Selection Problem.
+Pages 121–129 of: Proceedings of the Eleventh International Conference on Machine Learning
+(ICML 1994). San Francisco, CA: Morgan Kauffmann.
+Komarek, P., and Moore, A. 2005. Making Logistic Regression a Core Data Mining Tool with
+TR-IRLS. In: Proceedings of the 5th International Conference on Data Mining Machine Learning.
+Krishnapuram, B., Carin, L., and Hartemink, A. 2004. Joint Classiﬁer and Feature Optimization
+for Comprehensive Cancer Diagnosis Using Gene Expression Data. Journal of Computational
+Biology, 11(2–3), 227–242.
+Lewis, D. 1992. Feature Selection and Feature Extraction for Text Categorization. Pages 212–217 of:
+Proceedings of the Workshop on Speech and Natural Language.
+Lewis, D., Yang, Y., Rose, T., and Li, F. 2004. RCV1: A New Benchmark Collection for Text
+Categorization Research. Journal of Machine Learning Research, 5, 361–397.
+L´opez, F., Torres, M., Batista, B., P´erez, J., and Moreno-Vega, M. 2006. Solving Feature Subset
+Selection Problem by a Parallel Scatter Search. European Journal of Operational Research, 169(2),
+477–489.
+McCallum, A. 2003. Efﬁciently Inducing Features of Conditional Random Fields. In: Conference on
+Uncertainty in Artiﬁcial Intelligence (UAI).
+Perkins, S., Lacker, K., and Theiler, J. 2003. Grafting: Fast, Incremental Feature Selection by Gradient
+Descent in Function Space. Journal of Machine Learning Research, 3, 1333–1356.
+Singh, S., Kubica, J., Larsen, S., and Sorokina, D. 2009. Parallel Large Scale Feature Selection for
+Logistic Regression. In: SIAM International Conference on Data Mining (SDM).
+Tibshirani, R. 1996. Regression Shrinkage and Selection via the Lasso. Journal of the Royal Statistical
+Society, 58(1), 267–288.
+Whitney, A. 1971. A Direct Method of Nonparametric Measurement Selection. IEEE Transactions
+on Computers, 20(9), 1100–1103.
+
+=== p.387 ===
+
+=== p.388 ===
+PART FOUR
+Applications
+
+=== p.389 ===
+
+=== p.390 ===
+CHAPTER 18
+Large-Scale Learning for Vision
+with GPUs
+Adam Coates, Rajat Raina, and Andrew Y. Ng
+Computer vision is a challenging application area for learning algorithms. For instance,
+the task of object detection is a critical problem for many systems, like mobile robots,
+that remains largely unsolved. In order to interact with the world, robots must be
+able to locate and recognize large numbers of objects accurately and at reasonable
+speeds. Unfortunately, off-the-shelf computer vision algorithms do not yet achieve
+sufﬁciently high detection performance for these applications. A key difﬁculty with
+many existing algorithms is that they are unable to take advantage of large numbers of
+examples. As a result, they must rely heavily on prior knowledge and hand-engineered
+features that account for the many kinds of errors that can occur. In this chapter, we
+present two methods for improving performance by scaling up learning algorithms
+to large datasets: (1) using graphics processing units (GPUs) and distributed systems
+to scale up the standard components of computer vision algorithms and (2) using
+GPUs to automatically learn high-quality feature representations using deep belief
+networks (DBNs). These methods are capable of not only achieving high performance
+but also removing much of the need for hand-engineering common in computer vision
+algorithms.
+The fragility of many vision algorithms comes from their lack of knowledge about
+the multitude of visual phenomena that occur in the real world. Whereas humans can
+intuit information about depth, occlusion, lighting, and even motion from still images,
+computer vision algorithms generally lack the ability to deal with these phenomena
+without being engineered to account for them in advance. Despite these considerable
+disadvantages, vision algorithms have nevertheless been able to perform reasonably
+well on a variety of detection tasks, such as ﬁnding faces (Viola and Jones, 2001;
+Rowley, Baluja, and Kanade, 1995; Schneiderman and Kanade, 2000) or people (Dalal
+and Triggs, 2005; Felzenszwalb, Mcallester, and Ramanan, 2008) in images – well
+enough, in fact, to become deployable in consumer devices such as digital cameras.
+Other objects can also be detected with varying degrees of accuracy (Felzenszwalb
+et al., 2008; Opelt, Pinz, and Zisserman, 2006; Schneiderman and Kanade, 2004; Winn,
+Criminisi, and Minka, 2005; Torralba, Murphy, and Freeman, 2007b. Unfortunately,
+the general task of object detection (even for rigid objects) remains extremely difﬁcult:
+373
+
+=== p.391 ===
+374
+18 large-scale learning for vision with gpus
+competitors in the PASCAL Challenge frequently score below 50% (Everingham et al.,
+2009). These numbers are no surprise considering the difﬁculties described earlier: there
+are simply too many things that can go wrong. For example, cluttered background
+imagery and lighting effects provide endless varieties of shapes and shades that can
+easily be mistaken for a target object if that particular background pattern has never
+been seen before, and it is unlikely that we can avoid all of these mistakes by clever
+engineering. Although the assumptions on which many successful algorithms are built
+work well most of the time, it is not clear how they can be tweaked to work well in the
+remaining “hard” or “unusual” cases that inevitably show up.
+Recent research suggests that there may be another way to improve performance:
+rather than focusing on creating more clever methods for handling the complexities
+of real images, we could instead focus on creating simple algorithms that are both
+general and highly scalable. By “general” we mean that the algorithms include few
+hardwired assumptions that might be violated by real data, and by “scalable” we mean
+that these algorithms should be able to handle large numbers of examples gracefully
+and, even better, should become faster and more capable as computing resources grow
+more plentiful. An algorithm that has these characteristics could, by virtue of learning
+from millions upon millions of training examples, learn all of the structure necessary to
+perform difﬁcult vision tasks on its own – mitigating the need for complex, hand-tuned
+systems. It has already been shown in several settings that even very simple, general-
+purpose learning algorithms can perform well when trained from large amounts of
+data (Banko and Brill, 2001; Torralba, Fergus, and Freeman, 2007a; Torralba, Fergus,
+and Weiss, 2008; Nister and Stewenius, 2006). Our goal in this chapter is to apply this
+approach to difﬁcult tasks in computer vision.
+We start with a brief introduction to what we regard as a “standard” pipeline for
+a broad class of computer vision algorithms and explain the difﬁculties encountered
+when we attempt to apply this pipeline to complex problems and large datasets. This
+will motivate our introduction of two different approaches to “scaling up” the pipeline
+to tackle problems in computer vision.
+18.1 A Standard Pipeline
+Computer vision algorithms for detection and recognition tasks come in many forms,
+but a large number of them follow a standard learning pipeline. For concreteness,
+we describe an instantiation of this pipeline for a speciﬁc scenario related to the
+applications we explore later. In particular, we assume that each input image contains
+either an entire object or random imagery, and thus, we can label each input image as
+either a “positive” example (meaning that it contains a nicely framed instance of the
+target object) or a “negative” example.1 We ultimately seek to train a classiﬁer that
+makes binary decisions about such an input image, labeling it as a positive image (of
+the target object) or as a negative image. This pipeline is shown in Figure 18.1.
+1 For multi-class problems we can, of course, use multiple labels. To simplify discussion, we refer only to the
+binary case.
+
+=== p.392 ===
+18.1 a standard pipeline
+375
+Figure 18.1 A standard learning pipeline used in computer vision. A training set is collected
+and labeled by hand. Hand-engineered, low-level image features are computed for each
+example, and then a classiﬁer is trained to distinguish positive example images from negative
+example images based on these features.
+The ﬁrst step is to collect and label a corpus of training data. We must ﬁrst collect a
+set of images and, for each image, label it as a positive or negative example. Second,
+given a new input image, the next step is to compute a vector of low-level features
+to convert the raw pixel intensities into a form useful for learning. Finally, all of the
+labeled examples are given to an appropriate machine learning algorithm that trains a
+classiﬁer to recognize the positive instances. If all goes well, this classiﬁer will output
+decisions for new test images, labeling each as either a positive instance of an object
+from the training set or as a negative image containing nothing of interest.
+Although there is nothing wrong with this recipe in general, its actual implementation
+is fraught with bottlenecks. For instance, the ﬁrst step requires us to collect and label
+data by hand. This process limits the number of examples we can reasonably expect
+to obtain for a new learning task. For some widely studied classes of objects, such as
+people, relatively large labeled datasets do exist: the LabelMe dataset (Russell et al.,
+2005) presently contains approximately 27,000 labeled persons. However, if we aim to
+identify a less common object, such as a claw hammer, we will not likely be able (or
+willing) to collect hundreds or thousands of unique training images. If a large number
+of examples are really necessary for algorithms to achieve good generalization, this
+limitation will translate directly into decreased performance.
+For the second stage of the pipeline, we usually choose some hand-engineered
+feature representation. These features aim to simplify the image structure to make the
+learning problem easier. For instance, a common choice is edge responses that can be
+computed easily using the gradient of pixel intensities at different locations. Although
+the gradients (ﬁnite differences) are linear functions of the input pixels, it is common
+practice to normalize the responses to adjust for intensity and contrast variation and to
+combine the gradients from multiple locations. The Sobel operator, for instance, yields
+responses that roughly approximate the outlines of objects by computing the norm of
+a smoothed gradient at each location (as in the top center of Figure 18.1). As another
+example, Lowe’s scale invariant feature transform (SIFT) (Lowe, 1999) computes
+histograms of local intensity gradients for small regions of the image; normalizes
+
+=== p.393 ===
+376
+18 large-scale learning for vision with gpus
+for intensity, contrast, orientation, and scale; and then outputs a high-dimensional
+“descriptor” vector that describes the local image content.
+In selecting our features, we are forced to consider a computational trade-off: we
+can choose fast, simple features or slower but highly expressive features. Since the
+features must be computed at hundreds or even thousands of locations for each image,
+our choice can have a signiﬁcant impact on the amount of data we can reasonably use
+for training. Very simple features, such as edge responses, are quickly computable but
+are usually too simple to convey all of the information our learning algorithm may
+need. Meanwhile, detailed features such as SIFT descriptors are somewhat slower and
+produce a large number of output values (a high-dimensional vector) that we will have
+to sort out during the learning stage. If we are intent on using large numbers of images
+to boost performance, it makes sense to try to use expressive features where possible,
+but we would certainly aim to compute these features in a reasonable amount of time.
+Another caveat is that the choice of features often depends on the application,
+and very few features work well for all situations. If we choose poor features, our
+learning algorithm, no matter how intelligent, may not be able to create a classiﬁer that
+generalizes well. Hand-engineered features are often brittle since they incorporate many
+assumptions that are, as rules of thumb, quite reasonable but can fail in general. For
+instance, SIFT normalizes for rotations and scale, yet there is no way to know when this
+is a good thing or a bad thing to do. Although such normalizations work well for many
+applications, our goal in learning from large training sets is to perform well even when
+faced with cases that otherwise beguile existing algorithms. These are the “hard” cases
+where it is unclear, even to an expert, what types of features will be important. One can
+imagine that we might improve the performance of our systems by eliminating these
+hardwired assumptions and instead trying to learn a feature representation that will
+allow us to achieve high performance. In Section 18.4, we describe such an algorithm
+and its application to large datasets.
+Finally, in the last stage of the pipeline, all of our labeled feature vectors are passed to
+a machine learning algorithm. Common choices of learning algorithm include Support
+Vector Machines (Felzenszwalb et al., 2008; Grauman and Darrell, 2005; Osuna,
+Freund, and Girosi, 1997) and boosted decision trees (Viola and Jones, 2001, 2004;
+Torralba et al., 2007b). Depending on the implementation of these algorithms, one is
+usually forced to load all of the training data into the main memory on a single machine
+(thus limiting our training set sizes), or else use incremental or online algorithms that
+can stream data from disk. Again, we are faced with a trade-off imposed by computing
+power: training on data stored entirely in main memory is fast, but training on data
+from disk allows us to use more data even though it can be orders of magnitude slower.
+In order to tackle large datasets, we need to make improvements on each of these
+three pipeline stages. We must acquire larger training sets, develop features that are not
+only expressive and general but also quickly computable, and we must choose a training
+algorithm that can handle large numbers of training examples without extremely long
+training times. In the remainder of this chapter, we describe two different approaches to
+solving the issues outlined earlier. The ﬁrst combines several standard components, but
+retools them to capitalize on hardware trends so that they can scale up to huge datasets.
+The second approach exploits large unlabeled datasets using Deep Belief Networks
+(DBNs). Both approaches harness the rising power of GPUs (which have previously
+
+=== p.394 ===
+18.2 introduction to gpus
+377
+been applied to accelerate various machine learning and vision tasks) (Catanzaro,
+Sundaram, and Keutzer, 2008; Heymann et al., 2007). To this end, we thus brieﬂy
+describe how GPUs work and their relationship to traditional parallel processing before
+continuing.
+18.2 Introduction to GPUs
+GPUs have been steadily growing in computational capabilities since their introduction
+into the computer graphics and games market over a decade ago. Although initially
+designed solely for graphics operations, with specialized processors to perform basic
+operations such as geometry and lighting transforms, these units have evolved into
+self-contained, general-purpose computing platforms living on expansion cards. The
+advantage of GPUs lies in their choice of design trade-offs. Central processing units
+(CPUs) are designed to perform well on heterogeneous workloads and thus devote a
+great deal of their hardware budget to complex execution logic, such as instruction
+reordering, cache management, and branch prediction. They are optimized for tradi-
+tional jobs that are typically serial. GPUs, on the other hand, have been optimized for
+tasks that are all naturally parallel, for example applying a common calculation on
+every pixel of an image. Thus, GPUs devote virtually all of their transistors to com-
+putational units and improving throughput (nVidia, 2009). In this section, we brieﬂy
+describe the programming model for GPUs and how this differs from traditional par-
+allel programming on CPUs (e.g., threaded applications). We also describe the caveats
+associated with GPU programming, which will inform our choice of algorithms later.
+18.2.1 Data-Parallel Programming
+Typical multi-CPU computer systems rely on the application programmer to design
+their program for parallel execution. This is usually done through a software threading
+library: each “thread” is a single path of execution through a piece of code. Each
+thread is free to execute a completely different code path without any relationship to
+the operation of other threads. GPUs can have hundreds of cores on a single chip, but
+unlike CPUs, the threads running on these cores are not programmed independently:
+each thread executes essentially the same piece of code but on a different piece of
+data. This is referred to as “data-parallel computation” and is similar to the “vector
+processing” capabilities of CPUs where a single arithmetic unit performs the same
+operation on multiple pieces of data at once. Figure 18.2 illustrates the data-parallel
+threading model.
+18.2.2 CUDA Programming Model
+For concreteness we describe the basic concepts from nVidia’s CUDA programming
+model (nVidia, 2009), but the basic concepts map closely to the hardware architecture
+of current GPUs and are thus widely applicable.
+Figure 18.3 shows a simpliﬁed schematic of a typical nVidia GPU. The GPU hard-
+ware provides two levels of parallelism: there are several multiprocessors (MPs), and
+
+=== p.395 ===
+378
+18 large-scale learning for vision with gpus
+Figure 18.2 Data-parallel programs execute the same instruction sequence in parallel on
+multiple pieces of data. For instance, if four threads all execute an “add” instruction at the
+same time on different pieces of data, this operation can be parallelized.
+each multiprocessor contains several stream processors (SPs) that perform actual com-
+putation. These two levels of parallelism are exposed to the programmer: each program
+is broken into “threads” that execute on the SPs, and these threads are grouped together
+into “thread blocks” that are scheduled to run together on each multiprocessor. All
+threads within a block execute together on the same multiprocessor and are able to co-
+operate with each other (synchronizing with each other as necessary during execution).
+In addition, each block of threads has access to a small (e.g., 16KB) but extremely
+fast shared cache memory as well as the larger global main memory (up to 6GB). In
+contrast, since each block of threads is scheduled separately on a different processor,
+potentially at different times, threads in one block cannot communicate with threads in
+another block.
+Conceptually, this implies that any job that runs on the GPU must ﬁrst be broken
+into “blocks” of computation that can be run independently without communicating
+or sharing their results. Within these blocks, the work must be divided up into smaller
+tasks that will be performed by individual threads of execution (which may cooperate
+with other threads working on the same block of the computation). Typically, a block
+will consist of between 32 and 512 threads, with each thread running a common piece
+of code on a different piece of data (as in Figure 18.2).
+Figure 18.3 A simpliﬁed schematic for the nVidia GeForce GTX 280 graphics card, with 240
+total cores (30 multiprocessors with 8 stream processors each).
+
+=== p.396 ===
+18.2 introduction to gpus
+379
+Figure 18.4 Given a ﬁlter of length 4 and a signal of length 11, we must compute 8 outputs.
+We can map this to blocks and threads in the following way: each thread within a block
+(labeled T1 through T4 above) computes a single output value as a dot product between the
+ﬁlter and a segment of the input signal. We then create enough blocks to compute all of the
+outputs. In the given example, exactly 2 blocks are needed to compute all 8 outputs (using 4
+threads in each block).
+18.2.3 Example: Convolutions on GPUs
+To illustrate this framework, we brieﬂy explain a common operation for which GPUs
+are well-suited: performing cross-correlation (convolution) between images and linear
+ﬁlters. For simplicity, we use 1D inputs in this example, as the generalization to 2D
+inputs as used in vision applications is straightforward. We will also use this example
+to explain a few issues that are encountered when implementing algorithms on GPUs:
+global memory access and using the shared memory cache.
+Suppose we are given a linear ﬁlter, f ∈ℜm, and an input signal2 A ∈ℜn. We
+compute the cross-correlation between these two arrays using the formula
+C[i] =
+m−1
+
+j=0
+A[i + j] · f[ j], 0 ≤i < n −m + 1
+Since eachC[i] depends only on the inputs, each can be computed independently. Thus,
+we can divide this problem into “blocks” where each block is responsible for, say, 32
+of the outputs in C. Each of the 32 threads within a block will then use this formula to
+compute a single C[i] as a function of the inputs. Figure 18.4 illustrates this division
+of labor for a small signal and ﬁlter.
+Algorithmically, there is nothing more to do. This algorithm can be implemented
+straightforwardly using the CUDA framework. In order to fully take advantage of the
+GPU’s capabilities, however, optimization is necessary. For instance, implementing
+cross-correlation directly as described earlier will mean making many accesses to the
+A and f arrays in the GPU’s global memory. It turns out that this is quite slow: global
+memory accesses involve latencies of hundreds of cycles. The CUDA architecture
+provides two (hardware supported) avenues for avoiding this penalty: (1) coalesced
+memory accesses, where many values can be accessed from global memory at once,
+and (2) the shared memory cache.
+Memory access requests from threads in a block are said to be coalesced if the threads
+access memory in sequence (i.e., the ith thread accesses the ith consecutive location in
+2 In vision applications, the input “signal” is a 2D image, and the ﬁlter is a 2D array of real numbers.
+
+=== p.397 ===
+380
+18 large-scale learning for vision with gpus
+memory).3 It is easy to see that if thread i computes C[i] in the formula given earlier,
+then accesses to A will be coalesced, since each thread will access adjacent entries of
+A. This example demonstrates one of several key properties we seek in algorithms that
+run on GPUs: memory accesses made by threads within a block should be adjacent (or
+nearly so) in main memory.
+The second way to avoid the overhead of main memory access is to use the user-
+controlled4 shared cache memory. By ﬁrst loading data into the cache (ideally, using
+coalesced memory accesses), we can subsequently access these cached values at much
+higher speeds. Under some conditions, these accesses can be as fast as register access,
+and thus we should use the cache whenever possible instead of accessing main memory.
+The advantages of the cache are even greater when many threads share the same data,
+since this data can be loaded once into the cache and then accessed repeatedly by all
+of the threads. This is true for cross-correlation, for instance, where each thread reuses
+many of the same input values while computing its output C[i]. Since the cache is
+small, however, this places a constraint on the amount of work we can expect to do
+at once without touching main memory. Thus, this points to a second characteristic of
+GPU-friendly algorithms: each block is able to ﬁt most (if not all) of the data it needs
+for computation into the shared cache and should exhibit a high degree of data reuse
+across threads.
+18.2.4 GPU Conclusions
+The previous example demonstrates that although GPUs have great computational
+power, not all algorithms are easily implemented in a way that achieves good per-
+formance. Speciﬁcally, algorithms that make poor use of cache memory or make
+incoherent accesses to global memory will run slowly. The example of convolution
+shown earlier is one situation where it is easy to satisfy these constraints and achieve
+very high throughput. Though we will not discuss the many other issues in detail,
+it should be noted that other common operations such as branching can also carry a
+speed penalty and should be avoided where feasible. Hence, in order to leverage the
+full capabilities of GPUs in our applications, we must choose algorithms that work
+well with the memory and execution patterns for which the hardware is optimized.
+18.3 A Standard Approach Scaled Up
+Our goal is to modify the standard learning approach described in Section 18.1 so that
+it can gracefully scale to extremely large datasets. In the introduction, we characterized
+our ideal system as one that is both general and scalable. More speciﬁcally, we would
+like our system to be general purpose, with few built-in assumptions that might prevent
+us from maximizing performance as datasets grow. This suggests, for instance, that
+3 Recent GPUs relax this constraint, allowing for more general access patterns; however, the threads must still
+access memory locations in a small contiguous region.
+4 Newer GPUs also have options for automated cache management.
+
+=== p.398 ===
+18.3 a standard approach scaled up
+381
+learning parametric models will not be sufﬁcient since the modeling assumptions that
+we choose will undoubtedly affect our results.
+In terms of scalability, we must also consider how our choice of algorithms ﬁts
+with current trends in computing hardware. In light of our discussion of the beneﬁts of
+GPUs, we should consider algorithms whose characteristics make them GPU-friendly
+and aim to use algorithms that can beneﬁt from the strengths of current and future
+hardware. This will allow our system to train on more data in the future and potentially
+achieve higher accuracy as hardware improves.
+In this section, we present a different instantiation of each component in the standard
+learning pipeline designed to make it scale to very large datasets. In particular, for
+training data, we use synthetic examples derived from a small number of hand-collected
+images. As low-level features, we select a representation that is both well suited to GPU
+implementation as well as reasonably general. Finally, we present a training method
+for boosted decision trees that scales easily up to 100 million training examples.
+18.3.1 Synthetic Training Data
+A major bottleneck in the standard pipeline described previously is data collection and
+labeling. One way that we might avoid this burden is by using synthetic data. This
+approach has been used before in computer vision (e.g., LeCun, Huang, and Bottou,
+2004). Although synthetic data is generally not as good as real data, it has the advantage
+of allowing us to generate unlimited numbers of training examples from a small pool of
+real examples, cutting our data collection time drastically. The synthetic examples are
+artiﬁcially distorted to simulate geometric and photometric changes that often occur
+in real images. Through this process, we can try to teach a learning algorithm to be
+invariant to processes in the real world that we would otherwise have to explicitly
+engineer our way around.
+We brieﬂy describe one way to perform this data synthesis, though there are many
+different methods and variations that could be used. We use a “green screen” approach
+similar to those used by LeCun et al. (2004) and Sapp, Saxena, and Ng (2008). A
+typical image and mask captured from our system is shown in the left two images of
+Figure 18.5.
+By using the (known) background color, a mask is computed that covers the object
+in the image frame. Using the captured image and mask, we then apply a series
+of distortions to generate new positive examples. These distorted examples attempt
+to capture variations that frequently appear in real data. These include (1) random
+backgrounds, (2) random perspective distortions, (3) nonlinear lighting changes, and
+Figure 18.5 From left to right: an image captured from our green screen system, the object
+mask, and three synthesized positive training examples.
+
+=== p.399 ===
+382
+18 large-scale learning for vision with gpus
+(4) blurring. In addition, we also overlay a texture on top of the object to add additional
+variation. Several synthetic examples from this procedure are shown in Figure 18.5.
+By using synthetic data, we now only need to locate instances of the object class
+that we would like to detect and photograph them each from various orientations. The
+rest of the training data can then be generated using the techniques described earlier.
+In the experiments presented later in this section, we use up to 9 million such synthetic
+examples.
+18.3.2 GPU-Friendly Features
+Our classiﬁcation algorithm will operate on a set of features computed from each ex-
+ample image. As explained previously, we would like to use features that are amenable
+to implementation on GPUs. Thus, their computation should be simple and not require
+complex logic that breaks data parallelism, and they should be able to take advantage of
+the caching system of the GPU. We have chosen to use the 2D patch features described
+by Torralba et al. (2007b).
+We begin by constructing a dictionary from small image fragments (typically around
+a thousand). Each fragment f is randomly extracted from positive examples of an
+object. Each patch is also annotated with a rectangle R specifying its approximate
+location relative to the object center (Figure 18.6). Speciﬁcally, a dictionary patch will
+be deﬁned as a pair ⟨f, R⟩.
+Given an input example image, a feature value is computed by ﬁrst computing the
+(normalized) cross-correlation of the dictionary patch over the input image region R.
+We then take the max value achieved over this region. Loosely speaking, this can be
+thought of as a simple “template matcher”: we ﬁnd the location in R that looks most
+like the ﬁlter patch f, and then use a (normalized) dot product (which measures how
+similar f is to the input) as the feature value. The maximization step here is often
+referred to as “max pooling” and provides some translation and noise invariance.
+We have chosen these features because they are general purpose yet sufﬁciently
+specialized that we expect them to work well with a wide range of objects. Since the
+feature deﬁnitions are acquired from data, we can create new features from new data
+whenever the necessity arises.
+The output of cross-correlation over the region R is an image in which each pixel
+measures the similarity (response) of the dictionary patch (ﬁlter) f with the input image
+Figure 18.6 We extract linear ﬁlters from positive examples of a target object. The response of
+this feature is max-pooled over a rectangle around the location from which it was extracted.
+
+=== p.400 ===
+18.3 a standard approach scaled up
+383
+Figure 18.7 Illustration of the “sliding window” approach to object detection. Note that com-
+puting features separately for each window is naturally parallelizable but inefﬁcient (left side).
+Instead, we perform the ﬁlter cross-correlation and max pooling on the GPU in two highly
+efﬁcient passes before running the sliding window. Then, we can simply extract features from
+each location in the response image and feed them directly to the classiﬁer (right side).
+at one location. We now need to compute the maximum response over each of these
+pixels. The “max pooling” operation can similarly be thought of as running a nonlinear
+“ﬁlter” in a convolutional manner over the resulting response image obtained from
+the cross-correlation step. However, instead of performing a dot product (as in cross-
+correlation) between windows of the input and the ﬁlter f, we simply compute the max
+over each sub-window. The result is an output image that, at each pixel, contains the
+max-pooled response for a dictionary patch.
+Importantly, these two passes can be performed efﬁciently for large images using
+GPUs and the approach described in Section 18.2.3. Notice, however, that each feature
+involves a convolution over only a small region R for each example image. GPUs
+excel at handling large, pipelined workloads, and computing convolutions over small
+regions separately takes away many of the performance beneﬁts. We will see in Section
+18.3.3, though, that these features mesh naturally with the “sliding window approach”
+to object detection, allowing us to computing all of the features for an entire scene in
+parallel.
+18.3.3 Sliding Window Object Detection and Convolutions
+The sliding window is a common way to turn a classiﬁer trained to make binary
+decisions about the presence of an object in an image (as described in Section 18.1)
+into a detector that locates all instances of the object within a larger image (see, e.g.,
+Dalal and Triggs, 2005; Rowley et al., 1995; Ferrari et al., 2008). This is done by
+running the classiﬁer independently on a large number of sub-windows at different
+locations and scales within the larger image (Figure 18.7). Sub-windows where the
+classiﬁer outputs a “positive” decision are bounded with a rectangle and reported as a
+detected object instance.5
+5 In practice, classiﬁers tend to report many positive detections in the close vicinity of an object. For this reason,
+a suppression step is usually applied that removes any weak detections, returning only the strongest detection
+in a region.
+
+=== p.401 ===
+384
+18 large-scale learning for vision with gpus
+The sliding window procedure is (evidently) quite parallelizable, since each window
+of the image can be classiﬁed separately in parallel. Unfortunately, we must compute the
+features (and the classiﬁer output) for an extremely large number of possible locations.
+For standard image sizes we may need to evaluate more than 100,000 possible windows,
+and as mentioned earlier, the convolutions over small pieces of each window will not be
+efﬁcient if done individually. Instead, we can compute the features at every location of
+the entire scene ﬁrst: we perform the convolution over the entire image using each ﬁlter,
+then perform the “max pooling” operation over the resulting ﬁlter response images.
+To evaluate our classiﬁer in a given window, we now only need to extract the feature
+value from the appropriate location in the max-pooled results (based on the window
+location, and the position of the pooling region R associated with each patch).
+Not only is this property useful for speeding the runtime execution of the classiﬁer,
+but it can also be used to generate features for large numbers of negative examples very
+quickly. Given a large image that does not contain any instances of the target object,
+we can gather a large number of negative examples by taking many overlapping sub-
+windows of the image. For reasonable amounts of overlap, these examples are not too
+correlated, and we can use the sliding window machinery to compute feature vectors
+for these sub-windows much more quickly than can be done for independent windows.
+Hence, we can leverage the GPU’s performance to compute features for large numbers
+of negative images very quickly, allowing us to build up a huge corpus of negative
+examples for training.
+18.3.4 Classiﬁcation
+The last stage of the pipeline is classiﬁcation. Here, we must build a classiﬁer that
+takes in a feature vector describing an image (which is usually a sub-window of a
+larger image) and decides whether the image contains an instance of the target object.
+Our choice of learning algorithm is again inﬂuenced by the same considerations as the
+other parts of the pipeline: we want an algorithm that scales gracefully when presented
+with increasing quantities of data and makes as few assumptions about the data as
+possible.
+In our work, we have used the Gentle Boost (Friedman, Hastie, and Tibshirani, 1998)
+algorithm with decision trees. Previous work has demonstrated the effectiveness of this
+particular combination of algorithms in practice (Viola and Jones, 2001; Quigley et al.,
+2009; Torralba et al., 2007b), but our choice is also motivated by the ability to scale
+this particular combination of algorithms to large amounts of data. For instance, if we
+know how to train a simple “weak” classiﬁer efﬁciently from a large dataset (e.g., by
+distributing the data across a large cluster of machines), boosting algorithms give us a
+way to build a stronger classiﬁer by adding these “weak” functions together. Ensembles
+of weak classiﬁers generated in this way are capable of representing extremely complex
+decision functions, which are likely to be necessary for difﬁcult classiﬁcation tasks such
+as those in computer vision.
+Our system uses decision trees as weak learners. This is motivated partly by their
+compact structure and their (very) sparse dependence on the elements of the feature
+vector, which has the beneﬁt of reducing the number of features used to be proportional
+
+=== p.402 ===
+18.3 a standard approach scaled up
+385
+to the number of boosting rounds. However, it is also easy to train these simple classiﬁers
+quickly on a large cluster of machines, as we show later.
+We can gain two main beneﬁts from distributed training: (1) the use of multicore
+systems to process the training data repeatedly in parallel, reducing training time, and
+(2) the ability to leverage the abundance of RAM on multiple machines to hold massive
+training sets in main memory, thus avoiding expensive disk and network transfers. These
+features are in line with our desire to build a system that scales well with hardware:
+as we buy more machines with more memory and more CPU cores, the algorithm’s
+capacity and speed (or both) can expand without requiring any changes. To create a
+distributed version of Gentle Boost, we only need to train the weak learners (decision
+trees, in our case) in a distributed fashion; the remaining steps are easy to run on a
+single desktop PC for enormous datasets.
+Our decision trees are trained similarly to the well-known CART algorithm (Breiman
+et al., 1984) to minimize the squared error in label predictions using the Gini coefﬁcient
+as split criterion:
+g(θ, j) = 1
+N
+
+N+
+L (1 −N+
+L
+NL
+) + N+
+R (1 −N+
+R
+NR
+)
+
+,
+where N is the total number of examples, NL is the number of examples with x j < θ,
+and N+
+L is the number of these with positive label. NR and N+
+R are deﬁned analogously.
+This is the (average) squared prediction error if the left and right nodes output constant-
+valued predictions.6
+To make our training algorithm distributed, however, we cannot simply compute
+the decision tree splits for the entire dataset on a single machine (at least not without
+streaming data from disk). Instead, we use an approximation that has seen success
+in the data-mining community: we distribute the data to a set of worker machines
+and have each worker accumulate the feature values for each training example into a
+histogram, which serves as a sufﬁcient statistic for that feature (Alsabti, Ranka, and
+Singh, 1998). Each histogram has 256 buckets (we use ﬁxed bounds, since our features
+are all normalized to the range [−1,+1]) and thus they are easy to store or transmit,
+and we only need two histograms per feature7 for each machine participating in the
+training. Once the sufﬁcient statistics (histograms) have been accumulated over the
+entire training set by all of the workers, the histograms are sent to a master machine and
+summed together. The resulting histogram for each dimension allows us to compute the
+decision tree splits using the Gini coefﬁcient as deﬁned earlier, and also to compute the
+appropriate prediction values for each leaf (Figure 18.8). It is not difﬁcult to generalize
+this procedure to training full trees.
+We have available to us a 40 processor-core cluster (10 machines), with 3GB of
+RAM available per core (12GB per machine). Each training example is stored on
+our distributed ﬁle system with the feature values quantized to 8-bit integers.8 Thus,
+6 The Gentle Boost algorithm assumes that the weak learner approximates E[y|x]. It is possible to use other split
+criteria though greedily minimizing the squared error in this way is a natural choice.
+7 We typically keep one histogram for positive examples and one histogram for negative examples, as in Fig-
+ure 18.8.
+8 The loss of precision in storing our features this way is irrelevant since the histograms used during training have
+only 256 bins.
+
+=== p.403 ===
+386
+18 large-scale learning for vision with gpus
+Figure 18.8 A decision tree node can be trained by accumulating a histogram of the feature
+values for the positive and negative examples reaching a node. This can be done in a distributed
+fashion by accumulating histograms for subsets of the data on separate worker machines, then
+summing the histograms together on a master machine. The histograms can be used to compute
+the conditional probability of the label for each bin of feature values, which in turn allows us
+to ﬁnd the best split point (vertical dashed line) and output values for the leaves (horizontal
+lines).
+using the previous procedure, we can accommodate more than 100GB of training
+data or, assuming a 1,000-dimensional feature vector, more than 100 million training
+examples.
+18.3.5 Experimental Results
+We have applied this approach to the problem of object detection for an ofﬁce assistance
+robot. A common task that we might like such a robot to perform is that of inventorying
+a handful of different types of objects. In this task, the robot enters an ofﬁce and takes
+several pictures of the room. It must then detect instances of the objects it is trained to
+seek and report the locations of any objects that it ﬁnds. Being able to recognize a wide
+variety of objects reliably in uncontrolled environments such as homes and ofﬁces is a
+critical capability for robots if they are expected to behave well in realistic scenarios,
+like putting away items left out on tables.
+In Coates et al. (2009), the features and the classiﬁer training algorithm described
+earlier were used along with (typically about 700) hand-labeled positive examples
+and a large corpus of negative examples (up to 1 million). We extract a dictionary of
+1,200 image patches randomly from positive examples of each class, thus giving 1,200
+features for each example. Training on our 10-machine (40-core) cluster takes about
+a half hour for 200 rounds of boosting using trees of depth 3. Classiﬁers were trained
+to ﬁnd coffee mugs, coffee cups, ofﬁce staplers, and bananas in images.9 The ﬁrst two
+of these objects have many similar features, making them easy to confuse with one
+another, while the other two objects are elongated and appear different from various
+orientations.
+These classiﬁers were tested on 20 images using the sliding window algorithm
+described in Section 18.3.2. The results of these experiments are summarized in
+Table 18.1, with some representative examples of the object detections shown in
+Figure 18.9. Note that for mugs and cups, whose appearance does not change too
+drastically with viewpoint, extremely high performance can be achieved using a
+9 The robot also collects range data that can be included easily with the usual 2D image data: our choice of patch
+features works well for both visual and range data.
+
+=== p.404 ===
+18.3 a standard approach scaled up
+387
+Table 18.1. Object detection accuracy.
+Object
+Count
+True Positive
+False Positive
+Precision
+Recall
+Mug
+67
+63
+1
+0.984
+0.940
+Cup
+43
+41
+0
+1
+0.953
+Stapler
+55
+30
+0
+1
+0.54
+Banana
+21
+5
+0
+1
+0.23
+Figure 18.9 Resulting object detections from Coates et al. (2009).
+single classiﬁer. Staplers and bananas, which exhibit a great deal of intra-class vari-
+ation and appear different from differing viewing angles, are much more difﬁcult.10
+To put these numbers in perspective, it helps to consider the number of examples the
+classiﬁer has actually been tested on: because of the sliding window algorithm, each
+classiﬁer has actually classiﬁed almost 2 million windows (100,000 windows in each
+of 20 images) during this task, ﬁnding 95% of mugs and cups and more than half of
+the staplers with virtually no false positives.11 The fact that such low false-positive
+rates are necessary to achieve reasonable performance is one of the challenges inherent
+in this type of vision task. Nevertheless, since the classiﬁer is trained on large num-
+bers of examples, the probability that our detector makes such mistakes is kept quite
+low.
+In addition to the accuracy of the classiﬁers, we are also concerned about the
+running time. The running times for the learned detectors are shown in Table 18.2
+for a GTX9800 GPU running our GPU-based features and a 2.66GHz Xeon CPU
+running an optimized implementation of the same algorithms (based on OpenCV’s
+highly tuned cross-correlation code). We can see that the GPU implementation is up
+to 100 times faster than the CPU version. A quad-core CPU (which costs roughly the
+same amount as a mid-range GPU, as of 2010) would thus remain 25 times slower at
+best. Although the quick running times are a major beneﬁt during testing, they are also
+helpful during training: the fast feature computations are what allow us to use large
+numbers of negative examples.
+One can ask how much of a difference large datasets can make. If 1 million negative
+examples and a few hundred hand-labeled positive examples yield results as shown,
+10 These issues can be helped by using a separate classiﬁer with separate feature dictionaries for each view of an
+object; see Coates and Ng (2010) for discussion.
+11 The test examples seen by the classiﬁer correlate because they are extracted from overlapping windows – we
+might expect a higher error rate on truly independent data.
+
+=== p.405 ===
+388
+18 large-scale learning for vision with gpus
+Table 18.2. Detector running times for several objects.
+Object
+Dictionary size
+GPU time (s)
+CPU time (s)
+Factor speedup (×)
+Mug
+590
+2.96
+286
+96
+Cup
+540
+3.13
+320
+102
+Stapler
+472
+3.90
+372
+95
+Banana
+827
+4.16
+302
+72
+what happens when we move to synthetic positive examples and even more negatives?
+This question was explored in Coates and Ng (2010), where up to 9 million synthetic
+positive examples (generated using the green screen approach described earlier) and
+90 million negative examples were used to train a detector to ﬁnd claw hammers. The
+detector used the same patch features and the classiﬁer training algorithm described in
+this chapter, as well as histogram of oriented gradient (HoG) features. Unfortunately,
+the HoG features are much slower than the patch features, and thus we use them more
+sparingly.
+The performance of the classiﬁer for different training set sizes (with a 10-to-1 ratio
+of negative to positive examples), expressed as area under the precision-recall curve
+of the classiﬁer, is plotted in Figure 18.10. On our cluster of 10 machines, the full
+training procedure for the largest dataset (100 million examples) takes about 15 hours
+(400 patch features, 200 HoG features, 400 rounds of boosting, depth 3 trees).
+While the performance asymptotes above roughly 5 million examples, the perfor-
+mance of the classiﬁer does continue to improve slowly and, indeed, happens to peak at
+100 million examples. These results suggest that we should aim to use up to 10 million
+examples (1 million positives) for a high-quality classiﬁer – a number far beyond the
+dataset sizes presently used in most computer vision applications (Table 18.3).
+The reason for the performance ceiling reached in Figure 18.10 is not entirely clear.
+Other experiments have shown that only slightly higher performance can be obtained
+by using deeper trees or more rounds of boosting. This suggests that the system may
+be hamstrung by either our use of synthetic data or the choice of features.
+Our second approach to scalability, presented in Section 18.4, takes a different tack
+that may ultimately allow us to solve these problems. In particular, we look at a way to
+learn good features while also allowing us to leverage large amounts of unlabeled data
+(rather than relying on synthetic data).
+18.4 Feature Learning with Deep Belief Networks
+In the previous section we described a reworking of the learning pipeline for computer
+vision that combined standard algorithms but scaled them up to extremely large datasets.
+Table 18.3. Dataset sizes.
+Dataset
+Positive examples per class
+Caltech 256 (Grifﬁn, Holub, and Perona, 2007)
+≤827
+LabelMe (Person) (Russell et al., 2008)
+27,719
+NORB (LeCun et al. 2004)
+38,880
+Coates and Ng (2010)
+107
+
+=== p.406 ===
+18.4 feature learning with deep belief networks
+389
+10
+3
+10
+4
+10
+5
+10
+6
+10
+7
+10
+8
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1
+Training examples
+AUC
+Figure 18.10 The performance (area under precision-recall curve) of a detector for claw ham-
+mers trained on up to 100 million examples 10 to 1 negatives-to-positives ratio.
+We saw that we could achieve high performance on a difﬁcult vision task as a result of
+using these algorithms with large datasets and that our performance improves greatly
+as the training set size grows. We also noted, though, that our choice of features and
+reliance on synthetic data may be blocking us from achieving even higher performance.
+Our chosen features, like most in vision, were hand-engineered. Likewise, our synthetic
+data, although reasonable looking, is generated using hand-picked heuristics. To make
+our vision algorithms even better, we could try to design better features, and develop
+improved data synthesizers. However, this is a somewhat unsatisfactory way to make
+progress on hard computer vision problems – this approach does not scale very well
+to future problems because of the requirement for human expertise and ingenuity in
+designing features and heuristics.
+A promising alternative approach to scale up the standard vision pipeline is to use the
+input data itself to automatically compute good features to use. For example, we might
+be able to examine a large number of images on the internet, even without knowing
+what objects occur in them and ﬁnd that most images consist of certain types of edges,
+and that these edges combine to make certain types of shapes and objects. We could
+then use those common building blocks as features for new images, so that supervised
+learning algorithms can then reason about edges and shapes (or whatever other features
+are found to be “optimal” for the input data), instead of about raw pixels. Further, the
+examples used to learn features can be unlabeled, thus solving the “data-collection”
+problem in many vision applications.
+18.4.1 Deep Belief Networks
+We consider the “deep belief network (DBN)” model for learning such features. A
+DBN is a multi-layer neural network that learns a hierarchical representation for its
+input data, such that the input layer contains the raw inputs (e.g., raw pixel intensities
+for images), the subsequent lower layers are computed from the input layer and capture
+low-level correlations between inputs (e.g., edges and contours for images), and the
+higher layers computed from the lower-layer representations attempt to capture larger
+
+=== p.407 ===
+390
+18 large-scale learning for vision with gpus
+Table 18.4. A rough estimate of the number of free parameters (in
+millions) in some recent deep belief network applications reported in the
+literature, compared to our desired model. To pick the applications, we
+looked through several research papers and picked the ones for which we
+could reliably tell the number of parameters in the model.
+Published source
+Application
+Params (in million)
+Hinton and Salakhutdinov (2006)
+Digit images
+1.6
+Hinton et al. (2006)
+Face images
+3.8
+Salakhutdinov and Hinton (2007)
+Semantic hashing
+2.6
+Ranzato and Szummer (2008)
+Text
+3
+Our model
+100 million
+and more robust correlations (e.g., various types of shapes or objects in images).
+For computer vision, a DBN can compute the higher-layer representation for a given
+image, and thus represent the input in terms of those robust, object-level features,
+instead of in terms of the original raw pixel-level features. Also, current algorithms for
+learning DBNs can work with unlabeled input data, which is very readily available.
+DBNs promise to signiﬁcantly enhance the standard vision pipeline by providing an
+automated, optimized way of generating features.
+DBNs have been successfully applied to a variety of machine learning applica-
+tions (Hinton and Salakhutdinov, 2006; Salakhutdinov and Hinton, 2007; Ranzato and
+Szummer, 2008). Due to their recent importance, there is interest in scaling up DBN
+algorithms, and several ingenious methods have been devised speciﬁcally for efﬁcient
+DBN learning (Hinton, Osindero, and Teh, 2006; Bengio et al., 2006). However, con-
+ventional single-core learning algorithms do not scale very well to using millions of
+input examples or high-dimensional input data. Table 18.4 lists some recent appli-
+cations of DBNs and contrasts them with the typical scale for our computer vision
+application. All the applications do not implement exactly the same algorithm, and the
+applications cited may not have used the largest-scale models possible, so this is not an
+exact comparison – but the order of magnitude difference between our desired model
+and recent work is striking, and suggests that signiﬁcant beneﬁts can be achieved by
+using GPUs for large-scale DBN learning.
+We follow the unsupervised learning algorithm proposed by Hinton et al. (2006),
+in which the DBN is greedily built up layer by layer, starting from the input data.
+Each layer is learned using a probabilistic model called a restricted Boltzmann ma-
+chine (RBM). Brieﬂy, an RBM contains a set of stochastic hidden units h that are
+fully connected in an undirected probabilistic model to a set of stochastic visible (in-
+put) units x; the visible units could represent the raw input vector, and the hidden
+unit could represent the feature representation computed by a single RBM layer. As-
+suming binary-valued units, the RBM deﬁnes the following joint distribution over
+x and h:
+P(x, h) ∝exp
+⎛
+⎝
+i,j
+xiwijhj +
+
+i
+cixi +
+
+j
+bjhj
+⎞
+⎠,
+
+=== p.408 ===
+18.4 feature learning with deep belief networks
+391
+where the weights w and biases b and c are parameters to be learned. The learning
+algorithms typically rely on the observation that the conditional distributions can be
+analytically computed:
+P(hj|x) = sigmoid(bj +
+
+i
+wijxi)
+(18.1)
+P(xi|h) = sigmoid(ci +
+
+j
+wijhj)
+(18.2)
+where sigmoid(a) = 1/(1 + e−a). Maximum likelihood parameter learning for an
+RBM can be efﬁciently approximated by contrastive divergence updates (Hinton,
+2002): given an unlabeled example, start by initializing the visible units x to the
+unlabeled example, alternately sample the hidden units h and visible units x using
+Gibbs sampling (Equations 18.1 and 18.2), and update the parameters as:
+wij := wij + η
+
+⟨xihj⟩data −⟨xihj⟩sample
+
+(18.3)
+ci := ci + η
+
+⟨xi⟩data −⟨xi⟩sample
+
+(18.4)
+b j := bj + η
+
+⟨h j⟩data −⟨hj⟩sample
+
+(18.5)
+where η is the learning rate, ⟨·⟩data represents expectations with the visible units tied to
+the input examples, and ⟨·⟩sample represents expectations after T ≥1 iterations of Gibbs
+sampling. Since each update requires a Gibbs sampling operation – which scales as the
+product of the input dimension and the number of hidden units – and the updates have
+to be applied over millions of unlabeled examples to reach convergence, unsupervised
+learning of the parameters can take several days to complete on a modern CPU.
+Recent work has shown that several popular learning algorithms such as logistic
+regression, linear SVMs, and others can be easily implemented in parallel on multicore
+architectures, by having each core perform the required computations for a subset of
+input examples, and then combining the results centrally (Dean and Ghemawat, 2004;
+Chu et al., 2006). However, standard algorithms for DBNs are difﬁcult to parallelize
+with such “data-parallel” schemes, because they involve iterative, stochastic param-
+eter updates, such that any update depends on the previous updates. This makes the
+updates hard to massively parallelize at a coarse, data-parallel level (e.g., by comput-
+ing the updates in parallel and summing them together centrally) without losing the
+critical stochastic nature of the updates. Instead, the DBN learning algorithms can be
+successfully parallelized using the ﬁne-grained parallelism offered by GPUs.
+18.4.2 GPUs for DBN Learning
+The contrastive divergence algorithm follows a standard template for machine learning
+algorithms: pick a small number of input examples, compute an update (using the
+contrastive divergence equation), and apply it to the parameters. To successfully apply
+GPUs to accelerate such an algorithm, we need to satisfy two major requirements.
+First, memory transfers between RAM and the GPU’s global memory need to be
+minimized or grouped into large chunks. For machine learning applications, we can
+achieve this by storing all parameters permanently in GPU global memory during
+learning. Input examples usually cannot all be stored in global memory, but they should
+
+=== p.409 ===
+392
+18 large-scale learning for vision with gpus
+be transferred only occasionally into global memory in as large chunks as possible.
+With both parameters and input examples in GPU global memory, the updates can be
+computed without any memory transfer operations, with any intermediate computations
+also stored in global memory.
+A second requirement is that the learning updates should be implemented to ﬁt the
+two-level GPU hierarchy of blocks and threads, in such a way that shared memory
+can be used where possible and global memory accesses can be coalesced. Often,
+blocks can exploit data parallelism (e.g., each block can work on a separate input
+example), while threads can exploit more ﬁne-grained parallelism because they have
+access to very fast shared memory and can be synchronized (e.g., each thread can work
+on a single feature of the input example assigned to the block). Further, the graphics
+hardware can hide memory latencies for blocks waiting on global memory accesses
+by scheduling a ready-to-run block in that time. To fully use such latency hiding, it is
+beneﬁcial to use a large number of independently executing blocks.
+Both principles are easy to apply to the contrastive divergence updates in Equa-
+tions 18.3–18.5. The parameters w, c, and b for all the DBN layers are maintained
+permanently in global memory during training. The updates require repeated Gibbs
+sampling using the distributions in Equations 18.1 and 18.2. These distributions can be
+rewritten using matrix notation:
+P(h|x) = vectorSigmoid(b + wTx)
+P(x|h) = vectorSigmoid(c + wh)
+where vectorSigmoid(·) represents the elementwise sigmoid function and x, h are
+vectors containing a feature corresponding to each visible and hidden unit, respec-
+tively. The foregoing computations can be batched together for several examples for
+efﬁciency. The matrix operations can be performed in parallel using optimized linear
+algebra packages for the GPU; other operations are simply elementwise operations
+(e.g., the sigmoid computation and sampling) and can be done by a simple paral-
+lelization scheme where each block works on a single example and each thread in the
+block works on a single feature of the example. Finally, once the samples have been
+generated, the updates can again be applied in parallel using linear algebra packages:
+for example, w := w + η
+
+⟨xTh⟩data −⟨xTh⟩sample
+
+. As we will see later, this simple
+GPU-based scheme turns out to work remarkably well.
+We extend our method to learning DBNs with “overlapping patches” as shown
+in Figure 18.11. This model is most easily understood with hidden and visible units
+arranged in a 2D array (e.g., when the input is an image and each visible unit is a pixel).
+The input image is fully tiled by equally spaced, equal-sized patches (or receptive
+ﬁelds), and each patch is fully connected to a unique group of hidden units. This is very
+similar to the convolutional DBN model of Lee et al. (2009), except that there is no
+forced sharing of weights in this model, and each connection is parametrized by a free
+parameter. Because of the overlapping patches, all the parameters in the model depend
+on each other, making learning hard. However, Gibbs sampling can still be performed
+in parallel for this model: each visible unit depends on hidden units at many different
+locations, but the sampling operation x|h can be implemented using only coalesced
+
+=== p.410 ===
+18.4 feature learning with deep belief networks
+393
+Hidden unitsA
+Patch A
+Patch B
+Input image
+wA, bA, cA 
+wB, bB, cB 
+Hidden unitsB
+Figure 18.11 A schematic diagram of the overlapping patches model for deep belief networks.
+Two patches A and B in the input image are shown, with each patch connected to a different set
+of hidden units. The connections are parameterized by their own sets of parameters wA, bA, cA
+and wB, bB, cB.
+global memory accesses (implementation details omitted; see the previous example of
+implementation of convolutions on GPUs).
+These overlapping patch RBMs can be stacked on top of each other, such that the
+second-layer RBM contains hidden units connected locally to ﬁrst-layer hidden units,
+and so on. The resulting deep networks have a very large number of units but only
+sparse, local connections, which make learning tractable even for models with more
+than 100 million parameters.
+18.4.3 Experimental Results
+In Raina, Madhavan, and Ng (2009), we compare this GPU-based algorithm against
+CPU-based methods using the following multicore hardware:
+r GPU: Nvidia GeForce GTX 280 graphics card with 1GB memory. The machine had a
+dual-core CPU @ 3.16GHz. The reported running time results show the total running
+time (including all computation, memory transfer, and soforth).
+r Single CPU: Single core @ 3.16GHz.
+r Dual-core CPU: Two cores, each @ 3.16GHz. (Identical machine as for the GPU result.)
+r Quad-core∗CPU: Four cores, each @ 2.40GHz.12
+The CPU-based method was implemented using two highly optimized multi-
+threaded linear algebra packages: ATLAS BLAS (Whaley, Petitet, and Dongarra, 2001)
+and Goto BLAS (Goto and Van De Geijn, 2008). Consistent with previous results, we
+found that Goto BLAS was faster (Bengio, 2007), so we report CPU results using it.
+As input, we used a large dataset of natural images (van Hateren and van der Schaaf,
+1998) and obtained input examples by randomly extracting square image patches of
+12 Note that each core in our quad-core machine is somewhat slower than the single CPU core, so that the peak
+processing power of the quad-core is a little more than three times that of the single CPU. For this reason, the
+quad-core machine does not always perform better than the single- dual-core machine. We put an asterisk on
+quad-core∗everywhere to remind the reader of this distinction.
+
+=== p.411 ===
+394
+18 large-scale learning for vision with gpus
+Table 18.5. Average running time in seconds for processing 1 million input examples for
+learning an RBM, with contrastive divergence updates applied in batches of 192 examples
+each. The size of the RBM in each column is denoted by the number of visible units × number
+of hidden units. The GPU speedup is computed w.r.t. the fastest CPU-based result.
+Package
+Architecture
+576 × 1024
+1024 × 4096
+2304 × 16000
+4096 × 11008
+Goto BLAS
+Single CPU
+563s
+3638s
+172803s
+223741s
+Goto BLAS
+Dual-core CPU
+497s
+2987s
+93586s
+125381s
+Goto BLAS
+Quad-core∗CPU
+777s
+3785s
+70175s
+95537s
+GPU
+38.6s
+184s
+1376s
+1726s
+GPU Speedup
+12.9×
+16.2×
+51.0×
+55.4×
+Table 18.6. Average time in seconds for processing 1 million
+examples for the overlapping patch model, with contrastive
+divergence updates applied in batches of 192 examples each.
+The model size in each column is denoted by the number of
+visible units × number of hidden units (but note that the units
+are not fully connected). Overall, the models have 28 million
+and 54 million free parameters, respectively.
+Package
+Arch.
+20,736 × 49,152
+36,864 × 92,928
+Goto
+Single CPU
+38455s
+77246s
+Goto
+Dual-core
+32236s
+65235s
+GPU
+3415s
+6435s
+GPU Speedup
+9.4×
+10.1×
+the required size. Following previous work, we used Gaussian visible units and binary
+hidden units and trained a sparse RBM by adding an additional penalty term to the ob-
+jective (Lee, Chaitanya, and Ng, 2007) – these modiﬁcations do not affect the running
+time results signiﬁcantly. For learning, we performed one-step contrastive divergence
+updates using a mini-batch of 192 examples.
+Table 18.5 shows the running time for processing 1 million examples for RBMs of
+varying size (denoted by number of visible units × number of hidden units). The GPU
+method is between 12 and 55 times faster than the fastest CPU-based conﬁguration.
+The speedup obtained is highest for large RBMs, where the computations involve large
+matrices and can be more efﬁciently parallelized by using a large number of concurrent
+blocks (which allows the graphics hardware to better hide memory latencies). The
+largest model in Table 18.5 has 45 million parameters, and our GPU method can
+update these parameters using 1 million examples in about 29 minutes. In comparison,
+our multicore CPU conﬁguration takes more than a day per million examples. Since
+we would ideally want to use tens of millions of training examples for learning such a
+large model, the CPU method is impractical for such tasks.
+Table 18.6 shows a similar running time comparison for two “overlapping patch”
+models (see table caption for details).13 The GPU method is about 10 times faster than
+13 Other details: the two models were created by taking 144 × 144 pixel and 192 × 192 pixel inputs respectively;
+the size of each patch is 24 × 24 pixels, there are 192 hidden units connected to each patch, and neighboring
+patches are 8 pixels apart.

@@ -1,0 +1,703 @@
+
+=== p.1 ===
+Bayesian Optimization in AlphaGo
+Yutian Chen, Aja Huang, Ziyu Wang, Ioannis Antonoglou, Julian Schrittwieser,
+David Silver & Nando de Freitas
+DeepMind, London, UK
+yutianc@google.com
+Abstract
+During the development of AlphaGo, its many hyper-parameters were tuned with
+Bayesian optimization multiple times. This automatic tuning process resulted in
+substantial improvements in playing strength. For example, prior to the match
+with Lee Sedol, we tuned the latest AlphaGo agent and this improved its win-rate
+from 50% to 66.5% in self-play games. This tuned version was deployed in the
+ﬁnal match. Of course, since we tuned AlphaGo many times during its develop-
+ment cycle, the compounded contribution was even higher than this percentage. It
+is our hope that this brief case study will be of interest to Go fans, and also provide
+Bayesian optimization practitioners with some insights and inspiration.
+1
+Introduction
+Bayesian optimization was used as a routine service to adjust the hyper-parameters of AlphaGo
+[Silver et al., 2016] during its design and development cycle, resulting in progressively stronger
+agents. In particular, Bayesian optimization was a signiﬁcant factor in the strength of AlphaGo in
+the highly publicized match against Lee Sedol.
+AlphaGo may be described in terms of two stages: Neural network training, and game playing with
+Monte Carlo tree search (MCTS). Each of these stages has many hyper-parameters. We focused on
+tuning the hyper-parameters associated with game playing. We did so because we had reasonably
+robust strategies for tuning the neural networks, but less human knowledge on how to tune AlphaGo
+during game playing.
+We meta-optimized many components of AlphaGo. Notably, we tuned the MCTS hyper-parameters,
+including the ones governing the UCT exploration formula, node-expansion thresholds, sev-
+eral hyper-parameters associated with the distributed implementation of MCTS, and the hyper-
+parameters of the formula for choosing between fast roll-outs and value network evaluation per
+move. We also tuned the hyper-parameters associated with the evaluation of the policy and value
+networks, including the softmax annealing temperatures. Finally, we meta-optimized a formula for
+deciding the search time per move during games. The number of hyper-parameters to tune varied
+from 3 to 10 depending on a tuning task. The results section of this brief paper will expand on these
+tasks.
+Bayesian optimization not only reduced the time and effort of manual tuning, but also improved the
+playing strength of AlphaGo by a signiﬁcant margin. Moreover, it resulted in useful insights on the
+individual contribution of the various components of AlphaGo, for example shedding light on the
+value of fast Monte Carlo roll-outs versus value network board evaluation.
+There is no analytically tractable formula relating AlphaGo’s win-rate and the value of its hyper-
+parameters. However, we can easily estimate it via self-play, that is by playing an AlphaGo version
+v against a baseline version v0 for N games and, subsequently, computing the average win-rate:
+¯pv,v0 = Nwin/N.
+(1)
+arXiv:1812.06855v1  [cs.LG]  17 Dec 2018
+
+=== p.2 ===
+Figure 1: One-dimensional illustration of Bayesian optimization with Gaussian processes (GPs) and
+the expected improvement acquisition (EI) function, over the ﬁrst 6 iterations. The top plots show
+the GP mean in blue and the true unknown function in red. In the vicinity of query points, the
+uncertainty is reduced. The bottom plots shows the EI acquisition function and its proposed next
+query points. EI trades-off exploitation and exploration.
+By playing several games with different versions of AlphaGo, we can also adopt the BayesElo
+algorithm [Coulom, 2008] to estimate a scalar value indicating the strength of each AlphaGo agent.
+Since each Go game has only two outcomes, win or lose, the average win-rate is the sample average
+of a Bernoulli random variable with true win-rate pv,v0. We can also compute conﬁdence intervals
+easily for a sample of size N. The win-rate pv,v0(θ), or simply p(θ), is a function of the hyper-
+parameters θ of v with v0 ﬁxed, but the analytical form of this function is unknown.
+Before applying Bayesian optimization, we attempted to tune the hyper-parameters of AlphaGo one-
+at-a-time using grid search. Speciﬁcally, for every hyper-parameter, we constructed a grid of valid
+values and ran self-play games between the current version v and a ﬁxed baseline v0. For every
+value, we ran 1000 games. The games were played with a ﬁxed 5-second search time per move. It
+took approximately 20 minutes to play one game. By parallelizing the games with several workers,
+using 400 GPUs, it took approximately 6.7 hours to estimate the win-rate p(θ) for a single hyper-
+parameter value. The optimization of 6 hyper-parameters, each taking 5 possible values, would have
+required 8.3 days. This high cost motivated us to adopt Bayesian optimization.
+2
+Methods
+Bayesian optimization is a sequential model-based approach to optimize black-box functions f(θ),
+θ ∈Θ. Its data efﬁciency makes it particularly suitable for expensive black-box evaluations like
+hyper-parameter evaluation. Bayesian optimization speciﬁes a probabilistic prior model over the
+unknown function f and applies Bayesian inference to compute a posterior distribution over f given
+the previous observations {θi, yi}t
+i=1. This posterior distribution is in turn used to construct an
+acquisition function to decide the next query point θt+1. The acquisition function trades-off ex-
+ploitation and exploration.
+One could use a wide variety of probabilistic models and acquisition functions, see for example the
+tutorial of Shahriari et al. [2016]. In this work, we use Gaussian process (GP) priors over functions
+[Rasmussen and Williams, 2006] and the Expected Improvement (EI) acquisition function [Mo´ckus
+et al., 1978]. Figure 1 (from Brochu et al. [2010]) illustrates Bayesian optimization with these
+choices in a 1D scenario.
+The expected improvement at a given point θ is deﬁned as
+EI(θ) = Ef[max{f(θ) −f ⋆, 0}],
+(2)
+where f ⋆is a target value, usually the best past observation or best posterior mean at past query
+points. Hence, f ⋆can be thought of as an aspiration value. EI attempts to do better than f ⋆, but
+instead of greedily exploiting, it also uses the estimates of uncertainty derived by the probabilistic
+model over f to explore the space Θ.
+The choice of Bayesian optimization to tune the hyper-parameters of AlphaGo was motivated by
+several factors: (i) the win-rate p(θ) is not differentiable, (ii) large computational resources are
+required to evaluate the win-rate at a single hyper-parameter setting, and (iii) the number of hyper-
+parameters is moderate, making it possible to ﬁnd a good setting within a few hundred steps.
+2
+
+=== p.3 ===
+0.2
+0.4
+0.6
+0.8
+1.0
+1.2
+1.4
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+Win-rate
+10
+20
+30
+40
+50
+60
+70
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.00
+0.05
+0.10
+0.15
+0.20
+0.25
+0.30
+0.35
+0.40
+0.45
+0.35
+0.40
+0.45
+0.50
+0.55
+0.60
+0.65
+0.70
+        MCTS hyper-parameter                       Distributed system hyper-parameter                  Mixing ratio hyperparameter
+10
+20
+30
+40
+50
+60
+Distributed system hyper-parameter
+0.05
+0.10
+0.15
+0.20
+0.25
+0.30
+0.35
+0.40
+Mixing ratio hyper-parameter
+0.260
+0.270
+0.280
+0.280
+0.290
+0.290
+0.300
+0.300
+0.310
+0.310
+0.320
+0.320
+0.330
+0.330
+0.340
+0.340
+0.340
+0.350
+0.350
+0.350
+0.360
+0.360
+0.370
+0.370
+0.380
+0.380
+0.390
+0.390
+0.400
+0.400
+0.410
+0.410
+0.420
+0.420
+0.430
+0.440
+0.450
+0.460
+0.470
+0.470
+0.480
+0.480
+0.490
+0.490
+0.500
+0.510
+0.520
+0.530
+0.540
+0.550
+0.560
+0.570
+0.580
+0.590
+0.600
+0.610
+0.620
+0.630
+Figure 2: Leftmost three plots: estimated posterior mean and variance of the win-rate for three
+individual hyper-parameters while ﬁxing the remaining hyper-parameters. The vertical bar shows
+the ﬁxed reference parameter value. Rightmost plot: posterior mean for two hyper-parameters,
+showing the correlation among these.
+We use a modiﬁed version of Spearmint [Snoek et al., 2012] with input warping to conduct Bayesian
+optimization. The hyper-parameter tuning procedure is summarized in Algorithm 1.
+Algorithm 1 Algorithm to tune AlphaGo’s hyper-parameters.
+Require: A baseline player with ﬁxed parameters θ0
+for t = 1 →T do
+Wait until computational resources becomes available
+Incorporate recently ﬁnished self-play outcomes, if any, into the GP model
+Propose a new value θt that maximizes the EI acquisition function
+Launch a new set of self-play games with parameter θt against the baseline player.
+end for
+Search for the ﬁnal recommendation θ∗with the highest posterior mean of p(θ)
+return θ∗.
+In black-box optimization, most algorithms assume the function value is observed either exactly
+or noisily with an unknown noise magnitude. In contrast, in self-play games, we can estimate the
+observation noise as the observed win-rate is an average of Bernoulli variables. When the number
+of games is large enough, the observed value is normally distributed according to the central limit
+theorem, and the noise standard deviation can be estimated as
+ˆϵ =
+r
+¯p(1 −¯p)
+N
+(3)
+We adopted a Gaussian process model with a nonstationary Gaussian observation noise model. For
+every parameter setting, we supplied the Gaussian process model with the observed win-rate and the
+estimated standard deviation. The estimated ˆϵ was clipped from below by
+p
+(N −1)/N 3 ≈1/N
+to avoid ignoring the noise when observing all win/lose games.
+We can reduce the cost of a function evaluation by decreasing the number of self-play games per
+hyper-parameter candidate at the price of higher noise. (While this is reminiscent of the general
+idea of early stopping in Bayesian optimization, it is simpler in our domain.) Guided by this and the
+central limit theorem for Bernoulli random variables, we chose to evaluate p(θ) with 50 games.
+Finally, we developed a visualization tool to understand the win-rate sensitivity with respect to each
+individual hyper-parameter. Speciﬁcally, we plot the win-rate posterior mean and variance as a
+function of one or a pair of hyper-parameters while holding the other hyper-parameters ﬁxed, as
+illustrated in Figure 2. We also estimated the contribution of each parameter to the difference in
+playing strength between two settings. We found it useful to understand the importance of each
+hyper-parameter and the correlations among the hyper-parameters. We used this information to
+select the most inﬂuential hyper-parameters for optimization in subsequent AlphaGo versions.
+3
+
+=== p.4 ===
+0
+50
+100
+150
+200
+Iteration
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Winning rate
+Observed Winning Rate
+Max Expected Winning Rate
+Figure 3: Typical values of the observed and maximum expected win-rates as a function of the
+optimization steps.
+3
+Tasks and Results
+In the following subsections, we describe the various tasks where Bayesian optimization was ap-
+plied, and found to yield fruitful results.
+3.1
+Task 1: Tuning MCTS hyper-parameters
+We optmized the MCTS hyper-parameters governing the UCT exploration formula [Silver et al.,
+2018, Section Search], network output tempering, and the mixing ratio between the fast roll-out
+value and value network output. The number of hyper-parameters to tune varied from 3 to 10.
+The development of AlphaGo involved many design iterations. After completing the development
+of an AlphaGo version, we reﬁned it with Bayesian optimization and self-play. At the start of each
+design iteration, the win-rate was 50%. However, by tuning the MCTS hyper-parameters this win-
+rate increased to 63.2% and 64.4% (that is, 94 and 103 Elo gains) in two design iterations prior to the
+match with Lee Sedol. Importantly, every time we tuned a version, the gained knowledge, including
+hyper-parameter values, was passed on to the team developing the next version of AlphaGo. That
+is, the improvements from all tuning tasks were compounded. After the match with Lee Sedol,
+we continued optimizing the MCTS hyper-parameters, resulting in progressively stronger AlphaGo
+agents. Figure 3 shows a typical curve of the win-rate against an opponent of the same version with
+ﬁxed hyper-parameters.
+Interestingly, the automatically found hyper-parameter values were very different from the default
+values found by previous hand tuning efforts. Moreover, the hyper-parameters were often correlated,
+and hence the values found by Bayesian optimization were not reachable with element-wise hand-
+tuning, or even by tuning pairs of parameters in some cases.
+By tuning the mixing ratio between roll-out estimates and value network estimates, we found out
+that Bayesian optimization gave increased preference to value network estimates as the design cycle
+progressed. This eventual led the team to abandon roll-out estimates in future versions of AlphaGo
+and AlphaGo Zero [Silver et al., 2017].
+3.2
+Task 2: Tuning fast AlphaGo players for data generation
+We generated training datasets for the policy and value networks by running self-play games with a
+very short search time, e.g., 0.25 seconds in contrast to the regular search time. The improvement of
+AlphaGo over various versions depended on the quality of these datasets. Therefore, it was crucial
+4
+
+=== p.5 ===
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+mixing ratio at move 0
+0.010
+0.005
+0.000
+0.005
+0.010
+0.015
+mixing ratio param a
+0.080
+0.090
+0.100
+0.100
+0.110
+0.110
+0.120
+0.120
+0.130
+0.130
+0.140
+0.140
+150
+0.150
+0.160
+0.16
+0.170
+0.170
+0.180
+0.180
+0.190
+0.190
+0.200
+0.200
+0.210
+0.210
+0.220
+0.220
+0.230
+0.230
+0.240
+0.240
+0.250
+0.250
+0.26
+0.260
+0.270
+0.270
+.280
+0.280
+0.290
+0.29
+0.300
+0.300
+0.310
+0.310
+0.320
+0.320
+0.330
+0.330
+0.340
+0.340
+0.350
+0.350
+0.350
+0.360
+0.360
+0.370
+0.370
+0.380
+0.380
+0.390
+0.400
+0.410
+0.420
+0.430
+0.440
+0.450
+0.460
+0.470
+0.480
+0.490
+0.500
+0.510
+0.520
+0.530
+0.540
+0.550
+0.550
+0.56
+0.570
+(a) Correlation between r0 and a
+0
+50
+100
+150
+200
+250
+300
+Move number
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+Mixing ratio
+(b) Mixing ratio along the ridge
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+mixing ratio at move 150
+0.010
+0.005
+0.000
+0.005
+0.010
+0.015
+mixing ratio param a
+0.000
+0.010
+0.020
+0.030
+0.040
+0.050
+0.060
+0.070
+0 070
+0.080
+0.080
+0 090
+0.090
+0.100
+0.100
+0.110
+0.110
+0.120
+0.120
+0.1
+0.130
+0.140
+0.140
+0.150
+0.150
+0.160
+0.160
+0.170
+0.170
+0.180
+0.180
+0.190
+0.190
+0.200
+0.200
+0.210
+0.210
+0.220
+0.220
+0.230
+0.230
+0.240
+0.240
+0.250
+0.250
+0.260
+0.260
+0.270
+0.270
+0.280
+0.280
+0.290
+0.290
+0.300
+0.300
+0.310
+0.310
+0.320
+0.320
+0.330
+0.330
+0.340
+0.350
+0.360
+0.370
+0.380
+0.390
+0.400
+0.410
+0.420
+0.430
+0.440
+0.450
+0.460
+0.470
+0.480
+0.490
+0.500
+0.510
+0.520
+0.530
+0.540
+0.550
+0.560
+570
+(c) Correlation between r150 and a
+Figure 4: Tuning the dynamic mixing ratio formula of AlphaGo.
+0
+50
+100
+150
+200
+250
+300
+350
+move number
+0
+20
+40
+60
+80
+100
+120
+140
+per move search time (s)
+Optimal time control
+Byoyomi time
+0
+50
+100
+150
+200
+250
+300
+350
+move number
+0
+2000
+4000
+6000
+8000
+10000
+12000
+14000
+total search time (s)
+Optimal time control
+Main time
+Figure 5: Optimized time control formula for AlphaGo with a 2-hour main play time and 60-second
+byoyomi.
+for the fast players for data generation to be as strong as possible. Under this special time setting,
+the optimal hyper-parameters values were very different, making manual tuning prohibitive without
+proper prior knowledge. Tuning the different versions of the fast players resulted in Elo gains of
+300, 285, 145, and 129 for four key versions of these players.
+3.3
+Task 3: Tuning on TPUs
+Tensor Processing Units (TPUs) provided faster network evaluation than GPUs. After migrating to
+the new hardware, AlphaGo’s performance was boosted by a large margin. This however changed
+the optimal value of existing hyper-parameters and new hyper-parameters also arose in the dis-
+tributed TPU implementation. Bayesian optimization yielded further large Elo improvements in the
+early TPU implementations.
+3.4
+Task 4: Developing and tuning a dynamic mixing ratio formula
+Early versions of AlphaGo used a constant mixing ratio between the fast roll-out and value network
+board evaluation, regardless of the stage of a game and the search time. This was clearly a sub-
+optimal choice, but we lacked proper technique to search for the optimal mixing function. With the
+introduction of Bayesian optimization, we could deﬁne a more ﬂexible formula and search for the
+best formula parameters. In particular, we deﬁned the new dynamic mixing ratio r at a tree node as
+a function of the move number, m, and number of node visits, n, during tree search in the following
+form:
+r(m, n) = σ(σ−1(r0) + am + b log n)
+(4)
+where σ(x) = 1/(1 + exp(−x)) is the logistic function to restrict r ∈(0, 1), r0 is the parameter
+corresponding to the mixing ratio at move 0 without search, and a and b are linear coefﬁcients.
+During optimization, we observed that the best value of r0 was highly correlated with a as illustrated
+in Figure 4a. This caused difﬁculties in optimizing the parameters jointly and resulted in failed hand-
+5
+
+=== p.6 ===
+tuning attempts. By inspecting the ridge of high win-rate in the ﬁgure, we noticed that when b = 0,
+all the points along the ridge corresponded to a mixing ratio formula that crossed around the point
+(m = 150, r = 0.48). Figure 4b shows four mixing ratio vs. move number curves corresponding to
+the four points in plot b. This suggested that it was important to ﬁnd a good value for the mixing ratio
+at around move 150. This ﬁnding was consistent with the observation that the game-determining-
+points in AlphaGo’s self-play games usually happened between moves 150 and 200.
+With this observation, we reparameterized the mixing formula as
+r(m, n) = σ(σ−1(r150) + a(m −150) + b log n)
+(5)
+with r150 indicating the mixing ratio at move 150, and obtained an uncorrelated function as shown
+in Figure 4c. The optimal dynamic mixing ratio formula is the green curve in Figure 4b. With
+this formula, AlphaGo placed more weight on value networks at the beginning and less towards
+the end of a game. This was consistent with the facts that the value network was better at global
+opening judgment than roll-outs, and that roll-outs became accurate in end games when search depth
+reduced.
+The parameter b was also highly correlated with r0 and we did ﬁnd a reparameterization form to
+decorrelate them, but the optimal value for b turned out to be 0 after tuning, suggesting that we do
+not need to include the visit number in the mixing ratio formula.
+3.5
+Task 5: Tuning a time control formula
+MCTS is an anytime algorithm, whose tree search can be interrupted at any point, returning to the
+current best choice. To prepare for the formal match with Lee Sedol, which had a main time of 2
+hours and 3 60-second byoyomi per player, we wanted to optimize the search time allocation across
+all moves. We considered time allocation as an optimization problem, so as to maximize the win-
+rate of a player subject to the time restriction against another one with a ﬁxed time schedule. Huang
+et al. [2010] proposed a parameterized time control formula to allocate search time for a ﬁxed main
+time without byoyomi. We adopted a more ﬂexible formula including the byoyomi time, as follows
+t(m|a, b, c, mpeak) = max
+
+a
+tremain(m)
+max{mpeak −m, 0} + b, f(m)tbyo
+
+,
+(6)
+tmin(m) =
+
+c,
+if m ≤peak
+1,
+otherwise
+,
+(7)
+where m is the 1-based move number, mpeak ∈[1, 250] is the move with the peak search time,
+tremain(m) := tmain −P
+τ=1,m−1 m(τ) is the remaining main time at move m, tbyo is the byoyomi
+time, and I[x] = 1 if x is true, otherwise 0. a ∈[0, 2), b > 1, c ∈[0, 1] are hyper-parameters to tune
+together with mpeak. The formula reduces to that in Huang et al. [2010] when a = 1 and tbyo = 0.
+The optimal formula after tuning all the hyper-parameters is shown in Figure 5. AlphaGo obtains an
+improvement of a 66.5% win-rate against the default time setting with a ﬁxed 30-second search time
+per move. Interestingly, the move with the peak search time under the optimal time control formula
+is also around move 150.
+4
+Conclusion
+Bayesian optimization provided an automatic solution to tune the game-playing hyper-parameters
+of AlphaGo. This would have been impossible with traditional hand-tuning. Bayesian optimization
+contributed signiﬁcantly to the win-rate of AlphaGo, and helped us gain important insights which
+continue to be instrumental in the development of new versions of self-play agents with MCTS.
+5
+Acknowledgments
+We are very thankful to Misha Denil and Alexander Novikov for providing us with valuable feedback
+in the preparation of this document.
+6
+
+=== p.7 ===
+References
+Eric Brochu, Vlad M Cora, and Nando De Freitas. A tutorial on Bayesian optimization of expensive
+cost functions, with application to active user modeling and hierarchical reinforcement learning.
+Report arXiv:1012.2599, 2010.
+R´emi Coulom. Whole-history rating: A bayesian rating system for players of time-varying strength.
+In International Conference on Computers and Games, pages 113–124. Springer, 2008.
+Shih-Chieh Huang, Remi Coulom, and Shun-Shii Lin. Time management for Monte-Carlo tree
+search applied to the game of Go. In Technologies and Applications of Artiﬁcial Intelligence,
+pages 462–466, 2010.
+J Mo´ckus, V Tiesis, and A ´Zilinskas. The application of Bayesian methods for seeking the ex-
+tremum. Toward Global Optimization, 2, 1978.
+Carl Edward Rasmussen and Chris Williams. Gaussian Processes for Machine Learning. MIT
+Press, 2006.
+Bobak Shahriari, Kevin Swersky, Ziyu Wang, Ryan P. Adams, and Nando de Freitas. Taking the
+human out of the loop: A review of Bayesian optimization. Proceedings of the IEEE, 104(1):
+148–175, 2016.
+David Silver, Aja Huang, Chris J. Maddison, Arthur Guez, Laurent Sifre, George van den Driessche,
+Julian Schrittwieser, Ioannis Antonoglou, Veda Panneershelvam, Marc Lanctot, Sander Dieleman,
+Dominik Grewe, John Nham, Nal Kalchbrenner, Ilya Sutskever, Timothy Lillicrap, Madeleine
+Leach, Koray Kavukcuoglu, Thore Graepel, and Demis Hassabis. Mastering the game of go with
+deep neural networks and tree search. Nature, 529(7587):484–489, 2016.
+David Silver, Julian Schrittwieser, Karen Simonyan, Ioannis Antonoglou, Aja Huang, Arthur Guez,
+Thomas Hubert, Lucas Baker, Matthew Lai, Adrian Bolton, Yutian Chen, Timothy Lillicrap, Fan
+Hui, Laurent Sifre, George van den Driessche, Thore Graepel, and Demis Hassabis. Mastering
+the game of go without human knowledge. Nature, 550:354, 10 2017.
+David Silver, Thomas Hubert, Julian Schrittwieser, Ioannis Antonoglou, Matthew Lai, Arthur Guez,
+Marc Lanctot, Laurent Sifre, Dharshan Kumaran, Thore Graepel, Timothy Lillicrap, Karen Si-
+monyan, and Demis Hassabis. A general reinforcement learning algorithm that masters chess,
+shogi, and go through self-play. Science, 362(6419):1140–1144, 2018.
+Jasper Snoek, Hugo Larochelle, and Ryan P. Adams. Practical Bayesian optimization of machine
+learning algorithms. In Advances in Neural Information Processing Systems, pages 2951–2959,
+2012.
+7

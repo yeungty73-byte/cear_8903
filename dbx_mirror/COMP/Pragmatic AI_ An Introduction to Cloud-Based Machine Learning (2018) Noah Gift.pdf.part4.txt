@@ -1,0 +1,2002 @@
+
+=== p.162 ===
+143
+Getting IAM Credentials Set Up
+def invoke_lambda(func_name, lambda_conn, payload=None, 
+                    invocation_type="RequestResponse"):
+    """Calls a lambda function"""
+ 
+ 
+    extra_msg = {"function_name": func_name, "aws_service": "lambda",
+            "payload":payload}
+    log.info("Calling lambda function", extra=extra_msg)
+    if not payload:
+        payload = json.dumps({"payload":"None"})
+    
+    response = lambda_conn.invoke(FunctionName=func_name,
+                    InvocationType=invocation_type,
+                    Payload=payload
+    )
+    log.info(response, extra=extra_msg)
+    lambda_return_value = parse_lambda_result(response)
+    return lambda_return_value
+This Lambda invoke function is then wrapped up by the click command-line tool framework. 
+Note, the –func option is defaulted to use the Lambda function deployed earlier.
+@click.group()
+@click.version_option("1.0")
+def cli():
+    """Commandline Utility to Assist in Web Scraping"""
+ 
+@cli.command("lambda")
+@click.option("--func",
+        default="scrape-yahoo-dev-return_player_urls", 
+        help="name of execution")
+@click.option("--payload", default='{"cli":"invoke"}', 
+        help="name of payload")
+def call_lambda(func, payload):
+    """invokes lambda function
+    
+    ./wscli.py lambda
+    """ 
+    click.echo(click.style("Lambda Function invoked from cli:",
+         bg='blue', fg='white'))
+    conn = lambda_connection()
+    lambda_return_value = invoke_lambda(func_name=func,
+        lambda_conn=conn,
+        payload=payload)
+    formatted_json = json.dumps(lambda_return_value,
+          sort_keys=True, indent=4)
+    click.echo(click.style(
+        "Lambda Return Value Below:", bg='blue', fg='white'))
+    click.echo(click.style(formatted_json,fg="red"))
+ 
+
+=== p.163 ===
+144
+Chapter 7  Creating an Intelligent Slackbot on AWS 
+if __name__ == "__main__":
+    cli()
+The output of the command-line tool shows the same net output as calling the HTTP interface.
+   ./wscli.py lambda \
+--func=scrape-yahoo-dev-birthplace_from_urls\
+--payload '{"url":["https://sports.yahoo.com/nba/players/4624/",\
+"https://sports.yahoo.com/nba/players/5185/"]}'
+Lambda Function invoked from cli:
+{"message": "instantiate lambda client", 
+"region_name": "us-east-1", "aws_service": "lambda"}
+{"message": "Calling lambda function", 
+"function_name": "scrape-yahoo-dev-birthplace_from_urls",
+ "aws_service": "lambda", "payload": 
+"{\"url\":[\"https://sports.yahoo.com/nba/players/4624/\",
+ \"https://sports.yahoo.com/nba/players/5185/\"]}"}
+{"message": null, "ResponseMetadata": 
+{"RequestId": "a6049115-df59-11e7-935d-bb1de9c0649d", 
+"HTTPStatusCode": 200, "HTTPHeaders": 
+{"date": "Tue, 12 Dec 2017 16:29:43 GMT", "content-type":
+ "application/json", "content-length": "118", "connection":
+"keep-alive", "x-amzn-requestid": 
+"a6049115-df59-11e7-935d-bb1de9c0649d", 
+"x-amzn-remapped-content-length": "0", "x-amz-executed-version":
+ "$LATEST", "x-amzn-trace-id": 
+"root=1-5a3003f2-2583679b2456022568ed0682;sampled=0"}, 
+"RetryAttempts": 0}, "StatusCode": 200, 
+"ExecutedVersion": "$LATEST", "Payload": 
+"<botocore.response.StreamingBody object at 0x10ee37dd8>", 
+"function_name": "scrape-yahoo-dev-birthplace_from_urls",
+ "aws_service": "lambda", "payload": 
+"{\"url\":[\"https://sports.yahoo.com/nba/players/4624/\",
+\"https://sports.yahoo.com/nba/players/5185/\"]}"}
+Lambda Return Value Below:
+{
+    "https://sports.yahoo.com/nba/players/4624/": "Indianapolis",
+    "https://sports.yahoo.com/nba/players/5185/": "Athens"
+}
+Building Out the Step Function
+The final step to get the step function wired up, as described in the documentation from AWS 
+(https://docs.aws.amazon.com/step-functions/latest/dg/tutorial-creating-activity-state-machine.
+html), is to create the state machine structure in JavaScript Object Notation (JSON) using the 
+web UI. The following code shows how this pipeline goes from the initial Lambda functions, 
+which scrape Yahoo!, to storing the data in S3, and then finally sending the payload to Slack.
+{
+    "Comment": "Fetch Player Urls",
+    "StartAt": "FetchUrls",
+
+=== p.164 ===
+145
+Building Out the Step Function
+    "States": {
+      "FetchUrls": {
+        "Type": "Task",
+        "Resource": \
+"arn:aws:lambda:us-east-1:561744971673:\
+function:scrape-yahoo-dev-return_player_urls",
+        "Next": "FetchBirthplaces"
+      },
+      "FetchBirthplaces": {
+        "Type": "Task",
+        "Resource": \
+"arn:aws:lambda:us-east-1:561744971673:\
+function:scrape-yahoo-dev-birthplace_from_urls",
+        "Next": "WriteToS3"
+      },
+       "WriteToS3": {
+        "Type": "Task",
+        "Resource": "arn:aws:lambda:us-east-1:\
+561744971673:function:scrape-yahoo-dev-create_s3_file_from_json",
+        "Next": "SendToSlack"
+      },
+       "SendToSlack": {
+        "Type": "Task",
+        "Resource": "arn:aws:lambda:us-east-1:561744971673:\
+function:send_message",
+        "Next": "Finish"
+      },
+      
+        "Finish": {
+        "Type": "Pass",
+        "Result": "Finished",
+        "End": true
+      }
+    } 
+}
+In Figure 7.2, the first portion of the pipeline is shown executing. As shown, one incredibly 
+helpful feature is the ability to see intermediate output in the state machine. Additionally, the 
+monitoring in real time of each portion of the state machine is great for debugging.
+Figure 7.3 shows the complete pipeline with the addition of the steps of writing out to S3 and 
+sending payloads to Slack. The final step would be to decide how to run this scraper: on an inter-
+val or perhaps in response to an event.
+
+=== p.165 ===
+146
+Chapter 7  Creating an Intelligent Slackbot on AWS 
+start2
+Visual Workflow
+Execution Details
+Code
+Info
+Input
+Output
+Exception
++
+_
+Start
+FetchUrls
+End
+Finish
+FetchBirthplaces
+Success
+Failed
+Canceled
+In Progress
+Step Details
+{
+"https://sports.yahoo.com/nba/players/4563/": "Bellflower",
+"https://sports.yahoo.com/nba/players/5185/": "Athens",
+"https://sports.yahoo.com/nba/players/3704/": "Akron",
+"https://sports.yahoo.com/nba/players/5012/": "Oakland",
+"https://sports.yahoo.com/nba/players/4612/": "Akron",
+"https://sports.yahoo.com/nba/players/5015/": "Mount Vernon",
+"https://sports.yahoo.com/nba/players/4497/": "Houston",
+"https://sports.yahoo.com/nba/players/4720/": "Mobile",
+"https://sports.yahoo.com/nba/players/3818/": "Atlanta",
+"https://sports.yahoo.com/nba/players/5432/": "Edison",
+"https://sports.yahoo.com/nba/players/5471/": "Bedford",
+"https://sports.yahoo.com/nba/players/4244/": "Washington",
+"https://sports.yahoo.com/nba/players/5464/": "Liepaja",
+"https://sports.yahoo.com/nba/players/5294/": "Yaounde",
+"https://sports.yahoo.com/nba/players/5007/": "Chicago",
+"https://sports.yahoo.com/nba/players/4390/": "Long Beach",
+"https://sports.yahoo.com/nba/players/5600/": "Melbourne",
+"https://sports.yahoo.com/nba/players/4624/": "Indianapolis"
+}
+Figure 7.2 Representation of a Slackbot Command Line Tool Initial Pipeline
+Visual Workflow
++
+_
+Start
+FetchUrls
+End
+WriteToS3
+Finish
+FetchBirthplaces
+SendToStack
+Figure 7.3 Representation of a Slackbot Command Line Tool Final Pipeline
+Summary
+This chapter unleashed many powerful concepts for building AI applications. A Slackbot was 
+created, a web scraper was created, and then they were glued together with serverless services from 
+AWS. More could be added to this initial skeleton—potentially, a Natural Language–processing 
+Lambda that reads web pages and summarizes them or an unsupervised clustering algorithm that 
+clusters new NBA players by arbitrary attributes.
+
+=== p.166 ===
+8
+Finding Project Management 
+Insights from a GitHub 
+Organization
+Jiu Jitsu is perfect. It’s humans who make errors.
+Rickson Gracie
+This chapter covers two fascinating problems: how to use data science to investigate project 
+management around software engineering and how to publish a data science tool to the Python 
+Package Index. Data science as a discipline is exploding, and there are many articles on the ins 
+and outs of what algorithm to use, but there are few articles about how to collect data, create a 
+project structure, and then ultimately publish your software to the Python Package Index. This 
+chapter aims to solve this issue with hands-on explicit instructions on both topics. The source 
+code for this can be found on GitHub: https://github.com/noahgift/devml.
+Overview of the Problems in Software Project 
+Management
+Despite the fact that the software industry has been around for decades, it is still plagued by 
+lingering issues of late delivery and poor quality. Further problems lie in evaluating the perfor-
+mance of teams and individual developers. Often the software industry is at the forefront of new 
+technological changes to work relationships. A current trend in the software industry is to use 
+freelance employees or contract teams to supplement or replace some parts of the development of 
+software. This then brings up an obvious problem: How can a company evaluate this talent? 
+Further, motivated professional software developers want to find a way to get better. What 
+patterns can they emulate from the best software developers in the world? Fortunately, developers 
+
+=== p.167 ===
+148
+Chapter 8  Finding Project Management Insights from a GitHub Organization
+do create behavioral logs that can create signals that can be used to help answer these questions. 
+Every time a developer does a commit to a repository, he is creating a signal. 
+It only takes minutes of a discussion about analyzing source code metadata for a clever  developer 
+to say, “Oh, this doesn’t mean anything, I can just game the system.” This is a fair point to 
+consider, and it is not hard to visually look at a developer’s GitHub profile and see something 
+truly heroic, like 3,000 commits in a year, which equates to around 10 commits a day, every day. 
+In looking further, these commits maybe an automated script that someone created to make her 
+profile look busy, or they could be “fake” commits that add a line to a README file.
+The counterpoint to this argument is that the same could be said for math exams: “Oh, you can 
+just cheat on those, that is easy.” Measuring a student’s performance or measuring a worker’s 
+performance can absolutely be gamed, but this doesn’t mean everyone should automatically be 
+given an A grade in Calculus or that exams and quizzes should be gotten rid of. Instead, think-
+ing like a true data scientist, this just makes the problem more fun to solve. Ways to remove fake 
+data and noise will need to be considered to accurately measure the performance of teams and 
+developers.
+Exploratory Questions to Consider
+Here is a partial list of initial questions to consider.
+
+What are characteristics of a good software developer?
+
+What are characteristics of an inexperienced or poor software developer?
+
+What are the characteristics of a good software team?
+
+Are there signals that can predict faulty software?
+
+Can a manager of a software project be given a signal that allows him to take immediate 
+correct active to turn around a troubled software project?
+
+Is there a difference between looking at open-source and closed-source projects?
+
+Are there signals that predict a developer who is “gaming” the system?
+
+What are the signals that, across all software languages, predict good developers?
+
+What are the signals across a project in a specific language?
+
+How can you measure an apples-to-apples comparison of what the best developers are 
+doing since each repo is spread all over the place? It is easy to “hide.”
+
+How can you find developers at your company and in GitHub who are like your best 
+developers?
+
+Do you have “flakes,” i.e., people who are not reliable? One of the ways to determine this 
+is the probability that a given developer is committing code Monday through Friday. 
+Some of the research I have found in the past several years is poor developers often have 
+large gaps and/or frequent gaps in committing. The best developers—say, a developer with 
+10–20 years’ experience—are often committing code at about 80 to 90 percent of the time 
+on a Monday through Friday (even when they are tutoring or helping people).
+
+=== p.168 ===
+149
+Creating an Initial Data Science Project Skeleton
+
+Is there a problem with a new project manager, manager, or CEO that is destroying the 
+productivity of developers through endless hours of meetings? 
+
+Do you have a “bad” unicorn developer? Someone who incredibly prolific…at making code 
+that is unreliable?
+Creating an Initial Data Science Project Skeleton
+An often-overlooked part of developing a new data science solution is the initial structure of the 
+project. Before work is started, a best practice is to create a layout that will facilitate high-quality 
+work and a logical organization. There are probably quite a few ways to lay out a project structure, 
+but this is one recommendation. You can see the exact output of an ls command in Listing 8.1 
+and a description of the purpose of each item below.
+
+.circleci directory: This holds the configuration necessary to build the project using 
+CircleCI SaaS build service. There are many similar services that work with open-source 
+software. Alternately, an open-source tool like Jenkins could be used.
+
+.gitignore: It is very important to ignore files that are not part of the project. This is 
+a common misstep.
+
+CODE_OF_CONDUCT.md: It’s a good idea to put in your project some information about 
+how you expect contributors to behave.
+
+CONTRIBUTING.MD: Explicit instructions about how you will accept contributions 
+is very helpful in recruiting help and avoiding potentially turning away valuable 
+contributors.
+
+LICENSE: Having a license such as MIT or BSD is helpful. In some cases, a company may 
+not be able to contribute if you don’t have a license.
+
+Makefile: A Makefile is a common standard for building projects that has been around for 
+decades. It is a great tool for running tests and deploying and setting up an environment.
+
+README.md: A good README.md should answer basic questions like how a user 
+builds the project and what the project does. Additionally, it can often be helpful to 
+include “badges” that show the quality of the project, such as a passing build—that is, 
+[![CircleCI] (https://circleci.com/gh/noahgift/devml.svg?style=svg)]. 
+(See https://circleci.com/gh/noahgift/devml.)
+
+Command-line tool: In this example, there is a dml command-line tool. Having a cli 
+interface is very helpful in both exploring your library and creating an interface for testing.
+
+Library directory with a __init__.py: At the root of a project, a library directory 
+should be created with a __init__.py to indicate it is importable. In this example, the library 
+is called devml.
+
+ext directory: This is a good place for things like a config.json or a config.yml file. It 
+is much better to put non-code in a place where it can be centrally referred to. A data 
+subdirectory might be necessary as well to create some local, truncated samples to explore.
+
+=== p.169 ===
+150
+Chapter 8  Finding Project Management Insights from a GitHub Organization
+
+notebooks directory: A specific folder for holding Jupyter Notebooks makes it easy to 
+centralize the development of notebook-related code. Additionally, it makes setting up 
+automated testing of notebooks easier.
+
+requirements.txt: This file holds a list of packages necessary for the project.
+
+setup.py: This configuration file sets up the way a Python package is deployed. This can 
+also be used to deploy to the Python Package Index.
+
+tests directory: This is a directory where tests can be placed.
+Listing 8.1 Project Structure
+(.devml)   devml git:(master)   ls -la
+drwxr-xr-x   3 noahgift  staff     96 Oct 14 15:22 .circleci
+-rw-r--r--   1 noahgift  staff   1241 Oct 21 13:38 .gitignore
+-rw-r--r--   1 noahgift  staff   3216 Oct 15 11:44 CODE_OF_CONDUCT.md
+-rw-r--r--   1 noahgift  staff    357 Oct 15 11:44 CONTRIBUTING.md
+-rw-r--r--   1 noahgift  staff   1066 Oct 14 14:10 LICENSE
+-rw-r--r--   1 noahgift  staff    464 Oct 21 14:17 Makefile
+-rw-r--r--   1 noahgift  staff  13015 Oct 21 19:59 README.md
+-rwxr-xr-x   1 noahgift  staff   9326 Oct 21 11:53 dml
+drwxr-xr-x   4 noahgift  staff    128 Oct 20 15:20 ext
+drwxr-xr-x   7 noahgift  staff    224 Oct 22 11:25 notebooks
+-rw-r--r--   1 noahgift  staff    117 Oct 18 19:16 requirements.txt
+-rw-r--r--   1 noahgift  staff   1197 Oct 21 14:07 setup.py
+drwxr-xr-x  12 noahgift  staff    384 Oct 18 10:46 tests
+Collecting and Transforming the Data
+As usual, the worst part of the problem is figuring out how to collect and transform the data 
+into something useful. There are several parts of this problem to solve. The first is how to collect 
+a single repository and create a Pandas DataFrame from it. In order to do this, a new module is 
+created inside the devml directory, called mkdata.py, to address the issues around converting a 
+Git repository’s metadata to a Pandas DataFrame.
+A selected portion of the module can be found in its entirety here: https://github.com/ noahgift/
+devml/blob/master/devml/mkdata.py. The log_to_dict function takes a path to a single Git 
+ checkout on disk and then converts the output of a Git command.
+def log_to_dict(path):
+    """Converts Git Log To A Python Dict"""
+    
+    os.chdir(path) #change directory to process git log
+    repo_name = generate_repo_name()
+    p = Popen(GIT_LOG_CMD, shell=True, stdout=PIPE)
+    (git_log, _) = p.communicate()
+    try:
+        git_log = git_log.decode('utf8').\
+        strip('\n\x1e').split("\x1e")
+
+=== p.170 ===
+151
+Collecting and Transforming the Data
+    except UnicodeDecodeError:
+        log.exception("utf8 encoding is incorrect,
+         trying ISO-8859-1")
+        git_log = git_log.decode('ISO-8859-1').\
+        strip('\n\x1e').split("\x1e")
+        
+    git_log = [row.strip().split("\x1f") for row in git_log]
+    git_log = [dict(list(zip(GIT_COMMIT_FIELDS, row)))\
+         for row in git_log]
+    for dictionary in git_log:
+        dictionary["repo"]=repo_name
+    repo_msg = "Found %s Messages For Repo: %s" %\
+         (len(git_log), repo_name)
+    log.info(repo_msg)
+    return git_log
+Finally, in the next two functions, a path on disk is used to call the function above. Note that logs 
+are stored as items in a list, and then this is used to create a DataFrame in Pandas.
+def create_org_df(path):
+    """Returns a Pandas Dataframe of an Org"""
+ 
+    original_cwd = os.getcwd()
+    logs = create_org_logs(path)
+    org_df = pd.DataFrame.from_dict(logs)
+    #convert date to datetime format
+    datetime_converted_df = convert_datetime(org_df)
+    #Add A Date Index
+    converted_df = date_index(datetime_converted_df)
+    new_cwd = os.getcwd()
+    cd_msg = "Changing back to original cwd: %s from %s" %\
+         (original_cwd, new_cwd)
+    log.info(cd_msg)
+    os.chdir(original_cwd)
+    return converted_df
+ 
+def create_org_logs(path):
+    """Iterate through all paths in current working directory,
+    make log dict"""
+ 
+    combined_log = []
+    for sdir in subdirs(path):
+        repo_msg = "Processing Repo: %s" % sdir
+        log.info(repo_msg)
+        combined_log += log_to_dict(sdir)
+    log_entry_msg = "Found a total log entries: %s" %\
+        len(combined_log)
+    log.info(log_entry_msg)
+    return combined_log
+
+=== p.171 ===
+152
+Chapter 8  Finding Project Management Insights from a GitHub Organization
+In action, the code looks like this when run without collecting into a DataFrame.
+In [5]: res = create_org_logs("/Users/noahgift/src/flask")
+2017-10-22 17:36:02,380 - devml.mkdata - INFO - Found repo:\
+ /Users/noahgift/src/flask/flask
+In [11]: res[0]
+Out[11]: 
+{'author_email': 'rgerganov@gmail.com',
+ 'author_name': 'Radoslav Gerganov',
+ 'date': 'Fri Oct 13 04:53:50 2017',
+ 'id': '9291ead32e2fc8b13cef825186c968944e9ff344',
+ 'message': 'Fix typo in logging.rst (#2492)',
+ 'repo': b'flask'}
+The second section that makes the DataFrame looks like this.
+res = create_org_df("/Users/noahgift/src/flask")
+In [14]: res.describe()
+Out[14]: 
+       commits
+count   9552.0
+mean       1.0
+std        0.0
+min        1.0
+25%        1.0
+50%        1.0
+75%        1.0
+max        1.0
+At a high level, this is a pattern to get ad hoc data from a third party like a Git log. To dig into this 
+in more detail, it would be a good idea to look at the source code in its entirety.
+Talking to an Entire GitHub Organization
+With the code in place that transforms Git repositories on disk into DataFrames in place, a 
+natural next step is to collect multiple repositories, that is, all of the repositories for an organiza-
+tion. One of the key issues in analyzing just one repository is that it is an incomplete portion of 
+the data to analyze in the context of a company. One way to fix this is to talk to the GitHub API 
+and programmatically pull down the repositories. The entire source for this can be found here: 
+https://github.com/noahgift/devml/blob/master/devml/fetch_repo.py. The highlights are
+def clone_org_repos(oath_token, org, dest, branch="master"):
+    """Clone All Organizations Repositories and Return Instances of Repos.
+    """
+    
+    if not validate_checkout_root(dest):
+        return False
+ 
+    repo_instances = []
+    repos = org_repo_names(oath_token, org)
+
+=== p.172 ===
+153
+Creating Domain-specific Stats
+    count = 0
+    for name, url in list(repos.items()):
+        count += 1
+        log_msg = "Cloning Repo # %s REPO NAME: %s , URL: %s " %\
+                         (count, name, url)
+        log.info(log_msg)
+        try:
+            repo = clone_remote_repo(name, url, dest, branch=branch)
+            repo_instances.append(repo)
+        except GitCommandError:
+            log.exception("NO MASTER BRANCH...SKIPPING")
+    return repo_instances 
+Both the PyGithub and the gitpython packages are used to do much of the heavy lifting. When 
+this code is run, it iteratively finds each repo from the API, then clones it. The previous code can 
+then be used to create a combined DataFrame.
+Creating Domain-specific Stats
+All of this work was done for one reason: to explore the data collected and to create domain-
+specific stats. To do that, a stats.py file is created; you can see the entire contents here: 
+https://github.com/noahgift/devml/blob/master/devml/stats.py.
+The most relevant portion to show is a function called author_unique_active_days. This 
+function determines how many days a developer was active for the records in the DataFrame. This 
+is a unique, domain-specific statistic that is rarely mentioned in discussions about statistics about 
+source code repositories.
+The main function is shown below.
+def author_unique_active_days(df, sort_by="active_days"):
+    """DataFrame of Unique Active Days 
+        by Author With Descending Order
+    
+    author_name unique_days 
+    46 Armin Ronacher 
+271
+    260 Markus Unterwaditzer 
+145
+    """
+ 
+    author_list = []
+    count_list = []
+    duration_active_list = []
+    ad = author_active_days(df)
+    for author in ad.index:
+        author_list.append(author) 
+        vals = ad.loc[author]
+        vals.dropna(inplace=True)
+        vals.drop_duplicates(inplace=True)
+        vals.sort_values(axis=0,inplace=True)
+
+=== p.173 ===
+154
+Chapter 8  Finding Project Management Insights from a GitHub Organization
+        vals.reset_index(drop=True, inplace=True)
+        count_list.append(vals.count())
+        duration_active_list.append(vals[len(vals)-1]-vals[0])
+    df_author_ud = DataFrame()   
+    df_author_ud["author_name"] = author_list
+    df_author_ud["active_days"] = count_list
+    df_author_ud["active_duration"] = duration_active_list
+    df_author_ud["active_ratio"] = \
+        round(df_author_ud["active_days"]/\
+        df_author_ud["active_duration"].dt.days, 2)
+    df_author_ud = df_author_ud.iloc[1:] #first row is =
+    df_author_ud = df_author_ud.sort_values(\
+        by=sort_by, ascending=False)
+    return df_author_ud
+When it is used from IPython, it generates the following output.
+In [18]: from devml.stats import author_unique_active_days
+ 
+In [19]: active_days = author_unique_active_days(df)
+ 
+In [20]: active_days.head()
+Out[20]: 
+              author_name  active_days active_duration  active_ratio
+46         Armin Ronacher          241       2490 days          0.10
+260  Markus Unterwaditzer           71       1672 days          0.04
+119            David Lord           58        710 days          0.08
+352           Ron DuPlain           47        785 days          0.06
+107     Daniel Neuhä user           19        435 days          0.04
+The statistics create a ratio, called the active_ratio, which is the percentage of time from the 
+start to the last time they worked on the project for which they were actively committing code. 
+One of the interesting things about a metric like this is it does show engagement, and with the 
+best open-source developers there are some fascinating parallels. In the next section, these core 
+components will be hooked into a command-line tool and two different open-source projects will 
+be compared using the code that was created.
+Wiring a Data Science Project into a CLI
+In the first part of this chapter, the components were created to get to the point at which an anal-
+ysis could be run. In this section, they will be wired into a flexible command-line tool that uses 
+the click framework. The entire source code for dml is found here: https://github.com/noahgift/
+devml/blob/master/dml. The pieces that are important are shown below.
+First the library is imported along with the click framework.
+#!/usr/bin/env python
+import os
+ 
+
+=== p.174 ===
+155
+Wiring a Data Science Project into a CLI
+import click
+ 
+from devml import state
+from devml import fetch_repo
+from devml import __version__
+from devml import mkdata
+from devml import stats
+from devml import org_stats
+from devml import post_processing
+Then the previous code is wired in, and it only takes a couple of lines to hook it into the tool.
+@gstats.command("activity")
+@click.option("--path", default=CHECKOUT_DIR, help="path to org")
+@click.option("--sort", default="active_days",
+    help="can sort by:  active_days, active_ratio, active_duration")
+def activity(path, sort):
+    """Creates Activity Stats
+ 
+    Example is run after checkout:
+    python dml.py gstats activity –path\
+         /Users/noah/src/wulio/checkout
+    """
+ 
+    org_df = mkdata.create_org_df(path)
+    activity_counts = stats.author_unique_active_days(\
+        org_df, sort_by=sort)
+    click.echo(activity_counts)
+To use this tool, it looks like this from the command line.
+# Linux Development Active Ratio
+dml gstats activity --path /Users/noahgift/src/linux\
+ --sort active_days
+ 
+author_name  active_days active_duration  active_ratio
+Takashi Iwai         1677       4590 days      0.370000
+Eric Dumazet         1460       4504 days      0.320000
+David S. Miller         1428       4513 days      0.320000
+Johannes Berg         1329       4328 days      0.310000
+Linus Torvalds         1281       4565 days      0.280000
+Al Viro         1249       4562 days      0.270000
+Mauro Carvalho Chehab         1227       4464 days      0.270000
+Mark Brown         1198       4187 days      0.290000
+Dan Carpenter         1158       3972 days      0.290000
+Russell King         1141       4602 days      0.250000
+Axel Lin         1040       2720 days      0.380000
+Alex Deucher         1036       3497 days      0.300000
+ 
+ 
+
+=== p.175 ===
+156
+Chapter 8  Finding Project Management Insights from a GitHub Organization
+# CPython Development Active Ratio
+ 
+            author_name  active_days active_duration  active_ratio
+146    Guido van Rossum         2256       9673 days      0.230000
+301   Raymond Hettinger         1361       5635 days      0.240000
+128          Fred Drake         1239       5335 days      0.230000
+47    Benjamin Peterson         1234       3494 days      0.350000
+132        Georg Brandl         1080       4091 days      0.260000
+375      Victor Stinner          980       2818 days      0.350000
+235     Martin v. Löwis          958       5266 days      0.180000
+36       Antoine Pitrou          883       3376 days      0.260000
+362          Tim Peters          869       5060 days      0.170000
+164         Jack Jansen          800       4998 days      0.160000
+24   Andrew M. Kuchling          743       4632 days      0.160000
+330    Serhiy Storchaka          720       1759 days      0.410000
+44         Barry Warsaw          696       8485 days      0.080000
+52         Brett Cannon          681       5278 days      0.130000
+262        Neal Norwitz          559       2573 days      0.220000
+In this analysis, Guido of Python has a 23-percent probability of working on a given day, and 
+“Linus” of Linux has a 28-percent chance. What is fascinating about this particular form of 
+ analysis is that it shows behavior over a long period of time. In the case of CPython, many of 
+these authors also had full-time jobs, so the output is even more incredible to observe. Another 
+analysis that would be fascinating is to look at the history of developers at a company (combin-
+ing all of the available repositories). I have noticed that in some cases very senior developers can 
+output code at around an 85-percent active ratio if they are fully employed.
+Using Jupyter Notebook to Explore a GitHub Organization
+Pallets GitHub Project
+One of the issues with looking at a single repository is that it is only part of the data. The earlier 
+code created the ability to clone an entire organization and analyze it. A popular GitHub orga-
+nization is the Pallets Projects (https://github.com/pallets). It has multiple popular projects like 
+click and Flask. The Jupyter Notebook for this analysis can be found here: https://github.com/
+noahgift/devml/blob/master/notebooks/github_data_exploration.ipynb.
+To start Jupyter, from the command-line type in “jupyter notebook”. Then import libraries that 
+will be used.
+In [3]: import sys;sys.path.append("..")
+   ...: import pandas as pd
+   ...: from pandas import DataFrame
+   ...: import seaborn as sns
+   ...: import matplotlib.pyplot as plt
+   ...: from sklearn.cluster import KMeans
+   ...: %matplotlib inline
+
+=== p.176 ===
+157
+Using Jupyter Notebook to Explore a GitHub Organization
+   ...: from IPython.core.display import display, HTML
+   ...: display(HTML("<style>.container {\
+ width:100% !important; }</style>"))
+Next, the code to download an organization is used.
+In [4]: from devml import (mkdata, stats, state, fetch_repo, ts)
+ 
+In [5]: dest, token, org = state.get_project_metadata(\
+        "../project/config.json")
+ 
+In [6]: fetch_repo.clone_org_repos(token, org, 
+   ...:         dest, branch="master")
+ 
+Out[6]: 
+[<git.Repo "/tmp/checkout/flask/.git">,
+ <git.Repo "/tmp/checkout/pallets-sphinx-themes/.git">,
+ <git.Repo "/tmp/checkout/markupsafe/.git">,
+ <git.Repo "/tmp/checkout/jinja/.git">,
+ <git.Repo "/tmp/checkout/werkzeug/.git">,
+ <git.Repo "/tmp/checkout/itsdangerous/.git">,
+ <git.Repo "/tmp/checkout/flask-website/.git">,
+ <git.Repo "/tmp/checkout/click/.git">,
+ <git.Repo "/tmp/checkout/flask-snippets/.git">,
+ <git.Repo "/tmp/checkout/flask-docs/.git">,
+ <git.Repo "/tmp/checkout/flask-ext-migrate/.git">,
+ <git.Repo "/tmp/checkout/pocoo-sphinx-themes/.git">,
+ <git.Repo "/tmp/checkout/website/.git">,
+ <git.Repo "/tmp/checkout/meta/.git">]
+With the code living on disk, it can be converted into a Pandas DataFrame.
+In [7]: df = mkdata.create_org_df(path="/tmp/checkout")
+In [9]: df.describe()
+Out[9]: 
+       commits
+count   8315.0
+mean       1.0
+std        0.0
+min        1.0
+25%        1.0
+50%        1.0
+75%        1.0
+max        1.0
+Next, active days can be calculated.
+In [10]: df_author_ud = stats.author_unique_active_days(df)
+    ...: 
+In [11]: df_author_ud.head(10)
+Out[11]: 
+
+=== p.177 ===
+158
+Chapter 8  Finding Project Management Insights from a GitHub Organization
+              author_name  active_days active_duration  active_ratio
+86         Armin Ronacher          941       3817 days          0.25
+499  Markus Unterwaditzer          238       1767 days          0.13
+216            David Lord           94        710 days          0.13
+663           Ron DuPlain           56        854 days          0.07
+297          Georg Brandl           41       1337 days          0.03
+196     Daniel Neuhä user           36        435 days           0.08
+169     Christopher Grebs           27       1515 days          0.02
+665    Ronny Pfannschmidt           23       2913 days          0.01
+448      Keyan Pishdadian           21        882 days          0.02
+712           Simon Sapin           21        793 days          0.03
+Finally, this can be turned into a Seaborn plot by using sns.barplot, as shown in Figure 8.1, to plot 
+the top 10 contributors to the organization by days they are active in the project, that is, days 
+they actually checked in code. It is no surprise the main author of the many of the projects is 
+almost three times more active than any other contributor.
+Perhaps some similar observations could be extrapolated for closed-source projects across all the 
+repositories in a company. Active days could be a useful metric to show engagement, and it could 
+be part of many metrics used to measure the effectiveness of teams and projects.
+Figure 8.1 Seaborn Active-Days Plot
+Looking at File Metadata in the CPython Project
+The next Jupyter Notebook we’ll examine is an exploration of the metadata around the CPython 
+project found here: https://github.com/noahgift/devml/blob/master/notebooks/repo_file_ 
+exploration.ipynb. The CPython project can be found here: https://github.com/python/cpython, 
+and it is the repository used to develop the Python language.
+
+=== p.178 ===
+159
+Looking at File Metadata in the CPython Project
+One of the metrics that will be generated is called relative churn, and it can be read about more 
+in this paper from Microsoft Research: https://www.microsoft.com/en-us/research/wp-content/
+uploads/2016/02/icse05churn.pdf. It states that “an increase in relative code churn measures is 
+accompanied by an increase in system defect density.” This can be extrapolated into meaning that 
+too many changes in a file predict defect.
+This new notebook will again import the modules needed for the rest of the exploration.
+In [1]: import sys;sys.path.append("..")
+   ...: import pandas as pd
+   ...: from pandas import DataFrame
+   ...: import seaborn as sns
+   ...: import matplotlib.pyplot as plt
+   ...: from sklearn.cluster import KMeans
+   ...: %matplotlib inline
+   ...: from IPython.core.display import display, HTML
+   ...: display(HTML("<style>.container \
+{ width:100% !important; }</style>")) 
+Next, churn metrics will be generated.
+In [2]: from devml.post_processing import (
+        git_churn_df, file_len, git_populate_file_metadata)
+ 
+In [3]: df = git_churn_df(path="/Users/noahgift/src/cpython")
+2017-10-23 06:51:00,256 - devml.post_processing - INFO –
+         Running churn cmd: [git log --name-only
+         --pretty=format:] at path [/Users/noahgift/src/cpython]
+ 
+In [4]: df.head()
+Out[4]: 
+                                               files  churn_count
+0                         b'Lib/test/test_struct.py'          178
+1                      b'Lib/test/test_zipimport.py'           78
+2                           b'Misc/NEWS.d/next/Core'          351
+3                                             b'and'          351
+4  b'Builtins/2017-10-13-20-01-47.bpo-31781.cXE9S...            1
+A few filters in Pandas can then be used to figure out the top relative churn files with the Python 
+extension. The output is scene in Figure 8.2.
+In [14]: metadata_df = git_populate_file_metadata(df)
+ 
+In [15]: python_files_df =\
+ metadata_df[metadata_df.extension == ".py"]
+    ...: line_python =\
+ python_files_df[python_files_df.line_count> 40]
+    ...: line_python.sort_values(
+by="relative_churn", ascending=False).head(15)
+    ...:
+
+=== p.179 ===
+160
+Chapter 8  Finding Project Management Insights from a GitHub Organization
+Figure 8.2 Top Relative Churn in CPython .py Files
+One observation from this query is that tests have a lot of churn, which might be worth exploring 
+more. Does this mean that the tests themselves also contain bugs? That might be fascinating to 
+explore in more detail. Also, there are couple of Python modules that have extremely high relative 
+churn, like the string.py module: https://github.com/python/cpython/blob/master/Lib/string.py. 
+In looking through the source code for that file, it does look very complex for its size, and it 
+contains metaclasses. It is possible the complexity has made it prone to bugs. This seems like a 
+module worth further data science exploration on.
+Next, some descriptive statistics can be run to look for the median values across the project. It 
+shows, for the couple of decades and 100,000-plus commits the project has been around, that a 
+median file is about 146 lines, it is changed 5 times, and it has a relative churn of 10 percent. This 
+leads to a conclusion that the ideal type of file to be created is small and has a few changes over 
+the years.
+In [16]: metadata_df.median()
+Out[16]: 
+churn_count        5.0
+line_count        146.0
+relative_churn      0.1
+dtype: float64
+Generating a Seaborn plot for the relative churn makes the patterns even more clear.
+In [18]: import matplotlib.pyplot as plt
+    ...: plt.figure(figsize=(10,10))
+    ...: python_files_df =\
+ metadata_df[metadata_df.extension == ".py"]
+    ...: line_python =\
+
+=== p.180 ===
+161
+Looking at Deleted Files in the CPython Project
+ python_files_df[python_files_df.line_count> 40]
+    ...: line_python_sorted =\
+ line_python.sort_values(by="relative_churn", 
+         ascending=False).head(15)
+    ...: sns.barplot(
+y="files", x="relative_churn",data=line_python_sorted)
+    ...: plt.title('Top 15 CPython Absolute and Relative Churn')
+    ...: plt.show()
+In Figure 8.3, the regtest.py module sticks out quite a bit as the most modified file, and again, 
+it makes sense why it is changed so much. Although it is a small file, typically a regression test 
+can be very complicated. This also may be a hot spot in the code that may need to be looked at: 
+https://github.com/python/cpython/blob/master/Lib/test/regrtest.py.
+Figure 8.3 Top Relative Churn in CPython .py File
+Looking at Deleted Files in the CPython Project
+Another area of exploration is files that were deleted throughout the history of a project. There 
+are many directions of research that could be derived from this exploration, like predicting that 
+a file would later be deleted if, say, the relative churn was too high, etc. To look at the deleted files, 
+another function is first created in the post-processing directory: https://github.com/noahgift/
+devml/blob/master/devml/post_processing.py.
+
+=== p.181 ===
+162
+Chapter 8  Finding Project Management Insights from a GitHub Organization
+FILES_DELETED_CMD=\
+    'git log --diff-filter=D --summary | grep delete'
+ 
+def files_deleted_match(output):
+    """Retrieves files from output from subprocess
+    
+    i.e: 
+    wcase/templates/hello.html\n delete mode 100644 
+    Throws away everything but path to file
+    """
+ 
+    files = []
+    integers_match_pattern = '^[-+]?[0-9]+$'
+    for line in output.split():
+        if line == b"delete":
+            continue
+        elif line == b"mode":
+            continue
+        elif re.match(integers_match_pattern, line.decode("utf-8")):
+            continue
+        else:
+            files.append(line)
+    return files
+This function looks for delete messages in the Git log, does some pattern matching, and extracts 
+the files to a list so a Pandas DataFrame can be created. Next, it can be used in a Jupyter Notebook.
+In [19]: from devml.post_processing import git_deleted_files
+    ...: deletion_counts = git_deleted_files(
+"/Users/noahgift/src/cpython")
+To inspect some of the files that have been deleted, the last few records are viewed.
+In [21]: deletion_counts.tail()
+Out[21]: 
+                           files     ext
+8812  b'Mac/mwerks/mwerksglue.c'      .c
+8813        b'Modules/version.c'      .c
+8814      b'Modules/Setup.irix5'  .irix5
+8815      b'Modules/Setup.guido'  .guido
+8816      b'Modules/Setup.minix'  .minix
+Next, see whether there is a pattern that appears with deleted files versus files that are kept. To do 
+that, the deleted files’ DataFrame will need to be joined. 
+In [22]: all_files = metadata_df['files']
+    ...: deleted_files = deletion_counts['files']
+    ...: membership = all_files.isin(deleted_files)
+    ...: 
+ 
+In [23]: metadata_df["deleted_files"] = membership
+ 
+
+=== p.182 ===
+163
+Looking at Deleted Files in the CPython Project
+In [24]: metadata_df.loc[metadata_df["deleted_files"] ==\
+ True].median()
+Out[24]: 
+churn_count        4.000
+line_count        91.500
+relative_churn     0.145
+deleted_files      1.000
+dtype: float64
+ 
+In [25]: metadata_df.loc[metadata_df["deleted_files"] ==\
+ False].median()
+Out[25]: 
+churn_count         9.0
+line_count        149.0
+relative_churn      0.1
+deleted_files       0.0
+dtype: float64
+In looking at the median values of the deleted files versus the files that are still in the reposi-
+tory, there are some differences, mainly in that the relative churn number is higher for the 
+deleted files. Perhaps the files that were problems were deleted? It is unknown without more 
+ investigation. Next, a correlation heatmap is created in Seaborn on this DataFrame.
+In [26]: sns.heatmap(metadata_df.corr(), annot=True)
+This can be seen in Figure 8.4. It shows that there is a correlation, a very small positive one, 
+between relative churn and deleted files. This signal might be included in an ML model to predict 
+the likelihood of a file being deleted.
+Figure 8.4 Files-Deleted Correlation Heatmap
+Next, one final scatterplot shows some differences between deleted files and files that have 
+remained in the repository.
+
+=== p.183 ===
+164
+Chapter 8  Finding Project Management Insights from a GitHub Organization
+In [27]: sns.lmplot(x="churn_count", y="line_count",
+ hue="deleted_files", data=metadata_df)
+Figure 8.5 shows three dimensions: line counts, churn counts, and the category of True/False for 
+a deleted file.
+Figure 8.5 Scatterplot Line Counts and Churn Count
+Deploying a Project to the Python Package Index
+With all of the hard work performed in creating a library and command-line tool, it makes sense 
+to share the project with other people by submitting it to the Python Package Index. There are 
+only a few steps to do this.
+1. Create an account on https://pypi.python.org/pypi.
+2. Install twine: pip install twine.
+3. Create a setup.py file.
+4. Add a deploy step in the Makefile.
+Starting at step 3, here is the output of the setup.py file. The two parts that are the most impor-
+tant are the packages section, which ensures the library is installed, and the scripts section. The 
+scripts includes the dml script that was used throughout the article. You can see the entire script 
+here: https://github.com/noahgift/devml/blob/master/setup.py.
+import sys
+if sys.version_info < (3,6):
+    sys.exit('Sorry, Python < 3.6 is not supported')
+import os
+ 
+
+=== p.184 ===
+165
+Deploying a Project to the Python Package Index
+from setuptools import setup
+ 
+from devml import __version__
+ 
+if os.path.exists('README.rst'):
+    LONG = open('README.rst').read()
+ 
+setup(
+    name='devml',
+    version=__version__,
+    url='https://github.com/noahgift/devml',
+    license='MIT',
+    author='Noah Gift',
+    author_email='consulting@noahgift.com',
+    description="""Machine Learning, Statistics 
+        and Utilities around Developer Productivity, 
+        Company Productivity and Project Productivity""",
+    long_description=LONG,
+    packages=['devml'],
+    include_package_data=True,
+    zip_safe=False,
+    platforms='any',
+    install_requires=[
+        'pandas',
+        'click',
+        'PyGithub',
+        'gitpython',
+        'sensible',
+        'scipy',
+        'numpy',
+    ],
+    classifiers=[
+        'Development Status :: 4 - Beta',
+        'Intended Audience :: Developers',
+        'License :: OSI Approved :: MIT License',
+        'Programming Language :: Python',
+        'Programming Language :: Python :: 3.6',
+        'Topic :: Software Development \
+        :: Libraries :: Python Modules'
+    ],
+    scripts=["dml"],
+)
+The scripts directive will then install the dml tool into the path of all users who pip install the 
+module.
+The final section is to configure is the Makefile, and this is what it looks like.
+deploy-pypi:
+    pandoc --from=markdown --to=rst README.md -o README.rst
+
+=== p.185 ===
+166
+Chapter 8  Finding Project Management Insights from a GitHub Organization
+    python setup.py check --restructuredtext --strict --metadata
+    rm -rf dist
+    python setup.py sdist
+    twine upload dist/*
+    rm -f README.rst
+The entire contents of the Makefile can be found here in GitHub: https://github.com/noahgift/
+devml/blob/master/Makefile.
+Finally, to deploy, the process looks like this.
+(.devml)   devml git:(master)  make deploy-pypi 
+pandoc --from=markdown --to=rst README.md -o README.rst
+python setup.py check --restructuredtext --strict --metadata
+running check
+rm -rf dist
+python setup.py sdist
+running sdist
+running egg_info
+writing devml.egg-info/PKG-INFO
+writing dependency_links to devml.egg-info/dependency_links.txt
+....
+running check
+creating devml-0.5.1
+creating devml-0.5.1/devml
+creating devml-0.5.1/devml.egg-info
+copying files to devml-0.5.1...
+....
+Writing devml-0.5.1/setup.cfg
+creating dist
+Creating tar archive
+removing 'devml-0.5.1' (and everything under it)
+twine upload dist/*
+Uploading distributions to https://upload.pypi.org/legacy/
+Enter your username:
+Summary
+A basic data science skeleton was created and the parts were explained in the first part of this 
+chapter. In the second half, a deep dive on exploring the CPython GitHub project was performed 
+in Jupyter Notebook. Finally, the data science command-line tool project, DEVML, was packed 
+up to be deployed to the Python Package Index. This chapter should be a good building block 
+to study for other data science developers who want to build solutions that can be delivered as a 
+Python library and a command-line tool.
+Just like other chapters in this book, this is just the start of what could be a company or AI appli-
+cation inside a company. Using techniques exposed in other chapters of this book, APIs written in 
+Flask or chalice and data pipelines could be created to ship this into production.
+
+=== p.186 ===
+9
+Dynamically Optimizing 
+EC2 Instances on AWS
+Jiu-Jitsu is a race, and if you make a mistake against someone 
+better than you, you will never catch up [paraphrase].
+Luis “Limao” Heredia (5-Time Pan American Brazilian Jiu-Jitsu Champion)
+A common problem with production ML is needing to manage jobs. Examples could be as diverse 
+as scraping the contents of a web site to generating descriptive statistics on a large CSV file to 
+programmatically updating a supervised ML model. Managing jobs is one of the most complex 
+problems in computer science, and there are many ways to do it. In addition, running jobs can get 
+very expensive very quickly. In this section, several different AWS technologies will be covered, 
+and examples will be given for each.
+Running Jobs on AWS
+Spot Instances
+Having a strong understanding of Spot instances is essential for both production machine learn-
+ing systems and for experimentation. Going through the official spot tutorial video at AWS 
+(https://aws.amazon.com/ec2/spot/spot-tutorials/) is useful and may help with some of the 
+content covered. Here is a little background on spot instances.
+
+Typically, between 50 to 60 percent cheaper than reserved instances
+
+Useful in many industries and use cases
+
+Scientific research
+
+Financial services
+
+Video/imaging-processing companies
+
+Web crawling/data processing
+
+=== p.187 ===
+168
+Chapter 9  Dynamically Optimizing EC2 Instances on AWS
+
+Functional testing and load testing
+
+Deep learning and machine learning
+
+There are four common architectures.
+
+Hadoop/Elastic Map Reduce (EMR)
+
+Check pointing (writing out results as they are processed out to disk)
+
+Grid (e.g., StarCluster, http://star.mit.edu/cluster/docs/latest/index.html)
+
+Queue-based
+Spot Instances Theory and Pricing History
+There is a bit of a learning curve in understanding how to reason about spot pricing. Some of the 
+obstacles at the beginning are understanding what type of instance your jobs actually need. Even 
+this is fraught with difficulty because, depending on the type of Spot architecture, there will be 
+different bottlenecks: network in some, disk I/O or CPU in others. Additionally, to the jobs frame-
+work, the way the code is architected is itself an issue. 
+Amdahl’s law is best described as shown in Figure 9.1, which shows the limits of real-world 
+parallelization. It states that speedup is limited by serial parts of the program. For example, the 
+overhead in distributing the job may contain serial components. Perhaps the best example is to 
+consider a job that takes 100 seconds, yet contains 5 seconds of a time.sleep() that a developer 
+forgot about. When a job like this gets distributed, the theoretical maximum speedup would be 20 
+times. In the case of hidden sleep (it does happen), even a faster CPU or disk won’t do anything to 
+improve the performance of that hidden sleep. 
+Figure 9.1 Amdahl’s Law
+
+=== p.188 ===
+169
+Running Jobs on AWS
+In Equation 9.1, the following are described:
+
+Slatency (s) is the total speedup.
+
+s is the speedup of the parallel portion.
+
+p is the proportion of execution time that the part benefiting from improved resources 
+originally used.
+Equation 9.1 Amdahl’s Law Equation
+=
+−
++
+S
+s
+p
+p
+s
+( )
+1
+(1
+)
+latency
+If the serial component of the job is uncompressing something, then a faster CPU and higher disk 
+I/O may help. Ultimately, theory aside, distributed jobs are hard, and the best way to figure out 
+what types of Spot instances and architectures to use requires experimentation and instrumen-
+tation. Run a job, look at the metrics of the individual nodes, and consider the time it took to 
+execute. Then experiment with different architectures and configurations, like EFS versus striped 
+Elastic Block Storage (EBS) volumes shared out via Network File System (NFS).
+I spent many years working in the film industry, and there is an argument to be made that film is 
+the first “Big Data” industry. Film has been running distributed jobs frameworks for many more 
+years before Hadoop, Big Data, ML, and AI were being discussed in jobs frameworks. Some things 
+I discovered in film that are applicable to Big Data are that things always go wrong in distributed 
+systems. Having incredible discipline about keeping jobs as simple as possible, while maintaining 
+incredible instrumentation, is a key takeaway. 
+Coming full circle back to the topic of Spot pricing, it pays to know there are many ways to opti-
+mize the performance of distributed jobs. At first, the low-hanging fruit may be to just find cheap, 
+high-powered instances, but thinking about other configurations and how to test them is critical 
+for long-term success in developing jobs that work at the production level.
+A great resource for comparing Spot prices with on-demand prices and looking at machine 
+ capabilities is at http://www.ec2instances.info/. The source code is also available in GitHub 
+(https://github.com/powdahound/ec2instances.info). The authors scrape the AWS site, then 
+compare Spot prices with reserved prices in one handy web page. This data was formatted and 
+put into a CSV file for easy import into Jupyter Notebook.
+Creating an ML-Based Spot Instances Pricing Tool and Notebook
+Creating ML solutions that make it into production is a major focus of this book. The Unix 
+philosophy embraces the concept of small tools that do one thing well. With production systems, 
+it is often about not just the system, but the small tools developed along the way that enable the 
+system to work. In the spirit of that philosophy, we’ll demonstrate a tool that finds Spot pricing 
+in a region and also uses ML to recommend choices in the same cluster. To start, a new Jupyter 
+Notebook is initialized with common boilerplate.
+
+=== p.189 ===
+170
+Chapter 9  Dynamically Optimizing EC2 Instances on AWS
+In [1]: import pandas as pd
+   ...: import seaborn as sns
+   ...: import matplotlib.pyplot as plt
+   ...: from sklearn.cluster import KMeans
+   ...: %matplotlib inline
+   ...: from IPython.core.display import display, HTML
+   ...: display(HTML("<style>.container \
+{ width:100% !important; }</style>"))
+   ...: import boto3
+Next, an initial CSV file is loaded with some information grabbed from http://www.ec2instances
+.info/, and formatted slightly first in Excel.
+In [2]: pricing_df = pd.read_csv("../data/ec2-prices.csv")
+   ...: pricing_df['price_per_ecu_on_demand'] =\
+        pricing_df['linux_on_demand_cost_hourly']/\
+        pricing_df['compute_units_ecu']
+   ...: pricing_df.head()
+   ...: 
+Out[2]: 
+                Name InstanceType  memory_gb  compute_units_ecu  \
+R3 High-Memory Large     r3.large      15.25                6.5 
+M4 Large     m4.large       8.00                            6.5   
+R4 High-Memory Large     r4.large      15.25                7.0
+C4 High-CPU Large     c4.large       3.75                   8.0   
+GPU Extra Large    p2.xlarge      61.00                    12.0
+ 
+vcpu  gpus  fpga enhanced_networking  linux_on_demand_cost_hourly \
+2     0     0                 Yes                         0.17   
+2     0     0                 Yes                         0.10   
+2     0     0                 Yes                         0.13   
+2     0     0                 Yes                         0.10   
+4     1     0                 Yes                         0.90   
+ 
+   price_per_ecu_on_demand  
+0                 0.026154  
+1                 0.015385  
+2                 0.018571  
+3                 0.012500  
+4                 0.075000  
+ 
+The instance names from this data set are passed into the Boto API to grab Spot instance pricing 
+history.
+In [3]: names = pricing_df["InstanceType"].to_dict()
+In [6]: client = boto3.client('ec2')
+   ...: response =client.describe_spot_price_history(\
+
+=== p.190 ===
+171
+Running Jobs on AWS
+InstanceTypes = list(names.values()),
+   ...:         ProductDescriptions = ["Linux/UNIX"])
+In [7]: spot_price_history = response['SpotPriceHistory']
+   ...: spot_history_df = pd.DataFrame(spot_price_history)
+   ...: spot_history_df.SpotPrice =\
+ spot_history_df.SpotPrice.astype(float)
+   ...: 
+The information that comes back from the API that is the most useful is the SpotPrice value, 
+which can be used as the basis for both recommending similar instances and finding the best 
+price per Elastic Compute Unit (ECU) and memory. Also, the results, which come back as JSON, 
+are imported into a Pandas DataFrame. The SpotPrice column is then converted to a float to allow 
+for later numerical manipulation.
+In [8]: spot_history_df.head()
+Out[8]: 
+  AvailabilityZone InstanceType ProductDescription  SpotPrice  \
+0       us-west-2c   r4.8xlarge         Linux/UNIX     0.9000   
+1       us-west-2c    p2.xlarge         Linux/UNIX     0.2763   
+2       us-west-2c   m3.2xlarge         Linux/UNIX     0.0948   
+3       us-west-2c    c4.xlarge         Linux/UNIX     0.0573   
+4       us-west-2a    m3.xlarge         Linux/UNIX     0.0447   
+ 
+                  Timestamp  
+0 2017-09-11 15:22:59+00:00  
+1 2017-09-11 15:22:39+00:00  
+2 2017-09-11 15:22:39+00:00  
+3 2017-09-11 15:22:38+00:00  
+4 2017-09-11 15:22:38+00:00  
+Two DataFrames are merged, and new columns are created that are the SpotPrice over the 
+memory and ECU (compute units). A describe operation in Pandas over three of the columns 
+shows the characteristics of the newly created DataFrame.
+In [16]: df = spot_history_df.merge(\
+pricing_df, how="inner", on="InstanceType")
+    ...: df['price_memory_spot'] =\
+ df['SpotPrice']/df['memory_gb']
+    ...: df['price_ecu_spot'] =\
+ df['SpotPrice']/df['compute_units_ecu']
+    ...: df[["price_ecu_spot", "SpotPrice",\
+ "price_memory_spot"]].describe()
+    ...: 
+Out[16]: 
+       price_ecu_spot    SpotPrice  price_memory_spot
+count     1000.000000  1000.000000        1000.000000
+mean         0.007443     0.693629           0.005041
+std          0.029698     6.369657           0.006676
+
+=== p.191 ===
+172
+Chapter 9  Dynamically Optimizing EC2 Instances on AWS
+min          0.002259     0.009300           0.000683
+25%          0.003471     0.097900           0.002690
+50%          0.004250     0.243800           0.003230
+75%          0.006440     0.556300           0.006264
+max          0.765957   133.380000           0.147541
+Visualizing the data will make things more clear. Doing a groupby operation by AWS 
+InstanceType allows for a median to be performed for each InstanceType.
+In [17]: df_median = df.groupby("InstanceType").median()
+    ...: df_median["InstanceType"] = df_median.index
+    ...: df_median["price_ecu_spot"] =\
+ df_median.price_ecu_spot.round(3)
+    ...: df_median["divide_SpotPrice"] = df_median.SpotPrice/100
+    ...: df_median.sort_values("price_ecu_spot", inplace=True)
+A Seaborn bar plot is created that overlays two plots on top of each other. This is an excellent tech-
+nique to show the contrast of two related columns. The price_ecu_spot, the ratio of spot price 
+versus compute units compares against the raw SpotPrice. This is shown in Figure 9.2, and the 
+sorted DataFrame allows a clear pattern to emerge; there are some great values for thrifty distrib-
+uted computing users. In this particular region, us-west-2, the r4.large style instances are the best 
+deal if only ECU is considered and both the Spot price and the Spot price, ECU ratio is considered. 
+One trick to improve visibility was to divide the SpotPrice by 100.
+    ...: plt.subplots(figsize=(20,15))
+    ...: ax = plt.axes()
+    ...: sns.set_color_codes("muted")
+    ...: sns.barplot(x="price_ecu_spot",\
+ y="InstanceType", data=df_median,
+    ...:             label="Spot Price Per ECU", color="b")
+    ...: sns.set_color_codes("pastel")
+    ...: sns.barplot(x="divide_SpotPrice",\
+ y="InstanceType", data=df_median,
+    ...:             label="Spot Price/100", color="b")
+    ...: 
+    ...: # Add a legend and informative axis label
+    ...: ax.legend(ncol=2, loc="lower right", frameon=True)
+    ...: ax.set(xlim=(0, .1), ylabel="",
+    ...:        xlabel="AWS Spot Pricing by Compute Units (ECU)")
+    ...: sns.despine(left=True, bottom=True)
+    ...:        
+<matplotlib.figure.Figure at 0x11383ef98>
+
+=== p.192 ===
+173
+Running Jobs on AWS
+Spot Price Per ECU
+Spot Price/100
+r4.large
+c3.2xlarge
+m3.xlarge
+m3.medium
+r4.xlarge
+m4.4xlarge
+r4.2xlarge
+c4.large
+r4.4xlarge
+c3.4xlarge
+c3.8xlarge
+c4.xlarge
+m3.2xlarge
+c3.large
+c3.xlarge
+m4.large
+c4.8xlarge
+m4.16xlarge
+r3.xlarge
+c4.2xlarge
+m4.10xlarge
+r4.8xlarge
+c4.4xlarge
+cc2.8xlarge
+m4.2xlarge
+r3.4xlarge
+m4.xlarge
+r3.8xlarge
+x1.32xlarge
+r4.16xlarge
+i2.4xlarge
+r3.2xlarge
+g3.8xlarge
+g3.4xlarge
+d2.xlarge
+i2.8xlarge
+f1.2xlarge
+d2.8xlarge
+d2.2xlarge
+d2.xlarge
+i2.xlarge
+i2.2xlarge
+hi1.large
+p2.8xlarge
+p2.xlarge
+0.00
+0.02
+0.04
+0.06
+0.08
+0.10
+Figure 9.2 AWS Spot Pricing by Compute Units
+There is enough information here that it makes sense to turn this into a command-line tool that 
+will be useful in making decisions about what type of Spot instances to provision. To create a 
+new command-line tool, a new module is created in the paws directory, and the previous code is 
+wrapped up into functions. 
+
+=== p.193 ===
+174
+Chapter 9  Dynamically Optimizing EC2 Instances on AWS
+def cluster(combined_spot_history_df, sort_by="price_ecu_spot"):
+    """Clusters Spot Instances"""
+ 
+    df_median = combined_spot_history_df.\
+groupby("InstanceType").median()
+    df_median["InstanceType"] = df_median.index
+    df_median["price_ecu_spot"] = df_median.price_ecu_spot.round(3)
+    df_median.sort_values(sort_by, inplace=True)
+    numerical_df = df_median.loc[:,\
+["price_ecu_spot", "price_memory_spot", "SpotPrice"]]
+    scaler = MinMaxScaler()
+    scaler.fit(numerical_df)
+    scaler.transform(numerical_df)
+    k_means = KMeans(n_clusters=3)
+    kmeans = k_means.fit(scaler.transform(numerical_df))
+    df_median["cluster"]=kmeans.labels_
+    return df_median
+ 
+def recommend_cluster(df_cluster, instance_type):
+    """Takes a instance_type and finds 
+a recommendation of other instances similar"""
+ 
+ 
+    vals = df_cluster.loc[df_cluster['InstanceType'] ==\
+ instance_type]
+    cluster_res = vals['cluster'].to_dict()
+    cluster_num = cluster_res[instance_type]
+    cluster_members = df_cluster.loc[df_cluster["cluster"] ==\
+ cluster_num]
+    return cluster_members
+There is a cluster function, which scales the data and takes the price_ecu_spot, price_memory_
+spot, and SpotPrice and makes three clusters. The recommend cluster function works under the 
+assumption that instances in the same cluster are a likely substitute. A brief peak at the data, in 
+Jupyter, shows there do appear to be three distinct clusters. Cluster 1 has an almost ridiculous 
+amount of memory and a corresponding high SpotPrice; there is only 1 member in this cluster. 
+Cluster 2 has the lowest memory, and 11 instances in it. Cluster 1 has the most members at 33 and 
+is marginally more expensive, but has double the memory on average. These assumptions can 
+now be turned into a useful command-line tool that allows a user to pick whether she wants low, 
+medium, or high memory Spot instances, and shows her how much she would pay.
+In [25]: df_median[["price_ecu_spot", "SpotPrice",\
+ "price_memory_spot", "memory_gb","cluster"]].\
+groupby("cluster").median()
+Out[25]: 
+         price_ecu_spot  SpotPrice  price_memory_spot  memory_gb
+cluster                                                         
+0                 0.005     0.2430           0.002817       61.0
+1                 0.766    72.0000           0.147541      488.0
+2                 0.004     0.1741           0.007147       30.0
+ 
+
+=== p.194 ===
+175
+Running Jobs on AWS
+In [27]: df_median[["price_ecu_spot", "SpotPrice",\
+ "price_memory_spot", "memory_gb","cluster"]].\
+groupby("cluster").count()
+Out[27]: 
+         price_ecu_spot  SpotPrice  price_memory_spot  memory_gb
+cluster                                                         
+0                    33         33                 33         33
+1                     1          1                  1          1
+2                    11         11                 11         11
+The last step to create the command-line tool is to use the same pattern shown in the chapter: 
+import the library, use the click framework to manage options, and use click.echo to give back 
+the results. The recommend command takes a –instance flag, which then returns results for all 
+members of that cluster.
+@cli.command("recommend")
+@click.option('--instance', help='Instance Type')
+def recommend(instance):
+    """Recommends similar spot instances uses kNN clustering
+ 
+    Example usage:
+ 
+    ./spot-price-ml.py recommend --instance c3.8xlarge 
+ 
+    """
+    pd.set_option('display.float_format', lambda x: '%.3f' % x)
+    pricing_df = setup_spot_data("data/ec2-prices.csv")
+    names = pricing_df["InstanceType"].to_dict()
+    spot_history_df = get_spot_pricing_history(names, 
+        product_description="Linux/UNIX")
+    df = combined_spot_df(spot_history_df, pricing_df)
+    df_cluster = cluster(df, sort_by="price_ecu_spot")
+    df_cluster_members = recommend_cluster(df_cluster, instance)
+    click.echo(df_cluster_members[["SpotPrice",\
+ "price_ecu_spot", "cluster", "price_memory_spot"]])
+In action, the output looks like this.  
+  ./spot-price-ml.py recommend --instance c3.8xlarge
+              SpotPrice  price_ecu_spot  cluster  price_memory_spot
+InstanceType                                                       
+c3.2xlarge        0.098           0.003        0              0.007
+c3.4xlarge        0.176           0.003        0              0.006
+c3.8xlarge        0.370           0.003        0              0.006
+c4.4xlarge        0.265           0.004        0              0.009
+cc2.8xlarge       0.356           0.004        0              0.006
+c3.large          0.027           0.004        0              0.007
+c3.xlarge         0.053           0.004        0              0.007
+c4.2xlarge        0.125           0.004        0              0.008
+
+=== p.195 ===
+176
+Chapter 9  Dynamically Optimizing EC2 Instances on AWS
+c4.8xlarge        0.557           0.004        0              0.009
+c4.xlarge         0.060           0.004        0              0.008
+hi1.4xlarge       0.370           0.011        0              0.006
+Writing a Spot Instance Launcher
+There are many levels to working with Spot instances. This section will tackle a few of the layers, 
+starting with an easy example and working forward from there. Spot instances are the life’s blood 
+of ML on AWS. Understanding how to use them correctly can make or break a company, a project, 
+or a hobby. A recommended best practice is to create self-expiring Spot instances that terminate 
+automatically before an hour is up. This is the hello world of launching Spot instances—at least, 
+the recommended hello world. 
+In this first section, the click library is imported along with Boto and the Base64 library. The 
+user data that gets sent to AWS needs to be Base64 encoded, and this will be shown in a further 
+snippet. Note that if the line with boto.set_stream_logger is uncommented, there will be very 
+verbose logging messages (that can be very helpful when trying out options).
+#!/usr/bin/env python
+"""Launches a test spot instance"""
+ 
+import click
+import boto3
+import base64
+ 
+from sensible.loginit import logger
+log = logger(__name__)
+ 
+#Tell Boto3 To Enable Debug Logging
+#boto3.set_stream_logger(name='botocore')
+In the next section, the command-line tool is set up and the user data options are configured with 
+an automatic termination. This is a great trick that Eric Hammond (https://www.linkedin.com/
+in/ehammond/) invented. Essentially, right when the machine launches, a job is set up using the 
+“at” facility, which terminates the instance. This trick is expanded in this command-line tool, 
+which allows a user to set the duration if he wants to change the default of 55 minutes.
+@click.group()
+def cli():
+    """Spot Launcher"""
+ 
+ 
+def user_data_cmds(duration):
+    """Initial cmds to run, takes duration for halt cmd"""
+ 
+    cmds = """
+        #cloud-config
+        runcmd:
+         - echo "halt" | at now + {duration} min
+    """.format(duration=duration)
+    return cmds
+
+=== p.196 ===
+177
+Running Jobs on AWS
+In the following options, everything is set as a default, which only requires the user to specify the 
+launch command. The options are then passed into the Spot request API call to the Boto3 client.
+@cli.command("launch")
+@click.option('--instance', default="r4.large", help='Instance Type')
+@click.option('--duration', default="55", help='Duration')
+@click.option('--keyname', default="pragai", help='Key Name')
+@click.option('--profile',\
+        default="arn:aws:iam::561744971673:instance-profile/admin",
+                     help='IamInstanceProfile')
+@click.option('--securitygroup',\ 
+        default="sg-61706e07", help='Key Name')
+@click.option('--ami', default="ami-6df1e514", help='Key Name')
+def request_spot_instance(duration, instance, keyname, 
+                            profile, securitygroup, ami):
+    """Request spot instance"""
+ 
+   
+    user_data = user_data_cmds(duration)
+    LaunchSpecifications = {
+            "ImageId": ami,
+            "InstanceType": instance,
+            "KeyName": keyname,
+            "IamInstanceProfile": {
+                "Arn": profile
+            },
+            "UserData": base64.b64encode(user_data.encode("ascii")).\
+                decode('ascii'),
+            "BlockDeviceMappings": [
+                {
+                    "DeviceName": "/dev/xvda",
+                    "Ebs": {
+                        "DeleteOnTermination": True,
+                        "VolumeType": "gp2",
+                        "VolumeSize": 8,
+                    }
+                }
+            ],
+            "SecurityGroupIds": [securitygroup]
+        }
+ 
+    run_args = {
+            'SpotPrice'           : "0.8",
+            'Type'                : "one-time",
+            'InstanceCount'       : 1,
+            'LaunchSpecification' : LaunchSpecifications
+        }
+ 
+
+=== p.197 ===
+178
+Chapter 9  Dynamically Optimizing EC2 Instances on AWS
+    msg_user_data = "SPOT REQUEST DATA: %s" % run_args
+    log.info(msg_user_data)
+ 
+    client = boto3.client('ec2', "us-west-2")
+    reservation = client.request_spot_instances(**run_args)
+    return reservation
+ 
+if __name__ == '__main__':
+    cli()
+When the command-line tool is run with help, the output shows the options that can be 
+changed. Note that there isn’t an option for price, for a couple of reasons. First, the Spot price is 
+market driven, so the request will always use the lowest price. Second, this can easily be added 
+using the same technique shown.
+ ./spot_launcher.py launch --help
+Usage: spot_launcher.py launch [OPTIONS]
+ 
+  Request spot instance
+ 
+Options:
+  --instance TEXT       Instance Type
+  --duration TEXT       Duration
+  --keyname TEXT        Key Name
+  --profile TEXT        IamInstanceProfile
+  --securitygroup TEXT  Key Name
+  --ami TEXT            Key Name
+  --help                Show this message and exit.
+When launching a Spot instance with a new duration, say, 1 hour 55 minutes, it can be modified 
+by setting the --duration option.
+ ./spot_launcher.py launch --duration 115
+2017-09-20 06:46:53,046 - __main__ - INFO – 
+SPOT REQUEST DATA: {'SpotPrice': '0.8', 'Type':
+'one-time', 'InstanceCount': 1, 'LaunchSpecification':
+ {'ImageId': 'ami-6df1e514', 'InstanceType':
+'r4.large', 'KeyName': 'pragai', 'IamInstanceProfile':
+ {'Arn': 'arn:aws:iam::561744971673:instance-profile/admin'},
+.....
+The instance can then be found by going to the EC2 dashboard for the region in which it was 
+launched. For this request, this would be https://us-west-2.console.aws.amazon.com/ec2/v2/
+home?region=us-west-2#Instances:sort=ipv6Ips in your AWS Console. This is shown in Figure 9.3, 
+where the connection information to ssh into the machine are provided.
+
+=== p.198 ===
+179
+Running Jobs on AWS
+Connect To Your Instance
+I would like to connect with
+To access your instance:
+Example:
+Please note that in most cases the username above will be correct, however please ensure that you
+read your AMI usage instructions to ensure that the AMI owner has not changed the default AMI
+username.
+If you need any assistance connecting to your instance, please see our connection documentation.
+A standalone SSH client
+A Java SSH Client directly from my browser (Java required)
+1. Open an SSH client. (find out how to connect using PuTTY)
+2. Locate your private key file (pragai.pem). The wizard automatically detects the key you used to launch the
+    instance.
+3. Your key must not be publicly viewable for SSH to work. Use this command if needed:
+     chmod 400 pragai.pem
+4. Connect to your instance using its Public DNS:
+     ec2-52-26-11-129.us-west-2.compute.amazonaws.com
+          ssh -i "pragai.pme" ec2-user@ec2-52-26-11-129.us-west-2.compute.amzazonaws.com
+X
+Close
+Figure 9.3 Representation of AWS Spot Connect to Instance
+Using that information, an ssh connection is created to the Spot instance.
+ ssh -i "~/.ssh/pragai.pem" ec2-user@52.26.11.129
+The authenticity of host '52.26.11.129 (52.26.11.129)'
+ECDSA key fingerprint is SHA256:lTaVeVv0L7GE...
+Are you sure you want to continue connecting (yes/no)? yes
+Warning: Permanently added '52.26.11.129'
+ 
+       __|  __|_  )
+       _|  (     /   Amazon Linux AMI
+      ___|\___|___|
+ 
+https://aws.amazon.com/amazon-linux-ami/2017.03-release-notes/
+9 package(s) needed for security, out of 13 available
+Run "sudo yum update" to apply all updates.
+[ec2-user@ip-172-31-8-237 ~]$
+From the Amazon Linux shell, the uptime command will inform how long the instance has been 
+running. This instance has been running for 1 hour 31 minutes and will run for a little over 20 
+more minutes before it terminates.
+[ec2-user@ip-172-31-8-237 ~]$ uptime
+ 15:18:52 up  1:31,  1 user,  load average: 0.00, 0.00, 0.00
+Switching into the root user, the job to halt the machine can be verified.
+[ec2-user@ip-172-31-8-237 ~]$ sudo su -
+[root@ip-172-31-8-237 ~]# at -l
+1   2017-09-20 15:42 a root
+
+=== p.199 ===
+180
+Chapter 9  Dynamically Optimizing EC2 Instances on AWS
+Next, the actual command that will be run at that time in the future can be inspected.
+#!/bin/sh
+# atrun uid=0 gid=0
+# mail root 0
+umask 22
+PATH=/sbin:/usr/sbin:/bin:/usr/bin; export PATH
+RUNLEVEL=3; export RUNLEVEL
+runlevel=3; export runlevel
+PWD=/; export PWD
+LANGSH_SOURCED=1; export LANGSH_SOURCED
+LANG=en_US.UTF-8; export LANG
+PREVLEVEL=N; export PREVLEVEL
+previous=N; export previous
+CONSOLETYPE=serial; export CONSOLETYPE
+SHLVL=4; export SHLVL
+UPSTART_INSTANCE=; export UPSTART_INSTANCE
+UPSTART_EVENTS=runlevel; export UPSTART_EVENTS
+UPSTART_JOB=rc; export UPSTART_JOB
+cd / || {
+     echo 'Execution directory inaccessible' >&2
+     exit 1
+}
+${SHELL:-/bin/sh} << 'marcinDELIMITER6382915b'
+halt
+There are some exciting changes from Amazon that make this style of research and develop-
+ment even more appealing. As of October 3, 2017, Amazon is offering billing by the second, with 
+1-minute minimums. This absolutely changes the game for how Spot instances can be used. One 
+of the most obvious changes is that it is now practical to simply use Spot instances to run ad hoc 
+functions, and when they are finished, in say 30 seconds, the instance can be shut down.
+The next step to take beyond this simple Spot launcher for many production projects is to 
+get production software deployed onto the instance being launched. There are many ways to 
+ accomplish this.
+
+Passing a shell script to an instance on launch, which is the method just shown. You can 
+see some more complicated examples from the official AWS docs (http://docs.aws.amazon
+.com/AWSEC2/latest/UserGuide/user-data.html).
+
+Modifying the AMI itself, then using that snapshot on launch. There are a couple of ways 
+to do this. One is to just launch an instance, configure it, then save it. Another method is 
+to use the AMI Builder Packer (https://www.packer.io/docs/builders/amazon-ebs.html). 
+When the instance is launched, the machine will already have the software needed. This 
+approach could also be used in conjunction with other approaches, say a prebuilt AMI, plus 
+custom shell script.
+
+Use EFS upon boot to store both data and software and to link binaries and scripts into 
+the environment. This is an approach that was very common in the NFS days of Solaris 
+and other Unix systems, and it is a wonderful way to customize the environment of Spot 
+instances. The EFS volume can be updated via a build server with rsync or a copy.
+
+Using AWS Batch with Docker containers is also a viable option.
+
+=== p.200 ===
+181
+Running Jobs on AWS
+Writing a More Sophisticated Spot Instance Launcher
+A more sophisticated Spot launcher would install some software on the system, pull in the source 
+code from a repository, run that source code, and the put the output of the code in, say, S3. To do 
+this, a couple of pieces will need to be changed. First, the buildspec.yml file will need to be modi-
+fied so that it copies the source code to S3. Note that the sync command with --delete is useful in 
+that it intelligently syncs just the files that have changed and deletes files that no longer exist.
+  post_build:
+    commands:
+      - echo "COPY Code TO S3"
+      - rm -rf ~/.aws
+      - aws s3 sync $CODEBUILD_SRC_DIR \
+s3://pragai-aws/master --delete
+Typically, with build commands like this, I run them locally to make sure I understand what they 
+are doing. Next, Python and a virtual environment will need to be installed as the machine is 
+launching. This can be accomplished by modifying the runcmd’s passed to the instance upon 
+boot. The first modified section grabs Python and installs it along with the packages Python 
+needs to install. Note that ensurepip is used because this will allow the Makefile to just work.
+cmds = """
+        #cloud-config
+        runcmd:
+         - echo "halt" | at now + {duration} min
+         - wget https://www.python.org/ftp/\
+python/3.6.2/Python-3.6.2.tgz
+         - tar zxvf Python-3.6.2.tgz
+         - yum install -y gcc readline-devel\
+ sqlite-devel zlib-devel openssl-devel
+         - cd Python-3.6.2
+         - ./configure --with-ensurepip=install && make install
+Next, the source code that was synced to S3 is pulled down locally, which is a handy way to 
+deploy code to an instance. It is very fast and uses Git ssh keys, and passwords are avoided since 
+the Spot instance has role privileges to communicate with S3. After the S3 data is copied locally, it 
+is sourced using virtualenv and then the ML Spot prices tool is run and the output is sent to S3.
+         - cd ..
+         - aws s3 cp s3://pragai-aws/master master\
+ --recursive && cd master
+         - make setup
+         - source ~/.pragia-aws/bin/activate && make install
+         - ~/.pragia-aws/bin/python spot-price-ml.py\
+ describe > prices.txt
+         - aws s3 cp prices.txt s3://spot-jobs-output
+    """.format(duration=duration)
+    return cmds
+A natural next step is to take the prototype and make it more modular so that any arbitrary ML 
+operation could be executed as a script, not just the hard-coded example. In Figure 9.4, 
+a high-level overview of this pipeline shows how this process works in practice. 
+
+=== p.201 ===
+182
+Chapter 9  Dynamically Optimizing EC2 Instances on AWS
+Source Code
+Synced to
+Spot Instance
+ASW Code Build
+AWS S3
+(Source Code Built)
+AWS Spot
+Instance
+Request
+AWS Spot
+Instance Software
+Installed
+Figure 9.4 AWS Spot Transient Job Lifecycle
+Summary
+This chapter looked at one of the details of ML that is often neglected—actually running 
+jobs on AWS. Several important concerns were tackled with Spot instances: finding the right 
+instance size, finding out the most economical way to use them, installing software on them, 
+and deploying code.
+Recent changes to AWS that allow by-the-second billing and the addition of services like AWS 
+Batch make it a fierce competitor in the war of the clouds. The combination of per-second billing 
+and Spot pricing has never been seen before. Creating ML systems in production on top of infra-
+structure that AWS has created is a very safe choice, and controlling costs in research and develop-
+ment is easier than ever.
+Further directions that could be explored to make this AI solution even more practical would be 
+to trigger the launch of jobs, perhaps on AWS batch, that listen to price signals and use linear 
+optimization in combination with clustering to dynamically figure out the best time and combi-
+nations of machines to run on. An even further advancement could be to look at combining this 
+with technologies like Nomad from HashiCorp (https://www.nomadproject.io/) to dynamically 
+run jobs on all clouds in the form of Docker images.
+
+=== p.202 ===
+10
+Real Estate
+Once you get on the playing field, it’s not about whether you’re liked or not liked. All that matters is to 
+play at a high level and do whatever it takes to help your team win. That’s what it’s about.
+LeBron James
+Do you know of any good data sets to explore? This is one of the most asked questions I get as a 
+lecturer or when teaching a workshop. One of my go-to answers is the Zillow real estate data sets: 
+https://www.zillow.com/research/data/. The real estate market in the United States is something 
+that every person living in the country has to deal with, and as a result it makes for a great topic 
+of conversation about ML.
+Exploring Real Estate Values in the United States
+Living in the San Francisco Bay Area makes someone think often and long about housing prices. 
+There is a good reason for that. The median homes prices in the Bay Area are accelerating at 
+shocking rates. From 2010 to 2017, the median price of a single-family home in San Francisco 
+has gone from approximately $775,000 to $1.5 million. This data will be explored with a Jupyter 
+Notebook. The entire project, and its data, can be checked out at https://github.com/noahgift/
+real_estate_ml.
+At the beginning of the notebook, several libraries are imported and Pandas is set to display float 
+versus scientific notation.
+In [1]: import pandas as pd
+   ...: pd.set_option('display.float_format', lambda x: '%.3f' % x)
+   ...: import numpy as np
+   ...: import statsmodels.api as sm
+   ...: import statsmodels.formula.api as smf
+   ...: import matplotlib.pyplot as plt
+   ...: import seaborn as sns
+ 
+
+=== p.203 ===
+184
+Chapter 10  Real Estate
+Double import seaborn? 
+ 
+   ...: import seaborn as sns; sns.set(color_codes=True)
+   ...: from sklearn.cluster import KMeans
+   ...: color = sns.color_palette()
+   ...: from IPython.core.display import display, HTML
+   ...: display(HTML("<style>.container \
+{ width:100% !important; }</style>"))
+   ...: %matplotlib inline
+Next, data from Zillow for single-family homes (https://www.zillow.com/research/data/) is 
+imported and described.
+In [6]: df.head()
+In [7]: df.describe()
+Out[7]: 
+        RegionID  RegionName  SizeRank     1996-04     1996-05
+count  15282.000   15282.000 15282.000   10843.000   10974.000
+mean   80125.483   46295.286  7641.500  123036.189  122971.396 
+std    30816.445   28934.030  4411.678   78308.265   77822.431 
+min    58196.000    1001.000     1.000   24400.000   23900.000 
+25%    66785.250   21087.750  3821.250   75700.000   75900.000 
+50%    77175.000   44306.500  7641.500  104300.000  104450.000 
+75%    88700.500   70399.500 11461.750  147100.000  147200.000 
+max   738092.000   99901.000 15282.000 1769000.000 1768100.000
+Next, cleanup is done to rename a column and format the column type. 
+In [8]: df.rename(columns={"RegionName":"ZipCode"}, inplace=True)
+   ...: df["ZipCode"]=df["ZipCode"].map(lambda x: "{:.0f}".format(x))
+   ...: df["RegionID"]=df["RegionID"].map(
+                 lambda x: "{:.0f}".format(x))
+   ...: df.head()
+   ...: 
+Out[8]: 
+RegionID ZipCode City    State  Metro CountyName  SizeRank
+84654   60657   Chicago    IL   Chicago       Cook     1.000 
+84616   60614   Chicago    IL   Chicago       Cook     2.000 
+93144   79936   El Paso    TX   El Paso    El Paso     3.000 
+84640   60640   Chicago    IL   Chicago       Cook     4.000 
+61807   10467  New York    NY  New York      Bronx     5.000
+Getting the median values for all of the United States will be helpful for many different types of 
+analysis in this notebook. In the following example, multiple values that match the region or city 
+are aggregated and median calculations are created for them. A new DataFrame is created called 
+df_comparison that will be used with the Plotly library.
+In [9]: median_prices = df.median()
+ 
+In [10]: median_prices.tail()
+Out[10]: 
+2017-05   180600.000
+
+=== p.204 ===
+185
+Interactive Data Visualization in Python
+2017-06   181300.000
+2017-07   182000.000
+2017-08   182500.000
+2017-09   183100.000
+dtype: float64
+ 
+In [11]: marin_df = df[df["CountyName"] == "Marin"].median()
+    ...: sf_df = df[df["City"] == "San Francisco"].median()
+    ...: palo_alto = df[df["City"] == "Palo Alto"].median()
+    ...: df_comparison = pd.concat([marin_df, sf_df, 
+                 palo_alto, median_prices], axis=1)
+    ...: df_comparison.columns = ["Marin County",
+                 "San Francisco", "Palo Alto", "Median USA"]
+    ...:
+Interactive Data Visualization in Python
+There are a couple of commonly used interactive data visualization libraries in Python: Plotly 
+(https://github.com/plotly/plotly.py) and Bokeh (https://bokeh.pydata.org/en/latest/). In this 
+chapter, Plotly will be used for data visualization, but Bokeh could also have done similar plots. 
+Plotly is a commercial company that can be used in both offline mode and by exporting to the 
+company web site. Plotly also has an open-source Python framework called Dash (https://plot.ly/
+products/dash/) that can be used for building analytical web applications. Many of the plots in 
+this chapter can be found at https://plot.ly/~ngift.
+In this example, a library called Cufflinks (https://plot.ly/ipython-notebooks/cufflinks/) is used 
+to make it trivial to plot directly from a Pandas DataFrame to Plotly. Cufflinks is described as a 
+“productivity tool” for Pandas. One of the major strengths of the library is the capability to plot as 
+an almost native feature of Pandas.
+In [12]: import cufflinks as cf
+    ...: cf.go_offline()
+    ...: df_comparison.iplot(title="Bay Area Median\
+Single Family Home Prices 1996-2017",
+    ...:                     xTitle="Year",
+    ...:                     yTitle="Sales Price",
+    ...:                    #bestfit=True, bestfit_colors=["pink"],
+    ...:                    #subplots=True,
+    ...:                    shape=(4,1),
+    ...:                     #subplot_titles=True,
+    ...:                     fill=True,)
+    ...:                     
+Figure 10.1 shows a view of the plot without interactions turned on. Palo Alto looks like a truly 
+scary place to be entering the housing market as a buyer.
+In Figure 10.2, the mouse is hovering over December 2009, and it shows a point near the bottom 
+of the last housing crash, with the median housing price in Palo Alto at $1.2 million, the median 
+in San Francisco around $750,000, and the median in the entire United States at $170,000.
+
+=== p.205 ===
+186
+Chapter 10  Real Estate
+Figure 10.1 Can Palo Alto Grow Exponentially Forever?
+Figure 10.2 Housing Market Bottom in December 2009
+
+=== p.206 ===
+187
+Clustering on Size Rank and Price
+By scrolling through the graph, it can be shown that in December 2017, the price in Palo 
+Alto was about $2.7 million, more than double in 8 years. On the other hand, the median home 
+price in rest of the United States has only appreciated about 5 percent. This is definitely worth 
+exploring more.
+Clustering on Size Rank and Price
+To further explore what is going on, a k-means cluster 3D visualization can be created with both 
+sklearn and Plotly. First, the data is scaled using the MinMaxScaler so outliers don’t skew the 
+results of the clustering.
+In [13]: from sklearn.preprocessing import MinMaxScaler
+ 
+In [14]: columns_to_drop = ['RegionID', 'ZipCode',
+         'City', 'State', 'Metro', 'CountyName']
+    ...: df_numerical = df.dropna()
+    ...: df_numerical = df_numerical.drop(columns_to_drop, axis=1)
+    ...: 
+Next, a quick description is done.
+In [15]: df_numerical.describe()
+Out[15]: 
+       SizeRank     1996-04     1996-05     1996-06     1996-07
+count 10015.000   10015.000   10015.000   10015.000   10015.000 
+mean   6901.275  124233.839  124346.890  124445.791  124517.993 
+std    4300.338   78083.175   77917.627   77830.951   77776.606 
+min       1.000   24500.000   24500.000   24800.000   24800.000 
+25%    3166.500   77200.000   77300.000   77300.000   77300.000 
+50%    6578.000  105700.000  106100.000  106400.000  106400.000 
+75%   10462.000  148000.000  148200.000  148500.000  148700.000 
+max   15281.000 1769000.000 1768100.000 1766900.000 1764200.000
+When the cluster is performed after dropping missing values, there are about 10,000 rows.
+In [16]: scaler = MinMaxScaler()
+    ...: scaled_df = scaler.fit_transform(df_numerical)
+    ...: kmeans = KMeans(n_clusters=3, random_state=0).fit(scaled_df)
+    ...: print(len(kmeans.labels_))
+    ...: 
+10015
+An appreciation ratio column is added, and the data is cleaned up before visualization.
+cluster_df = df.copy(deep=True)
+cluster_df.dropna(inplace=True)
+cluster_df.describe()
+cluster_df['cluster'] = kmeans.labels_
+
+=== p.207 ===
+188
+Chapter 10  Real Estate
+cluster_df['appreciation_ratio'] =\
+         round(cluster_df["2017-09"]/cluster_df["1996-04"],2)
+cluster_df['CityZipCodeAppRatio'] =\
+ cluster_df['City'].map(str) + "-" + cluster_df['ZipCode'] + "-" + 
+cluster_df["appreciation_ratio"].map(str)
+cluster_df.head()
+Next, Plotly is used in offline mode (i.e., it doesn’t get sent to the Plotly servers), and three 
+axes are graphed: x is the appreciation ratio, y is the year 1996, and z is the year 2017. The clusters 
+are shaded. In Figure 10.3, some patterns stick out instantly. Jersey City has appreciated the most 
+in the last 30 years, going from a low of $142,000 to a high of $1.344 million, a 9 increase.
+Some other visible things are a couple of zip codes in Palo Alto. They have also increased about 
+6 times in value, which is even more amazing considering how expensive the houses were to 
+begin with. In the last 10 years, the rise of startups in Palo Alto, including Facebook, have caused 
+a distorted elevation of pricing, even factoring in the entire Bay Area.
+Figure 10.3 What the Heck Is Going on With Jersey City Appreciation?

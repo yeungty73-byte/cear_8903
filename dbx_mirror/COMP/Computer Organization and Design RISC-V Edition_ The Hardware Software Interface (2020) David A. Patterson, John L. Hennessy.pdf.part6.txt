@@ -1,0 +1,2915 @@
+
+=== p.195 ===
+151.e8	
+2.15  Advanced Material: Compiling C and Interpreting Java
+and we know that all uses of R107 are within that block, it is easy to see. As 
+optimization proceeds, however, common subexpression elimination and copy 
+propagation may create other uses of a value. Determining that a value is unused 
+and the code is dead is more difficult in the case of multiple basic blocks.
+■ Finally, consider the load of k in our loop, which is a candidate for code 
+motion. In this simple example, we might argue that it is easy to see that k 
+is not changed in the loop and is, hence, loop invariant. Imagine, however, a 
+more complex loop with multiple nestings and if statements within the body. 
+Determining that the load of k is loop invariant is harder in such a case.
+The information we need to perform these global optimizations is similar: we 
+need to know where each operand in an IR statement could have been changed or 
+defined (use-definition information). The dual of this information is also needed: 
+that is, finding all the uses of that changed operand (definition-use information). 
+Data flow analysis obtains both types of information.
+Global optimizations and data flow analysis operate on a control flow graph, where 
+the nodes represent basic blocks and the arcs represent control flow between basic 
+blocks. Figure e2.15.4 shows the control flow graph for our simple loop example, 
+with one important transformation introduced. We describe the transformation in 
+the caption, but see if you can discover it, and why it was done, on your own!
+FIGURE e2.15.4  A control flow graph for the while loop example. Each node represents a basic 
+block, which terminates with a branch or by sequential fall-through into another basic block that is also 
+the target of a branch. The IR statements have been numbered for ease in referring to them. The important 
+transformation performed was to move the while test and conditional branch to the end. This eliminates the 
+unconditional branch that was formerly inside the loop and places it before the loop. This transformation 
+is so important that many compilers do it during the generation of the IR. The mul was also replaced with 
+(“strength-reduced to”) an slli.
+9.     lw r1, i
+10.   addi r2, r1, 1
+11.   sw r2, i
+1.   addi r3, x0, save
+2.   lw r4, i
+3.   slli r5, r4, 2
+4.   add r6, r5, r3
+5.   lw r7, 0(r6)
+6.   lw r8, k
+7.   beq r7, r8, head
+
+=== p.196 ===
+	
+2.15  Advanced Material: Compiling C and Interpreting Java	
+151.e9
+Suppose we have computed the use-definition information for the control flow 
+graph in Figure e2.15.4. How does this information allow us to perform code 
+motion? Consider IR statements number 1 and 6: in both cases, the use-definition 
+information tells us that there are no definitions (changes) of the operands of these 
+statements within the loop. Thus, these IR statements can be moved outside the 
+loop. Notice that if the addi of save and the lw of k are executed once, just prior 
+to the loop entrance, the computational effect is the same, but the program now 
+runs faster since these two statements are outside the loop. In contrast, consider 
+IR statement 2, which loads the value of i. The definitions of i that affect this 
+statement are both outside the loop, where i is initially defined, and inside the loop 
+in statement 10 where it is stored. Hence, this statement is not loop invariant.
+Figure e2.15.5 shows the code after performing both code motion and induction 
+variable elimination, which simplifies the address calculation. The variable i can 
+still be register allocated, eliminating the need to load and store it every time, and 
+we will see how this is done in the next subsection.
+Before we turn to register allocation, we need to mention a caveat that also 
+illustrates the complexity and difficulty of optimizers. Remember that the compiler 
+must be cautious. To be conservative, a compiler must consider the following 
+question: Is there any way that the variable k could possibly ever change in this 
+loop? Unfortunately, there is one way. Suppose that the variable k and the variable 
+i actually refer to the same memory location, which could happen if they were 
+accessed by pointers or reference parameters.
+FIGURE e2.15.5  The control flow graph showing the representation of the while loop 
+example after code motion and induction variable elimination. The number of instructions in 
+the inner loop has been reduced from 10 to 6.
+lw r2, i
+addi r7, r6, 1
+addi r4, r4, 4
+sw r7, i
+addi r1, x0, save
+lw r6, k
+lw r2, i
+slli r3, r2, 2
+add r4, r3, r1
+lw r5, 0(r4)
+beq r5, r6, head
+
+=== p.197 ===
+151.e10	
+2.15  Advanced Material: Compiling C and Interpreting Java
+I am sure that many readers are saying, “Well, that would certainly be a stupid 
+piece of code!” Alas, this response is not open to the compiler, which must 
+translate the code as it is written. Recall too that the aliasing information must 
+also be conservative; thus, compilers often find themselves negating optimization 
+opportunities because of a possible alias that exists in one place in the code or 
+because of incomplete information about aliasing.
+Register Allocation
+Register allocation is perhaps the most important optimization for modern 
+load-store architectures. Eliminating a load or a store gets rid of an instruction. 
+Furthermore, register allocation enhances the value of other optimizations, such as 
+common subexpression elimination. Fortunately, the trend toward larger register 
+counts in modern architectures has made register allocation simpler and more 
+effective. Register allocation is done on both a local basis and a global basis, that is, 
+across multiple basic blocks but within a single function. Local register allocation 
+is usually done late in compilation, as the final code is generated. Our focus here is 
+on the more challenging and more opportunistic global register allocation.
+Modern global register allocation uses a region-based approach, where a 
+region (sometimes called a live range) represents a section of code during which 
+a particular variable could be allocated to a particular register. How is a region 
+selected? The process is iterative:
+1.	 Choose a definition (change) of a variable in a given basic block; add that 
+block to the region.
+2.	 Find any uses of that definition, which is a data flow analysis problem; add 
+any basic blocks that contain such uses, as well as any basic block that the 
+value passes through to reach a use, to the region.
+3.	 Find any other definitions that also can affect a use found in the previous 
+step and add the basic blocks containing those definitions, as well as the 
+blocks the definitions pass through to reach a use, to the region.
+4.	 Repeat steps 2 and 3 using the definitions discovered in step 3 until 
+convergence.
+The set of basic blocks found by this technique has a special property: if the 
+designated variable is allocated to a register in all these basic blocks, then there is 
+no need for loading and storing the variable.
+Modern global register allocators start by constructing the regions for every 
+virtual register in a function. Once the regions are constructed, the key question 
+is how to allocate a register to each region: the challenge is that certain regions 
+overlap and may not use the same register. Regions that do not overlap (i.e., 
+share no common basic blocks) can share the same register. One way to record 
+the interference among regions is with an interference graph, where each node 
+represents a region, and the arcs between nodes represent that the regions have 
+some basic blocks in common.
+
+=== p.198 ===
+	
+2.15  Advanced Material: Compiling C and Interpreting Java	
+151.e11
+Once an interference graph has been constructed, the problem of allocating 
+registers is equivalent to a famous problem called graph coloring: find a color for 
+each node in a graph such that no two adjacent nodes have the same color. If the 
+number of colors equals the number of registers, then coloring an interference 
+graph is equivalent to allocating a register for each region! This insight was the 
+initial motivation for the allocation method now known as region-based allocation, 
+but originally called the graph-coloring approach. Figure e2.15.6 shows the flow 
+graph representation of the while loop example after register allocation.
+What happens if the graph cannot be colored using the number of registers 
+available? The allocator must spill registers until it can complete the coloring. By 
+doing the coloring based on a priority function that takes into account the number 
+of memory references saved and the cost of tying up the register, the allocator 
+attempts to avoid spilling for the most important candidates.
+Spilling is equivalent to splitting up a region (or live range); if the region is split, 
+fewer other regions will interfere with the two separate nodes representing the 
+original region. A process of splitting regions and successive coloring is used to 
+allow the allocation process to complete, at which point all candidates will have 
+been allocated a register. Of course, whenever a region is split, loads and stores 
+must be introduced to get the value from memory or to store it there. The location 
+chosen to split a region must balance the cost of the loads and stores that must be 
+introduced against the advantage of freeing up a register and reducing the number 
+of interferences.
+FIGURE e2.15.6  The control flow graph showing the representation of the while loop 
+example after code motion and induction variable elimination and register allocation, 
+using the RISC-V register names. The number of IR statements in the inner loop has now dropped to 
+only four from six before register allocation and 10 before any global optimizations. The value of i resides 
+in x12 at the end of the loop and may need to be stored eventually to maintain the program semantics. If i 
+were unused after the loop, not only could the store be avoided, but also the increment inside the loop could 
+be eliminated!
+addi x12, x12, 1 
+addi x14, x14, 4
+addi x10, x0, save
+lw x11, k
+lw x12, i
+slli x13, x12, 2
+add x14, x13, x10
+lw x13, 0(x14)
+beq x13, x11, head
+
+=== p.199 ===
+151.e12	
+2.15  Advanced Material: Compiling C and Interpreting Java
+Modern register allocators are incredibly effective in using the large register 
+counts available in modern processors. In many programs, the effectiveness of 
+register allocation is limited not by the availability of registers but by the possibilities 
+of aliasing that cause the compiler to be conservative in its choice of candidates.
+Code Generation
+The final steps of the compiler are code generation and assembly. Most compilers 
+do not use a stand-alone assembler that accepts assembly language source code; 
+to save time, they instead perform most of the same functions: filling in symbolic 
+values and generating the binary code as the last stage of code generation.
+In modern processors, code generation is reasonably straightforward, since 
+the simple architectures make the choice of instruction relatively obvious. Code 
+generation is more complex for the more complicated architectures, such as the 
+x86, since multiple IR instructions may collapse into a single machine instruction. 
+In modern compilers, this compilation process uses pattern matching with either a 
+tree-based pattern matcher or a pattern matcher driven by a parser.
+During code generation, the final stages of machine-dependent optimization 
+are also performed. These include some constant folding optimizations, as well as 
+localized instruction scheduling (see Chapter 4).
+Optimization Summary
+Figure e2.15.7 gives examples of typical optimizations, and the last column 
+indicates where the optimization is performed in the gcc compiler. It is sometimes 
+difficult to separate some of the simpler optimizations—local and processor-
+dependent optimizations—from transformations done in the code generator, and 
+some optimizations are done multiple times, especially local optimizations, which 
+may be performed before and after global optimization as well as during code 
+generation.
+Today, essentially all programming for desktop and server applications is done in 
+high-level languages, as is most programming for embedded applications. This 
+development means that since most instructions executed are the output of a 
+compiler, an instruction set architecture is mainly a compiler target. It is tempting 
+to add sophisticated operations in an instruction set. The challenge is that they 
+may not exactly match what the compiler needs to produce or may be so general 
+that they aren’t fast. For example, consider special loop instructions found in some 
+computers. Suppose that instead of decrementing by one, the compiler wanted to 
+increment by four, or instead of branching on not equal zero, the compiler wanted 
+to branch if the index was less than or equal to the limit. The loop instruction may 
+be a mismatch. When faced with such objections, the instruction set designer might 
+
+=== p.200 ===
+	
+2.15  Advanced Material: Compiling C and Interpreting Java	
+151.e13
+Elaboration  Some more sophisticated compilers, and many research compilers, use 
+an analysis technique called interprocedural analysis to obtain more information about 
+functions and how they are called. Interprocedural analysis attempts to discover what 
+properties remain true across a function call. For example, we might discover that a 
+function call can never change any global variables, which might be useful in optimizing 
+a loop that calls such a function. Such information is called may-information or flow-
+insensitive information and can be obtained reasonably efficiently, although analyzing 
+a call to a function F requires analyzing all the functions that F calls, which makes 
+the process somewhat time consuming for large programs. A more costly property to 
+discover is that a function must always change some variable; such information is called 
+must-information or flow-sensitive information. Recall the dictate to be conservative: 
+may-information can never be used as must-information—just because a function may 
+change a variable does not mean that it must change it. It is conservative, however, to 
+use the negation of may-information, so the compiler can rely on the fact that a function 
+will never change a variable in optimizations around the call site of that function.
+next generalize the operation, adding another operand to specify the increment 
+and perhaps an option on which branch condition to use. Then the danger is that 
+a common case, say, incrementing by one, will be slower than a sequence of simple 
+operations.
+FIGURE e2.15.7  Major types of optimizations and explanation of each class. The third column shows when these occur 
+at different levels of optimization in gcc. The GNU organization calls the three optimization levels medium (O1), full (O2), and full with 
+integration of small procedures (O3).
+ e
+d
+ni r
+o
+s
+s
+e
+c
+o
+r
+p ;le
+v
+el e
+cr
+u
+o
+s e
+h
+t r
+a
+e
+n r
+o t
+A
+le
+v
+el h
+gi
+H
+pendent
+3
+O
+y
+d
+o
+b 
+e
+r
+u
+d
+e
+c
+o
+r
+p y
+b lla
+c 
+e
+r
+u
+d
+e
+c
+o
+r
+p 
+e
+c
+alp
+e
+R
+n
+oit
+a
+r
+g
+e
+t
+ni 
+e
+r
+u
+d
+e
+c
+o
+r
+P
+e
+d
+o
+c e
+nil-t
+h
+gia
+rt
+s nih
+ti
+W
+la
+c
+o
+L
+1
+ 
+a
+t
+u
+p
+m
+o
+c 
+e
+m
+a
+s 
+e
+h
+t f
+o 
+s
+e
+c
+n
+a
+t
+s
+ni 
+o
+w
+t 
+e
+c
+alp
+e
+R
+n
+oit
+a
+ni
+m
+ile 
+n
+ois
+s
+e
+r
+p
+x
+e
+b
+u
+s 
+n
+o
+m
+m
+o
+C
+O
+y
+p
+o
+c 
+elg
+nis y
+b 
+n
+oit
+Constant propagation
+Replace all instances of a variable that is as signed a constant with the 
+constant
+O1
+Stack height reduction
+Rearrange expression tree to minimize re sources needed for ex pression  evaluation
+O1
+h
+c
+n
+a
+r
+b a s
+s
+o
+r
+c
+A
+la
+b
+ol
+G
+Global common subexpression 
+elimi nation
+2
+O
+s
+e
+h
+c
+n
+a
+r
+b 
+s
+e
+s
+s
+o
+r
+c 
+n
+ois
+r
+e
+v 
+sih
+t t
+u
+b ,la
+c
+ol 
+s
+a 
+e
+m
+a
+S
+ 
+elb
+air
+a
+v 
+a f
+o 
+s
+e
+c
+n
+a
+t
+s
+ni lla 
+e
+c
+alp
+e
+R
+n
+oit
+a
+g
+a
+p
+o
+r
+p y
+p
+o
+C
+A that has been assigned X (i.e., A = X) with X
+O2
+2
+O
+p
+o
+ol 
+e
+h
+t
+e
+h
+t
+ f
+o 
+n
+oit
+a
+r
+e
+ti 
+h
+c
+a
+e 
+e
+ula
+v 
+e
+m
+a
+s 
+s
+e
+t
+u
+p
+m
+o
+c t
+a
+h
+t 
+p
+o
+ol 
+a 
+m
+o
+rf 
+e
+d
+o
+c 
+e
+v
+o
+m
+e
+R
+n
+oit
+o
+m
+ 
+e
+d
+o
+C
+Induction variable elimina 
+2
+ 
+alu
+cla
+c g
+nis
+s
+e
+r
+d
+d
+a y
+a
+rr
+a 
+e
+t
+a
+ni
+m
+ile
+/
+yfilp
+m
+i
+S
+n
+oit
+O
+s
+p
+o
+ol 
+nih
+ti
+w
+ 
+s
+n
+oit
+Processor dependent
+Depends on processor knowledge
+1
+ 
+n
+o
+c 
+a y
+b ylpitlu
+m
+ 
+e
+c
+alp
+e
+r ;
+s
+elp
+m
+a
+x
+e y
+n
+a
+M
+n
+oit
+c
+u
+d
+e
+r 
+h
+t
+g
+n
+e
+rt
+S
+O
+s
+tfih
+s 
+h
+ti
+w
+ t
+n
+a
+t
+s
+1
+ r
+e
+p 
+e
+nile
+pip 
+e
+v
+o
+r
+p
+m
+i 
+o
+t 
+s
+n
+oit
+c
+u
+rt
+s
+ni r
+e
+d
+r
+o
+e
+R
+g
+nilu
+d
+e
+h
+c
+s 
+e
+nile
+pi
+P
+O
+e
+c
+n
+a
+m
+r
+o
+f
+1
+O
+t
+e
+g
+r
+a
+t 
+s
+e
+h
+c
+a
+e
+r t
+a
+h
+t t
+n
+e
+m
+e
+c
+alp
+sid 
+h
+c
+n
+a
+r
+b t
+s
+e
+tr
+o
+h
+s 
+e
+h
+t 
+e
+s
+o
+o
+h
+C
+n
+oit
+a
+zi
+m
+it
+p
+o t
+e
+s
+ff
+o 
+h
+c
+n
+a
+r
+B
+
+=== p.201 ===
+151.e14	
+2.15  Advanced Material: Compiling C and Interpreting Java
+One of the most important uses of interprocedural analysis is to obtain so-
+called alias information. An alias occurs when two names may designate the same 
+variable. For example, it is quite helpful to know that two pointers passed to a 
+function may never designate the same variable. Alias information is usually flow-
+insensitive and must be used conservatively.
+Interpreting Java
+This second part of the section is for readers interested in seeing how an object-
+oriented language like Java executes on an RISC-V architecture. It shows the Java 
+bytecodes used for interpretation and the RISC-V code for the Java version of some 
+of the C segments in prior sections, including Bubble Sort.
+Let’s quickly review the Java lingo to make sure we are all on the same page. The 
+big idea of object-oriented programming is for programmers to think in terms 
+of abstract objects, and operations are associated with each type of object. New 
+types can often be thought of as refinements to existing types, and so the new types 
+use some operations for the existing types without change. The hope is that the 
+programmer thinks at a higher level, and that code can be reused more readily if 
+the programmer implements the common operations on many different types.
+This different perspective led to a different set of terms. The type of an object 
+is a class, which is the definition of a new data type together with the operations 
+that are defined to work on that data type. A particular object is then an instance 
+of a class, and creating an object from a class is called instantiation. The operations 
+in a class are called methods, which are similar to C procedures. Rather than call 
+a procedure as in C, you invoke a method in Java. The other members of a class 
+are fields, which correspond to variables in C. Variables inside objects are called 
+instance fields. Rather than access a structure with a pointer, Java uses an object 
+reference to access an object. The syntax for method invocation is x.y, where x is 
+an object reference and y is the method name.
+The parent–child relationship between older and newer classes is captured by 
+the verb “extends”: a child class extends (or subclasses) a parent class. The child 
+class typically will redefine some of the methods found in the parent to match the 
+new data type. Some methods work fine, and the child class inherits those methods.
+To reduce the number of errors associated with pointers and explicit memory 
+deallocation, Java automatically frees unused storage, using a separate garbage 
+collector that frees memory when it is full. Hence, new creates a new instance of a 
+dynamic object on the heap, but there is no free in Java. Java also requires array 
+bounds to be checked at runtime to catch another class of errors that can occur in 
+C programs.
+object-oriented 
+language  
+A programming language 
+that is oriented around 
+objects rather than 
+actions, or data versus 
+logic.
+
+=== p.202 ===
+	
+2.15  Advanced Material: Compiling C and Interpreting Java	
+151.e15
+Interpretation
+As mentioned before, Java programs are distributed as Java bytecodes, and the Java 
+Virtual Machine (JVM) executes Java bytecodes. The JVM understands a binary 
+format called the class file format. A class file is a stream of bytes for a single class, 
+containing a table of valid methods with their bytecodes, a pool of constants that 
+acts in part as a symbol table, and other information such as the parent class of this 
+class.
+When the JVM is first started, it looks for the class method main. To start any 
+Java class, the JVM dynamically loads, links, and initializes a class. The JVM loads 
+a class by first finding the binary representation of the proper class (class file) and 
+then creating a class from that binary representation. Linking combines the class 
+into the runtime state of the JVM so that it can be executed. Finally, it executes the 
+class initialization method that is included in every class.
+Figure e2.15.8 shows Java bytecodes and their corresponding RISC-V instructions, 
+illustrating five major differences between the two:
+1.	 To simplify compilation, Java uses a stack instead of registers for operands. 
+Operands are pushed on the stack, operated on, and then popped off the 
+stack.
+2.	 The designers of the JVM were concerned about code size, so bytecodes vary 
+in length between one and five bytes, versus the four-byte, fixed-size RISC-V 
+instructions. To save space, the JVM even has redundant instructions of 
+varying lengths whose only difference is size of the immediate. This decision 
+illustrates a code size variation of our third design principle: make the 
+common case small.
+3.	 The JVM has safety features embedded in the architecture. For example, 
+array data transfer instructions check to be sure that the first operand is a 
+reference and that the second index operand is within bounds.
+4.	 To allow garbage collectors to find all live pointers, the JVM uses different 
+instructions to operate on addresses versus integers so that the JVM can 
+know what operands contain addresses. RISC-V generally lumps integers 
+and addresses together.
+5.	 Finally, unlike RISC-V, Java bytecodes include Java-specific instructions that 
+perform complex operations, like allocating an array on the heap or invoking 
+a method.
+
+=== p.203 ===
+151.e16	
+2.15  Advanced Material: Compiling C and Interpreting Java
+FIGURE e2.15.8  Java bytecode architecture versus RISC-V. Although many bytecodes are simple, those in the last half-dozen rows 
+above are complex and specific to Java. Bytecodes are one to five bytes in length, hence their name. The Java mnemonics uses the prefix i for 
+32-bit integer, a for reference (address), s for 16-bit integers (short), and b for 8-bit bytes. We use I8 for an 8-bit constant and I16 for a 
+16-bit constant. RISC-V uses registers for operands, but the JVM uses a stack. The compiler knows the maximum size of the operand stack for 
+each method and simply allocates space for it in the current frame. Here is the notation in the Meaning column: TOS: top of stack; NOS: next 
+position below TOS; NNOS: next position below NOS; pop: remove TOS; pop2: remove TOS and NOS; and push: add a position to 
+the stack. *NOS and *NNOS mean access the memory location pointed to by the address in the stack at those positions. Const[] refers 
+to the runtime constant pool of a class created by the JVM, and Frame[] refers to the variables of the local method frame. The missing Java 
+bytecodes from Figure e2.1 are a few arithmetic and logical operators, some tricky stack management, compares to 0 and branch, support for 
+branch tables, type conversions, more variations of the complex, Java-specific instructions plus operations on floating-point data, 64-bit integers 
+(longs), and 16-bit characters.
+NOS=TOS+NOS; pop
+add
+8
+d
+d
+ai
+d
+d
+a
+Arithmetic
+NOS=TOS–NOS; pop
+sub
+8
+b
+u
+si
+tc
+a
+rt
+b
+u
+s
+Frame[I8a]= Frame[I8a] + I8b
+addi
+8
+b
+8
+I
+a
+8
+I
+c
+nii
+t
+n
+e
+m
+e
+rc
+ni
+Data transfer
+load local integer/address
+iload I8/aload I8
+16
+lw
+TOS=Frame[I8]
+load local integer/address
+iload_/aload_{0,1,2,3}
+8
+lw
+TOS=Frame[{0,1,2,3}]
+store local integer/address
+istore I8/astore I8
+16
+sw
+Frame[I8]=TOS; pop
+load integer/address from array
+iaload/aaload
+8
+lw
+NOS=*NOS[TOS]; pop
+store integer/address into array
+iastore/aastore
+8
+sw
+*NNOS[NOS]=TOS; pop2
+p
+o
+p
+;]
+S
+O
+T
+[
+S
+O
+N
+*
+=
+S
+O
+N
+lh
+8
+d
+a
+ola
+s
+y
+a
+rr
+a
+m
+o
+rf
+fla
+h
+d
+a
+ol
+2
+p
+o
+p
+;
+S
+O
+T
+=
+]
+S
+O
+N
+[
+S
+O
+N
+N
+*
+sh
+8
+e
+r
+o
+t
+s
+a
+s
+y
+a
+rr
+a
+o
+t
+ni
+fla
+h
+e
+r
+o
+t
+s
+p
+o
+p
+;]
+S
+O
+T
+[
+S
+O
+N
+*
+=
+S
+O
+N
+lb
+8
+d
+a
+ola
+b
+y
+a
+rr
+a
+m
+o
+rf
+e
+ty
+b
+d
+a
+ol
+2
+p
+o
+p
+;
+S
+O
+T
+=
+]
+S
+O
+N
+[
+S
+O
+N
+N
+*
+sb
+8
+e
+r
+o
+t
+s
+a
+b
+y
+a
+rr
+a
+o
+t
+ni
+e
+ty
+b
+e
+r
+o
+t
+s
+load immediate
+bipush I8, sipush I16
+16, 24
+addi
+push; TOS=I8 or I16
+load immediate
+iconst_{–1,0,1,2,3,4,5}
+8
+addi
+push; TOS={–1,0,1,2,3,4,5}
+p
+o
+p
+;
+S
+O
+N
+&
+S
+O
+T
+=
+S
+O
+N
+and
+8
+d
+n
+ai
+d
+n
+a
+la
+cig
+o
+L
+p
+o
+p
+;
+S
+O
+N
+|
+S
+O
+T
+=
+S
+O
+N
+or
+8
+r
+oi
+r
+o
+p
+o
+p
+;
+S
+O
+T
+<
+<
+S
+O
+N
+=
+S
+O
+N
+sll
+8
+lh
+si
+tf
+el
+tfih
+s
+p
+o
+p
+;
+S
+O
+T
+>
+>
+S
+O
+N
+=
+S
+O
+N
+srl
+8
+r
+h
+s
+ui
+t
+h
+gir
+tfih
+s
+Conditional 
+branch
+branch on equal
+if_icompeq I16
+24
+beq
+if TOS == NOS, go to I16; pop2
+branch on not equal
+if_icompne I16
+24
+bne
+if TOS != NOS, go to I16; pop2
+2
+p
+o
+p
+;
+6
+1
+I
+o
+t
+o
+g
+,
+S
+O
+N
+}
+=
+>
+,
+>
+,
+=
+<
+,
+<
+{
+S
+O
+T
+fi
+blt/bge
+4
+2
+6
+1
+I
+}
+e
+g,t
+g,
+el,tl{
+p
+m
+o
+ci_fi
+e
+r
+a
+p
+m
+o
+c
+Unconditional 
+jump
+6
+1
+I
+o
+t
+o
+g
+jal
+4
+2
+6
+1
+I
+o
+t
+o
+g
+p
+m
+uj
+jalr
+8
+n
+r
+u
+t
+e
+ri,t
+e
+r
+n
+r
+u
+t
+e
+r
+3
++
+C
+P
+=
+S
+O
+T
+;
+h
+s
+u
+p
+;
+6
+1
+I
+o
+t
+o
+g
+jal
+4
+2
+6
+1
+I
+r
+sj
+e
+nit
+u
+o
+r
+b
+u
+s
+o
+t
+p
+m
+uj
+Stack 
+management
+remove from stack
+pop, pop2
+8
+pop, pop2
+S
+O
+N
+=
+S
+O
+T
+;
+h
+s
+u
+p
+8
+p
+u
+d
+k
+c
+a
+t
+s
+n
+o
+e
+t
+a
+cilp
+u
+d
+T
+=
+S
+O
+T
+;
+S
+O
+T
+=
+S
+O
+N
+;
+S
+O
+N
+=
+T
+8
+p
+a
+w
+s
+k
+c
+a
+t
+s
+n
+o
+s
+n
+oitis
+o
+p
+2
+p
+o
+t
+p
+a
+w
+s
+Safety check
+check for null reference
+ifnull I16, ifnotnull I16
+24
+if TOS {==,!=} null, go to I16
+get length of array
+arraylength
+8
+push; TOS = length of array
+check if object a type
+instanceof I16
+24
+TOS = 1 if TOS matches type of 
+Const[I16]; TOS = 0 otherwise
+on type
+Invocation
+invoke method
+invokevirtual I16
+24
+Invoke method in Const[I16], dispatching 
+Allocation
+create new class instance
+new I16
+24
+Allocate object type Const[I16] on heap
+create new array
+newarray I16
+24
+Allocate array type Const[I16] on heap
+
+=== p.204 ===
+	
+2.15  Advanced Material: Compiling C and Interpreting Java	
+151.e17
+Compiling a while Loop in Java Using Bytecodes
+Compile the while loop from page 95, this time using Java bytecodes:
+while (save[i] == k)
+         i += 1;
+Assume that i, k, and save are the first three local variables. Show the 
+addresses of the bytecodes. The RISC-V version of the C loop in Figure e2.15.3 
+took six instructions and 24 bytes. How big is the bytecode version?
+The first step is to put the array reference in save on the stack:
+0 aload_3 // Push local variable 3 (save[]) onto stack
+This 1-byte instruction informs the JVM that an address in local variable 3 is 
+being put on the stack. The 0 on the left of this instruction is the byte address 
+of this first instruction; bytecodes for each method start at 0. The next step is 
+to put the index on the stack:
+1 iload_1 // Push local variable 1 (i) onto stack
+Like the prior instruction, this 1-byte instruction is a short version of a more 
+general instruction that takes 2 bytes to load a local variable onto the stack. The 
+next instruction is to get the value from the array element:
+2 iaload // Put array element (save[i]) onto stack
+This 1-byte instruction checks the prior two operands, pops them off the stack, 
+and then puts the value of the desired array element onto the new top of the 
+stack. Next, we place k on the stack:
+3 iload_2 // Push local variable 2 (k) onto stack
+We are now ready for the while test:
+4 if_icompne, Exit // Compare and exit if not equal
+This 3-byte instruction compares the top two elements of the stack, pops them 
+off the stack, and branches if they are not equal. We are finally prepared for the 
+body of the loop:
+7 iinc, 1, 1 // Increment local variable 1 by 1 (i+=1)
+EXAMPLE
+ANSWER
+
+=== p.205 ===
+151.e18	
+2.15  Advanced Material: Compiling C and Interpreting Java
+This unusual 3-byte instruction increments a local variable by 1 without using 
+the operand stack, an optimization that again saves space. Finally, we return to 
+the top of the loop with a 3-byte branch:
+10 go to 0 // Go to top of Loop (byte address 0)
+Thus, the bytecode version takes seven instructions and 13 bytes, just over 
+half the size of the RISC-V C code. (As before, we can optimize this code to 
+branch less.)
+Compiling for Java
+Since Java is derived from C and Java has the same built-in types as C, the assignment 
+statement examples in Sections 2.2 to 2.6 are the same in Java as they are in C. The 
+same is true for the if statement example in Section 2.7.
+The Java version of the while loop is different, however. The designers of C 
+leave it up to the programmers to be sure that their code does not exceed the array 
+bounds. The designers of Java wanted to catch array bound bugs, and thus require 
+the compiler to check for such violations. To check bounds, the compiler needs to 
+know what they are. Java includes an extra word in every array that holds the upper 
+bound. The lower bound is defined as 0.
+Compiling a while Loop in Java
+Modify the RISC-V code for the while loop on page 95 to include the array 
+bounds checks that are required by Java. Assume that the length of the array is 
+located just before the first element of the array.
+Let’s assume that Java arrays reserved the first two words of arrays before the 
+data start. We’ll see the use of the first word soon, but the second word has the 
+array length. Before we enter the loop, let’s load the length of the array into a 
+temporary register:
+lw  x5, 4(x25)    // Temp reg x5 = length of array save
+Before we multiply i by 4, we must test to see if it’s less than 0 or greater 
+than the last element of the array. The first step is to check if i is less than 0:
+Loop: blt  x22, x0, IndexOutOfBounds  // if i<0, goto Error
+Since the array starts at 0, the index of the last array element is one less than the 
+length of the array. Thus, the test of the upper array bound is to be sure that i is 
+EXAMPLE
+ANSWER
+
+=== p.206 ===
+	
+2.15  Advanced Material: Compiling C and Interpreting Java	
+151.e19
+less than the length of the array. Thus, the second step is to branch to an error 
+if it’s greater than or equal to length.
+bge  x22, x5, IndexOutOfBounds  //if i>=length, goto Error
+The next two lines of the RISC-V while loop are unchanged from the C version:
+slli	 x10, x22, 2	
+// Temp reg x10 = i * 4
+add	 x10, x10, x25	 // x10 = address of save[i]
+We need to account for the first 16 bytes of an array that are reserved in Java. 
+We do that by changing the address field of the load from 0 to 16:
+lw x9, 8(x10)	
+// Temp reg x9 = save[i]
+The rest of the RISC-V code from the C while loop is fine as is:
+bne	
+x9, x24, Exit	 // go to Exit if save[i] ≠ k
+addi	
+x22, x22, 1	
+// i = i + 1
+beq	
+x0, x0, Loop	
+// go to Loop
+Exit:
+(See the exercises for an optimization of this sequence.)
+Invoking Methods in Java
+The compiler picks the appropriate method depending on the type of object. In 
+a few cases, it is unambiguous, and the method can be invoked with no more 
+overhead than a C procedure. In general, however, the compiler knows only that 
+a given variable contains a pointer to an object that belongs to some subtype of a 
+general class. Since it doesn’t know at compile time which subclass the object is, 
+and thus which method should be invoked, the compiler will generate code that 
+first tests to be sure the pointer isn’t null and then uses the code to load a pointer 
+to a table with all the legal methods for that type. The first word of the object has 
+the method table address, which is why Java arrays reserve two words. Let’s say it’s 
+using the fifth method that was declared for that class. (The method order is the 
+same for all subclasses.) The compiler then takes the fifth address from that table 
+and invokes the method at that address.
+The cost of object orientation in general is that method invocation takes five 
+steps:
+1.	 A conditional branch to be sure that the pointer to the object is valid;
+2.	 A load to get the address of the table of available methods;
+3.	 Another load to get the address of the proper method;
+
+=== p.207 ===
+151.e20	
+2.15  Advanced Material: Compiling C and Interpreting Java
+4.	 Placing a return address into the return register; and finally
+5.	 A branch register to invoke the method.
+A Sort Example in Java
+Figure e2.15.9 shows the Java version of exchange sort. A simple difference is that 
+there is no need to pass the length of the array as a separate parameter, since Java 
+arrays include their length: v.length denotes the length of v.
+A more significant difference is that Java methods are prepended with keywords 
+not found in the C procedures. The sort method is declared public static 
+while swap is declared protected static. Public means that sort can be 
+invoked from any other method, while protected means swap can only be called by 
+other methods within the same package and from methods within derived classes. 
+A static method is another name for a class method—methods that perform 
+class-wide operations and do not apply to an individual object. Static methods are 
+essentially the same as C procedures.
+This straightforward translation from C into static methods means there is no 
+ambiguity on method invocation, and so it can be just as efficient as C. It also is limited 
+to sorting integers, which means a different sort has to be written for each data type.
+To demonstrate the object orientation of Java, Figure e2.15.10 shows the 
+new version with the changes highlighted. First, we declare v to be of the type 
+Comparable and replace v[j] > v[j + 1] with an invocation of compareTo. 
+By changing v to this new class, we can use this code to sort many data types.
+public  A Java keyword 
+that allows a method to 
+be invoked by any other 
+method.
+protected  A Java key 
+word that restricts 
+invocation of a method 
+to other methods in that 
+package.
+package  Basically a 
+directory that contains a 
+group of related classes.
+static method  A method 
+that applies to the whole 
+class rather than to an 
+individual object. It is 
+unrelated to static in C.
+FIGURE e2.15.9  An initial Java procedure that performs a sort on the array v. Changes from 
+Figures e2.24 and e2.26 are highlighted.
+public class sort {
+   public static void sort (int[] v) {
+ 
+ 
+for (int i = 0; i < v.length; i += 1) {
+ 
+ 
+ 
+for (int j = i - 1; j >= 0 && v[j] > v[j + 1]; j –= 1) {
+ 
+swap(v, j);
+ 
+ 
+ 
+}
+ 
+}
+   protected static void swap(int[] v, int k) {
+ 
+ 
+int temp = v[k];
+ 
+ 
+v[k] = v[k+1];
+ 
+ 
+v[k+1] = temp;
+   }}
+
+=== p.208 ===
+	
+2.15  Advanced Material: Compiling C and Interpreting Java	
+151.e21
+The method compareTo compares two elements and returns a value greater than 
+0 if the parameter is larger than the object, 0 if it is equal, and a negative number 
+if it is smaller than the object. These two changes generalize the code so it can 
+sort integers, characters, strings, and so on, if there are subclasses of Comparable 
+with each of these types and if there is a version of compareTo for each type. 
+For pedagogic purposes, we redefine the class Comparable and the method 
+compareTo here to compare integers. The actual definition of Comparable in the 
+Java library is considerably different.
+Starting from the RISC-V code that we generated for C, we show what changes 
+we made to create the RISC-V code for Java.
+For swap, the only significant differences are that we must check to be sure the 
+object reference is not null and that each array reference is within bounds. The first 
+test checks that the address in the first parameter is not zero:
+swap: beq x10, x0, Error  x10, NullPointer  // if X0==0,goto Error
+FIGURE e2.15.10  A revised Java procedure that sorts on the array v that can take on more types. Changes from Figure 
+e2.15.9 are highlighted.
+public class sort {
+   public static void sort (Comparable[] v) {
+ 
+ 
+for (int i = 0; i < v.length; i += 1) {
+       for (int j = i – 1; j >= 0 && v[j].compareTo(v[j + 1]); j –= 1) {
+                    swap(v, j);
+           }
+  }
+    
+  protected static void swap(Comparable[] v, int k) {
+ 
+ 
+Comparable temp = v[k];
+ 
+ 
+v[k] = v[k+1];
+ 
+ 
+v[k+1] = temp;
+   }}
+public class Comparable {
+ 
+ 
+public int(compareTo (int x)
+ 
+ 
+{ return value – x; }
+ 
+ 
+public int value;
+}
+
+=== p.209 ===
+151.e22	
+2.15  Advanced Material: Compiling C and Interpreting Java
+Next, we load the length of v into a register and check that index k is OK.
+lw x5, 4(x10)	
+// Temp reg x5 = length of array v
+blt x11, x0, IndexOutOfBounds	 // if k < 0, goto Error
+bge x11, x5, IndexOutOfBounds	 // if k >= length, goto Error
+This check is followed by a check that k+1 is within bounds.
+addi x6,x11,1	
+// Temp reg x6 = k+1
+blt x6, x0, IndexOutOfBounds	
+// if k+1 < 0, goto Error
+bge x6, x5, IndexOutOfBounds	
+// if k+1 >= length, goto Error
+Figure e2.15.11 highlights the extra RISC-V instructions in swap that a Java 
+compiler might produce. We again must adjust the offset in the load and store to 
+account for two words reserved for the method table and length.
+Figure e2.15.12 shows the method body for those new instructions for sort. 
+(We can take the saving, restoring, and return from Figure e2.28.)
+The first test is again to make sure the pointer to v is not null:
+beq  x10, x0, Error     // if x10==0,goto Error
+FIGURE e2.15.11  RISC-V assembly code of the procedure swap in Figure e2.24.
+swap: beq x10, x0, NullPointer
+# If x10==0, goto Error
+lw x5, 4(x10)
+# Temp reg x5 = length of array v
+# If k < 0, goto Error
+blt x11, x0, IndexOutOfBounds
+# If k >= length, goto Error
+bge x11, x5, IndexOutOfBounds
+# Temp reg x6 = k+1
+addi x6, x11, 1
+# If k+1 < 0, goto Error
+blt x6, x0, IndexOutOfBounds
+bge x6, x5, IndexOutOfBOunds
+# If k+1 >= length, goto Error
+slli x11, x11, 2
+# reg X11 = k * 4 
+add x11, x11, x10
+# reg X11 = v + (k * 4) 
+lw x12, 0(x11)
+# reg x12 = v[k]
+lw x13, 4(x11)
+# reg x13 = v[k+1]
+sw x13, 0(x11)
+# v[k] = reg x13
+sw x12, 4(x11)
+# v[k+1] = reg x12
+jalr x0,0(x1)
+# return to calling routine
+
+=== p.210 ===
+	
+2.15  Advanced Material: Compiling C and Interpreting Java	
+151.e23
+Next, we load the length of the array (we use register x22 to keep it similar to the 
+code for the C version of sort):
+lw	
+x22, 4(x10)	
+// x22 = length of array v
+Now we must ensure that the index is within bounds. Since the first test of the 
+inner loop is to test if j is negative, we can skip that initial bound test. That leaves 
+the test for too big:
+bge x20, x22, IndexOutOfBounds	 // if j > = length, goto Error
+FIGURE e2.15.12  RISC-V assembly version of the method body of the Java version of sort. The new code is highlighted in 
+this figure. We must still add the code to save and restore registers and the return from the RISC-V code found in Figure e2.27. To keep the code 
+similar to that figure, we load v.length into x22 instead of into a temporary register. To reduce the number of lines of code, we make the 
+simplifying assumption that compareTo is a leaf procedure and we do not need to push registers to be saved on the stack.
+Move parameters
+# Copy parameter x10 into x21
+addi x21, x10, 0
+Test ptr null
+beq x10, x0, NullPointer
+# If x10==0, goto Error
+Get array length
+# x22 = length of array v
+lw x22, 4(x10)
+Outer loop head
+# i = 0
+addi x19, x0, 0
+for1tst:
+bge x19, x22, exit1
+# If i >= length, go to exit1
+Inner loop head
+addi x20, x19, -1
+# j = i - 1
+for2tst:
+blt x20, x0, exit1
+# If j < 0, goto exit2
+Test if j too big
+bge x20, x22, IndexOutOfBounds
+# If j >= length, goto error
+Get v[j]
+slli x5, x20, 2
+# x5 = j * 4
+add x5, x21, x5
+# x5 = v + (j * 4)
+lw x6, 0(x5)
+# x6 = v[j]
+Test if j+1 < 0 or 
+too big
+# x7 = j + 1
+addi x7, x20, 1
+blt x7, x0, IndexOutOfBounds
+# If j + 1 < 0, goto Error
+bge x7, x22, IndexOutOfBounds
+# If j + 1 >= length, goto Error
+Get v[j+1]
+lw x7, 4(x5)
+# x7 = v[j+1]
+Load method table
+# x28 = address of method table
+lw x28, 0(x10)
+Get method address
+# x28 = address of third method
+lw x28, 8(x28)
+Pass parameters
+# 1st parameter is v[j]
+addi x10, x6, 0
+# 2nd parameter is v[j+1]
+addi x11, x7, 0
+Call method indirectly
+# Call compareTo
+jalr x1, 0(x28)
+Test if should skip
+swap
+ble x10, x0, exit2
+# If result <= 0, skip swap
+Pass parameters
+and call swap
+# 1st parameter is v
+addi x10, x21, 0
+# 2nd parameter is j
+addi x11, x20, 0
+# Invoke swap routine (Figure 2.34)
+jal x1, swap
+Inner loop end
+addi x20,x20,-1
+# j -= 1
+jal x0, for2tst
+# Go to for2tst
+Outer loop end
+exit2:
+for2tst:
+addi x19,x19,1
+# i += 1
+jal x0, for1tst
+# Go to for1tst
+
+=== p.211 ===
+151.e24	
+2.15  Advanced Material: Compiling C and Interpreting Java
+The code for testing j + 1 is quite similar to the code for checking k + 1 in 
+swap, so we skip it here.
+The key difference is the invocation of compareTo. We first load the address of 
+the table of legal methods, which we assume is two words before the beginning of 
+the array:
+lw	 x28, 0(x10)	
+// x28 = address of method table
+Given the address of the method table for this object, we then get the desired 
+method. Let’s assume compareTo is the third method in the Comparable class. 
+To pick the address of the third method, we load that address into a temporary 
+register:
+lw  x28, 8(x28)    // x28 = address of third method
+We are now ready to call compareTo. The next step is to save the necessary 
+registers on the stack. Fortunately, we don’t need the temporary registers or 
+argument registers after the method invocation, so there is nothing to save. Thus, 
+we simply pass the parameters for compareTo:
+addi x10, x6, 0 	
+// 1st parameter of compareTo is v[j]
+addi x11, x7, 0	
+// 2nd parameter of compareTo is v[j+1]
+Then, we use the jump-and-link register to invoke compareTo:
+jalr  x1, 0(x28)  // invoke compareTo, and save return address in x1
+The method returns, with x10 determining which of the two elements is larger. 
+If x10 > 0, then v[j] >v[j+1], and we need to swap. Thus, to skip the swap, 
+we need to test if x10 ≤ 0:
+ble x10, x0, exit2	
+// go to exit2 if v[j] ≤ v[j+1]
+The RISC-V code for compareTo is left as an exercise.
+The main changes for the Java versions of sort and swap are testing for null object 
+references and index out-of-bounds errors, and the extra method invocation to 
+give a more general compare. This method invocation is more expensive than a 
+C procedure call, since it requires, a conditional branch, a pair of chained loads, 
+and an indirect branch. As we see in Chapter  4, dependent loads and indirect 
+branches can be relatively slow on modern processors. The increasing popularity 
+of Java suggests that many programmers today are willing to leverage the high 
+performance of modern processors to pay for error checking and code reuse.
+Hardware/ 
+Software 
+Interface
+
+=== p.212 ===
+	
+2.15  Advanced Material: Compiling C and Interpreting Java	
+151.e25
+Elaboration  Although we test each reference to j and j + 1 to be sure that these 
+indices are within bounds, an assembly language programmer might look at the code 
+and reason as follows:
+1.	 The inner for loop is only executed if j ≤ 0 and since j + 1 > j, there is no 
+need to test j + 1 to see if it is less than 0.
+2.	 Since i takes on the values, 0, 1, 2, …, (data.length − 1) and since j takes on 
+the values i − 1, i − 2, …, 2, 1, 0, there is no need to test if j ≤ data.length 
+since the largest value j can be is data.length − 2.
+3.	 Following the same reasoning, there is no need to test whether j + 1 ≤ 
+data.length since the largest value of j+1 is data.length − 1.
+There are coding tricks in the rest of Chapter 2 and superscalar execution in Chapter 4 
+that lower the effective cost of such bounds checking, but only high optimizing compilers 
+can reason this way. Note that if the compiler inlined the swap method into sort, many 
+checks would be unnecessary.
+Elaboration  Look carefully at the code for swap in Figure e2.15.11. See anything 
+wrong in the code, or at least in the explanation of how the code works? It implicitly 
+assumes that each Comparable element in v is 4 bytes long. Surely, you need much 
+more than 4 bytes for a complex subclass of Comparable, which could contain any 
+number of fields. Surprisingly, this code does work, because an important property of 
+Java’s semantics forces the use of the same, small representation for all variables, 
+fields, and array elements that belong to Comparable or its subclasses.
+Java types are divided into primitive types—the predefined types for numbers, 
+characters, and Booleans—and reference types—the built-in classes like String, 
+user-defined classes, and arrays. Values of reference types are pointers (also called 
+references) to anonymous objects that are themselves allocated in the heap. For the 
+programmer, this means that assigning one variable to another does not create a new 
+object, but instead makes both variables refer to the same object. Because these 
+objects are anonymous, and programs therefore have no way to refer to them directly, 
+a program must use indirection through a variable to read or write any objects’ fields 
+(variables). Thus, because the data structure allocated for the array v consists entirely 
+of pointers, it is safe to assume they are all the same size, and the same swapping code 
+works for all of Comparable’s subtypes.
+To write sorting and swapping functions for arrays of primitive types requires that 
+we write new versions of the functions, one for each type. This replication is for two 
+reasons. First, primitive type values do not include the references to dispatching tables 
+that we used on Comparables to determine at runtime how to compare values. 
+Second, primitive values come in different sizes: 1, 2, 4, or 8 bytes.
+The pervasive use of pointers in Java is elegant in its consistency, with the penalty 
+being a level of indirection and a requirement that objects be allocated on the heap. 
+Furthermore, in any language where the lifetimes of the heap-allocated anonymous 
+objects are independent of the lifetimes of the named variables, fields, and array 
+elements that reference them, programmers must deal with the problem of deciding 
+when it is safe to deallocate heap-allocated storage. Java’s designers chose to use 
+
+=== p.213 ===
+151.e26	
+2.15  Advanced Material: Compiling C and Interpreting Java
+garbage collection. Of course, use of garbage collection rather than explicit user memory 
+management also improves program safety.
+C++ provides an interesting contrast. Although programmers can write essentially 
+the same pointer-manipulating solution in C++, there is another option. In C++, 
+programmers can elect to forgo the level of indirection and directly manipulate an array 
+of objects, rather than an array of pointers to those objects. To do so, C++ programmers 
+would typically use the template capability, which allows a class or function to be 
+parameterized by the type of data on which it acts. Templates, however, are compiled 
+using the equivalent of macro expansion. That is, if we declared an instance of sort 
+capable of sorting types X and Y, C++ would create two copies of the code for the 
+class: one for sort<X> and one for sort<Y>, each specialized accordingly. This solution 
+increases code size in exchange for making comparison faster (since the function calls 
+would not be indirect, and might even be subject to inline expansion). Of course, the 
+speed advantage would be canceled if swapping the objects required moving large 
+amounts of data instead of just single pointers. As always, the best design depends on 
+the details of the problem.
+
+=== p.214 ===
+152	
+Chapter 2  Instructions: Language of the Computer
+performance. Keep in mind that the subject of compiler construction is usually 
+taught in a one- or two-semester course, so our introduction will necessarily only 
+touch on the basics.
+The second part of this section is for readers interested in seeing how an object-
+oriented language like Java executes on an RISC-V architecture. It shows the Java 
+byte-codes used for interpretation and the RISC-V code for the Java version of 
+some of the C segments in prior sections, including Bubble Sort. It covers both the 
+Java Virtual Machine and JIT compilers.
+The rest of 
+ Section 2.15 can be found online.
+	2.16	
+Real Stuff: MIPS Instructions
+The instruction set most similar to RISC-V, MIPS, also originated in academia, 
+but is now owned by Wave Computing. MIPS and RISC-V share the same design 
+philosophy, despite MIPS being 25 years more senior than RISC-V. The good news 
+is that if you know RISC-V, it will be very easy to pick up MIPS. To show their 
+similarity, Figure 2.29 compares instruction formats for RISC-V and MIPS.
+The MIPS ISA has both 32-bit address and 64-bit address versions, sensibly 
+called MIPS-32 and MIPS-64. These instruction sets are virtually identical except 
+for the larger address size needing 64-bit registers instead of 32-bit registers. Here 
+are the common features between RISC-V and MIPS:
+n All instructions are 32 bits wide for both architectures.
+n Both have 32 general-purpose registers, with one register being hardwired to 0.
+n The only way to access memory is via load and store instructions on both 
+architectures.
+n Unlike some architectures, there are no instructions that can load or store 
+many registers in MIPS or RISC-V.
+n Both have instructions that branch if a register is equal to zero and branch if 
+a register is not equal to zero.
+n Both sets of addressing modes work for all word sizes.
+One of the main differences between RISC-V and MIPS is for conditional 
+branches other than equal or not equal. Whereas RISC-V simply provides branch 
+instructions to compare two registers, MIPS relies on a comparison instruction that 
+sets a register to 0 or 1 depending on whether the comparison is true. Programmers 
+then follow that comparison instruction with a branch on equal to or not equal 
+to zero depending on the desired outcome of the comparison. Keeping with its 
+minimalist philosophy, MIPS only performs less than comparisons, leaving it up 
+to the programmer to switch order of operands or to switch the condition being 
+tested by the branch to get all the desired outcomes. MIPS has both signed and 
+unsigned versions of the set on less than instructions: slt and sltu.
+object-oriented 
+language  A 
+programming language 
+that is oriented around 
+objects rather than 
+actions, or data versus 
+logic.
+
+=== p.215 ===
+	
+2.17  Real Stuff: ARMv7 (32-bit) Instructions	
+153
+When we look beyond the core instructions that are most commonly used, the 
+other main difference is that the full MIPS is a much larger instruction set than 
+RISC-V, as we shall see in Section 2.20.
+	2.17	
+Real Stuff: ARMv7 (32-bit) Instructions
+ARM is the most popular instruction set architecture for embedded devices, 
+with more than 100 billion devices through 2016. Standing originally for Acorn 
+Machine, the name was later changed to Advanced RISC Machine, ARM came 
+FIGURE 2.29  Instruction formats of ARM,  RISC-V,  and MIPS. The differences result from 
+whether the architecture has 16 registers like ARM or 32 registers like MIPS and RISC-V.
+Register-register
+ARM
+ARM
+ARM
+MIPS
+MIPS
+MIPS
+31
+28 27
+20 19
+16 15
+12 11
+4 3
+0
+Opx4
+Op8
+Rs14
+Rs24
+Rd4
+Opx8
+31
+26 25
+21 20
+16 15
+11 10
+6 5
+0
+Op6
+Rs15
+Rs25
+Rd5
+Opx6
+Const5
+31
+20 19
+25 24
+1514
+12 11
+7 6
+0
+funct77
+Rs25
+Rs15
+funct33
+opsode7
+Rd5
+31
+20 19
+1514
+12 11
+7 6
+0
+immediate12
+Rs15
+funct33
+opsode7
+Rd5
+31
+26 25
+21
+20
+16 15
+0
+Op6
+Rs15
+Rd5
+Const16
+31
+26 25
+21
+20
+16 15
+0
+Op6
+Rs15
+Rd5
+Const16
+31
+28 27
+20 19
+16 15
+0
+12 11
+Opx4
+Op8
+Rs14
+Rd4
+Const12
+31
+28 27
+0
+20 19
+16 15
+12 11
+Opx4
+Op8
+Rs14
+Rd4
+Const12
+RISC-V
+Load
+Store
+RISC-V
+31
+20 19
+25 24
+1514
+12 11
+7 6
+0
+immediate7
+Rs15
+funct33
+opsode7
+immediate5
+Rs25
+RISC-V
+
+=== p.216 ===
+154	
+Chapter 2  Instructions: Language of the Computer
+out the same year as MIPS and followed similar philosophies. Figure 2.30 lists the 
+similarities between ARM and RISC-V. The principal difference is that RISC-V has 
+more registers and ARM has more addressing modes.
+There is a similar core of instruction sets for arithmetic–logical and data transfer 
+instructions for MIPS and ARM, as Figure 2.31 shows.
+Addressing Modes
+Figure 2.32 shows the data-addressing modes supported by ARM. Unlike RISC-V, 
+ARM does not reserve a register to contain 0. Although RISC-V has just three 
+simple data-addressing modes (see Figure 2.18), ARM has nine, including fairly 
+complex calculations. For example, ARM has an addressing mode that can shift 
+one register by any amount, add it to the other registers to form the address, and 
+then update one register with this new address.
+Compare and Conditional Branch
+RISC-V uses the contents of registers to evaluate conditional branches. ARM uses 
+the traditional four condition code bits stored in the program status word: negative, 
+FIGURE 2.30  Similarities in ARM and RISC-V instruction sets.
+Source/destination operand type
+Second source operand
+Register
+Register
+Register
+Immediate
+Register
+Memory
+Memory
+Register
+Memory
+Immediate
+FIGURE 2.31  ARM register–register and data transfer instructions equivalent to the 
+RISC-V core. Dashes mean the operation is not available in that architecture or not synthesized in a few 
+instructions. If there are several choices of instructions equivalent to the RISC-V core, they are separated by 
+commas. ARM includes shifts as part of every data operation instruction, so a shift with superscript 1 is just 
+a variation of a move instruction, such as lsr1. Note that ARM has no divide instruction.
+Description
+Register 
+restrictions
+RISC-V equivalent
+Address is in a register.
+Not ESP or EBP
+ld x10, 0(x11)
+Address is contents of base register plus 
+displacement.
+Not ESP
+ld x10, 40(x11)
+The address is
+Base + (2Scale× Index)
+where Scale has the value 0, 1, 2, or 3.
+Base: any GPR
+Index: not ESP
+slli x12, x12, 3
+add x11, x11, x12
+ld x10, 0(x11)
+The address is
+Base + (2Scale× Index) + Displacement
+where Scale has the value 0, 1, 2, or 3.
+Base: any GPR
+Index: not ESP
+slli x12, x12, 3
+add x11, x11, x12
+ld x10, 40(x11)
+Mode
+Register indirect
+Based mode with 8- or 32-bit
+displacement
+Base plus scaled index
+Base plus scaled index with
+8- or 32-bit displacement
+
+=== p.217 ===
+	
+2.17  Real Stuff: ARMv7 (32-bit) Instructions	
+155
+zero, carry, and overflow. They can be set on any arithmetic or logical instruction; 
+unlike earlier architectures, this setting is optional on each instruction. An 
+explicit option leads to fewer problems in a pipelined implementation. ARM uses 
+conditional branches to test condition codes to determine all possible unsigned 
+and signed relations.
+CMP subtracts one operand from the other, and the difference sets the condition 
+codes. Compare negative (CMN) adds one operand to the other, and the sum sets 
+the condition codes. TST performs logical AND on the two operands to set all 
+condition codes but overflow, while TEQ uses exclusive OR to set the first three 
+condition codes.
+One unusual feature of ARM is that every instruction has the option of executing 
+conditionally depending on the condition codes. Every instruction starts with a 
+4-bit field that determines whether it will act as a no-operation instruction (nop) 
+or real instruction depending on the condition codes. Hence, conditional branches 
+are properly considered as conditionally executing the unconditional branch 
+instruction. Conditional execution allows for avoiding a branch to jump over a 
+single instruction. It takes less code space and time to simply conditionally execute 
+one instruction.
+Figure 2.29 shows the instruction formats for ARM and MIPS. The principal 
+differences are the 4-bit conditional execution field in every instruction and the 
+smaller register field, because ARM has half the number of registers.
+Unique Features of ARM
+Figure 2.33 shows a few arithmetic–logical instructions not found in MIPS. Since 
+ARM does not have a dedicated register for 0, it has separate opcodes to perform 
+some operations that MIPS can do with $zero. In addition, ARM has support for 
+multiword arithmetic.
+FIGURE 2.32  Summary of data-addressing modes. ARM has separate register indirect and register 
++ off set addressing modes rather than just putting 0 in the offset of the latter mode. To get greater addressing 
+range, ARM shifts the offset left 1 or 2 bits if the data size is a halfword or word.
+Instruction
+Function
+je name
+if equal(condition code) {EIP=name};
+EIP–128 <= name < EIP+128
+jmp name
+EIP=name
+call name
+SP=SP–4; M[SP]=EIP+5; EIP=name;
+movw EBX,[EDI+45]
+EBX=M[EDI+45]
+push ESI
+SP=SP–4; M[SP]=ESI
+pop EDI
+EDI=M[SP]; SP=SP+4
+add EAX,#6765
+EAX= EAX+6765
+test EDX,#42
+Set condition code (ﬂ ags) with EDX and 42
+movsl
+M[EDI]=M[ESI];
+EDI=EDI+4; ESI=ESI+4
+
+=== p.218 ===
+156	
+Chapter 2  Instructions: Language of the Computer
+FIGURE 2.33  ARM arithmetic/logical instructions not found in MIPS.
+a. JE EIP + displacement
+b. CALL
+c. MOV      EBX, [EDI + 45]
+d. PUSH ESI
+e. ADD EAX, #6765
+f. TEST EDX, #42
+Immediate
+Postbyte
+TEST
+ADD
+PUSH
+MOV
+CALL
+JE
+w
+w
+Immediate
+Reg
+Reg
+w
+d
+Displacement
+r/m
+Postbyte
+Offset
+Displacement
+Condi-
+tion
+4
+4
+8
+8
+32
+6
+8
+1 1
+8
+5
+3
+4
+32
+3
+1
+7
+32
+1
+8
+ARM’s 12-bit immediate field has a novel interpretation. The eight least 
+significant bits are zero-extended to a 32-bit value, then rotated right the number 
+of bits specified in the first four bits of the field multiplied by two. One advantage is 
+that this scheme can represent all powers of two in a 32-bit word. Whether this split 
+actually catches more immediates than a simple 12-bit field would be an interesting 
+study.
+Operand shifting is not limited to immediates. The second register of all 
+arithmetic and logical processing operations has the option of being shifted before 
+being operated on. The shift options are shift left logical, shift right logical, shift 
+right arithmetic, and rotate right.
+ARM also has instructions to save groups of registers, called block loads and 
+stores. Under control of a 16-bit mask within the instructions, any of the 16 registers 
+
+=== p.219 ===
+	
+2.18  Real Stuff: ARMv8 (64-bit) Instructions	
+157
+can be loaded or stored into memory in a single instruction. These instructions can 
+save and restore registers on procedure entry and return. These instructions can 
+also be used for block memory copy and reduce code size on procedure entry and 
+exit.
+	2.18	
+Real Stuff: ARMv8 (64-bit) Instructions
+Of the many potential problems in an instruction set, the one that is almost 
+impossible to overcome is having too small a memory address. While the x86 was 
+successfully extended first to 32-bit addresses and later to 64-bit addresses, many 
+of its brethren were left behind. For example, the 16-bit address MOStek 6502 
+powered the Apple II, but even given this head start with the first commercially 
+successful personal computer, its lack of address bits condemned it to the dustbin 
+of history.
+ARM architects could see the writing on the wall of their 32-bit address 
+computer and began design of the 64-bit address version of ARM in 2007. It was 
+finally revealed in 2013. Rather than some minor cosmetic changes to make all 
+the registers 64 bits wide, which is basically what happened to the x86, ARM did a 
+complete overhaul. The good news is that if you know MIPS it will be very easy to 
+pick up ARMv8, as the 64-bit version is called.
+First, compared with RISC-V, ARM dropped virtually all of the unusual features 
+of v7:
+n	 There is no conditional execution field as there was in nearly every instruction 
+in v7.
+n	 The immediate field is simply a 12-bit constant rather than essentially an 
+input to a function that produces a constant as in v7.
+n	 ARM dropped Load Multiple and Store Multiple instructions.
+n	 The PC is no longer one of the registers, which resulted in unexpected 
+branches if you wrote to it.
+Second, ARM added missing features that are useful in MIPS:
+n	 V8 has 32 general-purpose registers, which compiler writers surely love. Like 
+MIPS, one register is hardwired to 0, although in load and store instructions 
+it instead refers to the stack pointer.
+n	 Its addressing modes work for all word sizes in ARMv8, which was not the 
+case in ARMv7.
+n	 It includes a divide instruction, which was omitted from ARMv7.
+n	 It adds the equivalent of MIPS branch if equal and branch if not equal.
+
+=== p.220 ===
+158	
+Chapter 2  Instructions: Language of the Computer
+Beauty is altogether in 
+the eye of the beholder.
+Margaret Wolfe 
+Hungerford, Molly 
+Bawn, 1877
+As the philosophy of the v8 instruction set is much closer to that of RISC-V 
+than to v7, our conclusion is that the main similarity between ARMv7 and ARMv8 
+is the name.
+	2.19	
+Real Stuff: x86 Instructions
+Designers of instruction sets sometimes provide more powerful operations 
+than those found in RISC-V and MIPS. The goal is generally to reduce 
+the number of instructions executed by a program. The danger is that this 
+reduction can occur at the cost of simplicity, increasing the time a program 
+takes to execute because the instructions are slower. This slowness may be the 
+result of a slower clock cycle time or of requiring more clock cycles than a 
+simpler sequence.
+The path toward operation complexity is thus fraught with peril. Section 2.21 
+demonstrates the pitfalls of complexity.
+Evolution of the Intel x86
+RISC-V and MIPS were the vision of single groups working at the same time; the 
+pieces of these architectures fit nicely together. Such is not the case for the x86; it 
+is the product of several independent groups who evolved the architecture over 
+almost 40 years, adding new features to the original instruction set as someone 
+might add clothing to a packed bag. Here are important x86 milestones.
+n 1978: The Intel 8086 architecture was announced as an assembly language-
+compatible extension of the then-successful Intel 8080, an 8-bit 
+microprocessor. The 8086 is a 16-bit architecture, with all internal registers 
+16 bits wide. Unlike RISC-V, the registers have dedicated uses, and hence the 
+8086 is not considered a general-purpose register (GPR) architecture.
+n 1980: The Intel 8087 floating-point coprocessor is announced. This architec­
+ture extends the 8086 with about 60 floating-point instructions. Instead of 
+using registers, it relies on a stack (see 
+ Section 2.24 and Section 3.7).
+n 1982: The 80286 extended the 8086 architecture by increasing the address 
+space to 24 bits, by creating an elaborate memory-mapping and protection 
+model (see Chapter 5), and by adding a few instructions to round out the 
+instruction set and to manipulate the protection model.
+n 1985: The 80386 extended the 80286 architecture to 32 bits. In addition to a 32-
+bit architecture with 32-bit registers and a 32-bit address space, the 80386 added 
+new addressing modes and additional operations. The expanded instructions 
+make the 80386 nearly a general-purpose register machine. The 80386 also 
+added paging support in addition to segmented addressing (see Chapter 5). Like 
+the 80286, the 80386 has a mode to execute 8086 programs without change.
+general-purpose 
+register (GPR)  A 
+register that can be used 
+for addresses or for 
+data with virtually any 
+instruction.
+
+=== p.221 ===
+	
+2.19  Real Stuff: x86 Instructions	
+159
+n 1989–95: The subsequent 80486 in 1989, Pentium in 1992, and Pentium Pro 
+in 1995 were aimed at higher performance, with only four instructions added 
+to the user-visible instruction set: three to help with multiprocessing (see 
+Chapter 6) and a conditional move instruction.
+n 1997: After the Pentium and Pentium Pro were shipping, Intel announced that 
+it would expand the Pentium and the Pentium Pro architectures with MMX 
+(Multi Media Extensions). This new set of 57 instructions uses the floating-
+point stack to accelerate multimedia and communication applications. MMX 
+instructions typically operate on multiple short data elements at a time, in 
+the tradition of single instruction, multiple data (SIMD) architectures (see 
+Chapter 6). Pentium II did not introduce any new instructions.
+n 1999: Intel added another 70 instructions, labeled SSE (Streaming SIMD 
+Extensions) as part of Pentium III. The primary changes were to add eight 
+separate registers, double their width to 128 bits, and add a single precision 
+floating-point data type. Hence, four 32-bit floating-point operations can be 
+performed in parallel. To improve memory performance, SSE includes cache 
+prefetch instructions plus streaming store instructions that bypass the caches 
+and write directly to memory (see Chapter 5).
+n 2001: Intel added yet another 144 instructions, this time labeled SSE2. The 
+new data type is double precision arithmetic, which allows pairs of 64-bit 
+floating-point operations in parallel. Almost all of these 144 instructions are 
+versions of existing MMX and SSE instructions that operate on 64 bits of data 
+in parallel. Not only does this change enable more multimedia operations; 
+it gives the compiler a different target for floating-point operations than 
+the unique stack architecture. Compilers can choose to use the eight SSE 
+registers as floating-point registers like those found in other computers. This 
+change boosted the floating-point performance of the Pentium 4, the first 
+microprocessor to include SSE2 instructions.
+n 2003: A company other than Intel enhanced the x86 architecture this time. 
+AMD announced a set of architectural extensions to increase the address 
+space from 32 to 64 bits. Similar to the transition from a 16- to 32-bit address 
+space in 1985 with the 80386, AMD64 widens all registers to 64 bits. It also 
+increases the number of registers to 16 and increases the number of 128-bit 
+SSE registers to 16. The primary ISA change comes from adding a new mode 
+called long mode that redefines the execution of all x86 instructions with 
+64-bit addresses and data. To address the larger number of registers, it adds a 
+new prefix to instructions. Depending how you count, long mode also adds 
+four to 10 new instructions and drops 27 old ones. PC-relative data addressing 
+is another extension. AMD64 still has a mode that is identical to x86 
+(legacy mode) plus a mode that restricts user programs to x86 but allows 
+operating systems to use AMD64 (compatibility mode). These modes allowed 
+a more graceful transition to 64-bit addressing than the HP/Intel IA-64 
+architecture.
+
+=== p.222 ===
+160	
+Chapter 2  Instructions: Language of the Computer
+n 2004: Intel capitulates and embraces AMD64, relabeling it Extended Memory 
+64 Technology (EM64T). The major difference is that Intel added a 128-bit 
+atomic compare and swap instruction, which probably should have been 
+included in AMD64. At the same time, Intel announced another generation of 
+media extensions. SSE3 adds 13 instructions to support complex arithmetic, 
+graphics operations on arrays of structures, video encoding, floating-point 
+conversion, and thread synchronization (see Section 2.11). AMD added SSE3 
+in subsequent chips and the missing atomic swap instruction to AMD64 to 
+maintain binary compatibility with Intel.
+n 2006: Intel announces 54 new instructions as part of the SSE4 instruction set 
+extensions. These extensions perform tweaks like sum of absolute differences, 
+dot products for arrays of structures, sign or zero extension of narrow data to 
+wider sizes, population count, and so on. They also added support for virtual 
+machines (see Chapter 5).
+n 2007: AMD announces 170 instructions as part of SSE5, including 46 
+instructions of the base instruction set that adds three operand instructions 
+like RISC-V.
+n 2011: Intel ships the Advanced Vector Extension that expands the SSE 
+register width from 128 to 256 bits, thereby redefining about 250 instructions 
+and adding 128 new instructions.
+n 2015: Intel ships AVX-512, which widens the registers and operations from 
+256 bits to 512 bits, and once again redefining hundreds of instructions as 
+well as adding many more. 
+This history illustrates the impact of the “golden handcuffs” of compatibility on 
+the x86, as the existing software base at each step was too important to jeopardize 
+with significant architectural changes.
+Whatever the artistic failures of the x86, keep in mind that this instruction set 
+largely drove the PC generation of computers and still dominates the Cloud portion 
+of the post-PC era. Manufacturing 250M x86 chips per year may seem small 
+compared to billions of ARM chips, but many companies would love to control 
+such a market. Nevertheless, this checkered ancestry has led to an architecture that 
+is difficult to since the chips are much more expensive explain and impossible to 
+love.
+Brace yourself for what you are about to see! Do not try to read this section 
+with the care you would need to write x86 programs; the goal instead is to give you 
+familiarity with the strengths and weaknesses of the world’s most popular desktop 
+architecture.
+Rather than show the entire 16-bit, 32-bit, and 64-bit instruction sets, in 
+this section we concentrate on the 32-bit subset that originated with the 80386. 
+We start our explanation with the registers and addressing modes, move on 
+to the integer operations, and conclude with an examination of instruction 
+encoding.
+
+=== p.223 ===
+	
+2.19  Real Stuff: x86 Instructions	
+161
+x86 Registers and Data Addressing Modes
+The registers of the 80386 show the evolution of the instruction set (Figure 2.34). 
+The 80386 extended all 16-bit registers (except the segment registers) to 32 bits, 
+prefixing an E to their name to indicate the 32-bit version. We’ll refer to them 
+generically as GPRs (general-purpose registers). The 80386 contains only eight 
+GPRs. This means RISC-V and MIPS programs can use four times as many.
+Figure 2.35 shows the arithmetic, logical, and data transfer instructions are 
+two-operand instructions. There are two important differences here. The x86 
+arithmetic and logical instructions must have one operand act as both a source 
+and a destination; RISC-V and MIPS allow separate registers for source and 
+FIGURE 2.34  The 80386 register set. Starting with the 80386, the top eight registers were extended 
+to 32 bits and could also be used as general-purpose registers.
+GPR 0
+GPR 1
+GPR 2
+GPR 3
+GPR 4
+GPR 5
+GPR 6
+GPR 7
+Code segment pointer
+Stack segment pointer (top of stack)
+Data segment pointer 0
+Data segment pointer 1
+Data segment pointer 2
+Data segment pointer 3
+Instruction pointer (PC)
+Condition codes
+Use
+0
+31
+Name
+EAX
+ECX
+EDX
+EBX
+ESP
+EBP
+ESI
+EDI
+CS
+SS
+DS
+ES
+FS
+GS
+EIP
+EFLAGS
+
+=== p.224 ===
+162	
+Chapter 2  Instructions: Language of the Computer
+destination. This restriction puts more pressure on the limited registers, since one 
+source register must be modified. The second important difference is that one of 
+the operands can be in memory. Thus, virtually any instruction may have one 
+operand in memory, unlike RISC-V and MIPS.
+Data memory-addressing modes, described in detail below, offer two sizes of 
+addresses within the instruction. These so-called displacements can be 8 bits or 32 bits.
+Although a memory operand can use any addressing mode, there are restrictions 
+on which registers can be used in a mode. Figure 2.36 shows the x86 addressing 
+modes and which GPRs cannot be used with each mode, as well as how to get the 
+same effect using RISC-V instructions.
+FIGURE 2.35  Instruction types for the arithmetic, logical, and data transfer instructions. 
+The x86 allows the combinations shown. The only restriction is the absence of a memory-memory mode. 
+Immediates may be 8, 16, or 32 bits in length; a register is any one of the 14 major registers in Figure 2.33 
+(not EIP or EFLAGS).
+FIGURE 2.36  x86 32-bit addressing modes with register restrictions and the equivalent RISC-V code. The Base plus 
+Scaled Index addressing mode, not found in RISC-V or MIPS, is included to avoid the multiplies by 4 (scale factor of 2) to turn an index in a 
+register into a byte address (see Figures 2.26 and 2.28). A scale factor of 1 is used for 16-bit data, and a scale factor of 2 for 32-bit data. A scale 
+factor of 0 means the address is not scaled. If the displacement is longer than 12 bits in the second or fourth modes, then the RISC-V equivalent 
+mode would need more instructions, usually a lui to load bits 12 through 31 of the displacement, followed by an add to sum these bits 
+with the base register. (Intel gives two different names to what is called Based addressing mode—Based and Indexed—but they are essentially 
+identical and we combine them here.)
+
+=== p.225 ===
+	
+2.19  Real Stuff: x86 Instructions	
+163
+x86 Integer Operations
+The 8086 provides support for both 8-bit (byte) and 16-bit (word) data types. 
+The 80386 adds 32-bit addresses and data (doublewords) in the x86. (AMD64 
+adds 64-bit addresses and data, called quad words; we’ll stick to the 80386 in 
+this section.) The data type distinctions apply to register operations as well as 
+memory accesses.
+Almost every operation works on both 8-bit data and on one longer data size. 
+That size is determined by the mode and is either 16 bits or 32 bits.
+Clearly, some programs want to operate on data of all three sizes, so the 80386 
+architects provided a convenient way to specify each version without expanding 
+code size significantly. They decided that either 16-bit or 32-bit data dominate most 
+programs, and so it made sense to be able to set a default large size. This default 
+data size is set by a bit in the code segment register. To override the default data 
+size, an 8-bit prefix is attached to the instruction to tell the machine to use the other 
+large size for this instruction.
+The prefix solution was borrowed from the 8086, which allows multiple prefixes 
+to modify instruction behavior. The three original prefixes override the default 
+segment register, lock the bus to support synchronization (see Section 2.11), or 
+repeat the following instruction until the register ECX counts down to 0. This last 
+prefix was intended to be paired with a byte move instruction to move a variable 
+number of bytes. The 80386 also added a prefix to override the default address size.
+The x86 integer operations can be divided into four major classes:
+1.	 Data movement instructions, including move, push, and pop.
+2.	 Arithmetic and logic instructions, including test, integer, and decimal 
+arithmetic operations.
+3.	 Control flow, including conditional branches, unconditional branches, calls, 
+and returns.
+4.	 String instructions, including string move and string compare.
+The first two categories are unremarkable, except that the arithmetic and logic 
+instruction operations allow the destination to be either a register or a memory 
+location. Figure 2.37 shows some typical x86 instructions and their functions.
+Conditional branches on the x86 are based on condition codes or flags. Condition 
+codes are set as a side effect of an operation; most are used to compare the value of 
+a result to 0. Branches then test the condition codes. PC-relative branch addresses 
+must be specified in the number of bytes, since unlike RISC-V and MIPS, 80386 
+instructions have no alignment restriction.
+String instructions are part of the 8080 ancestry of the x86 and are not commonly 
+executed in most programs. They are often slower than equivalent software routines 
+(see the Fallacy on page 170).
+Figure 2.38 lists some of the integer x86 instructions. Many of the instructions 
+are available in both byte and word formats.
+
+=== p.226 ===
+164	
+Chapter 2  Instructions: Language of the Computer
+FIGURE 2.37  Some typical x86 instructions and their functions. A list of frequent operations 
+appears in Figure 2.41. The CALL saves the EIP of the next instruction on the stack. (EIP is the Intel PC.)
+Instruction
+Meaning
+Control
+Conditional and unconditional branches
+jnz, jz
+Jump if condition to EIP + 8-bit offset; JNE (for JNZ), JE (for JZ) are   
+alternative names
+jmp
+Unconditional jump—8-bit or 16-bit offset 
+call
+Subroutine call—16-bit offset; return address pushed onto stack
+ret
+Pops return address from stack and jumps to it
+loop
+Loop branch—decrement ECX; jump to EIP + 8-bit displacement if ECX ≠0  
+Data transfer
+Move data between registers or between register and memory
+move
+Move between two registers or between register and memory
+push, pop
+Push source operand on stack; pop operand from stack top to a register
+les
+Load ES and one of the GPRs from memory
+Arithmetic, logical
+Arithmetic and logical operations using the data registers and memory
+add, sub
+Add source to destination; subtract source from destination; register-memory 
+format
+cmp
+Compare source and destination; register-memory format
+shl, shr, rcr
+Shift left; shift logical right; rotate right with carry condition code as ﬁ ll
+cbw
+Convert byte in eight rightmost bits of EAX to 16-bit word in right of EAX
+test
+Logical AND of source and destination sets condition codes
+inc, dec
+Increment destination, decrement destination
+or, xor
+Logical OR; exclusive OR; register-memory format
+String 
+Move between string operands; length given by a repeat preﬁx
+movs
+Copies from string source to destination by incrementing ESI and EDI; may be 
+repeated
+lods
+Loads a byte, word, or doubleword of a string into the EAX register
+FIGURE 2.38  Some typical operations on the x86. Many operations use register-memory format, 
+where either the source or the destination may be memory and the other may be a register or immediate 
+operand.
+
+=== p.227 ===
+	
+2.19  Real Stuff: x86 Instructions	
+165
+x86 Instruction Encoding
+Saving the worst for last, the encoding of instructions in the 80386 is complex, with 
+many different instruction formats. Instructions for the 80386 may vary from 1 
+byte, when there is only one operand, up to 15 bytes.
+Figure 2.39 shows the instruction format for several of the example instructions in 
+Figure 2.37. The opcode byte usually contains a bit saying whether the operand is 8 bits 
+or 32 bits. For some instructions, the opcode may include the addressing mode and 
+FIGURE 2.39  Typical x86 instruction formats. Figure 2.39 shows the encoding of the postbyte. 
+Many instructions contain the 1-bit field w, which says whether the operation is a byte or a doubleword. 
+The d field in MOV is used in instructions that may move to or from memory and shows the direction of the 
+move. The ADD instruction requires 32 bits for the immediate field, because in 32-bit mode, the immediates 
+are either 8 bits or 32 bits. The immediate field in the TEST is 32 bits long because there is no 8-bit mode 
+immediate for test in 32-bit mode. Overall, instructions may vary from 1 to 15 bytes in length. The long 
+length comes from extra 1-byte prefixes, having both a 4-byte immediate and a 4-byte displacement address, 
+using an opcode of 2 bytes, and using the scaled index mode specifier, which adds another byte.
+a. JE EIP + displacement
+b. CALL
+c. MOV      EBX, [EDI + 45]
+d. PUSH ESI
+e. ADD EAX, #6765
+f. TEST EDX, #42
+Immediate
+Postbyte
+TEST
+ADD
+PUSH
+MOV
+CALL
+JE
+w
+w
+Immediate
+Reg
+Reg
+w
+d
+Displacement
+r/m
+Postbyte
+Offset
+Displacement
+Condi-
+tion
+4
+4
+8
+8
+32
+6
+8
+1 1
+8
+5
+3
+4
+32
+3
+1
+7
+32
+1
+8
+
+=== p.228 ===
+166	
+Chapter 2  Instructions: Language of the Computer
+the register; this is true in many instructions that have the form “register = register op 
+immediate.” Other instructions use a “postbyte” or extra opcode byte, labeled “mod, 
+reg, r/m,” which contains the addressing mode information. This postbyte is used for 
+many of the instructions that address memory. The base plus scaled index mode uses 
+a second postbyte, labeled “sc, index, base.”
+Figure 2.40 shows the encoding of the two postbyte address specifiers for 
+both 16-bit and 32-bit modes. Unfortunately, to understand fully which registers 
+and which addressing modes are available, you need to see the encoding of all 
+addressing modes and sometimes even the encoding of the instructions.
+x86 Conclusion
+Intel had a 16-bit microprocessor two years before its competitors’ more elegant 
+architectures, such as the Motorola 68000, and this head start led to the selection 
+of the 8086 as the CPU for the IBM PC. Intel engineers generally acknowledge that 
+the x86 is more difficult to build than computers like RISC-V and MIPS, but the 
+large market meant in the PC era that AMD and Intel could afford more resources 
+to help overcome the added complexity. What the x86 lacks in style, it rectifies with 
+market size, making it beautiful from the right perspective.
+Its saving grace is that the most frequently used x86 architectural components 
+are not too difficult to implement, as AMD and Intel have demonstrated by rapidly 
+improving performance of integer programs since 1978. To get that performance, 
+compilers must avoid the portions of the architecture that are hard to implement fast.
+In the post-PC era, however, despite considerable architectural and manufacturing 
+expertise, x86 has not yet been competitive in the personal mobile device.
+FIGURE 2.40  The encoding of the first address specifier of the x86: mod, reg, r/m. The first four columns show the encoding 
+of the 3-bit reg field, which depends on the w bit from the opcode and whether the machine is in 16-bit mode (8086) or 32-bit mode (80386). 
+The remaining columns explain the mod and r/m fields. The meaning of the 3-bit r/m field depends on the value in the 2-bit mod field and the 
+address size. Basically, the registers used in the address calculation are listed in the sixth and seventh columns, under mod = 0, with mod = 1 
+adding an 8-bit displacement and mod = 2 adding a 16-bit or 32-bit displacement, depending on the address mode. The exceptions are 1) 
+r/m = 6 when mod = 1 or mod = 2 in 16-bit mode selects BP plus the displacement; 2) r/m = 5 when mod = 1 or mod = 2 in 32-bit mode selects 
+EBP plus displacement; and 3) r/m = 4 in 32-bit mode when mod does not equal 3, where (sib) means use the scaled index mode shown in 
+Figure 2.39. When mod = 3, the r/m field indicates a register, using the same encoding as the reg field combined with the w bit.
+
+=== p.229 ===
+	
+2.20  Real Stuff: The Rest of the RISC-V Instruction Set	
+167
+	2.20	
+Real Stuff: The Rest of the RISC-V 
+Instruction Set
+With the goal of making an instruction set architecture suitable for a wide variety 
+of computers, the RISC-V architects partitioned the instruction set into a base 
+architecture and several extensions. Each is named with a letter of the alphabet, 
+and the base architecture is named I for integer. The base architecture has few 
+instructions relative to other popular instruction sets today; indeed, this chapter 
+has already covered nearly all of them. This section rounds out the base architecture, 
+then describes the five standard extensions.
+Figure 2.41 lists the remaining instructions in the base RISC-V architecture. 
+The first instruction, auipc, is used for PC-relative memory addressing. Like the 
+lui instruction, it holds a 20-bit constant that corresponds to bits 12 through 31 
+of an integer. auipc’s effect is to add this number to the PC and write the sum to a 
+register. Combined with an instruction like addi, it is possible to address any byte 
+of memory within 4 GiB of the PC. This feature is useful for position-independent 
+code, which can execute correctly no matter where in memory it is loaded. It is 
+most frequently used in dynamically linked libraries.
+The next four instructions compare two integers, then write the Boolean result 
+of the comparison to a register. slt and sltu compare two registers as signed 
+and unsigned numbers, respectively, then write 1 to a register if the first value is 
+less than the second value, or 0 otherwise. slti and sltiu perform the same 
+comparisons, but with an immediate for the second operand.
+That’s it for the base architecture! Figure 2.42 lists the five standard extensions. 
+The first, M, adds instructions to multiply and divide integers. Chapter  3 will 
+introduce several instructions in the M extension.
+The second extension, A, supports atomic memory operations for 
+multiprocessor synchronization. The load-reserved (lr.w) and store-conditional 
+(sc.w) instructions introduced in Section 2.11 are members of the A extension. 
+The remaining 18 instructions are optimizations of common synchronization 
+FIGURE 2.41  The remaining five instructions in the base RISC-V instruction set 
+architecture.
+
+=== p.230 ===
+168	
+Chapter 2  Instructions: Language of the Computer
+patterns, like atomic exchange and atomic addition, but do not add any additional 
+functionality over load-reserved and store-conditional.
+The third and fourth extensions, F and D, provide operations on floating-point 
+numbers, which are described in Chapter 3.
+The last extension, C, provides no new functionality at all. Rather, it takes the 
+most popular RISC-V instructions, like addi, and provides equivalent instructions 
+that are only 16 bits in length, rather than 32. It thereby allows programs to be 
+expressed in fewer bytes, which can reduce cost and, as we will see in Chapter 5, 
+can improve performance. To fit in 16 bits, the new instructions have restrictions 
+on their operands: for example, some instructions can only access some of the 32 
+registers, and the immediate fields are narrower.
+Taken together, the RISC-V base and extensions have 184 instructions, plus 13 
+system instructions that will be introduced at the end of Chapter 5.
+	2.21	
+Going Faster: Matrix Multiply in C
+We start by rewriting the Python program from Section 1.10. Figure 2.43 shows a 
+version of a matrix–matrix multiply written in C. This program is commonly called 
+DGEMM, which stands for Double-precision GEneral Matrix Multiply. Because 
+we are passing the matrix dimension as the parameter , this version of DGEMM 
+uses single-dimensional versions of matrices , , and  and address arithmetic to get 
+better performance instead of using the more intuitive two-dimensional arrays that 
+we saw in Python. The comments in the figure remind us of this more intuitive 
+notation. Figure 2.44 shows the x86 assembly language output for the inner loop 
+of Figure 2.43. The five floating-point instructions start with a  and include  in the 
+name, which stands for scalar double precision.
+FIGURE 2.42  The RISC-V instruction set architecture is divided into the base ISA, named 
+I, and five standard extensions, M, A, F, D, and C. RISC-V International is developing many other 
+optional instruction extensions. Unlike most architectures, the RISC-V software stack only assumes the base 
+architecture (I), with other extensions optional that are only issued by the compiler if the processor includes 
+those options.
+
+=== p.231 ===
+	
+2.21  Going Faster: Matrix Multiply in C	
+169
+FIGURE 2.43  C version of a double-precision matrix multiply, widely known as DGEMM for Double-
+precision GEneral Matrix Multiply (GEMM).
+1.  void dgemm (int n, double* A, double* B, double* C)
+2. {
+3. 
+for (int i = 0; i < n; ++i)
+4. 
+for (int j = 0; j < n; ++j) 
+5. 
+{
+6. 
+double cij = C[i+j*n]; /* cij = C[i][j] */
+7. 
+for( int k = 0; k < n; k++ )
+8. 
+ cij += A[i+k*n] * B[k+j*n]; /* cij += A[i][k]*B[k][j] */
+9. 
+C[i+j*n] = cij; /* C[i][j] = cij */
+10. 
+}
+11. }
+FIGURE 2.44  The x86 assembly language for the body of the nested loops generated by compiling the 
+unoptimized C code in Figure 2.43 using gcc with -O3 optimization flags.
+1.  vmovsd (%r10),%xmm0 
+# Load 1 element of C into %xmm0
+2. mov    %rsi,%rcx 
+# register %rcx = %rsi
+3. xor    %eax,%eax 
+# register %eax = 0
+4.  vmovsd (%rcx),%xmm1 
+# Load 1 element of B into %xmm1
+ 5. add    %r9,%rcx 
+# register %rcx = %rcx + %r9
+6.  vmulsd (%r8,%rax,8),%xmm1,%xmm1  # Multiply %xmm1, element of A
+7. add    $0x1,%rax 
+# register %rax = %rax + 1
+8. cmp    %eax,%edi 
+# compare %eax to %edi
+9. vaddsd %xmm1,%xmm0,%xmm0 
+# Add %xmm1, %xmm0
+10. jg     30 <dgemm+0x30> 
+# jump if %eax > %edi
+11. add    $0x1,%r11 
+# register %r11 = %r11 + 1
+12. vmovsd %xmm0,(%r10) 
+# Store %xmm0 into C element

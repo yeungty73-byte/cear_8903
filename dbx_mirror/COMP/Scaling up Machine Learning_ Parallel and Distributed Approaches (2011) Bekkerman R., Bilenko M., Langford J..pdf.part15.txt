@@ -1,0 +1,860 @@
+
+=== p.476 ===
+21.5 the manycore implementation
+459
+Figure 21.6 Summary of the data structure access and control ﬂow of the inference engine on
+(a) the multicore platform and (b) the manycore platform.
+21.5 The Manycore Implementation
+In this section, we discuss various data, task, and runtime considerations in implement-
+ing an efﬁcient solution on the GTX280 manycore platform and conclude with the
+overall ﬂow chart of the implementation.
+21.5.1 Data Considerations
+Memory Hierarchy
+The GTX280 manycore platform has two levels of memory hierarchy for the GPU to
+access data with orders-of-magnitude differences in the memory throughput. The host-
+to-device memory accesses have 2.5GB/s data transfer rate, and the device memory
+bandwidth is about 120GB/s. The graph traversal process of the inference engine has
+a highly irregular memory access pattern. Thus, it is essential to keep the working set
+in device memory for high-bandwidth access. The GTX280 provides 1GB of device
+memory on the GPU board, which can ﬁt the acoustic model (130MB), the language
+model (400MB), and various temporary graph traversal data structures. The GTX280
+architecture has a less ﬂexible memory hierarchy than the traditional cache-based
+architectures. The GTX280 has a global memory shared by all multiprocessors. Each
+multiprocessor also has a fast local shared memory space (16KB per multiprocessor)
+that is software managed. In addition, the memory hierarchy does not include hardware
+cache coherency support between cores, which increases the bandwidth pressure on
+the off-chip memory bus.
+We architect all graph traversal steps to run exclusively on the GPU with
+intermediate results stored in the device memory. This avoids the host-device memory
+transfer bottleneck and allows the CUDA kernels to utilize the high device memory
+
+=== p.477 ===
+460
+21 scalable parallelization of automatic speech recognition
+bandwidth. Not all intermediate data can ﬁt in the device memory, however. The
+traversal history data is copied back to the host system at regular intervals to save
+space. Since history data is used only at the very end of the traversal process, the
+data transfer is a one-way, device-to-host copy. This transfer involves around 10MB
+of data per second, which translates to less than 5 ms of transfer time on a chan-
+nel with 2.5GB/s bandwidth and thus is a negligible fraction of the overall computation.
+Data Structure Regularity and Working Set
+Data accesses on manycore platforms need to be extremely regular. Speciﬁcally, data
+accesses can be classiﬁed as “coalesced” or “uncoalesced”. A “coalesced” memory
+access loads a consecutive vector of data that directly maps onto the vector lanes of the
+processing unit of the manycore platform. Such accesses efﬁciently utilize the available
+memory bandwidth. “Uncoalesced” accesses, on the other hand, load nonconsecutive
+data elements to be processed by the vector units, thereby wasting bandwidth. Thus,
+in order to fully utilize the manycore platform, we must ensure that memory accesses
+are coalesced by constructing our data structure accordingly.
+During the traversal process, we access an arbitrary subset of nonconsecutive states
+or arcs in the speech model in each iteration, resulting in uncoalesced memory accesses.
+One solution to this is to explicitly gather all required information into a temporary
+buffer such that all later accesses to the temporary buffer will be coalesced. Thus, we
+explicitly manage our working set to contain the current set of active states and arcs,
+ensuring coalesced memory accesses and data reuse.
+21.5.2 Task Considerations
+Task Granularity
+The GTX280 manycore platform has 8-wide physical, 32-wide logical SIMD vector
+units. It is essential for an implementation to fully saturate the compute resources of
+these wide SIMD vector units to obtain good performance on the manycore platform.
+We use the arc-based approach as discussed in Section 21.4.2, where each SIMD
+vector lane evaluates one arc transition from state to state during Phase 2 of the
+algorithm. Each arc evaluation presents a constant amount of work; thus, the evaluation
+process is “synchronized”. This approach requires extra memory storage overhead as
+well as extra processing overhead to create more ﬁne-grained tasks. For 32-wide SIMD
+operations, the performance beneﬁt we get from “synchronized” execution including
+the processing overhead is more signiﬁcant than the penalty incurred in “divergent”
+execution.
+The alternative approach to mapping execution tasks to SIMD vector units would
+be to assign each lane to evaluate a state (the state-based approach). This approach
+presents less software overhead. However, as shown in Figure 21.5 for the state-based
+approach, the control ﬂow diverges, resulting in an unbalanced computation as some
+lanes are idle while others do useful work. For the GTX280 32-wide SIMD vector
+unit, the “divergent” control ﬂow results in only 10% SIMD utilization. Using an
+
+=== p.478 ===
+21.5 the manycore implementation
+461
+arc-based implementation gives 9× speedup for the same computation, thus nearly
+gaining back full SIMD efﬁciency.
+Synchronization Cost
+The GTX280 provides efﬁcient atomic operations for between-core synchronizations
+(NVIDIA, 2009). Its atomic support goes beyond the standard CompareAndSwap
+operations and includes some simple arithmetic and logic operations such as atomic-
+Max. When used properly, these atomic operations can merge multiple high-latency
+operations into a single atomic access, signiﬁcantly improving application efﬁciency.
+During Phase 2, the task for each core is to evaluate state-to-state transitions. Multiple
+transitions can end in the same state. This creates a potential write conﬂict in reading,
+comparing, and saving the end state properties and eventually in maintaining the highest
+state-to-state transition probability. By using the atomicMax, we solve all these issues
+by atomically updating the value of the end state only if the probability of the new
+transition is higher. The efﬁcient atomic support on GTX280 reduces synchronization
+cost to a theoretical minimum: only one operation per parallel task.
+The propagation-based approach described earlier propagates results from source
+states to destination states with atomic operations. It is signiﬁcantly more efﬁcient
+compared to software-managed data-parallel write conﬂict resolution mechanisms. We
+also experimented with an aggregation-based approach as discussed in Section 21.4.2
+and observed a 2-ms overhead for using the aggregation-based write conﬂict resolu-
+tion compared with a 0.05-ms overhead for using the propagation-based approach.
+Leveraging hardware-assisted atomic operations on the GTX280 resulted in an almost
+two orders of magnitude performance improvement.
+21.5.3 Runtime Considerations
+Task Scheduling and Load Balancing
+We use the CUDA programming framework (NVIDIA, 2009) to implement the infer-
+ence process. An application is organized into a sequential host program running on
+the host system(the CPU) and one or more parallel kernels running on the accelerators
+(the GPU). A kernel executes a set of scalar sequential programs across a set of parallel
+threads. The programmer can organize these threads into thread blocks, which are
+mapped onto the multiprocessing units on the GTX280 at runtime. Task scheduling
+and load balancing are handled by the device driver automatically. In ASR, there is
+a signiﬁcant amount of concurrency to allow for good load balance among the many
+cores at runtime.
+21.5.4 Summary
+Given the discussions on data, task, and runtime considerations in implementing an
+efﬁcient solutions on the GTX280 manycore platforms, we present the ﬁnal implemen-
+tation on GTX280 in Figure 21.6b.
+
+=== p.479 ===
+462
+21 scalable parallelization of automatic speech recognition
+In this implementation, we ofﬂoad the entire inference process to the GTX280
+platform and take advantage the efﬁcient hardware-assisted atomic operations to facil-
+itate the challenge of having frequent synchronizations. The large data working set is
+stored on the 1GB dedicated memory on the GTX280 platform and accessed through a
+memory bus with 140GB/s peak throughput. We start an iteration by preparing an Ac-
+tiveSet data structure to gather the necessary operands into a “coalesced” data structure
+to maximize communication efﬁciency and improve computation-to-communication
+ratio. We then use an arc-based traversal to handle the irregular data structure and
+maximize SIMD efﬁciency in the evaluation of state-to-state transitions. Finally, we
+leverage the CUDA runtime to efﬁciently meet the challenge in scheduling the unpre-
+dictable workload size with variable runtimes onto the 30 parallel multiprocessors on
+GTX280.
+Following Figure 21.3, after mapping the application to the parallel platform, we
+need to proﬁle performance and do sensitivity analysis to different trade-offs particular
+to the speciﬁc implementation platform. We describe this process for our ASR inference
+engine application in Section 21.6.
+21.6 Implementation Proﬁling and Sensitivity Analysis
+We have addressed the known performance challenges by examining data, task, and
+runtime concerns and constructed a functionally correct implementation. Now we can
+analyze the performance achieved by these implementations.
+21.6.1 Speech Models and Test Sets
+Our ASR proﬁling uses speech models from the SRI CALO real-time meeting recog-
+nition system (Tur et al., 2008). The front end uses 13 dimensional perceptual linear
+prediction (PLP) features with ﬁrst-, second-, and third-order differences, is vocal-
+track-length normalized, and is projected to 39 dimensions using heteroscedastic lin-
+ear discriminant analysis (HLDA). The acoustic model is trained on conversational
+telephone and meeting speech corpora using the discriminative minimum-phone-error
+(MPE) criterion. The language model is trained on meeting transcripts, conversational
+telephone speech, and web and broadcast data (Stolcke et al., 2008). The acoustic model
+includes 52K triphone states that are clustered into 2,613 mixtures of 128 Gaussian
+components.
+The pronunciation model contains 59K words with a total of 80K pronunciations.
+We use a small back-off bigram language model with 167K bigram transitions. The
+speech model is an H ◦C ◦L ◦G model compiled using WFST techniques (Mohri
+et al., 2002) and contains 4.1 million states and 9.8 million arcs.
+The test set consisted of excerpts from NIST conference meetings taken from the
+“individual head-mounted microphone” condition of the 2007 NIST Rich Transcription
+evaluation. The segmented audio ﬁles total 44 minutes in length and comprise 10
+speakers. For the experiment, we assumed that the feature extraction is performed
+ofﬂine so that the inference engine can directly access the feature ﬁles.
+
+=== p.480 ===
+21.6 implementation proﬁling and sensitivity analysis
+463
+Figure 21.7 Ratio of computation-intensive phase of the algorithm versus communication-
+intensive phase of the algorithm.
+21.6.2 Overall Performance
+We analyze the performance of our inference engine implementations on both the
+Core i7 multicore processor and the GTX280 manycore processor. The sequential
+baseline is implemented on a single core in a Core i7 quad-core processor, utilizing
+a SIMD-optimized Phase 1 routine and non–SIMD graph traversal routine for Phase
+2. Compared to this highly optimized sequential baseline implementation, we achieve
+3.4× speedup using all cores of Core i7 and 10.5× speedup on GTX280.
+The performance gain is best illustrated in Figure 21.7 by highlighting the distinc-
+tion between the compute-intensive phase (black bar) and the communication-intensive
+phase (white bar). The compute-intensive phase achieves 3.6× speedup on the mul-
+ticore processor and 17.7× on the manycore processor, while the communication-
+intensive phase achieves only 2.8× speedup on the multicore processor and 3.7× on
+the manycore processor.
+The speedup numbers indicate that the communication-intensive Phase 2 dominates
+the runtime as more processors need to be coordinated. In terms of the ratio between
+the compute- and communication-intensive phases, the pie charts in Figure 21.7 show
+that 82.7% of the time in the sequential implementation is spent in the compute-
+intensive phase of the application. As we scale to the manycore implementation, the
+compute-intensive phase becomes proportionally less dominant, taking only 49.0%
+of the total runtime. The dominance of the communication-intensive phase motivates
+further detailed examination of Phase 2 in our inference engine.
+21.6.3 Sensitivity Analysis
+In order to determine the sensitivity to different styles of the algorithm in the
+communication-intensive phase, we constructed a series of experiments for both the
+multicore and the manycore platform. The trade-offs in both task granularity and core
+synchronization techniques are examined for both platforms. The design space for our
+experiments as well as the performance results are shown in Figure 21.8. The choice
+in task granularity has direct implications for load balance and task creation overhead,
+whereas the choice of the traversal technique determines the cost of the core-level
+synchronization.
+The columns in Figure 21.8 represent different graph traversal techniques and
+the rows indicate different transition evaluation granularity. The ﬁgure provides
+
+=== p.481 ===
+464
+21 scalable parallelization of automatic speech recognition
+Figure 21.8 Recognition performance normalized for 1 second of speech for different algo-
+rithm styles on Intel Core i7 and NVIDIA GTX280.
+performance improvement information for Phases 1 and 2 as well as sequential over-
+head for all parallel implementation styles. The speedup numbers are reported over
+our fastest sequential version in the state-based propagation style. On both of the plat-
+forms, the propagation-based style achieved better performance. However, the choice
+of best-performing task granularity differed for the two platforms. For the manycore im-
+plementation, the load-balancing beneﬁts of arc-based approaches were much greater
+than the overhead of creating the ﬁner-grained tasks. On the multicore architecture, the
+arc-based approach not only presented more overhead in creating ﬁner-grained tasks
+but also resulted in a larger working set, thus increasing cache capacity misses. On
+wider SIMD units in future multicore platforms, however, we expect the arc-based
+propagation style will be faster than the state-based propagation style.
+The ﬁgure also illustrates that the sequential overhead in our implementation is less
+than 2.5% of the total runtime even for the fastest implementations. This demonstrates
+that we have a scalable software architecture that promises greater potential speedups
+with more platform parallelism expected in future generations of processors.
+After performing the proﬁling and sensitivity analysis, we end up with a highly
+optimized implementation of the application on the parallel platform (see Figure 21.3).
+We can further optimize the implementation by making application-level decisions and
+trade-offs subject to the constraints and bottlenecks identiﬁed in the parallellization
+process. Section 21.7 describes an example of such optimizations.
+21.7 Application-Level Optimization
+An efﬁcient implementation is not the end of the parallelization process. For the
+inference engine on GTX280, for example, we observed that given the challenging
+
+=== p.482 ===
+21.7 application-level optimization
+465
+algorithm requirements, the dominant kernel has shifted from the compute-intensive
+Phase 1 to the communication-intensive Phase 2 in the implementation. We have also
+observed that modifying the inference engine implementation style does not improve
+the implementation any further. In this situation, we should take an opportunity to re-
+examine possible application-level transformations to further mitigate parallelization
+bottlenecks.
+21.7.1 Speech Model Alternatives
+Phase 2 of the algorithm involves a graph traversal process through an irregular speech
+model. There are two types of arcs in a WFST-based speech model: arcs with an input
+label (nonepsilon arcs) and arcs without input labels (epsilon arcs). In order to compute
+the set of next states in a given time step, we must traverse both the nonepsilon and all
+the levels of epsilon arcs from the current set of active states. This multi-level traversal
+can impair performance signiﬁcantly as each level requires multiple steps of cross-
+core synchronization. We explore a set of application transformations to modify the
+speech model to reduce the levels of traversal that are required, while maintaining the
+WFST invariant of accumulating the same weight (likelihood) for the same input after a
+traversal. To illustrate this, Figure 21.9 shows a small section of a WFST-based speech
+model. Each time step starts with a set of currently active states, for example, states 1
+and 2 in Figure 21.9, representing the alternative interpretations of the input utterances.
+It proceeds to evaluate all outgoing nonepsilon arcs to reach a set of destination states,
+such as states 3 and 4. The traversal then extends through epsilon arcs to reach more
+states, such as state 5, before the next time step.
+The traversal from state 1 and 2 to 3, 4, and 5 can be seen as a process of active
+state wavefront expansion in a time step. The challenge for data parallel operations
+is that the expansion from 1 to 3 to 4 to 5 requires multiple levels of traversal. In
+this case, three-level expansion is required, with one nonepsilon level and two epsilon
+levels. By ﬂattening the epsilon arcs as shown in Figure 21.9, we arrive at the Two-
+level WFST model, where by doing one nonepsilon-level expansion and one epsilon
+expansion we can reach all anticipated states. If we ﬂatten the graph further, we can
+Figure 21.9 Model modiﬁcation techniques for a data-parallel inference engine.
+
+=== p.483 ===
+466
+21 scalable parallelization of automatic speech recognition
+Figure 21.10 Communication-intensive phase runtime in the inference engine (normalized to
+1 second of speech).
+eliminate all epsilon arcs and achieve the same results with one level of nonepsilon arc
+expansion.
+Although model ﬂattening can help eliminate the overhead of multiple levels of
+synchronization, it can also increase the total number of arcs traversed. Depending on
+the speciﬁc model topology of the speech model, we may achieve varying amount of
+improvements in the ﬁnal application performance metrics.
+21.7.2 Evaluation of Alternatives
+We constructed all three variations of the speech model and measured both the number
+of arcs evaluated as well as the execution time of the communication-intensive Phase 2.
+We varied the number of alternative interpretations, which is shown in Figure 21.10 as
+a percentage of total states that are active in the speech model.
+The “L” shaped curves connect implementations that achieve the same recognition
+accuracy. At the application level, we are interested in reducing the execution times
+for the communication-intensive phase. Going from the Original setup to the Two-
+level setup, we observe a large improvement in execution time, shown as a drop in
+the execution-time graph of the communication-intensive phase. This execution-time
+improvement was accompanied by a moderate increase in the number of arcs traversed
+during decoding, shown as a small shift to the right. Going from the Two-level setup to
+the One-level setup, we see a relatively smaller improvement in execution time, with a
+large increase in the number of arcs traversed.
+An application domain expert who understands the implications of input formats
+on performance of the parallel application can make application-level transforma-
+tions to further improve the application performance. For example, in ASR, for the
+recognition task that maintains the smallest number of active arcs in this set of experi-
+ments, the speech model transformations are able to reduce the execution time of the
+communication-intensive phase from 97 ms to 75 ms, and further to 53 ms, thus almost
+doubling the performance for this phase.
+
+=== p.484 ===
+21.8 conclusion and key lessons
+467
+21.8 Conclusion and Key Lessons
+21.8.1 Process of Parallelization
+This chapter describes a process for the scalable parallelization of an inference engine in
+automatic speech recognition. Looking back at Figure 21.3, we start the parallelization
+process at the application level and consider the available concurrency sources in an
+application. The challenge is to identify the richest source of concurrency that improves
+performance given a particular application constraint such as latency or throughput
+(see Section 21.1). With the identiﬁed concurrency source, we construct the software
+architecture for the application using design patterns. Design patterns help create
+software architectures by composing structural and computational patterns (Keutzer
+and Mattson, 2009), as shown in Section 21.2. The design patterns help identify the
+application challenges and bottlenecks in a software architecture to be addressed by
+the implementation.
+The detailed implementation of the software architecture is performed with the
+consideration of three areas of concern (data, task, and runtime) for each particular
+platform. The most effective parallel implementation strategy must recognize the ar-
+chitecture characteristics of the implementation platform and leverage the available
+hardware and software infrastructures. Some of the areas of concern are well taken
+care of by the infrastructure or the runtime system. In other cases, various styles
+of implementation strategy must be explicitly constructed as a series of experiments
+to determine the best implementation choice for a particular trade-off, leading to a
+performance sensitivity analysis.
+The performance of an application can be improved by modifying the algorithm
+based on application domain knowledge. As illustrated in Section 21.6, the speech
+domain expert can make application-level decisions about the speech model structure
+while still preserving logical correctness. By identifying bottlenecks in the current
+implementation of the application, the domain expert can choose to modify the param-
+eters of the application in order to make the application less sensitive to parallelization
+bottlenecks.
+21.8.2 Enabling Efﬁcient Parallel Application Development
+Using Frameworks
+In order to develop a highly optimized implementation, one needs to have strong ex-
+pertise in all areas of the development stack. Strong application domain expertise is
+required to identify available application concurrency as well as to propose application-
+level transformations that can mitigate software architecture challenges. Strong parallel
+programming expertise is required in developing a parallel implementation, in which
+one needs to articulate the data, task, and runtime considerations for a software architec-
+ture on an implementation platform. This complexity increases the risks in deploying
+large parallel software projects as the levels of expertise vary across the domains.
+Our ongoing work on software design patterns and frameworks at the PALLAS
+group in the Department of Electrical Engineering and Computer Science at University
+of California, Berkeley attempts to address this problem by encapsulating the low-level
+
+=== p.485 ===
+468
+21 scalable parallelization of automatic speech recognition
+parallel programming constructs into frameworks for domain experts. The PALLAS
+group believes that the key to the design of parallel programs is software architecture,
+and the key to efﬁcient implementation of the software architecture is frameworks.
+Borrowed from civil architecture, the term design pattern refers to a solution to a
+recurring design problem that domain experts learn with time. A software architecture
+is a hierarchical composition of architectural software design patterns, which can be
+subsequently reﬁned using implementation design patterns. The software architecture
+and its reﬁnement, although useful, are entirely conceptual. To implement the software,
+we rely on frameworks.
+We deﬁne a pattern-oriented software framework as an environment built on top
+of a software architecture in which customization is allowed only in harmony with
+the framework’s architecture. For example, if the software architecture is based on
+the Pipe & Filter pattern, the customization involves only modifying pipes or ﬁlters.
+We see application domain experts being serviced by application frameworks. These
+application frameworks have two advantages: First, the application programmer works
+within a familiar environment using concepts drawn from the application domain.
+Second, the frameworks prevent expression of many notoriously hard problems of
+parallel programming such as nondeterminism, races, deadlock, and starvation.
+Speciﬁcally for ASR, we have tested and demonstrated this pattern-oriented ap-
+proach during the process of designing this implementation. Patterns served as a con-
+ceptual tool to aid in the architectural design and implementation of the application.
+Referring back to Figure 21.3, we can use patterns from the software architecture
+to deﬁne a pattern-oriented framework for a speech recognition inference engine ap-
+plication. The framework will be able to encapsulate many data, task, and runtime
+considerations as well as proﬁling capabilities and will be able to be extended to re-
+lated applications. Although this framework is our ongoing research, we believe that
+these software design patterns and the pattern-oriented frameworks will empower ASR
+domain experts, as well as other machine learning experts, to quickly construct efﬁcient
+parallel implementations of their applications.
+References
+Blumofe, R. D., Joerg, C. F., Kuszmaul, B. C., Leiserson, C. E., Randall, K. H., and Zhou, Y. 1995.
+Cilk: An Efﬁcient Multithreaded Runtime System. Journal of Parallel and Distributed Computing,
+207–216.
+Butenhof, D. R. 1997. Programming with POSIX Threads. Reading, MA: Addison-Wesley.
+Cardinal, P., Dumouchel, P., Boulianne, G., and Comeau, M. 2008. GPU Accelerated Acoustic
+Likelihood Computations. Pages 964–967 of: Proceeding of the 9th Annual Conference of the
+International Speech Communication Association (InterSpeech).
+Chandra, R., Menon, R., Dagum, L., Kohr, D., Maydan, D., and McDonald, J. 2000. Parallel Pro-
+gramming in OpenMP. San Francisco, CA: Morgan Kaufmann.
+Chong, J., Gonina, E., Yi, Y., and Keutzer, K. 2009 (September). A Fully Data-parallel WFST-based
+Large Vocabulary Continuous Speech Recognition on a Graphics Processing Unit. Pages 1183–
+1186 of: Proceeding of the 10th Annual Conference of the International Speech Communication
+Association (InterSpeech).
+
+=== p.486 ===
+references
+469
+Chong, J., Gonina, E., You, K., and Keutzer, K. 2010a (September). Exploring Recognition Network
+Representations for Efﬁcient Speech Inference on Highly Parallel Platforms. In: Proceeding of the
+11th Annual Conference of the International Speech Communication Association (InterSpeech).
+Chong, J., Friedland, G., Janin, A., Morgan, N., and Oei, C. 2010b (June). Opportunities and Chal-
+lenges of Parallelizing Speech Recognition. In: 2nd USENIX Workshop on Hot Topics in Parallelism
+(HotPar’10).
+Dixon, P. R., Oonishi, T., and Furui, S. 2009. Harnessing Graphics Processors for the Fast Computation
+of Acoustic Likelihoods in Speech Recognition. Computer Speech and Language, 23(4), 510–526.
+Intel. 2009. Intel 64 and IA-32 Architectures Software Developer’s Manuals.
+Ishikawa, S., Yamabana, K., Isotani, R., and Okumura, A. 2006 (May). Parallel LVCSR Algorithm for
+Cellphone-oriented Multicore Processors. Pages 117–180 of: 2006 IEEE International Conference
+on Acoustics, Speech and Signal Processing. ICASSP 2006 Proceedings.
+Keutzer, K., and Mattson, T. 2009. A Design Pattern Language for Engineering (Parallel) Software.
+Intel Technology Journal, Addressing the Challenges of Tera-scale Computing, 13(4), 6–19.
+Kumar, S., Hughes, C. J., and Nguyen, A. 2007. Carbon: Architectural Support for Fine-grained
+Parallelism on Chip Multiprocessors. Pages 162–173 of: In ISCA 07: Proceedings of the 34th
+Annual International Symposium on Computer Architecture. ACM.
+Mohri, M., Pereira, F., and Riley, M. 2002. Weighted Finite State Transducers in Speech Recognition.
+Computer Speech and Language, 16, 69–88.
+Ney, H., and Ortmanns, S. 1999. Dynamic Programming Search for Continuous Speech Recognition.
+IEEE Signal Processing Magazine, 16, 64–83.
+NVIDIA. 2009 (May). NVIDIA CUDA Programming Guide. NVIDIA Corporation. Version 2.2.1.
+Ravishankar, M. 1993. Parallel Implementation of Fast Beam Search for Speaker-Independent Con-
+tinuous Speech Recognition. Technical Report, Computer Science and Automation, Indian Institute
+of Science, Bangalore, India.
+Stolcke, A., Anguera, X., Boakye, K., Cetin, O., Janin, A., Magimai-Doss, M., Wooters, C., and
+Zheng, J. 2008. The SRI-ICSI Spring 2007 Meeting and Lecture Recognition System. Lecture
+Notes in Computer Science, 4625(2), 450–463.
+Tur, G., Stolcke, A., Voss, L., Dowding, J., Favre, B., Fernandez, R., Frampton, M., Frandsen, M.,
+Frederickson, C., Graciarena, M., Hakkani-Tr, D., Kintzing, D., Leveque, K., Mason, S., Niekrasz,
+J., Peters, S., Purver, M., Riedhammer, K., Shriberg, E., Tien, J., Vergyri, D., and Yang, F. 2008.
+The CALO Meeting Speech Recognition and Understanding System. Pages 69–72 of: Proceedings
+of IEEE Spoken Language Technology Workshop.
+You, K., Chong, J., Yi, Y., Gonina, E., Hughes, C., Chen, Y. K., Sung, W., and Keutzer, K. 2009a
+(November). Parallel Scalability in Speech Recognition: Inference Engine in Large Vocabulary
+Continuous Speech Recognition. IEEE Signal Processing Magazine, 124–135 .
+You, K., Lee, Y., and Sung, W. 2009b (April). OpenMP-based Parallel Implementation of a Continuous
+Speech Recognizer on a Multicore System. Pages 621–624 of: IEEE International Conference on
+Acoustics, Speech and Signal Processing, 2009. ICASSP 2009.
+
+=== p.487 ===
+
+=== p.488 ===
+Subject Index
+ϵ-neighborhood, 243
+λ-gradient, 151
+τϵ-approximation, 197
+k-means clustering, 12, 70, 104, 145, 150,
+245, 262
+Fuzzy, 70
+Harmonic, 94
+Kernel, 70, 79
+k-nearest neighbors, 70, 313
+.NET, 49
+AdaBoost, 150
+Alternating least squares (ALS), 334
+Amdahl’s law, 453
+Application concurrency, 450
+Application programming interface (API),
+69, 171
+Application-speciﬁc integrated circuit
+(ASIC), 16, 411
+Apriori algorithm, 83, 424
+Area under a curve (AUC), 363
+Arithmetic logic unit (ALU), 91
+Arnoldi factorization, 244
+ARPACK, 244
+Asynchronous distributed learning, 222
+Atomic operations, 199, 200
+Average ﬁlling (AF), 340
+Backpropagation, 299
+Backward elimination, 362
+Balanced minimum cut, 211
+Bandwidth limit, 285
+Basic linear algebra subprograms (BLAS), 7,
+133
+Bayesian network, 14, 231
+Belief propagation (BP), 14, 190
+Loopy, 190
+Round-Robin, 199
+Splash, 202
+Synchronous, 195
+Wildﬁre, 200
+Belief residuals, 200
+Bioinformatics, 421
+Blue Gene, 77
+Boosted decision tree, 12, 14, 25,
+149
+Boosted regression tree, 152
+Data-distributed, 155
+Feature-distributed, 154
+Cache miss, 285
+Candidate generation, 423
+Chip multiprocessing (CMP), 421
+Cholesky decomposition, 63, 180
+Classiﬁcation, 3, 128
+Maximum margin, 128
+Classiﬁcation and regression tree (CART)
+algorithm, 385
+Cloud computing, 1
+Clustering, 3
+Co-clustering, 263
+Information-theoretic, 15, 265
+Sequential, 15, 264
+Coalesced memory access, 96, 379, 460
+Coalitional classiﬁcation, 343
+Collaborative ﬁltering, 332
+Cross system, 333
+Commutative monoid, 70
+Computational complexity, 10
+471
+
+=== p.489 ===
+472
+subject index
+Compute uniﬁed device architecture
+(CUDA), 12, 90, 377, 400, 459
+Computer vision, 16
+Conditional probability table (CPT), 232
+Conditional random ﬁeld (CRF), 362
+Conjugate gradient, 301
+Cooperative matrix factorization (CoMF),
+333
+Supervised, 345
+Cross-correlation, 379, 382
+Data parallelism, 6, 377, 434
+Coarse-grained, 7
+Fine-grained, 7, 13, 89
+Data sparsity problem, 331
+Data weaving, 264
+Data-ﬂow computing, 407
+Datacenter, 1
+DataLoom, 264
+Dataset
+20 Newsgroups, 251, 275, 348
+AdCorpus, 41
+Adult census, 139, 185
+California housing, 185
+Caltech-101, 403
+CoverType, 122
+Cslogs, 437
+Forest, 139
+LabelMe, 375
+Medline, 224
+MNIST, 138, 405
+Netﬂix, 276, 339
+NORB, 138, 389, 416
+PASCAL competition, 82
+PicasaWeb, 251
+RCV1, 122, 251, 276, 285, 365
+Spambase, 185
+Switchboard I (SWB), 317
+Treebank, 427
+UCI repository, 224, 364
+UMASS, 416
+Wikipedia, 224
+Decision tree, 12, 59, 70, 384
+Bagging, 12, 28
+Boosting, 28
+Deep belief network (DBN), 16, 373
+Delayed updates, 288
+Digital signal processor (DSP), 137
+Direct memory access (DMA), 413
+Distributed coalitional learning (DisCo), 333
+Double data computation, 144
+Dryad runtime, 49
+DryadLINQ, 12, 49
+Dynamic scheduling, 194
+Eclat algorithm, 84
+Eigendecomposition, 243, 311
+Parallel, 248
+Embarrassingly parallel algorithm, 6
+Embedded subtree, 423
+Embedding list (EL), 424
+Ensemble learning, 28
+Entropy, 315
+Expectation-maximization (EM), 94, 308
+Factor graph, 191
+Factorized distribution, 191
+Feature class, 354, 356
+Feature hashing, 286
+Feature pooling layer, 401
+Feature selection, 16, 354
+Filter, 354
+Forward, 16, 355
+Wrapper, 354
+Feature sharding, 287
+Field-programmable gate array (FPGA), 1,
+128, 284, 407
+Filter bank layer, 400
+Forward-backward sampler, 234
+Forward-backward schedule, 193, 197
+Frequent pattern mining, 16, 70, 83
+Subtree, 17, 421
+Gaussian mixture model (GMM), 455
+Generalized boosted models (GBM), 38
+Gentle boost algorithm, 384
+Gibbs sampling, 14, 218, 391
+Collapsed, 218
+Gini coefﬁcient, 385
+Global memory, 91
+Global training, 298
+Gomory-Hu tree, 324
+Google ﬁle system (GFS), 246
+Gradient boosting (GB), 152, 172
+Gradient descent, 131, 357
+Delayed, 288
+Minibatch, 300
+Online, 283
+Stochastic, 283
+Grafting, 357
+Parallel, 361
+Graph partitioning, 211
+Graphical model, 14, 190
+Graphics processing unit (GPU), 1, 89, 127,
+229, 284, 373, 377, 459
+General purpose, 90
+Hadoop, 18, 23, 69, 195
+Hardware description language (HDL), 411
+
+=== p.490 ===
+subject index
+473
+Hessian matrix, 111
+Heteroscedastic linear discriminant analysis
+(HLDA), 462
+Hidden Markov model (HMM), 14, 233,
+310, 447
+Hierarchical Dirichlet process (HDP), 14,
+220
+High performance computing (HPC), 1, 77,
+186
+Histogram of oriented gradient (HoG), 388,
+405
+Image denoising problem, 192
+Incomplete Cholesky factorization (ICF), 13,
+112
+Independent matrix factorization (IMF), 340
+Induced subtree, 423
+Induction, 2
+Inference, 3
+Approximate, 192
+Distributed, 220
+Information bottleneck (IB), 265
+Sequential, 269
+Information retrieval, 14, 151
+Information-theoretic clustering (ITC), 263
+Instance sharding, 286
+Interior point method (IPM), 13, 111
+Iterative conditional modes (ICM), 266
+Jacket software, 105
+Job descriptor, 432
+Job pool (JP), 432
+Karush-Kuhn-Tucker conditions (KKT),
+127, 315
+kd-tree, 319
+Kernel acceleration, 141
+Kernel function, 79, 111
+Kernel matrix, 111
+Kinect, 66
+Kolmogorov’s superposition theorem, 176
+Kullback-Leibler divergence, 312
+LambdaMART, 148, 151
+Data-distributed, 155
+Feature-distributed, 154
+LambdaRank, 151
+Language integrated queries (LINQ), 49
+Laplacian matrix, 240
+Normalized, 241
+LASSO, 362
+Latent Dirichlet allocation (LDA), 14, 19,
+218, 276
+Approximate distributed, 220
+Latent semantic analysis (LSA), 218
+Probabilistic, 332
+Latent variable model, 217
+Learning rate, 283
+Linear regression, 14, 70
+Linear regression tree (LRT), 178
+Load balancing, 17, 190, 422, 431
+Over-partitioning, 212
+Partitioning, 211
+Local linear embedding (LLE), 312
+Local training, 294
+Logistic regression, 16, 353
+Longest common subsequence (LCS), 428
+Loss function, 171, 357
+Hinge, 172, 311
+Smoothed hinge, 345
+Squared, 25, 171, 311
+Low-level features, 375
+Machine translation, 5
+Manycore processor, 446
+MapReduce, 7, 12, 23, 56, 69, 94, 150, 195,
+240, 332, 358, 453
+Map phase, 25
+Reduce phase, 25
+Shufﬂe phase, 25
+Markov blanket, 232
+Markov chain Monte Carlo (MCMC), 13,
+218
+Markov logic network (MLN), 192
+Markov random ﬁeld (MRF), 192
+MART, 152, 184
+Master-slave communication model, 6,
+271
+Matlab, 49, 105, 236
+Max pooling, 382
+Maximum likelihood estimation, 353
+Measure propagation, 15, 312
+Memory bandwidth, 422
+Memory-conscious Trips (MCT), 427
+Message locking, 199
+Message passing interface (MPI), 7, 77, 158,
+186, 213, 229, 240, 275, 335
+Micro parallelization, 136
+Micro-averaged accuracy, 275
+MiLDe, 130, 136
+MineBench, 102
+Minimum phone error (MPE), 462
+Model-based clustering, 99
+MPICH2, 77, 213, 246
+Multi-modal clustering, 263
+Multicore parallelization, 290, 454
+Multicore processor, 290, 408, 422, 446
+
+=== p.491 ===
+474
+subject index
+Multimedia extension instructions (MMX),
+134
+Multinode parallelization, 291
+Multiple-data multiple-thread (MDMT), 90
+Mutual information (MI), 265
+Na¨ıve Bayes, 294
+Natural language processing (NLP), 17, 192
+Neocognitron, 403
+Neural network, 176
+Convolutional, 16, 145, 400
+Nonlinearity layer, 401
+Nonparametric model, 220
+Normalized discounted cumulative gain
+(NDCG), 151, 158
+Normalized mutual information (NMI), 252
+NVIDIA, 90, 102
+Nystr¨om method, 243
+Object recognition, 404
+Occurrence-based support, 423
+Online learning, 15, 283
+OpenCL, 92
+OpenCV, 387
+OpenGL, 92
+OpenMP, 229, 451
+Optical character recognition (OCR), 402
+Overﬁtting, 2, 44
+Parallel machine learning toolbox (PML),
+12, 69, 171
+Parallel spectral clustering (PSC), 241
+Parallel support vector machine (PSVM),
+109
+PARPACK, 248
+Pattern growth mechanism, 424
+Peer-to-peer (P2P) networks, 18
+Perceptron, 283
+Multi-layered, 316
+Perceptual linear prediction (PLP), 462
+Perplexity, 225
+PLANET, 29
+Predictive sparse decomposition (PSD), 403
+Principal component analysis (PCA), 70, 218
+Kernel, 70
+ProbE data mining engine, 170
+Processing tile (PT), 411
+Protein side-chain prediction, 205
+Pyramid match kernel (PMK), 405
+Quadratic programming (QP), 111, 127
+Radial basis function (RBF), 79, 139, 313
+Real-time performance, 16
+Recommender system, 16, 331
+Recursive doubling algorithm, 249
+Regression, 3
+Regression clustering, 99
+Regression k-means, 12
+Regression tree, 27, 152, 170
+Remote procedure call (RPC), 40
+Representation power, 293
+Reproducing kernel Hilbert space (RKHS),
+110
+Residual scheduling, 201
+Restricted Boltzmann machine (RBM), 390,
+403
+Root mean square error (RMSE), 341
+Rooted tree, 423
+Round-robin tournament, 273
+Scale invariant feature transform (SIFT),
+375, 399
+Self-training, 308
+Semi-supervised learning, 3, 15, 307
+Graph-based, 15, 308
+Sequential clustering, 263
+Sequential minimal optimization (SMO), 13,
+111, 130
+Share no write variables (SNWV), 93
+Shared cache memory, 380
+Shared memory, 91
+Shared memory platform (SMP), 77
+Shared nothing architecture, 84
+Sherman-Morrison-Woodbury formula
+(SMW), 114
+Single feature optimization (SFO), 16, 355
+Single-instruction multiple-data (SIMD), 17,
+134, 460
+Singular value decomposition (SVD), 62
+Sliding window object detection, 383
+SLIQ, 44, 81
+Sparsiﬁcation, 240
+Spectral clustering, 14, 240
+Spectral graph transduction (SGT), 311
+Speech recognition, 15, 17, 446
+Splash algorithm, 14, 202
+Multicore, 206
+Sequential, 205
+Spread kernel, 134
+Stream processor (SP), 378
+Streaming SIMD extensions (SSE), 134
+Strong scalability, 186
+Subtree matching, 428
+Sufﬁcient statistics, 97
+Supervised learning, 2
+Support counting, 423
+
+=== p.492 ===
+subject index
+475
+Support vector machine (SVM), 13, 18, 69,
+109, 127
+Dual, 129
+Laplacian, 311
+Primal, 129
+Transductive, 308
+Switchboard transcription project (STP), 317
+Symmetric multiprocessing (SMP), 45, 309
+Task parallelism, 7
+Adaptive, 433
+Task scheduling service, 436
+Text classiﬁcation, 16
+Thread blocks, 378
+Thread pool (TP), 432
+Topic model, 14, 217
+Transaction-based support, 423
+Transductive learning, 307
+Transfer learning, 15, 331, 343
+Transform regression, 14, 170
+Tree architecture, 292
+TreeMiner, 424
+Trips algorithm, 425
+Unmanned aerial vehicles (UAV), 399
+Unsupervised learning, 3
+Variational inference, 230
+Vector processing, 377
+Viterbi algorithm, 448
+Vowpal Wabbit software, 285
+Weak scalability, 186
+Web search ranking, 24, 148
+Weighted ﬁnite state transducer (WFST), 448
+Work sharing, 431
+Working set selection, 130
+Working set size, 422
+
+=== p.493 ===

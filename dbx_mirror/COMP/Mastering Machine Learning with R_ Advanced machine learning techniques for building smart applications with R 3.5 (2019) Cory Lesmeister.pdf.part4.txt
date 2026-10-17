@@ -1,0 +1,1868 @@
+
+=== p.182 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 172 ]
+Notice that you now have four new objects:
+trained: The training data features
+tested: The testing data features
+train_logy: The log of home sales
+test_logy: The log of home sales
+It is essential that the data is centered and scaled for a neural network (in the prior exercise,
+all features were either zero or one, which is acceptable). To perform this task, a function is
+available in the caret package. Let's use the training data to create the mean and standard
+deviation values that we will apply to both train and test data:
+> prep <- caret::preProcess(trained, method = c("center", "scale"))
+> trainT <- predict(prep, trained)
+This gives us our transformed training data. However, Keras will not accept a dataframe as
+an input. It needs an array for both the features and the response. This is an easy fix with
+the data.matrix() function:
+> train_logy <- data.matrix(train_logy)
+> trainT <- data.matrix(trainT)
+Now, you can just repeat these steps with the test data features:
+> testT <- predict(prep, tested)
+> testT <- data.matrix(testT)
+It's about to get interesting.
+Creating the model function
+OK, we are going to create a model function, but not the model. The key function is
+keras_model_sequential(). There is a ton of stuff you can specify. What I'm going to
+show are two hidden layers with 64 neurons each. In both layers, the activation function is
+relu, which I covered earlier, and they work well for a regression problem. After the first
+layer, I demonstrate how to incorporate a dropout layer of 30%. Then, after the second
+hidden layer, I incorporate L1 regularization or LASSO, which we discussed in Chapter 4,
+Advanced Feature Selection in Linear Models. I thought it was important to show how to use
+both regularization methods, so you can use and adjust them as you deem fit.
+
+=== p.183 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 173 ]
+The next function within the function is compile(), where I specify the loss as mean-
+squared-error (MSE) and the validation data metric as mean-absolute-error:
+> model <- keras_model_sequential() %>%
+    layer_dense(units = 64, activation = "relu",
+                input_shape = dim(trainT)[2]
+    ) %>%
+    layer_dropout(0.3) %>%
+    layer_dense(units = 64, activation = "relu",
+                kernel_regularizer = regularizer_l1(l = 0.001)) %>%
+    #layer_dropout(0.5) %>%
+    layer_dense(units = 1)
+  model %>% compile(
+    loss = "mse",
+    optimizer = optimizer_rmsprop(),
+    metrics = list("mean_absolute_error")
+  )
+  model
+}
+Now, you can build the model and examine it. One thing of note, and something I don't see
+in very many vignettes out there, is to specify the seed, otherwise your results will vary
+wildly:
+> use_session_with_seed(1800)
+> model <- build_model()
+> model %>% summary()
+The output of the preceding code is as follows:
+_________________________________________________________________
+Layer (type)                             Output Shape
+Param #
+===========================================================================
+======
+dense_1 (Dense)                      (None, 64)                      7360
+_________________________________________________________________
+dropout_1 (Dropout)             (None, 64)                            0
+_________________________________________________________________
+dense_2 (Dense)                     (None, 64)                      4160
+_________________________________________________________________
+dense_3 (Dense)                     (None, 1)
+65
+===========================================================================
+======
+Total params: 11,585
+
+=== p.184 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 174 ]
+Trainable params: 11,585
+Non-trainable params: 0
+The output should be self-explanatory, which means we can finally train the model.
+Model training
+Training the model is quite interesting, I believe. We will pass the model to the fit()
+function, having specified the features, response, number of epochs, and validation
+percentage at each epoch. Here, I have gone with 100 epochs, and 20% of the training data
+for validation:
+> epochs <- 100
+> # Fit the model and store training stats
+> history <- model %>% fit(
+    trainT,
+    train_logy,
+    epochs = epochs,
+    validation_split = 0.2,
+    verbose = 0
+)
+You can examine the history object on your own, but what is very powerful is to plot the
+training and validation error for each epoch:
+> plot(history, metrics = "mean_absolute_error", smooth = FALSE)
+
+=== p.185 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 175 ]
+The output of the preceding code is as follows:
+Notice how much the error differs between training and validation until we get above 80
+epochs. This leads me to believe we should do well on the test data. Let's get our training
+baseline!
+> min(history$metrics$mean_absolute_error)
+[1] 0.248
+To get the predicted values on the test data, just pipe the model to the predict() function:
+> test_predictions <- model %>% predict(testT)
+We now call up our metrics as we've done in other chapters. We should look at MAE
+obviously, but also the % error, and the R-squared:
+> MLmetrics::MAE(test_predictions, test_logy)
+[1] 0.162
+> MLmetrics::MAPE(test_predictions, test_logy)
+[1] 0.0133
+> MLmetrics::R2_Score(test_predictions, test_logy)
+[1] 0.6765795
+Well done, I must say. To conclude evaluation, let's examine a base R plot of the predicted
+values versus the actuals (the log values):
+> plot(test_predictions, test_logy)
+
+=== p.186 ===
+Neural Networks and Deep Learning
+Chapter 7
+[ 176 ]
+The output of the preceding code is as follows:
+This compares similarly to what we did in Chapter 2, Linear Regression, with a number of
+outliers and some erratic performance on the lower- and higher-priced houses – all that
+with hardly any effort to adjust parameters such as the number of hidden neurons, layers,
+regularization, and maybe adding a linear activation unit somewhere.
+In summary, using Keras with TensorFlow can challenge your sanity to code it properly to
+produce the results you desire, but what we've done here is establish a pipeline to make it
+possible for regression, and with a couple of changes, it will work for classification. All that,
+with very little effort around optimizing parameters, which I think is indicative of the
+power of the technique. Go and do likewise.
+Summary
+In this chapter, the goal was to get you up and running in the exciting world of neural
+networks and deep learning. We examined how the methods work, their benefits, and their
+inherent drawbacks, with applications to two different datasets. These techniques work
+well where complex, nonlinear relationships exist in the data. The first example was of a
+simple neural network on a simple dataset. The second example showed the power of using
+Keras with TensorFlow backend on a challenging dataset, and the performance was
+exemplary. I hope you will apply these methods by themselves or supplement other
+methods in an ensemble modeling fashion. Good luck and good hunting! 
+In the next chapter, we will learn about, ensembles, understand the data, and dive in
+deeper in modeling and evaluation.
+
+=== p.187 ===
+8
+Creating Ensembles and
+Multiclass Methods
+"This is how you win ML competitions: you take other people's work and ensemble them
+together."
+- Vitaly Kuznetsov, NIPS2014
+You may have already realized that we've discussed ensemble learning. It's defined
+on www.scholarpedia.org as the process by which multiple models, such as classifiers or experts,
+are strategically generated and combined to solve a particular computational intelligence problem. In
+random forest and gradient boosting, we combined the votes of hundreds or thousands of
+trees to make a prediction. Hence, by definition, those models are ensembles. This
+methodology can be extended to any learner to create ensembles, which some refer to as
+meta-ensembles or meta-learners. We'll look at one of these methods referred to as
+stacking. In this methodology, we'll produce a number of classifiers and use their predicted
+class probabilities as input features to another classifier. This method can result in
+improved predictive accuracy. In the previous chapters, we focused on classification
+problems focused on binary outcomes. We'll now look at methods to predict those
+situations where the data consists of more than two outcomes (multiclass), a very common
+situation in real-world datasets.
+The following are the topics that will be covered in this chapter:
+Ensembles
+Data understanding
+Modeling and evaluation
+
+=== p.188 ===
+Creating Ensembles and Multiclass Methods
+Chapter 8
+[ 178 ]
+Ensembles
+The quote at the beginning of this chapter mentions using ensembles to win machine
+learning competitions. However, they do have practical applications. I've provided a
+definition of what ensemble modeling is, but why does it work? To demonstrate this, I've
+co-opted an example from the following blog, which goes into depth at a number of
+ensemble methods: http:/​/​mlwave.​com/​kaggle-​ensembling-​guide/​.
+As I write this chapter, we're only a day away from the 2018 College Football
+Championship—the Clemson Tigers versus the Alabama Crimson Tide. Let's say we want
+to review our probability of winning a friendly wager where we want to take the Tide
+minus the points (5.5 points at the time of writing).
+Assume that we've been following three expert prognosticators who said, All have the same
+probability of predicting that the Patriots will cover the spread (60%). Now, if we favor any one
+of the so-called experts, it's clear that we have a 60% chance of winning. However, let's see
+what creating an ensemble of their predictions can do to increase our chances of profiting
+and humiliating friends and family.
+Start by calculating the probability of each possible outcome for the experts picking
+Alabama, and let's assume that the probability is the same at 60%. If all three pick Alabama,
+we have 0.6 x 0.6 x 0.6 or a 21.6% chance that all three are correct.
+If any two of the three pick Alabama, then we have (0.6 x 0.6 x 0.3) x 3 for a total of 43.2%.
+By using majority voting, if at least two of the three pick Alabama, then our probability of
+winning becomes almost 65% (21.6 + 43.2), which is an absolute improvement of 5%. 
+This is a rather simplistic example but representative nonetheless. In machine learning, it
+can manifest itself by incorporating the predictions from several OK or even weak learners
+to improve overall accuracy. The diagram that follows shows how this can be
+accomplished:
+
+=== p.189 ===
+Creating Ensembles and Multiclass Methods
+Chapter 8
+[ 179 ]
+In this graphic, we build three different classifiers and use their predicted probabilities as
+input values to a fourth and different classifier in order to make predictions on the test
+data. Let's see how to apply this with R.
+Data understanding
+The dataset for analysis here is DNA pulled from mlbench. You don't have to install the
+package as I've put it in a CSV file and placed it on GitHub: https:/​/​github.​com/
+datameister66/​MMLR3rd/​blob/​master/​dna.​csv.
+Install the packages as needed and load the data:
+> library(magrittr)
+> install.packages("earth")
+> install.packages("glmnet")
+> install.packages("mlr")
+> install.packages("randomForest")
+> install.packages("tidyverse")
+dna <- read.csv("dna.csv")
+The data consists of 3,181 observations, 180 input features coded as binary indicators, and
+the Class response. The response is a factor with three labels indicating a DNA type either
+ei, ie, or neither—coded as n. The following is a table of the target labels:
+> table(dna$Class)
+  ei  ie    n
+ 767 765 1654
+This data should be ready for analysis, but let's run some quick checks to verify, starting
+with missing values:
+> na_count <-
+    sapply(dna, function(y)
+    sum(length(which(is.na(
+    y
+ )))))
+> table(na_count)
+
+=== p.190 ===
+Creating Ensembles and Multiclass Methods
+Chapter 8
+[ 180 ]
+na_count
+  0
+181
+With no missing values, we check for zero variance features:
+> feature_variance <- caret::nearZeroVar(dna[, -181], saveMetrics = TRUE)
+> table(feature_variance$zeroVar)
+FALSE
+  180
+One of the things the authors of mlbench did with this data is transform the nucleotide
+factor features (A, C, G, T) into indicator features. They also de-identified the features
+naming them V1 through V180.
+As such, let's check feature correlation:
+> high_corr <- caret::findCorrelation(dna[, -181], cutoff = 0.9)
+> length(high_corr)
+[1] 173
+It's a highly correlated dataset. We could run our feature selection methods as we've done
+in previous chapters, but let's press on with all features and see what happens.
+Before doing so, let's get the train and test sets created:
+> set.seed(555)
+> index <- caret::createDataPartition(y = dna$Class, p = 0.8, list = FALSE)
+> train <- dna[index, ]
+> test <- dna[-index, ]
+This created an 80/20 split for us and we can move on to building an algorithm.
+
+=== p.191 ===
+Creating Ensembles and Multiclass Methods
+Chapter 8
+[ 181 ]
+Modeling and evaluation
+We're going to explore the use of the mlr package, which stand for machine learning in R.
+The package supports multiple classes and ensemble methods. If you're familiar with sci-
+kit learn for Python, we could say that mlr endeavors to provide the same functionality
+for R. I intend to demonstrate how to use the package on a multiclass problem, then
+conclude by showing how to do an ensemble on the same data, so we can compare
+performances.
+For the multiclass problem, we'll look at how to tune a random forest and then examine
+how to build an ensemble using random forest in conjunction with MARS, stacking those
+models by calling the generalized linear model function from the glmnet package. 
+Random forest model
+There are a number of approaches to learning in multiclass problems. Techniques such as
+random forest and discriminant analysis will deal with multiclass while some techniques
+and/or packages won't—for example, generalized linear models, glm(), in base R. The
+functionality built into mlr allows you to run a number of techniques for supervised and
+unsupervised learning. However, leveraging its power the first couple of times you use it
+can be a little confusing. If you follow the process outlined in the following, you'll be well
+on your way to developing powerful learning pipelines. We'll be using random forest in
+this demonstration. You can see the full list of models available here, plus you can utilize
+your own: https:/​/​mlr-​org.​github.​io/​mlr-​tutorial/​release/​html/​integrated_
+learners/​index.​html.
+We've created the training and testing sets, which you can do in mlr, but I still prefer the
+technique we've been doing using the caret package. One of the unique things about the
+mlr package is that you have to put your training data into a task structure, specifically, in
+this problem, a classification task. Optionally, you can place your test set in a task as well.
+You specify the dataset and the target containing the labels:
+> dna_task <- mlr::makeClassifTask(data = train, target = "Class")
+
+=== p.192 ===
+Creating Ensembles and Multiclass Methods
+Chapter 8
+[ 182 ]
+There are many ways to use mlr in your analysis, but I recommend creating a resample
+object.
+In the following code block, we create a resampling object to help us in tuning the number
+of trees for our random forest, consisting of five subsamples. Keep in mind that you have
+similar flexibility in the resampling method just like the caret package with techniques
+such as cross-validation and repeated cross-validation:
+> rdesc <- mlr::makeResampleDesc("Subsample", iters = 5)
+The next object establishes the grid of trees for tuning with the minimum number of trees,
+set to 50, and the maximum set to 200. You can also establish multiple parameters as we
+did with the caret package. Your options can be explored by calling help for the function
+with makeParamSet:
+> param <-
++ ParamHelpers::makeParamSet(ParamHelpers::makeDiscreteParam("ntree",
+values = c(50, 75, 100, 150, 175, 200)))
+Next, create a control object, establishing a numeric grid:
+> ctrl <- makeTuneControlGrid()
+With the preliminary objects created, we can now go ahead and tune the hyperparameter
+for the optimal number of trees in the random forest, as per our grid. Notice that we're
+specifying classif.randomForest. The previous link on the available models of mlr
+gives us all of the proper syntax you use for your desired method. One thing we should do
+is bring the mlr library into the environment, so we can use that syntax. We also use the
+objects we just created:
+> library(mlr)
+> tuning <-
+   mlr::tuneParams(
+     "classif.randomForest",
+     task = dna_task,
+     resampling = rdesc,
+     par.set = param,
+     control = ctrl)
+
+=== p.193 ===
+Creating Ensembles and Multiclass Methods
+Chapter 8
+[ 183 ]
+Once the algorithm completes its iterations, you can call up both the optimal number of
+trees and the associated out-of-sample error:
+> tuning$x
+$`ntree`
+[1] 175
+> tuning$y
+mmce.test.mean
+    0.04635294
+The optimal number of trees as per our experiment grid is 175 with a mean
+misclassification error of 0.046 percent. It's now a simple matter of setting this parameter
+for training as a wrapper around the makeLearner() function. Notice that I set the
+predicted type to "prob" as the default is the predicted class and not the probability:
+> rf <-
+    mlr::setHyperPars(mlr::makeLearner("classif.randomForest", predict.type
+= "prob"),
+    par.vals = tuning$x)
+Now we train the model again with just 175 trees:
+> fit_rf <- mlr::train(rf, dna_task)
+You can see the confusion matrix on the train data:
+> fit_rf$learner.model
+        OOB estimate of error rate: 5.14%
+Confusion matrix:
+    ei  ie    n class.error
+ei 563  26   25 0.08306189
+ie  16 575   21 0.06045752
+n   10  33 1281 0.03247734
+That's better than I expected with an out-of-bag error of just over 5%. Also, there is no error
+for a class that's way out of balance. Additionally, it performs pretty well on the test data:
+> mlr::calculateConfusionMatrix(pred)
+        predicted
+true     ei  ie   n -err.-
+  ei    139   4  10     14
+  ie      3 147   3      6
+  n       2   3 325      5
+  -err.-  5   7  13     25
+
+=== p.194 ===
+Creating Ensembles and Multiclass Methods
+Chapter 8
+[ 184 ]
+The package has a full set of metrics available. Here, I pull up the test accuracy and log-loss:
+> mlr::performance(pred, measures = list(acc, logloss))
+      acc   logloss
+0.9606918 0.2863458
+It has an impressive 96% accuracy on the test set and a baseline log-loss of 0.286. This
+leads us to the next step, where we see whether creating an ensemble by just combining the
+predictions of random forest and MARS can improve performance.
+Creating an ensemble
+Using the functionality of mlr again, we first need to create an object with our base
+learners. This is once again classif.randomForest and, for a MARS model, we call the
+earth package with classif.earth:
+> base <- c("classif.randomForest", "classif.earth")
+You now make a learner with those base learners, and then specify that you want the
+output of those learners as the predicted probability:
+> learns <- lapply(base, makeLearner)
+> learns <- lapply(learns, setPredictType, "prob")
+The process of building the base learning object is complete. I stated earlier that the
+ensembling learning algorithm will be GLM from glmnet. For just two base learners, a
+CART might be more appropriate, but let's demonstrate what's possible. There are a
+number of methods for stacking. In the following code block, I stack with cross-validation:
+> sl <-
+    mlr::makeStackedLearner(
+    base.learners = learns,
+    super.learner = "classif.glmnet",
+    predict.type = "prob",
+    method = "stack.cv"
+ )
+Now, it gets exciting as we train our stacked model:
+stacked_fit <- mlr::train(sl, dna_task)
+
+=== p.195 ===
+Creating Ensembles and Multiclass Methods
+Chapter 8
+[ 185 ]
+And we establish the predicted probabilities for the test data:
+> pred_stacked <- predict(stacked_fit, newdata = test)
+Just for a sanity check, let's look at the confusion matrix:
+> mlr::calculateConfusionMatrix(pred_stacked)
+        predicted
+true      ei  ie   n -err.-
+  ei     144   4   5      9
+  ie       5 146   2      7
+   n       2   1 327      3
+  -err.-   7   5   7     19
+The stacked model produced six fewer classification errors. The proof is in the metrics:
+> mlr::performance(pred_stacked, measures = list(acc, logloss))
+      acc   logloss
+0.9701258 0.1101400
+Of course, accuracy is better, but even better the log-loss improved substantially.
+What have we learned? Using primarily one package, mlr, we built a good model with
+random forest, but by stacking random forest and MARS, we improved performance.
+Although all of that was with just a few lines of code, it's important to understand how to
+create and implement the pipeline. 
+Summary
+In this chapter, we looked at very important machine learning methods for creating an
+ensemble model by stacking in the framework. In stacking, we used base models (learners)
+to create predicted probabilities that were used on input features to another model (a super
+learner) to make our final predictions. Indeed, the stacked method showed an improvement
+over the individual base model. We performed all of this using mlr (machine learn), which
+is a powerful tool for any R machine learning practitioner.
+Up next, we're going to delve into the world of unsupervised learning, where we're not
+trying to predict a label or quantitative outcome, but rather to understand patterns in the
+observations or features.
+
+=== p.196 ===
+9
+Cluster Analysis
+"Quickly bring me a beaker of wine, so that I may wet my mind and say something
+clever."
+- Aristophanes, Athenian Playwright
+In the earlier chapters, we focused on trying to learn the best algorithm in order to solve an
+outcome or response, for example, customer satisfaction or home prices. In all these cases,
+we had y, and that y is a function of x, or y = f(x). In our data, we had the actual y values
+and we could train x accordingly. This is referred to as supervised learning. However,
+there are many situations where we try to learn something from our data, and either we do
+not have the y, or we actually choose to ignore it. If so, we enter the world of unsupervised
+learning. In this world, we build and select our algorithm based on how well it addresses
+our business needs versus how accurate it is.
+Why would we try and learn without supervision? First of all, unsupervised learning can
+help you understand and identify patterns in your data, which may be valuable. Second,
+you can use it to transform your data in order to improve your supervised learning
+techniques.
+This chapter will focus on the former and the next chapter on the latter.
+
+=== p.197 ===
+Cluster Analysis
+Chapter 9
+[ 187 ]
+So, let's begin by tackling a popular and powerful technique known as cluster analysis.
+With cluster analysis, the goal is to group the observations into a number of groups (k-
+groups), where the members in a group are as similar as possible while the members
+between groups are as different as possible. There are many examples of how this can help
+an organization; here are just a few:
+The creation of customer types or segments
+The detection of high-crime areas in a geography
+Image and facial recognition
+Genetic sequencing and transcription
+Petroleum and geological exploration
+There are many uses of cluster analysis, but there are also many techniques. We will focus
+on the two most common: hierarchical and k-means. They are both effective clustering
+methods, but may not always be appropriate for the large and varied datasets that you may
+be called upon to analyze. Therefore, we will also examine partitioning around medoids
+(PAM) using a Gower-based metric dissimilarity matrix as the input. Finally, we will
+examine a new methodology I recently learned and applied using random forest to
+transform your data. The transformed data can then be used as an input to unsupervised
+learning.
+A final comment before moving on: you may be asked whether these techniques are more
+art than science, as the learning is unsupervised. I think the clear answer is, it depends. In
+early 2016, I presented the methods here at a meeting of the Indianapolis, Indiana R-User
+Group. To a person, we all agreed that it is the judgment of the analysts and the business
+users that makes unsupervised learning meaningful and determines whether you have, say,
+three versus four clusters in your final algorithm. This quote sums it up nicely:
+"The major obstacle is the difficulty in evaluating a clustering algorithm without taking
+into account the context: why does the user cluster his data in the first place, and what
+does he want to do with the clustering afterwards? We argue that clustering should not be
+treated as an application-independent mathematical problem, but should always be studied
+in the context of its end-use."
+- Luxburg et al. (2012)
+
+=== p.198 ===
+Cluster Analysis
+Chapter 9
+[ 188 ]
+The following are the topics that we will be covering in this chapter:
+Hierarchical clustering
+K-means clustering
+Gower and PAM
+Random forests
+Dataset background
+Data understanding and preparation
+Modeling
+Hierarchical clustering
+The hierarchical clustering algorithm is based on a dissimilarity measure between
+observations. A common measure, and what we will use, is Euclidean distance. Other
+distance measures are also available.
+Hierarchical clustering is an agglomerative or bottom-up technique. By
+this, we mean that all observations are their own cluster. From there, the
+algorithm proceeds iteratively by searching all the pairwise points and
+finding the two clusters that are the most similar. So, after the first
+iteration, there are n-1 clusters, and after the second iteration, there are n-2
+clusters, and so forth.
+As the iterations continue, it is important to understand that in addition to the distance
+measure, we need to specify the linkage between the groups of observations. Different
+types of data will demand that you use different cluster linkages. As you experiment with
+the linkages, you may find that some create highly unbalanced numbers of observations in
+one or more clusters. For example, if you have 30 observations, one technique may create a
+cluster of just one observation, regardless of how many total clusters that you specify. In
+this situation, your judgment will likely be needed to select the most appropriate linkage as
+it relates to the data and business case.
+The following table lists the types of common linkages, but note that there are others:
+Linkage
+Description
+Ward
+This minimizes the total within-cluster variance as measured by the sum of
+squared errors from the cluster points to its centroid.
+Complete The distance between two clusters is the maximum distance between an
+observation in one cluster and an observation in the other cluster.
+
+=== p.199 ===
+Cluster Analysis
+Chapter 9
+[ 189 ]
+Single
+The distance between two clusters is the minimum distance between an
+observation in one cluster and an observation in the other cluster.
+Average
+The distance between two clusters is the mean distance between an observation
+in one cluster and an observation in the other cluster.
+Centroid The distance between two clusters is the distance between the cluster centroids.
+The output of hierarchical clustering will be a dendrogram, which is a tree-like diagram
+that shows the arrangement of the various clusters.
+As we will see, it can often be difficult to identify a clear-cut breakpoint in the selection of
+the number of clusters. Once again, your decision should be iterative in nature and focused
+on the context of the business decision.
+Distance calculations
+As mentioned previously, Euclidean distance is commonly used to build the input for
+hierarchical clustering. Let's look at a simple example of how to calculate it with two
+observations and two variables/features.
+Let's say that observation A costs $5.00 and weighs 3 pounds. Further, observation B costs
+$3.00 and weighs 5 pounds. We can place these values in the distance formula: distance
+between A and B is equal to the square root of the sum of the squared differences, which in our
+example would be as follows:
+d(A, B) = square root((5 - 3)
+2 + (3 - 5)
+2), which is equal to 2.83
+The value of 2.83 is not a meaningful value in and of itself, but is important in the context of
+the other pairwise distances. This calculation is the default in R for the dist() function.
+You can specify other distance calculations (maximum, manhattan, canberra, binary, and
+minkowski) in the function. We will avoid going in to detail on why or where you would
+choose these over Euclidean distance. This can get rather domain-specific; for example, a
+situation where Euclidean distance may be inadequate is where your data suffers from
+high-dimensionality, such as in a genomic study. It will take domain knowledge and/or
+trial and error on your part to determine the proper distance measure.
+One final note is to scale your data with a mean of zero and standard
+deviation of one, so that the distance calculations are comparable. If not,
+any variable with a larger scale will have a larger effect on distances.
+
+=== p.200 ===
+Cluster Analysis
+Chapter 9
+[ 190 ]
+K-means clustering
+With k-means, we will need to specify the exact number of clusters that we want. The
+algorithm will then iterate until each observation belongs to just one of the k-clusters. The
+algorithm's goal is to minimize the within-cluster variation as defined by the squared
+Euclidean distances. So, the kth-cluster variation is the sum of the squared Euclidean
+distances for all the pairwise observations divided by the number of observations in the
+cluster.
+Due to the iteration process that is involved, one k-means result can differ greatly from
+another result even if you specify the same number of clusters. Let's see how this algorithm
+plays out:
+Specify the exact number of clusters you desire (k)
+1.
+Initialize: k observations are randomly selected as the initial means
+2.
+Iterate:
+3.
+K clusters are created by assigning each observation to its closest
+cluster center (minimizing within-cluster sum of squares)
+The centroid of each cluster becomes the new mean
+This is repeated until convergence, that is, the cluster centroids do not
+change
+As you can see, the final result will vary because of the initial assignment in step 1.
+Therefore, it is important to run multiple initial starts and let the software identify the best
+solution. In R, this can be a simple process, as we will see.
+Gower and PAM
+As you conduct clustering analysis in real life, one of the things that can quickly become
+apparent is the fact that neither hierarchical nor k-means is specifically designed to handle
+mixed datasets. By mixed data, I mean both quantitative and qualitative or, more
+specifically, nominal, ordinal, and interval/ratio data.
+The reality of most datasets that you will use is that they will probably contain mixed data.
+There are a number of ways to handle this, such as doing principal components analysis
+(PCA) first in order to create latent variables, then using them as input in clustering or
+using different dissimilarity calculations. We will discuss PCA in the next chapter.
+
+=== p.201 ===
+Cluster Analysis
+Chapter 9
+[ 191 ]
+With the power and simplicity of R, you can use the Gower dissimilarity coefficient to
+turn mixed data to the proper feature space. In this method, you can even include factors as
+input variables. Additionally, instead of k-means, I recommend using the PAM clustering
+algorithm.
+PAM is very similar to k-means but offers a couple of advantages. They are listed as
+follows:
+First, PAM accepts a dissimilarity matrix, which allows the inclusion of mixed
+1.
+data
+Second, it is more robust to outliers and skewed data because it minimizes a sum
+2.
+of dissimilarities, instead of a sum of squared Euclidean distances (Reynolds,
+1992)
+This is not to say that you must use Gower and PAM together. If you choose, you can use
+the Gower coefficients with hierarchical, and I've seen arguments for and against using it in
+the context of k-means. Additionally, PAM can accept other linkages. However, when
+paired, they make an effective method to handle mixed data. Let's take a quick look at both
+of these concepts before moving on.
+Gower
+The Gower coefficient compares cases pairwise and calculates a dissimilarity between
+them, which is essentially the weighted mean of the contributions of each variable. It is
+defined for two cases called i and j as follows:
+Here, Sijk is the contribution provided by the kth variable, and Wijk is 1 if the kth variable is
+valid, or else 0.
+For ordinal and continuous variables, Sijk = 1 - (absolute value of xij - xik) / rk, where rk is the
+range of values for the kth variable.
+For nominal variables, Sijk = 1 if xij = xjk, or else 0.
+
+=== p.202 ===
+Cluster Analysis
+Chapter 9
+[ 192 ]
+For binary variables, Sijk is calculated based on whether an attribute is present (+) or not
+present (-), as shown in the following table:
+Variables
+Value of attribute k
+Case i
++
++
+-
+-
+Case j
++
+-
++
+-
+Sijk
+1
+0
+0
+0
+Wijk
+1
+1
+1
+0
+PAM
+For PAM, let's first define a medoid.
+A medoid is an observation of a cluster that minimizes the dissimilarity
+(in our case, calculated using the Gower metric) between the other
+observations in that cluster. So, similar to k-means, if you specify five
+clusters, you will have five partitions of the data.
+With the objective of minimizing the dissimilarity of all the observations to the nearest
+medoid, the PAM algorithm iterates over the following steps:
+Randomly select k observations as the initial medoid
+1.
+Assign each observation to the closest medoid
+2.
+Swap each medoid and non-medoid observation, computing the dissimilarity
+3.
+cost
+Select the configuration that minimizes the total dissimilarity
+4.
+Repeat steps 2 through 4 until there is no change in the medoids
+5.
+Both Gower and PAM can be called using the cluster package in R. For Gower, we will
+use the daisy() function in order to calculate the dissimilarity matrix and the pam()
+function for the actual partitioning. With this, let's get started with putting these methods to
+the test.
+
+=== p.203 ===
+Cluster Analysis
+Chapter 9
+[ 193 ]
+Random forest
+Like our motivation with the use of the Gower metric in handling mixed, in fact, messy data,
+we can apply random forest in an unsupervised fashion. Selecting this method has a
+number of advantages:
+Robust against outliers and highly skewed variables
+No need to transform or scale the data
+Handles mixed data (numeric and factors)
+Can accommodate missing data
+Can be used on data with a large number of variables; in fact, it can be used to
+eliminate useless features by examining variable importance
+The dissimilarity matrix produced serves as an input to the other techniques
+discussed earlier (hierarchical, k-means, and PAM)
+A couple of words of caution. It may take some trial and error to properly tune the random
+forest with respect to the number of variables sampled at each tree split (mtry = ? in the
+function) and the number of trees grown. Studies done show that the more trees grown, up
+to a point, provide better results, and a good starting point is to grow 2,000 trees (Shi, T. &
+Horvath, S., 2006).
+This is how the algorithm works, given a dataset with no labels:
+The current observed data is labeled as class 1
+A second (synthetic) set of observations is created of the same size as the
+observed data; this is created by randomly sampling from each of the features
+from the observed data, so if you have 20 observed features, you will have 20
+synthetic features
+The synthetic portion of the data is labeled as class 2, which facilitates using
+random forest as an artificial classification problem
+Create a random forest model to distinguish between the two classes
+Turn the model's proximity measures of just the observed data (the synthetic
+data is now discarded) into a dissimilarity matrix
+Utilize the dissimilarity matrix as the clustering input features
+So what exactly are these proximity measures?
+A proximity measure is a pairwise measure between all the observations.
+If two observations end up in the same terminal node of a tree, their
+proximity score is equal to one, otherwise zero.
+
+=== p.204 ===
+Cluster Analysis
+Chapter 9
+[ 194 ]
+At the termination of the random forest run, the proximity scores for the observed data are
+normalized by dividing by the total number of trees. The resulting NxN matrix contains
+scores between zero and one, naturally with the diagonal values all being one. That's all
+there is to it. An effective technique that I believe is underutilized and one that I wish I had
+learned years ago.
+Dataset background
+Until a year ago, I was unaware that there were less than 300 certified Master Sommeliers in
+the entire world. The exam, administered by the Court of Master Sommeliers, is notorious
+for its demands and high failure rate.
+The trials, tribulations, and rewards of several individuals pursuing the certification are
+detailed in the critically acclaimed documentary, Somm. So, for this exercise, we will try and
+help a hypothetical individual struggling to become a Master Sommelier find a latent
+structure in Italian wines.
+Data understanding and preparation
+Let's start with installing the R packages needed for this chapter, if you have not done so
+already:
+> library(magrittr)
+> install.packages("cluster")
+> install.packages("dendextend")
+> install.packages("ggthemes")
+> install.packages("HDclassif")
+> install.packages("NbClust")
+> install.packages("tidyverse")
+> options(scipen=999)
+
+=== p.205 ===
+Cluster Analysis
+Chapter 9
+[ 195 ]
+The dataset is in the HDclassif package. Load the data and examine the structure with the
+str() function:
+> library(HDclassif)
+> data(wine)
+> str(wine)
+'data.frame': 178 obs. of 14 variables:
+ $ class: int 1 1 1 1 1 1 1 1 1 1 ...
+ $ V1 : num 14.2 13.2 13.2 14.4 13.2 ...
+ $ V2 : num 1.71 1.78 2.36 1.95 2.59 1.76 1.87 2.15 1.64 1.35 ...
+ $ V3 : num 2.43 2.14 2.67 2.5 2.87 2.45 2.45 2.61 2.17 2.27 ...
+ $ V4 : num 15.6 11.2 18.6 16.8 21 15.2 14.6 17.6 14 16 ...
+ $ V5 : int 127 100 101 113 118 112 96 121 97 98 ...
+ $ V6 : num 2.8 2.65 2.8 3.85 2.8 3.27 2.5 2.6 2.8 2.98 ...
+ $ V7 : num 3.06 2.76 3.24 3.49 2.69 3.39 2.52 2.51 2.98 3.15 ...
+ $ V8 : num 0.28 0.26 0.3 0.24 0.39 0.34 0.3 0.31 0.29 0.22 ...
+ $ V9 : num 2.29 1.28 2.81 2.18 1.82 1.97 1.98 1.25 1.98 1.85 ...
+ $ V10 : num 5.64 4.38 5.68 7.8 4.32 6.75 5.25 5.05 5.2 7.22 ...
+ $ V11 : num 1.04 1.05 1.03 0.86 1.04 1.05 1.02 1.06 1.08 1.01 ...
+ $ V12 : num 3.92 3.4 3.17 3.45 2.93 2.85 3.58 3.58 2.85 3.55 ...
+ $ V13 : int 1065 1050 1185 1480 735 1450 1290 1295 1045 1045 ...
+The data consists of 178 wines with 13 variables of the chemical composition and one
+variable, Class, the label for the cultivar or plant variety. We won't use this in the
+clustering, but as a test of model performance. The variables, V1 through V13, are the
+measures of the chemical composition, as follows:
+V1: alcohol
+V2: malic acid
+V3: ash
+V4: alkalinity of ash
+V5: magnesium
+V6: total phenols
+V7: flavonoids
+V8: non-flavonoid phenols
+V9: proanthocyanidins
+V10: color intensity
+V11: hue
+V12: OD280/OD315
+V13: proline
+
+=== p.206 ===
+Cluster Analysis
+Chapter 9
+[ 196 ]
+The variables are all quantitative. We should rename them to something meaningful for our
+analysis. This is easily done with the colnames() function:
+> colnames(wine) <- c(
+    "Class",
+    "Alcohol",
+    "MalicAcid",
+    "Ash",
+    "Alk_ash",
+    "magnesium",
+    "T_phenols",
+    "Flavanoids",
+    "Non_flav",
+    "Proantho",
+    "C_Intensity",
+    "Hue",
+    "OD280_315",
+    "Proline"
+ )
+As the variables are not scaled, we will need to do this using the scale() function. This
+will first center the data where the column mean is subtracted from each individual in the
+column. Then the centered values will be divided by the corresponding column's standard
+deviation. We can also use this transformation to make sure that we only include columns 2
+through 14, dropping class and putting it in a data frame. This can all be done with one line
+of code:
+  > wine_df <- as.data.frame(scale(wine[, -1]))
+Before moving on, and out of curiosity, let's do a quick table to see the distribution of the
+cultivars or Class:
+> table(wine$Class)
+ 1  2  3
+59 71 48
+We can now move on to the unsupervised learning models.
+
+=== p.207 ===
+Cluster Analysis
+Chapter 9
+[ 197 ]
+Modeling 
+Having created our data frame, df, we can begin to develop the clustering algorithms. We
+will start with hierarchical and then try our hand at k-means. After this, we will need to
+manipulate our data a little bit to demonstrate how to incorporate mixed data with Gower
+and random forest.
+Hierarchical clustering
+To build a hierarchical cluster model in R, you can utilize the hclust() function in the
+base stats package. The two primary inputs needed for the function are a distance matrix
+and the clustering method. The distance matrix is easily done with the dist() function.
+For the distance, we will use Euclidean distance. A number of clustering methods are
+available, and the default for hclust() is complete linkage.
+We will try this, but I also recommend Ward's linkage method. Ward's method tends to
+produce clusters with a similar number of observations.
+The complete linkage method results in the distance between any two clusters, that is, the
+maximum distance between any one observation in a cluster and any one observation in
+the other cluster. Ward's linkage method seeks to cluster the observations in order to
+minimize the within-cluster sum of squares.
+It is noteworthy that the R method ward.D2 uses the squared Euclidean distance, which is
+indeed Ward's linkage method. In R, ward.D is available but requires your distance matrix
+to be squared values. As we will be building a distance matrix of non-squared values, we
+will require ward.D2.
+Now, the big question is how many clusters should we create? As stated in the
+introduction, the short, and probably not very satisfying, answer is that it depends. Even
+though there are cluster validity measures to help with this dilemma – which we will look
+at – it really requires an intimate knowledge of the business context, underlying data, and,
+quite frankly, trial and error. As our sommelier partner is fictional, we will have to rely on
+the validity measures. However, that is no panacea to selecting the numbers of clusters as
+there are several dozen validity measures.
+
+=== p.208 ===
+Cluster Analysis
+Chapter 9
+[ 198 ]
+As exploring the positives and negatives of the vast array of cluster validity measures is
+way outside the scope of this chapter, we can turn to a couple of papers and even R itself to
+simplify this problem for us. A paper by Miligan and Cooper, 1985, explored the
+performance of 30 different measures/indices on simulated data. The top five performers
+were CH index, Duda Index, Cindex, Gamma, and Beale Index. Another well-known
+method to determine the number of clusters is the gap statistic (Tibshirani, Walther, and
+Hastie, 2001). These are two good papers for you to explore if your cluster validity curiosity
+gets the better of you.
+With R, we can use the NbClust() function in the NbClust package to pull results on 23
+indices, including the top five from Miligan and Cooper and the gap statistic. You can see a
+list of all the available indices in the help file for the package. There are two ways to
+approach this process: one is to pick your favorite index or indices and call them with R; the
+other is to include all of them in the analysis and go with the majority rules method, which
+the function summarizes for you nicely. The function will also produce a couple of plots as
+well.
+With the stage set, let's walk through the example of using the complete linkage method.
+When using the function, you will need to specify the minimum and maximum number of
+clusters, distance measures, and indices in addition to the linkage. As you can see in the
+following code, we will create an object called numComplete. The function specifications
+are for Euclidean distance, minimum number of clusters two, maximum number of clusters
+six, complete linkage, and all indices. When you run the command, the function will
+automatically produce an output similar to what you can see here—a discussion on both
+the graphical methods and majority rules conclusion:
+> numComplete <- NbClust::NbClust(
+    wine_df,
+    distance = "euclidean",
+    min.nc = 2,
+    max.nc = 6,
+    method = "complete",
+    index = "all"
+ )
+*** : The Hubert index is a graphical method of determining the number of
+clusters.
+ In the plot of Hubert index, we seek a significant knee that corresponds
+to a
+ significant increase of the value of the measure that is, the significant
+peak in Hubert
+ index second differences plot.
+*** : The D index is a graphical method of determining the number of
+clusters.
+ In the plot of D index, we seek a significant knee (the significant peak
+
+=== p.209 ===
+Cluster Analysis
+Chapter 9
+[ 199 ]
+in Dindex
+ second differences plot) that corresponds to a significant increase of the
+value of
+ the measure.
+*******************************************************************
+* Among all indices:
+* 1 proposed 2 as the best number of clusters
+* 11 proposed 3 as the best number of clusters
+* 6 proposed 5 as the best number of clusters
+* 5 proposed 6 as the best number of clusters
+ ***** Conclusion *****
+* According to the majority rule, the best number of clusters is 3
+*******************************************************************
+Going with the majority rules method, we would select three clusters as the optimal
+solution, at least for hierarchical clustering. The two plots that are produced contain two
+graphs each. As the preceding output states, you are looking for a significant knee in the
+plot (the graph on the left-hand side) and the peak of the graph on the right-hand side. This
+is the Hubert Index plot:
+
+=== p.210 ===
+Cluster Analysis
+Chapter 9
+[ 200 ]
+You can see that the bend or knee is at three clusters in the graph on the left-hand side.
+Additionally, the graph on the right-hand side has its peak at three clusters. The following
+Dindex plot provides the same information:
+There are a number of values that you can call with the function and there is one that I
+would like to show. This output is the best number of clusters for each index and the index
+value for that corresponding number of clusters. This is done with $Best.nc. I've
+abbreviated the output to the first few indices:
+> numComplete$Best.nc
+                     KL      CH Hartigan   CCC    Scott
+Number_clusters  5.0000  3.0000   3.0000 5.000   3.0000
+Value_Index     14.2227 48.9898  27.8971 1.148 340.9634
+You can see that the first index, KL, has the optimal number of clusters as five and the next
+index, CH, has it as three.
+
+=== p.211 ===
+Cluster Analysis
+Chapter 9
+[ 201 ]
+With three clusters as the recommended selection, we will now compute the distance
+matrix and build our hierarchical cluster object. This builds the distance matrix:
+> euc_dist <- dist(wine_df, method = "euclidean")
+Then, we will use this matrix as the input for the actual clustering with hclust():
+> hc_complete <- hclust(euc_dist, method = "complete")
+The common way to visualize hierarchical clustering is to plot a dendrogram. We will do
+this with the functionality provided by the dendextend package:
+> dend1 <- dendextend::color_branches(dend_complete, k = 3)
+> plot(dend1, main = "Complete-Linkage")
+The output of the preceding code is as follows:
+
+=== p.212 ===
+Cluster Analysis
+Chapter 9
+[ 202 ]
+The dendrogram is a tree diagram that shows you how the individual observations are
+clustered together. The arrangement of the connections (branches, if you will) tells us which
+observations are similar. The height of the branches indicates how much the observations
+are similar or dissimilar to each other from the distance matrix. 
+Here is the table of cluster counts:
+> complete_clusters <- cutree(hc_complete, 3)
+> table(complete_clusters)
+complete_clusters
+ 1  2  3
+69 58 51
+Out of curiosity, let's compare how this clustering algorithm compares to the cultivar
+labels:
+> table(complete_clusters, wine$Class)
+complete_clusters  1  2  3
+                1 51 18  0
+                2  8 50  0
+                3  0  3 48
+In this table, the rows are the clusters and columns are the cultivars. This method matched
+the cultivar labels at an 84 percent rate. Note that we are not trying to use the clusters to
+predict a cultivar, and in this example, we have no a priori reason to match clusters to the
+cultivars, but it is revealing nonetheless. 
+We will now try Ward's linkage. This is the same code as before; it first starts with trying to
+identify the number of clusters, which means that we will need to change the method to
+Ward.D2:
+> numWard <- NbClust::NbClust(
+    wine_df,
+    distance = "euclidean",
+    min.nc = 2,
+    max.nc = 6,
+    method = "ward.D2",
+    index = "all"
+)
+# Output abbreviated to just show the algorithm's conclusion.
+                     ***** Conclusion *****
+    * According to the majority rule, the best number of clusters is 3
+
+=== p.213 ===
+Cluster Analysis
+Chapter 9
+[ 203 ]
+Once again, the majority rules were for a three-cluster solution. I'll let you peruse the plots
+on your own.
+Let's move on to the actual clustering and production of the dendrogram for Ward's
+linkage:
+> hc_ward <- hclust(euc_dist, method = "ward.D2")
+> dend_ward <- as.dendrogram(hc_ward)
+> dend2 <- dendextend::color_branches(dend_ward, k = 3)
+> plot(dend2, main = "Ward Method")
+This is the output:
+The plot shows three pretty distinct clusters that are roughly equal in size. Let's get a count
+of the cluster size and show it in relation to the cultivar labels:
+> ward_clusters <- cutree(hc_ward, 3)
+> table(ward_clusters, wine$Class)
+ward_clusters  1  2  3
+            1 59  5  0
+            2  0 58  0
+            3  0  8 48
+
+=== p.214 ===
+Cluster Analysis
+Chapter 9
+[ 204 ]
+So, cluster one has 64 observations, cluster two has 58, and cluster three has 56. This
+method matches the cultivar categories closer than using complete linkage.
+With another table, we can compare how the two methods match observations:
+> table(complete_clusters, ward_clusters)
+                  ward_clusters
+complete_clusters  1  2  3
+                1 53 11  5
+                2 11 47  0
+                3  0  0 51
+While cluster three for each method is exact, the other two are not. The question now is
+how do we identify what the differences are for the interpretation? In many examples, the
+datasets are very small and you can look at the labels for each cluster. In the real world, this
+is often impossible. I like to aggregate results by cluster and compare accordingly.
+Putting aggregated results by cluster into an interactive spreadsheet or
+business intelligence tool facilitates understanding by you and your
+business partners, helping to select the appropriate clustering method and
+number of clusters.
+I'm going to demonstrate this by looking at the mean of the features grouped by the clusters
+from Ward's method. First, create a separate data frame with the scaled data (or original
+data, if you prefer) and the results:
+> ward_df <- wine_df %>%
+    dplyr::mutate(cluster = ward_clusters)
+Now, do the aggregation:
+> ward_df %>%
+    dplyr::group_by(cluster) %>%
+    dplyr::summarise_all(dplyr::funs(mean)) -> ward_results
+You now can view that data frame in RStudio, or export it to your favorite BI tool. Maybe
+you are interested in a plot? If so, give this a try:
+> ggplot2::ggplot(ward_results, ggplot2::aes(cluster, Alcohol)) +
+    ggplot2::geom_bar(stat = "identity") +
+    ggthemes::theme_stata()
+
+=== p.215 ===
+Cluster Analysis
+Chapter 9
+[ 205 ]
+This is the output:
+A clear separation exists between the clusters in alcohol content. With that said, let's move
+on to k-means.
+K-means clustering
+As we did with hierarchical clustering, we can also use NbClust() to determine the 
+optimum number of clusters for k-means. All you need to do is specify kmeans as the
+method in the function. Let's also loosen up the maximum number of clusters to 15. I've
+abbreviated the following output to just the conclusion:
+> numKMeans <- NbClust::NbClust(wine_df,
+    min.nc = 2,
+    max.nc = 15,
+    method = "kmeans")
+***** Conclusion *****
+* According to the majority rule, the best number of clusters is 3
+
+=== p.216 ===
+Cluster Analysis
+Chapter 9
+[ 206 ]
+Once again, three clusters appears to be the optimum solution.
+In R, we can use the kmeans() function to do this analysis. In addition to the input data,
+we have to specify the number of clusters we are solving for and a value for random
+assignments, the nstart argument. We will also need to specify a random seed:
+    > set.seed(1234)
+    > km <- kmeans(df, 3, nstart = 25)
+Creating a table of the clusters gives us a sense of the distribution of the observations
+between them:
+    > table(km$cluster)
+     1  2  3
+    62 65 51
+The number of observations per cluster is well balanced. I have seen on a number of
+occasions with larger datasets and many more features that no number of k-means yields a
+promising and compelling result. Another way to analyze the clustering is to look at a
+matrix of the cluster centers for each variable in each cluster:
+    > km$centers
+         Alcohol  MalicAcid        Ash    Alk_ash   magnesium   T_phenols
+    1  0.8328826 -0.3029551  0.3636801 -0.6084749  0.57596208  0.88274724
+    2 -0.9234669 -0.3929331 -0.4931257  0.1701220 -0.49032869 -0.07576891
+    3  0.1644436  0.8690954  0.1863726  0.5228924 -0.07526047 -0.97657548
+       Flavanoids    Non_flav    Proantho C_Intensity        Hue  OD280_315
+    1  0.97506900 -0.56050853  0.57865427   0.1705823  0.4726504  0.7770551
+    2  0.02075402 -0.03343924  0.05810161  -0.8993770  0.4605046  0.2700025
+    3 -1.21182921  0.72402116 -0.77751312   0.9388902 -1.1615122 -1.2887761
+         Proline
+    1  1.1220202
+    2 -0.7517257
+    3 -0.4059428
+
+=== p.217 ===
+Cluster Analysis
+Chapter 9
+[ 207 ]
+Note that cluster one has, on average, a higher alcohol content. Let's produce a box plot to
+look at the distribution of alcohol content and compare it to Ward's:
+> par(mfrow = c(1, 2))
+> boxplot(wine$Alcohol ~ km$cluster, data = wine,
+    main = "Alcohol Content, K-Means")
+> boxplot(wine$Alcohol ~ ward_clusters, data = wine,
+    main = "Alcohol Content, Ward's")
+This is the output:
+The alcohol content for each cluster is almost exactly the same. On the surface, this tells me
+that three clusters is the proper latent structure for the wines and there is little difference
+between using k-means or hierarchical clustering. Finally, let's do a comparison of the k-
+means clusters versus the cultivars:
+    > table(km$cluster, wine$Class)
+         1  2  3
+      1 59  3  0
+      2  0 65  0
+      3  0  3 48
+This is very similar to the distribution produced by Ward's method, and either one would
+probably be acceptable to our hypothetical sommelier.
+
+=== p.218 ===
+Cluster Analysis
+Chapter 9
+[ 208 ]
+However, to demonstrate how you can cluster on data with both numeric and non-numeric
+values, let's work through some more examples.
+Gower and PAM
+To begin this step, we will need to wrangle our data a little bit. As this method can take
+variables that are factors, we will convert alcohol to either high or low content. It also takes
+only one line of code utilizing the ifelse() function to change the variable to a factor.
+What this will accomplish is if alcohol is greater than zero, it will be High, otherwise, it will
+be Low:
+> wine_df$Alcohol <- as.factor(ifelse(df$Alcohol > 0, "High", "Low"))
+We are now ready to create the dissimilarity matrix using the daisy() function from the
+cluster package and specifying the method as gower:
+> gower_dist <- cluster::daisy(wine[, -1], metric = "gower")
+The creation of the cluster object is done with the pam() function, which is a part of the
+cluster package. We will create three clusters in this example and create a table of the
+cluster size:
+> set.seed(123)
+> pam_cluster <- cluster::pam(gower_dist, k = 3)
+> table(pam_cluster$clustering)
+ 1  2  3
+62 71 45
+Now, let's see how it does compared to the cultivar labels:
+> table(pam_cluster$clustering, wine$Class)
+     1  2  3
+  1 57  5  0
+  2  2 64  5
+  3  0  2 43
+
+=== p.219 ===
+Cluster Analysis
+Chapter 9
+[ 209 ]
+You can run a similar aggregation and exploration exercise with this method as described
+previously. Let's see how the distribution of alcohol is across the three clusters:
+> table(pam_cluster$clustering, wine$Alcohol)
+    High Low
+  1   62  0
+  2    1 70
+  3   29 16
+This table shows the proportion of the factor levels by the cluster. The Gower metric is very
+powerful for data with labels, factors, characters, missing values, and so on. I highly
+recommend it. One of the drawbacks with any distance matrix is that it can become a
+computational problem with large datasets. An effective solution is to run k-samples and
+compare results. Done well, you can then build a classifier to predict the cluster for your
+population.
+Finally, we'll create a dissimilarity matrix with random forest and create three clusters with
+PAM.
+Random forest and PAM
+To perform this method in R, you can use the randomForest() function. After setting the
+random seed, simply create the model object. In the following code, I specify the number of
+trees as 2000 and set proximity measure to TRUE. You don't have to run this on scaled data:
+> set.seed(1918)
+> rf <- randomForest::randomForest(x = wine[, -1], ntree = 2000, proximity
+= T)
+> rf
+Call:
+ randomForest(x = wine[, -1], ntree = 2000, proximity = T)
+               Type of random forest: unsupervised
+                     Number of trees: 2000
+No. of variables tried at each split: 3
+
+=== p.220 ===
+Cluster Analysis
+Chapter 9
+[ 210 ]
+As you can see, placing a call to rf did not provide any meaningful output other than the
+variables sampled at each split (mtry). Let's examine the first five rows and first five
+columns of the N x N matrix:
+> dim(rf$proximity)
+[1] 178 178
+> rf$proximity[1:5, 1:5]
+          1          2         3          4          5
+1 1.0000000 0.27868852 0.4049296 0.36200717 0.12969283
+2 0.2786885 1.00000000 0.2142857 0.12648221 0.04453441
+3 0.4049296 0.21428571 1.0000000 0.26865672 0.14942529
+4 0.3620072 0.12648221 0.2686567 1.00000000 0.07692308
+5 0.1296928 0.04453441 0.1494253 0.07692308 1.00000000
+One way to think of the values is that they are the percentage of times those two
+observations show up in the same terminal nodes! Looking at variable importance, we see
+that the transformed Alcohol input could possibly be dropped. We will keep it for
+simplicity:
+> randomForest::importance(rf)
+            MeanDecreaseGini
+Alcohol             3.692748
+MalicAcid          12.650096
+Ash                10.842885
+Alk_ash            11.636227
+magnesium          10.672465
+T_phenols          17.733783
+Flavanoids         21.410838
+Non_flav           11.527873
+Proantho           14.494229
+C_Intensity        14.795900
+Hue                14.296274
+OD280_315          17.815508
+Proline            15.922621
+It is now just a matter of creating the dissimilarity matrix, which transforms the proximity
+values (square root(1 - proximity)) as follows:
+> rf_dist <- sqrt(1 - rf$proximity)
+> rf_dist[1:2, 1:2]
+          1         2
+1 0.0000000 0.8493006
+2 0.8493006 0.0000000
+
+=== p.221 ===
+Cluster Analysis
+Chapter 9
+[ 211 ]
+We now have our input features, so let's run a PAM clustering as we did earlier:
+> set.seed(1776)
+> pam_rf <- cluster::pam(rf_dist, k = 3)
+> table(pam_rf$clustering)
+ 1  2  3
+52 82 44
+> table(pam_rf$clustering, wine$Class)
+     1  2  3
+  1 52  0  0
+  2  7 70  5
+  3  0  1 43
+These results are comparable to the other techniques applied. Lesson learned here? If you
+have messy data for a clustering problem, consider using random forest to create a distance
+matrix, and even eliminate features from your clustering algorithm.
+Summary
+In this chapter, we started exploring unsupervised learning techniques. We focused on
+cluster analysis to both provide data reduction and data understanding of the observations.
+Four methods were introduced: the traditional hierarchical and k-means clustering
+algorithms, along with PAM, incorporating two different inputs (Gower and random
+forest). We applied these four methods to find a structure in Italian wines coming from
+three different cultivars and examined the results.
+In the next chapter, we will continue exploring unsupervised learning, but instead of
+finding structure among the observations, we will focus on finding structure among the
+variables in order to create new features that can be used in a supervised learning problem.
+
+=== p.222 ===
+10
+Principal Component Analysis
+"The only easy day was yesterday."
+- A Special Forces motivational saying
+This chapter is the second one where we will focus on unsupervised learning techniques. In
+the previous chapter, we covered cluster analysis, which provides us with the groupings of
+similar observations. In this chapter, we will see how to reduce the dimensionality and
+improve the understanding of our data by grouping the correlated variables with principal
+components analysis (PCA). Then, we will use the principal components in supervised
+learning.
+In many datasets, particularly in the social sciences, you will see many variables highly
+correlated with each other. They may additionally suffer from high-dimensionality or, as it
+is better known, the curse of dimensionality. This is a problem because the number of
+samples needed to estimate a function grows exponentially with the number of input
+features. In such datasets, it may be the case that some variables are redundant as they end
+up measuring the same constructs, for example, income and poverty or depression and
+anxiety. The goal then is to use PCA in order to create a smaller set of variables that capture
+most of the information from the original set of variables, thus simplifying the dataset and
+often leading to hidden insights. These new variables (principal components) are highly
+uncorrelated with each other. In addition to supervised learning, it is also very common to
+use these components to perform data visualization.
+
+=== p.223 ===
+Principal Component Analysis
+Chapter 10
+[ 213 ]
+From over a decade of either doing or supporting analytics using PCA, it has been my
+experience that it is widely used but poorly understood, especially among people who
+don't do the analysis but consume the results. It is intuitive to understand that you are
+creating a new variable from the other correlated variables. However, the technique itself is
+shrouded in potentially misunderstood terminology and mathematical concepts that often
+bewilder the layperson. The intention here is to provide a good foundation on what it is
+and how to use it by covering the following:
+Preparing a dataset for PCA
+Conducting PCA
+Selecting our principal components
+Building a predictive model using principal components
+Making out-of-sample predictions using the predictive model
+An overview of the principal components
+PCA is the process of finding the principal components. What exactly are these?
+We can consider that a component is a normalized linear combination of the features
+(James, 2012). The first principal component in a dataset is the linear combination that
+captures the maximum variance in the data. A second component is created by selecting
+another linear combination that maximizes the variance with the constraint that its
+direction is perpendicular to the first component. The subsequent components (equal to the
+number of variables) would follow this same rule.
+A couple of things here. This definition describes the linear combination, which is one of
+the key assumptions in PCA. If you ever try and apply PCA to a dataset of variables having
+a low correlation, you will likely end up with a meaningless analysis. Another key
+assumption is that the mean and variance for a variable are sufficient statistics. What this
+tells us is that the data should fit a normal distribution so that the covariance matrix fully
+describes our dataset, that is, multivariate normality. PCA is fairly robust to non-normally
+distributed data and is even used in conjunction with binary variables, so the results are
+still interpretable.
+
+=== p.224 ===
+Principal Component Analysis
+Chapter 10
+[ 214 ]
+Now, what is this direction described here and how is the linear combination determined?
+The best way to grasp this subject is with visualization. Let's take a small dataset with two
+variables and plot it. PCA is sensitive to scale, so the data has been scaled with a mean of
+zero and standard deviation of one. You can see in the following diagram that this data
+happens to form the shape of an oval with the diamonds representing each observation:
+Looking at the plot, the data has the most variance along the x axis, so we can draw a
+dashed horizontal line to represent our first principal component, as shown in the
+following diagram. This component is the linear combination of our two variables or PC1 =
+α11X1 + α12X2, where the coefficient weights are the variable loading on the principal
+component. They form the basis of the direction along which the data varies the most. This
+equation is constrained by 1 in order to prevent the selection of arbitrarily high values.
+Another way to look at this is that the dashed line minimizes the distance between itself
+and the data points. This distance is shown for a couple of points as arrows, as follows:
+
+=== p.225 ===
+Principal Component Analysis
+Chapter 10
+[ 215 ]
+The second principal component is then calculated in the same way, but it is uncorrelated
+with the first, that is, its direction is at a right angle or orthogonal to the first principal
+component. The following plot shows the second principal component added as a dotted
+line:
+With the principal component loading calculated for each variable, the algorithm will then
+provide us with the principal component scores. The scores are calculated for each
+principal component for each observation. For PC1 and the first observation, this would
+equate to the formula Z11 = α11 * (X11 - average of X1) + α12 * (X12 - average of X2). For PC2 and
+the first observation, the equation would be Z12 = α21 * (X11 - average of X2) + α22 * (X12 - average
+of X2). These principal component scores are now the new feature space to be used in
+whatever analysis you will undertake.
+Recall that the algorithm will create as many principal components as there are variables,
+accounting for 100 percent of the possible variance. So, how do we narrow down the
+components to achieve the original objective in the first place? There are some heuristics
+that one can use, and in the upcoming modeling process, we will look at the specifics; but a
+common method to select a principal component is if its eigenvalue is greater than one.
+While the algebra behind the estimation of eigenvalues and eigenvectors is outside the
+scope of this book, it is important to discuss what they are and how they are used in PCA.
+The optimized linear weights are determined using linear algebra in order
+to create what is referred to as an eigenvector. They are optimal because
+no other possible combination of weights could explain variation better
+than they do. The eigenvalue for a principal component then is the total
+amount of variation that it explains in the entire dataset.
+Recall that the equation for the first principal component is PC1 = α11X1 + α12X2.
+
+=== p.226 ===
+Principal Component Analysis
+Chapter 10
+[ 216 ]
+As the first principal component accounts for the largest amount of variation, it will have
+the largest eigenvalue. The second component will have the second highest eigenvalue and
+so forth. So, an eigenvalue greater than one indicates that the principal component accounts
+for more variance than any of the original variables do by themselves. If you standardize
+the sum of all the eigenvalues to one, you will have the percentage of the total variance that
+each component explains. This will also aid you in determining a proper cut-off point.
+The eigenvalue criterion is certainly not a hard-and-fast rule and must be balanced with
+your knowledge of the data and business problem at hand. Once you have selected the
+number of principal components, you can rotate them in order to simplify their
+interpretation.
+Rotation
+Should you rotate or not? As stated previously, rotation helps in the interpretation of the 
+principal components by modifying the loading of each variable, but makes the results
+technically no longer a principal component. The overall variation explained by the rotated
+number of components will not change, but the contributions to the total variance
+explained by each component will change. What you will find by rotation is that the
+loading values will either move farther or closer to zero, theoretically aiding in identifying
+those variables that are important to each principal component. This is an attempt to
+associate a variable to only one principal component. Remember that this is unsupervised
+learning, so you are trying to understand your data, not test some hypothesis. In short,
+rotation aids you in this endeavor. I have seen both the non-rotated and rotated
+components used to calculate the loading. I like to use the rotated components.
+The most common form of principal component rotation is known as varimax. There are
+other forms, such as quartimax and equimax, but we will focus on varimax rotation. In my
+experience, I've never seen the other methods provide better solutions. Trial and error on
+your part may be the best way to decide the issue.
+With varimax, we are maximizing the sum of the variances of the squared
+loading. The varimax procedure rotates the axis of the feature space and
+their coordinates without changing the locations of the data points.
+
+=== p.227 ===
+Principal Component Analysis
+Chapter 10
+[ 217 ]
+Perhaps the best way to demonstrate this is via another simple illustration. Let's assume
+that we have a dataset of variables A through G and we have two principal components.
+Plotting this data, we will end up with the following diagram:
+For the sake of argument, let's say that variable A's loading are -0.4 on PC1 and 0.1 on PC2.
+Now, let's say that variable D's loading are 0.4 on PC1 and -0.3 on PC2. For point E, the
+loading are -0.05 and -0.7, respectively. Note that the loading will follow the direction of the
+principal component. After running a varimax procedure, the rotated components will look
+as follows:
+
+=== p.228 ===
+Principal Component Analysis
+Chapter 10
+[ 218 ]
+The following are the new loading on PC1 and PC2 after rotation:
+Variable A: -0.5 and 0.02
+Variable D: 0.5 and -0.3
+Variable E: 0.15 and -0.75
+The loading have changed but the data points have not. With this simple illustration, we
+can't say that we have simplified the interpretation, but this should help you understand
+what is happening during the rotation of the principal components.
+Data
+We will be using what is referred to as the ANSUR dataset, which stands for US Army
+Anthropometric Survey. It consists of two separate files: one for female soldiers and one for
+male soldiers. I've combined the results into one dataset. You can download the data
+here: https:/​/​github.​com/​datameister66/​MMLR3rd/​blob/​master/​army_​ansur.​RData.
+I found this data on a data repository site called data.world, which allows members to
+share any dataset they have of interest. For example, I have a version of the Gettysburg data
+we used in Chapter 1, Preparing and Understanding Data, on the site. This ANSUR data
+consists of research done by the Natick Soldier Research, Development and Engineering
+Center (NSRDEC) on over 6000 Active Duty, Reserve, and National Guard soldiers for the
+US Army. The features are of 93 different body measurements along with assorted
+demographic data. The US Army and contractors use this information to order the proper
+quantity and size of equipment, design new equipment, and so on. As you can imagine,
+many of these features are highly correlated, making this data perfect for PCA.
+We'll put those body measurements through the PCA process, then use that to predict body
+weight in pounds, using a MARS model as we learned in prior chapters. Why soldier
+weight? Why not? We'll lump males and females together. We could use that data as an
+input feature, but I won't. Use age, race, gender, or the like in a model in the banking
+industry subject to review, and prepare to, at a minimum, answer some tough questions.
+OK, enough of the introduction, let's get cracking.
+
+=== p.229 ===
+Principal Component Analysis
+Chapter 10
+[ 219 ]
+Data loading and review
+To begin with, load the necessary packages:
+> library(magrittr)
+> install.packages("caret")
+> install.packages("DataExplorer")
+> install.packages("earth")
+> install.packages("ggthemes")
+> install.packages("psych")
+> install.packages("tidyverse")
+> options(scipen = 999)
+Now, read the data into your environment:
+> army_ansur <- readRDS("army_ansur.RData")
+The feature names are fairly straightforward. Here, I just put in the last few features as
+output:
+> colnames(army_ansur)
+ [93] "wristcircumference"     "wristheight"
+ [95] "Gender"                 "Date"
+ [97] "Installation"           "Component"
+ [99] "Branch"                 "PrimaryMOS"
+[101] "SubjectsBirthLocation"  "SubjectNumericRace"
+[103] "Ethnicity"              "DODRace"
+[105] "Age"                    "Heightin"
+[107] "Weightlbs"              "WritingPreference"
+[109] "SubjectId"
+I'm interested in looking at the breakdown of the "Component" and "Gender" columns:
+> table(army_ansur$Component)
+Army National Guard   Army Reserve   Regular Army
+               2708            220           3140
+
+=== p.230 ===
+Principal Component Analysis
+Chapter 10
+[ 220 ]
+> table(army_ansur$Gender)
+Female   Male
+  1986   4082
+If we look at missing values, we can see something of interest. Here is the abbreviated
+output:
+> sapply(army_ansur, function(x) sum(is.na(x)))
+        PrimaryMOS   SubjectsBirthLocation   SubjectNumericRace
+                 0                       0                    0
+         Ethnicity                 DODRace                  Age
+              4647                       0                    0
+          Heightin               Weightlbs    WritingPreference
+                 0                       0                    0
+         SubjectId
+              4082
+We have a bunch of missing subject IDs. Fine, let's take care of that right now:
+> army_ansur$subjectid <- seq(1:6068)
+Since weight is what we will predict after we build our unsupervised model, let's have a
+look at it:
+> sjmisc::descr(army_ansur$Weightlbs)
+## Basic descriptive statistics
+ var    type label    n NA.prc  mean   sd    se  md trimmed       range
+skew
+  dd integer    dd 6068      0 174.8 33.69 0.43 173   173.4 321 (0-321)
+0.39
+Look at the range! We have someone who weighs zero. A plot of this data is in order, I
+believe:
+> ggplot2::ggplot(army_ansur, ggplot2::aes(x = Weightlbs)) +
+    ggplot2::geom_density() +
+    ggthemes::theme_wsj()
+
+=== p.231 ===
+Principal Component Analysis
+Chapter 10
+[ 221 ]
+The output of the preceding code is as follows:
+So, I would estimate we only have one or two observations of implausible weight values.
+Indeed, this code will confirm that assumption:
+> dplyr::select(army_ansur, Weightlbs) %>%
+    dplyr::arrange(Weightlbs)
+# A tibble: 6,068 x 1
+   Weightlbs
+       <int>
+ 1         0
+ 2        86
+ 3        88
+ 4        90
+ 5        95
+ 6        95
+ 7        95
+ 8        96
+ 9        98
+10       100
+# ... with 6,058 more rows
+
+=== p.232 ===
+Principal Component Analysis
+Chapter 10
+[ 222 ]
+Removing that observation is important:
+> armyClean <- dplyr::filter(army_ansur, Weightlbs > 0)
+We can now transition to bundling our features for PCA and creating training and testing
+dataframes.
+Training and testing datasets
+Here, we are going to put the numeric features into a dataframe along with the quantitative
+response. Then, we'll carve this up into train and test sets with an 80/20 split. As a closing
+effort, we'll scale the data, which is required for PCA.
+Here, I grab those input features, including height in inches, while dropping weight in
+kilograms. I also include the subjectid:
+> army_subset <- armyClean[, c(1:91, 93, 94, 106, 107)]
+We've used the dplyr and caret packages to create train and test sets, and here I
+demonstrate the dplyr method:
+> set.seed(1812)
+> army_subset %>%
+    dplyr::sample_frac(.8) -> train
+> army_subset %>%
+    dplyr::anti_join(train, by = "subjectid") -> test
+I mentioned previously that this data had a number of high correlations. Even if you take
+just the first five features, that becomes clear: 
+> DataExplorer::plot_correlation(train[, 2:6])
+
+=== p.233 ===
+Principal Component Analysis
+Chapter 10
+[ 223 ]
+The output of the preceding code is as follows:
+Axilla height and acromial height are 99 percent correlated. These refer to the armpit and
+point of the shoulder respectively. 
+We need to preserve the y-values for the training data. Additionally, we have to scale the
+data, that is, just the input features, so drop the subjectid and y-values:
+> trainY <- train$Weightlbs
+> train_scale <- data.frame(scale(train[, c(-1, -95)]))
+With that complete, we can move on to creating principal components and using them in a
+supervised learning example.
+
+=== p.234 ===
+Principal Component Analysis
+Chapter 10
+[ 224 ]
+PCA modeling
+For the modeling process, we will use the following steps:
+Extract the components and determine the number to retain
+1.
+Rotate the retained components
+2.
+Interpret the rotated solution
+3.
+Create scores from the non-rotated components
+4.
+Use the scores as input variables for regression analysis with MARS and evaluate
+5.
+the performance on the test data
+There are many different ways and packages used to conduct PCA in R, including what
+seems to be the most commonly used prcomp() and princomp() functions in base R.
+However, for my money, it seems that the psych package is the most flexible with the best
+options.
+Component extraction
+To extract the components with the psych package, you will use the principal()
+function. The syntax will include the data and whether or not we want to rotate the 
+components at this time:
+> pca <- principal(train_scale, rotate = "none")
+You can examine the components by calling the pca object that we created. However, my
+primary intent is to determine what should be the number of components to retain. For
+that, a scree plot will suffice. A scree plot can aid you in assessing the components that
+explain the most variance in the data. It shows the Component number on the x axis and
+their associated Eigenvalues on the y axis. For simplicity of interpretation, I include only
+the first 10 components:
+> plot(pca$values[1:10], type = "b", ylab = "Eigenvalues", xlab =
+"Component")
+
+=== p.235 ===
+Principal Component Analysis
+Chapter 10
+[ 225 ]
+The following is the output of the preceding command:
+What you are looking for is a point in the scree plot where the rate of change decreases.
+This will be what is commonly called an elbow or bend in the plot. That elbow point in the
+plot captures the fact that additional variance explained by a component does not differ
+greatly from one component to the next. In other words, it is the breakpoint where the plot
+flattens out. In the plot, maybe four, five, or six components looks compelling. I think more
+information is needed. Here, we can see the eigenvalues of those 10 components. A rule of
+thumb recommends selecting all components with an eigenvalue greater than 1:
+> head(pca$values, 10)
+ [1] 52.2361 11.3294 4.7375 3.0193 1.9830 1.5153 1.2896 1.0655 1.0275
+[10]  0.9185
+Another rule I've learned over the years is that you should capture about 70 percent of the
+total variance, which means that the cumulative variance explained by each of the selected
+components accounts for 70 percent of the variance explained by all the components. That
+is pretty simple to do. I'm inclined to go with five components:
+> sum(pca$values)
+[1] 93
+> sum(pca$values[1:5])
+[1] 73.31
+
+=== p.236 ===
+Principal Component Analysis
+Chapter 10
+[ 226 ]
+We are capturing 79 percent of the total variance with just 5 components. Let's put that
+together:
+> pca_5 <- psych::principal(train_scale, nfactors = 5, rotate = "none")
+Calling the object gives a number of results. Here are the abbreviated results for the top
+portion of the output:
+> pca_5
+Principal Components Analysis
+Call: psych::principal(r = train_scale, nfactors = 5, rotate = "none")
+Standardized loading (pattern matrix) based upon correlation matrix
+                                PC1   PC2  PC3   PC4   PC5   h2    u2 com
+abdominalextensiondepthsitting 0.58  0.66 0.09 -0.08 -0.26 0.85 0.146 2.4
+acromialheight                 0.92 -0.27 0.13  0.19 -0.03 0.98 0.025 1.3
+acromionradialelength          0.84 -0.29 0.16 -0.04 -0.11 0.83 0.167 1.4
+anklecircumference             0.67  0.34 0.00  0.02  0.34 0.69 0.314 2.0
+Here, we see the feature loading on each of the five components. For example,
+acromialheight has the highest positive loading of the features on component 1. Here, I
+paste the part of the output that shows the sum of squares:
+                            PC1   PC2  PC3  PC4  PC5
+SS loading               52.24 11.33 4.74 3.02 1.98
+Proportion Var             0.56  0.12 0.05 0.03 0.02
+Cumulative Var             0.56  0.68 0.73 0.77 0.79
+Proportion Explained       0.71  0.15 0.06 0.04 0.03
+Cumulative Proportion      0.71  0.87 0.93 0.97 1.00
+Here, the numbers are the eigenvalues for each component. When they are normalized, you
+will end up with the Proportion Explained row, which, as you may have guessed,
+stands for the proportion of the variance explained by each component. You can see
+that principal component 1 explains 56 percent of all the variance explained by the five
+components. Remember we previously examined the heuristic rule that your selected
+components should account for a minimum of 70 percent of the total variation.
+The Cumulative Var row shows the cumulative variance is 79 percent, as demonstrated
+previously.
+
+=== p.237 ===
+Principal Component Analysis
+Chapter 10
+[ 227 ]
+Orthogonal rotation and interpretation
+As we discussed previously, the point behind rotation is to maximize the loading of the
+variables on a specific component, which helps in simplifying the interpretation by
+reducing/eliminating the correlation among these components. The method to conduct
+orthogonal rotation is known as varimax. There are other non-orthogonal rotation methods
+that allow correlation across factors/components. The choice of the rotation methodology
+that you will use in your profession should be based on the pertinent literature, which
+exceeds the scope of this chapter. Feel free to experiment with this dataset. I think that
+when in doubt, the starting point for any PCA should be an orthogonal rotation.
+For this process, we will simply turn back to the principal() function, slightly changing
+the syntax to account for five components and orthogonal rotation, as follows:
+> pca_rotate <- psych::principal(train_scale, nfactors = 5, rotate =
+"varimax")
+Given the number of features, I just normally save this into a CSV file and examine it in a
+spreadsheet, in particular with a subject matter expert. Here, we save it and I'll come back
+with what are high-level summaries. When I worked in oncology market research, we
+always ended up with a component around the drug's efficacy, one around the drug's side
+effect profile, and then maybe one or two components regarding dosing, cost, or something
+of that ilk. The code here just removes the crazy loading class from the object so we can
+save it as a dataframe:
+> pca_loading <- unclass(pca_rotate$loading)
+> pca_loading <- data.frame(pca_loading)
+> pca_loading$features <- row.names(pca_loading)
+> readr::write_csv(pca_loading, "pca_loading.csv")
+Welcome back! There is no correct answer, but my guess as to how to summarize these 
+components would be something like this:
+PC1: A catchall component; 44 features have loading higher than 0.5
+PC2: Hips, thighs, and buttocks...with a dash of waist and chest
+PC3: Neck, shoulders, arms
+PC4: Some height measures
+PC5: Oddly enough, head and foot measures
+
+=== p.238 ===
+Principal Component Analysis
+Chapter 10
+[ 228 ]
+This can be a fun exercise naming the components. I fondly recall the days of naming such
+components compassionate conservatives, pragmatic practitioners, and so on. Be that as it
+may, we need to create scores from these components so we can give supervised learning a
+go.
+Creating scores from the components
+We will now need to capture the component loading as the scores for each observation.
+These scores indicate how each observation (soldier) relates to a component. Let's do this
+and capture the scores in a dataframe as we will need to use it for our analysis:
+> pca_scores <- data.frame(round(pca_5$scores, digits = 2))
+> head(pca_scores)
+    PC1   PC2   PC3   PC4   PC5
+1 -1.37  0.29  1.06  0.09  0.29
+2 -1.19 -0.45 -0.22 -1.61  0.22
+3 -0.04 -1.19 -0.45 -0.69  0.05
+4  1.44 -0.96  0.43 -1.87 -0.16
+5  1.37  2.07  0.26  0.15  2.05
+6 -0.09  0.29 -0.96 -0.07  0.17
+We now have the scores for each component for each soldier. These are simply the features
+for each observation multiplied by the loading on each component and then summed. We
+now can bring in the response as a column in the data:
+> pca_scores$weight <- trainY
+With this done, I think we are compelled to examine the correlation of this data:
+> DataExplorer::plot_correlation(pca_scores)
+
+=== p.239 ===
+Principal Component Analysis
+Chapter 10
+[ 229 ]
+The output of the preceding code is as follows:
+We see that components 1 and 2 are positively correlated to weight while the others seem
+meaningless. We must keep in mind this is univariate and our model may prove something
+different.
+Regression with MARS
+To do this part of the process, we will build a model with the earth package, review it on
+the training data, then see how it performs on the test data. We'll run a 10-fold cross-
+validation with the algorithm: 
+> set.seed(1492)
+> earth_fit <-
+    earth::earth(
+    x = pca_scores[, 1:5],
+    y = pca_scores[, 6],
+    pmethod = 'cv',
+    nfold = 10,
+    degree = 1,
+    minspan = -1
+ )
+
+=== p.240 ===
+Principal Component Analysis
+Chapter 10
+[ 230 ]
+Calling the summary of the model object gives us seven total terms with three of the
+features:
+> summary(earth_fit)
+Call: earth(x=pca_scores[,1:5], y=pca_scores[,6], pmethod="cv", degree=1,
+nfold=10,
+            minspan=-1)
+            coefficients
+(Intercept)      174.182
+h(0.1-PC1)       -26.380
+h(PC1-0.1)        33.806
+h(0.01-PC2)      -13.181
+h(PC2-0.01)       13.842
+h(0.02-PC5)        1.333
+h(PC5-0.02)        -0.869
+Selected 7 of 7 terms, and 3 of 5 predictors using pmethod="cv"
+Termination condition: RSq changed by less than 0.001 at 7 terms
+Importance: PC1, PC2, PC5, PC3-unused, PC4-unused
+Number of terms at each degree of interaction: 1 6 (additive model)
+GRSq 0.9518 RSq 0.952 mean.oof.RSq 0.9512 (sd 0.0151)
+pmethod="backward" would have selected the same model:
+    7 terms 3 preds, GRSq 0.9518 RSq 0.952 mean.oof.RSq 0.9512
+The model achieved a tremendous r-squared of 0.952 with components 1, 2, and 5. It can
+be a little easier to see the hinge functions at play with plotmo:
+> plotmo::plotmo(earth_fit)
+
+=== p.241 ===
+Principal Component Analysis
+Chapter 10
+[ 231 ]
+The output of the preceding code is as follows:
+It's kind of a challenge to discern those subtle hinge functions from plotmo, with the
+exception of PC1. To see how this model really performs, save the predicted values and run
+some plots:
+> ggplot2::ggplot(pca_scores, ggplot2::aes(x = earthpred, y = weight)) +
+    ggplot2::geom_point() +
+    ggplot2::stat_smooth(method = "lm", se = FALSE) +
+    ggthemes::theme_pander()
+The output of the preceding code is as follows:
+
+=== p.242 ===
+Principal Component Analysis
+Chapter 10
+[ 232 ]
+We see a nice linear relationship, but we have several outliers that make us scratch our
+heads. You mean our model predicts a weight of almost 225 pounds, but the soldier is less
+than 125 pounds? Something isn't right with those outlier predictions, perhaps
+measurement or data entry error; they are interesting observations nonetheless, worthy of
+further investigation, time permitting.
+How about the residuals?
+> ggplot2::ggplot(pca_scores, ggplot2::aes(x = earthpred, y = earthresid))
++
+    ggplot2::geom_point() +
+    ggplot2::stat_smooth(method = "loess", se = FALSE) +
+    ggthemes::theme_few()
+
+=== p.243 ===
+Principal Component Analysis
+Chapter 10
+[ 233 ]
+The output of the preceding code is as follows:
+Just the slightest curvilinear relationship. We are seeing that the algorithm is
+underestimating, minimally, soldiers' weight at the extreme values. We already have r-
+squared, but RMSE and MAE are quickly callable:
+> caret::postResample(pred = pca_scores$earthpred,
+    obs = pca_scores$weight)
+     RMSE Rsquared   MAE
+    7.336    0.952 5.219
+The mean absolute error is just 5 percent. Let's see if this holds on the test data.
+Test data evaluation
+One of the things you need to do on out-of-sample data is scale it according to the original
+(training) data. The predict function that comes with the psych package allows you to do
+this effortlessly. We put those scaled and scored values into a dataframe we can then use to
+make the out-of-sample predictions:
+> test_reduced <- as.matrix(test[, c(-1, -95)])
+> test_scores <- data.frame(predict(pca_5, test_reduced, old.data = train[,
+c(-1, -95]))

@@ -1,0 +1,1836 @@
+
+=== p.172 ===
+6.3.5.2
+RSA
+151
+will be smooth, so Carol won’t have enough signed smooth messages to mount the threat. However,
+this leaves us open to the next obscure threat.
+6.3.5.2 The Cube Root Problem
+Let’s say you pad on the right with random data. You chose that scheme so that there is a negligible
+probability that anything you sign will be smooth. However, if the public exponent is 3, this enables
+Carol to forge your signature on virtually any message she chooses!
+Let’s say Carol wants your signature on some message. The hash of that message is h. Carol
+pads h on the right with zeroes. She then computes its ordinary cube root and rounds up to an inte-
+ger r. Now she has forged your signature, because re = r3 = (h padded on the right with a seemingly
+random number).
+6.3.6 Public-Key Cryptography Standard (PKCS)
+It is useful to have some standard for the encoding of information that will be signed or encrypted
+through RSA, so that different implementations can interwork, and so that the various pitfalls with
+RSA can be avoided. Rather than expecting every user of RSA to be sophisticated enough to know
+about all the attacks and develop appropriate safety measures through careful encoding, the stan-
+dard known as PKCS recommends encodings. PKCS is actually a set of standards, called PKCS #1
+through PKCS #15. There are also two companion documents, An overview of the PKCS standards,
+and A layman’s guide to a subset of ASN.1, BER, and DER. (ASN.1 = Abstract Syntax Notation 1,
+BER = Basic Encoding Rules, and DER = Distinguished Encoding Rules—aren’t you glad you
+asked?).
+There is a newer version of PKCS #1 documented in RFC 8017, but most implementations
+use the format described here.
+The PKCS standards define the encodings for things such as an RSA public key, an RSA pri-
+vate key, an RSA signature, a short RSA-encrypted message (typically a secret key), a short
+RSA-signed message (typically a hash), and password-based encryption.
+The threats that PKCS has been designed to deal with are: 
+•
+encrypting guessable messages
+•
+signing smooth numbers
+•
+multiple recipients of a message when e = 3
+•
+encrypting messages that are less than a third the length of n when e = 3
+•
+signing messages where the information is in the high-order part and e = 3
+
+=== p.173 ===
+152
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.3.6.1
+6.3.6.1 Encryption
+PKCS #1 defines standards for formatting a message to be encrypted with RSA. RSA is not gener-
+ally used to encrypt ordinary data. The most common quantity that would be encrypted with RSA is
+a secret key, and for performance reasons, the actual data would be encrypted with the secret key.
+The format normally used is
+The data to be encrypted, usually a secret key, is much smaller than the modulus. If it’s an
+AES key, it’s 128, 192, or 256 bits. Sometimes it is a seed to be used as input to a PRF (§2.6.3 Cal-
+culating a Pseudorandom Stream from the Seed).
+The top octet is 0, which is a good choice because this guarantees that the message m being
+encrypted is smaller than the modulus n. (If m were larger than n, decryption would produce m mod
+n instead of m.) Note that PKCS specifies that the high-order octet (not bit!) of the modulus n must
+be non-zero, and given that the PKCS padding requires the top octet to be zero, this guarantees that
+the thing being encrypted will be smaller than the modulus.
+The next octet is 2, which is the format type. The value 2 is used for a block to be encrypted.
+The value 1 is used for a value to be signed (see next section).
+Each octet of padding is chosen independently to be a random nonzero value. The reason 0
+cannot be used as a padding octet is that 0 is used to delimit the padding from the data.
+Let’s review the RSA threats and see how this encoding addresses them.
+•
+encrypting guessable messages: Since there are at least eight octets of randomly chosen pad-
+ding, knowing what might appear in the data does not help the attacker who would like to
+guess the data, encrypt it, and compare it with the ciphertext. The attacker would have to
+guess the padding as well, and this is infeasible.
+•
+sending the same encrypted message to more than three recipients (assuming 3 is chosen for
+e): As long as the padding is chosen independently for each recipient, the quantities being
+encrypted will not be the same.
+•
+encrypting messages that are less than a third the length of n when e = 3: Because the second
+octet is nonzero, the message will be guaranteed to be more than a third the length of n.
+6.3.6.2 The Million-Message Attack
+There was an attack on SSL (the precursor to TLS) that could have been interpreted as a flaw in an
+implementation of SSL, but the world has come to see it as a flaw in the PKCS #1 encryption for-
+mat. There is a PKCS #1 version 2 format that fixes the “flaw”. The attack, published by Daniel
+Bleichenbacher [BLEI98], is known as the million-message attack. It is possible because SSL
+made some incorrect assumptions about the services PKCS #1 padding provides. This attack allows
+0
+2
+at least eight
+random nonzero octets
+0
+data
+
+=== p.174 ===
+6.3.6.3
+RSA
+153
+an attacker (Trudy) to recover the key used for an Alice-Bob connection but requires Trudy to send
+a million modified versions of the third message in the Alice-Bob communication.
+In the SSL protocol, the client (Alice) sends the server (Bob) a randomly chosen secret key
+(S), padded according to PKCS #1 and encrypted using RSA. SSL decrypts the value, and, if the
+padding is correct, sends a response encrypted with S. If after the decryption the padding is not cor-
+rect, Bob sends an error message. The problem is that this allows the attacker (Trudy) to use Bob as
+an oracle. Trudy can send Bob a message, and Bob will tell Trudy whether the message (when
+decrypted) has proper PKCS #1 padding. Some SSL servers were particularly helpful and would
+say whether the padding was wrong because the first two octets were something other than 0 and 2,
+or whether it was wrong because the length of the encrypted quantity was something other than
+what was expected. 
+Trudy can then carefully craft SSL connection requests with modified versions of the original
+Alice-to-Bob encrypted message and note what error message she got from Bob. If Bob gave a dif-
+ferent error message when the decrypted value began with the octets 0 and 2 (and on average one
+message in 216 would have that form), Trudy could eventually figure out the encrypted key after
+seeing the responses to about a million carefully crafted messages.
+Attacks of this sort can be avoided if the padding for encryption includes enough redundancy
+that the probability of a randomly chosen value decrypting into something that looks like it is prop-
+erly padded is negligible. (One in a million is not considered negligible to cryptographers. To them
+“negligible” should be less than one in 2100 or so.) A particularly complex scheme for making the
+probability negligible is specified in PKCS #1 version 2, also known as OAEP [BELL94], and stan-
+dardized in IEEE P1363 and RFC 8017.
+Because this is an obscure attack easily avoided by other means (like not being so helpful in
+error messages when people send you invalid messages), the world has not scrambled to migrate to
+OAEP. But OAEP might be mandated in newly defined protocols where backward compatibility is
+not an issue.
+6.3.6.3 Signing
+PKCS #1 also defines standards for formatting a quantity to be signed with RSA. Usually the data
+being signed is a hash. As with encryption, padding is required. The format normally used is
+As with encryption, the top octet of 0 ensures that the quantity to be signed will be less than n. The
+next octet is the PKCS type; in this case, a quantity to be signed. The padding ensures that the quan-
+tity to be signed is very large and therefore unlikely to be a smooth number.
+Inclusion of the hash type instead of merely the hash standardizes how to tell the other party
+which hash function you used.
+0
+1
+at least eight octets of ff16
+0
+ASN.1-encoded
+hash type and hash
+
+=== p.175 ===
+154
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.4
+6.4 DIFFIE-HELLMAN
+Diffie-Hellman allows two individuals (Alice and Bob) to agree on a shared key even though they
+can only exchange messages in public. For instance, they might be sending messages across a net-
+work, on a telephone that might be tapped, or shouting at each other across a crowded room. Alice
+shouts “My number is 92847692718497.” Bob shouts “My number is 28379487198225.” Everyone
+in the room hears what Alice and Bob said, but after that exchange, Alice and Bob know a secret
+that nobody else in the room can feasibly calculate. 
+The security of Diffie-Hellman depends on the difficulty of solving the discrete log problem,
+which can be informally stated as, “If you know g, p, and gx mod p, what is x?” In other words,
+what exponent did you have to raise g to, mod p, to get gx? 
+Diffie-Hellman works with many types of groups (e.g., integers with various moduli, polyno-
+mials, elliptic curves), but let’s assume for now that we are using integers with a prime modulus.
+Some values of p and g are more secure than others. Typically, cryptographers define a few groups
+to choose from, and you would choose one of those.
+So, there are integers p and g, where p is a large prime (say 2048 bits) and g is a number less
+than p with some restrictions that aren’t too important for a basic understanding of the algorithm.
+The values p and g are known beforehand and can be publicly known, or Alice and Bob can negoti-
+ate with each other across the crowded room. For instance, Alice could shout “I’d like to use any of
+these published cryptographer-approved Diffie-Hellman groups”, and Bob can reply “Of your pro-
+posed groups, I choose the third one in your list”.
+Once Alice and Bob agree on a p and g, each chooses a large, say, 512-bit number at random
+and keeps it secret. Let’s call Alice’s private Diffie-Hellman key a and Bob’s private
+Diffie-Hellman key b. Each raises g to their private Diffie-Hellman number, mod p, resulting in
+their public Diffie-Hellman value. So Alice computes ga mod p and Bob computes gb mod p, and
+each informs the other (Protocol 6-4). Finally, each raises the other side’s public value to their own
+private value.
+Alice raises gb mod p to her private number a. Bob raises ga mod p to his private number b. So
+Alice computes (gb mod p)a = gba mod p. Bob computes (ga mod p)b = gab mod p. And, of course,
+gba mod p = gab mod p. 
+Without knowing either Alice’s private number a or Bob’s private number b, nobody else can
+calculate gab mod p in a reasonable amount of time even though they can see ga mod p and gb mod
+Alice
+ga mod p
+Bob
+gb mod p
+Protocol 6-4. Diffie-Hellman Exchange
+
+=== p.176 ===
+6.4.1
+DIFFIE-HELLMAN
+155
+p. We assume they can’t compute discrete logarithms, because of the Fundamental Tenet of Cryp-
+tography.
+6.4.1 MITM (Meddler-in-the-Middle) Attack
+As explained in §1.6 Active and Passive Attacks, a MITM attack is where someone (say Trudy)
+manages to get in the middle of a conversation between Alice and Bob, relaying messages between
+them, but being able to decrypt or modify messages. Diffie-Hellman alone does not prevent MITM
+attacks, if we assume that Alice and Bob do not have credentials (such as public keys) for each
+other.
+A classic case of a MITM attack (Protocol 6-5) is where Alice and Bob do a Diffie-Hellman
+exchange and use the resulting Diffie-Hellman key as their session key. Alice will send ga mod p.
+Bob will send gb mod p. But Alice doesn’t realize that she is really talking to Trudy. She sends ga
+mod p to Trudy. Trudy responds with Trudy’s own Diffie-Hellman value, say gt mod p. So the
+Alice-Trudy connection will use the session key gat mod p. Trudy doesn’t know Alice’s private Dif-
+fie-Hellman value a, so Trudy sends her own Diffie-Hellman value gt mod p to Bob. The
+Trudy-Bob connection will use the session key gbt mod p. Trudy will be able to see the entire
+Alice-Bob conversation because every message from Alice to Bob (encrypted with gat mod p) will
+be decrypted by Trudy and re-encrypted with gbt mod p and then sent to Bob.
+How can Alice and Bob detect that there is a MITM? Each of them think they have estab-
+lished a secure session to the other. They could try sending each other passphrases that they had
+agreed-upon for authentication—one password that Bob is to say to Alice, perhaps “The fish are
+green”, and one that Alice is to say to Bob, for instance, “The moon sets at midnight”. If Alice
+receives the expected password, can she assume she is talking to Bob? No. Trudy is decrypting each
+message from Alice and encrypting it when forwarding it to Bob. So the passphrases will get for-
+warded between Alice and Bob, and they will not detect MITM Trudy.
+Alice
+“Alice”, ga mod p
+Trudy
+“Alice”, gt mod p
+Bob
+“Bob”, gt mod p
+“Bob”, gb mod p
+session key = gat mod p
+session key = gbt mod p
+Protocol 6-5.  Diffie-Hellman with Trudy in the Middle
+
+=== p.177 ===
+156
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.4.2
+Perhaps Alice and Bob could transmit their session key over the encrypted channel they have
+established. That won’t work either. Alice sends the message “I think we are using gat mod p”.
+However, Trudy decrypts the message and edits it to be “I think we are using gbt mod p” before
+encrypting and forwarding it on to Bob.
+Using Diffie-Hellman alone, there’s really nothing Alice and Bob can do to detect the MITM
+through whom they are communicating. As a result, this form of Diffie-Hellman is only secure
+against passive attacks where the intruder just watches the encrypted messages.
+6.4.2 Defenses Against MITM Attack
+One technique by which Diffie-Hellman can be secure against active attacks is for each person to
+have a somewhat permanent Diffie-Hellman value instead of inventing one for each exchange. The
+public Diffie-Hellman values would then all be certified by some means that is assumed reliable
+(for instance, through a PKI; see §10.4 PKI). This enables Alice and Bob to start communicating
+securely without doing any handshake first! Alice’s certified public key would be ga mod p. Bob’s
+certified public key would be gb mod p. Alice and Bob would know that to communicate with each
+other, they would use the session key gab mod p.
+Always using the same session secret between Alice and Bob can create vulnerabilities, so
+we’ll describe a more common technique. If Alice and Bob know some sort of secret with which
+they can authenticate each other, either a shared secret key or knowledge of the other side’s public
+key (e.g., RSA key) and their own private key, then they can prove they generated their
+Diffie-Hellman value. We call such an exchange an authenticated Diffie-Hellman exchange.
+Authentication can be done simultaneously with sending the Diffie-Hellman values or after the
+Diffie-Hellman exchange. Examples are:
+•
+Encrypt the Diffie-Hellman exchange with the pre-shared secret.
+•
+Encrypt the Diffie-Hellman value with the other side’s public key (Homework Problem 2).
+•
+Sign the Diffie-Hellman value with your private key.
+•
+Following the Diffie-Hellman exchange, transmit a hash of the agreed-upon shared
+Diffie-Hellman value, your name, and the pre-shared secret.
+•
+Following the Diffie-Hellman exchange, transmit a hash of the pre-shared secret and the
+Diffie-Hellman value you transmitted.
+Yet another defense against MITM is to use channel bindings. (See §11.6 Detecting MITM.)
+
+=== p.178 ===
+6.4.3
+DIFFIE-HELLMAN
+157
+6.4.3 Safe Primes and the Small-Subgroup Attack
+While Diffie-Hellman will “work” (in the sense of Alice and Bob agreeing on a common value to
+use as a key) for any values of p and g, there will be security vulnerabilities unless certain other cri-
+teria are met. In particular, there are known attacks on Diffie-Hellman if (p−1)/2 is smooth (see
+§6.3.5.1 Smooth Numbers).
+Traditionally, Diffie-Hellman is done with primes where (p−1)/2 is also prime. A prime p
+that satisfies this additional constraint is called a safe prime, while (p−1)/2 is called a Sophie Ger-
+main prime. The number of elements in a group is known as the order of the group. If the group is
+multiplication mod p, and p is prime, then the order of the group is p−1 (because 0 is not in the
+multiplicative group mod p).
+As we will see, DSA (§6.5.1 The DSA Algorithm) uses Diffie-Hellman-style key pairs, but
+has an optimization that speeds up signing and verification, and it makes signatures smaller. Instead
+of having p be a safe prime, (p−1)/2 only needs at least one reasonably large factor q, where the
+length of q is twice the desired security strength. So for 128-bit security, q would be 256 bits. This
+optimization makes DSA faster because some of the computation can be done mod q rather than
+mod p. Since typically p will be 3072 bits, and q will be 256 bits, the exponents will be a twelfth the
+size when operating mod q.
+The number g is known as a generator. If you take an element g of a group and multiply it by
+itself over and over, you will get elements g1, g2, etc. Once you get to 1 (the identity element), you
+will have generated some subset of the group. This is known as a cyclic subgroup. This subgroup
+will be closed under multiplication, meaning that multiplying any two elements of the subgroup
+together will result in one of the elements of the subgroup. The number of elements in the subgroup
+is known as the order of the subgroup. The order of a subgroup always divides the order of the
+group.
+Recall, if p is a prime, then the order of the group is φ(p), which equals p−1. If p is a safe
+prime, then the only factors of p−1 are 1, 2, the prime (p−1)/2, and p−1. So the only subgroups are:
+•
+The subgroup of order 1, generated by g=1 (since all powers of 1 = 1). 
+•
+The subgroup of order 2, consisting of the elements ±1, and generated by g= −1.
+•
+The subgroup of order p−1, consisting of the entire group. Almost half of the group elements
+(those that are not squares, other than −1) will each generate the entire group.
+•
+The subgroup of (prime) order (p−1)/2. Again, almost half the group elements (those that are
+squares, other than 1) will each generate this subgroup. For instance, assume you have a
+generator g that generates all p−1 elements of the group. Then g2 will only generate every
+other element in the list generated by g.
+It is computationally expensive to choose p and g. Theoretically, one only needs to choose them
+once and keep using the same p and g. It could even be a constant in the standard, and everyone
+could use the same p and g. The advantage of having everyone use the same p and g or choosing
+
+=== p.179 ===
+158
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.4.3
+from a small set of standardized values is that if you get the values from a trusted source, you don’t
+have to test whether p is appropriate, for instance, whether both p and (p−1)/2 are prime. 
+It turns out to be possible, though incredibly space- and computation-intensive, to calculate a
+large table based on a single p, which would allow you to compute discrete logarithms for that p.
+For example, a 1024-bit prime is too short, since it would take workfactor of about 80 bits to break
+that prime, and then workfactor 50 bits to break Diffie-Hellman using that prime. The recom-
+mended size of a Diffie-Hellman prime is at least 2048. To break a prime of that size is workfactor
+112 bits, and subsequently breaking a Diffie-Hellman exchange using that prime would be about 70
+bits. For a Diffie-Hellman prime of 3072 bits, breaking the prime has a workfactor of 128 bits, and
+subsequently breaking Diffie-Hellman with that prime has a workfactor of 80 bits. That is why
+Diffie-Hellman uses 3072-bit primes in order to get 128-bit security.
+A similar scheme would allow you to break RSA in the sense of being able to calculate some-
+one’s private key based on their modulus. There is not that much incentive for an attacker to do that,
+however. Since everyone is using a different RSA modulus, that would only allow the attacker to
+break one person’s key. If the p for Diffie-Hellman were broken, and many people were using the
+same p, then every key exchange based on Diffie-Hellman with that modulus could be broken. Sim-
+ply changing p occasionally will eliminate this threat.
+Now we’ll discuss the small group attack. Things would certainly not be secure if one were
+doing Diffie-Hellman in a group of really small order (such as if you were using the element −1 as
+the generator g), because gab would have few possible values. So it’s important for the subgroup in
+which Diffie-Hellman is executed to be quite large.
+First, let’s assume p−1 is smooth, meaning that its factors are all small numbers, say f1, f2,…,
+fk. An eavesdropper, Trudy, that sees ga mod p will be able to calculate Alice’s private number a, as
+follows.
+Take any factor f of p−1. There will be f elements generated by g(p−1)/f.. Since f is small,
+Trudy can enumerate all of those elements. Trudy can see what Alice’s a is, mod f, by taking ga
+mod p and raising it to the power (p−1)/f . By matching the result with the enumerated members of
+the subgroup of size f , Trudy now knows that a is mod f.
+Trudy does this with all the factors of p−1. Now Trudy knows, for each factor f, what Trudy’s
+a is mod that f. By the Chinese remainder theorem (§2.7.6), Trudy can now compute what a is mod
+the product of all the fs, which is Alice’s number a.
+So having p−1 be smooth would not be secure at all. Any eavesdropper would be able to cal-
+culate Alice’s and Bob’s private values.
+Now let’s instead choose a p such that p−1 has one large factor q. It doesn’t matter what the
+other factors of p−1 are, so let’s assume they are all small. There will be a subgroup with q ele-
+ments. An algorithm using this technique (e.g., DSA) will be designed so that some of the opera-
+tions will still be done mod p, so the “prime breaking” we discussed in the beginning of the section
+is not a problem. The generator g that will be chosen for this kind of optimized Diffie-Hellman will
+generate the order q subgroup.
+
+=== p.180 ===
+6.4.4
+DIFFIE-HELLMAN
+159
+Consider Protocol 6-6:
+If Alice were malicious, and if she can interact with Bob lots of times, and if Bob keeps using the
+same private number b, then Alice will be able to calculate b by using a technique similar to what
+Trudy used when p−1 was smooth, as follows.
+Malicious Alice creates her public number A, not by raising the chosen generator g to a
+power, but instead by choosing an A that generates a small subgroup of size f. With this A, Alice
+can calculate what Bob’s value b is mod f, because he encrypts something recognizable using key
+Ab—Alice goes through the f possible values of Ab and discovers which of those Bob used to
+encrypt his message. Since, for efficiency, these algorithms allow Alice and Bob to use reasonably
+small exponents (e.g., 256 bits), Alice only needs to get what Bob’s value is mod a set of fs such
+that the product of those fs is at least 256 bits.
+So, Bob has to check whether Alice is sending him a malicious A. He does this by calculating
+Aq mod p. If the result is 1, then A is assumed honestly chosen. Otherwise, Bob recognizes that
+Alice is not playing by the rules.
+6.4.4 ElGamal Signatures
+Using the same sort of keys as Diffie-Hellman, ElGamal came up with a signature scheme
+[ELGA85] to sign hash(m). It is much harder to understand than the RSA signature scheme. It is
+useful to understand ElGamal signatures, though, because it will make it easier to understand DSA
+and ECDSA (§6.5). (ECDSA is the DSA algorithm using elliptic curves.) 
+ElGamal signatures require using a well-known g and p. The signer (Alice) needs a long-term
+public/private Diffie-Hellman key pair (the public key being A=ga mod p and the private key being
+a as described for Diffie-Hellman). She then signs message m by doing the following:
+•
+Alice computes a hash of the message: M = hash(m).
+•
+She randomly chooses a per-message secret t relatively prime to p−1 and computes t−1
+mod(p−1). Since t is chosen to be relatively prime to p−1, this calculation is possible.
+•
+She computes T=gt mod p. The value T will be part of her signature on hash(m).
+•
+She computes S = (M−aT)×t−1 mod (p−1).
+•
+Her signature on m is 〈T, S〉.
+Alice
+ga mod p
+Bob
+gb mod p, {“Hello?”}gab mod p
+Protocol 6-6. Diffie-Hellman Exchange
+
+=== p.181 ===
+160
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.5
+•
+Bob verifies the signature by doing the following:
+•
+He computes the hash of the message: M = hash(m).
+•
+He verifies that gM = AT×T S mod p.
+•
+To prevent certain forgery attacks, he must also verify that T and S are each greater than
+0 and less than p−1.
+Why does verification work?
+•
+AT×T S mod p = (ga)T×(gt)S mod p = gaT+tSmod p.
+•
+Since gp−1 mod p = 1, gaT+tS mod p = gaT+tS mod (p−1)mod p.
+•
+From how S was computed, we get tS = (t×(M−aT)×t−1) mod (p−1) = M−aT mod (p−1).
+•
+Substituting for tS, we get AT×T S = gaT+M−aT mod (p−1) mod p = gM mod (p−1) mod p.
+It is not very intuitive why this is secure. The important things to try to convince yourself of are:
+•
+If the signature is done correctly, the verification will succeed.
+•
+If the message is modified after being signed, the inputs to the signature function will have
+changed, and with overwhelming probability the signature will not match the modified mes-
+sage.
+The things you have to believe based on the Fundamental Tenet of Cryptography are:
+•
+Someone who doesn’t know a will not be able to find values for T and S that will satisfy the
+above equation.
+•
+Seeing any number of signatures will not help an attacker compute Alice’s private key, a.
+ElGamal signatures in this form are rarely used today because there are variations on this theme
+(e.g., DSA) that have better performance that are used instead. We mention ElGamal signatures
+because they are historically important and easier to understand than the more advanced techniques
+that follow.
+6.5 DIGITAL SIGNATURE ALGORITHM (DSA)
+NIST, the (U.S.) National Institute of Standards and Technology, published an algorithm for digital
+signatures in 1991 similar to ElGamal but with better performance and shorter signatures. The algo-
+rithm is known as DSA, for Digital Signature Algorithm.
+The evolution of the design of cryptographic algorithms is guided by the work of cryptana-
+lysts. As mentioned in §6.4.3 Safe Primes and the Small-Subgroup Attack, Diffie-Hellman and
+ElGamal are traditionally done with safe primes because if (p−1)/2 is smooth, there are some spe-
+
+=== p.182 ===
+6.5.1
+DIGITAL SIGNATURE ALGORITHM (DSA)
+161
+cialized attacks possible. Safe primes are as far as you can get from having (p−1)/2 be smooth.
+Using safe primes turns out to be overkill, since those specialized attacks only work if all factors of
+(p−1)/2 are smaller than twice the workfactor to break the scheme. That means that if p is chosen
+large enough to have a 128-bit workfactor to break (currently believed to be about 3072 bits), it’s
+only important that (p−1)/2 have at least one prime factor q that is at least 256 bits in size. DSA
+takes advantage of that to construct a variation of ElGamal signatures that is just as secure, while
+being much faster to compute and verify.
+Instead of all calculations being done mod p (where p is a large prime), some are done mod q
+(where q is a smaller prime that divides p−1 but is at least twice as big as the desired security
+strength). Given the best known attacks, to get security comparable to a 128-bit AES key, ElGamal
+signatures would need a 3072-bit prime p, while DSA would need a 3072-bit prime p and a 256-bit
+prime q. Because DSA can do a lot of its computation using a 256-bit q instead of ElGamal’s
+3072-bit p, signing with DSA is six times faster, and the signatures are twelve times smaller.
+As with RSA and Diffie-Hellman, DSA is defined for a number of different-sized parameters,
+trading off security against performance.
+6.5.1 The DSA Algorithm
+As with ElGamal, the DSA algorithm requires choosing long-lived parameters g, p, and q that will
+be public. The process of choosing these parameters is computationally intensive, but generating
+new key pairs, signing, and verification are relatively fast. The procedure for finding p and q
+involves first finding a 256-bit prime q and then searching for 3072-bit primes of the form qn+1.
+The generator g is chosen to ensure that the subgroup generated by g has order q. To generate a sig-
+nature, we can assume that the parameters p, q, and g are already known.
+As with Diffie-Hellman and ElGamal, our signer Alice will have a public/private key pair
+where a is her private key, and A=ga mod p is her public key. The signing procedure follows the
+signing procedure for ElGamal except that some of the operations are done mod q, and many of the
+exponents are q-sized rather than p-sized:
+•
+Alice computes a hash of the message: M = hash(m).
+•
+She randomly chooses a per-message secret t (where 0 < t < q), and she computes t−1 mod q.
+•
+She computes T=((gt mod p) mod q). The value T will be part of her signature on hash(m).
+•
+She computes S=(M+aT)×t−1 mod q.
+•
+Her signature on m is 〈T, S〉.
+Bob verifies the signature with the following calculation (which is somewhat different from the
+ElGamal verification):
+•
+He computes the hash of the message m: M = hash(m).
+
+=== p.183 ===
+162
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.5.2
+•
+He calculates x=M×S−1 mod q.
+•
+He calculates y=T×S−1 mod q.
+•
+He verifies that T=(gx×Ay mod p) mod q,
+Why does this work? (Homework Problem 8).
+6.5.2 Why Is This Secure?
+What does it mean to be secure? It means several things.
+•
+Signing something does not divulge Alice’s private key a.
+•
+Nobody should be able to generate a signature for a given message without knowing a.
+•
+Nobody should be able to generate a message that matches a given signature.
+•
+Nobody should be able to modify a signed message in a way that keeps the same signature
+valid.
+Why does DSA have all these properties? It is believed secure because of the Fundamental Tenet of
+Cryptography. DSA also has the blessing of the NSA, arguably the best cryptographers in the
+world. Unfortunately, it’s a mixed blessing, since some cynics believe NSA would never propose an
+algorithm it couldn’t break.
+6.5.3 Per-Message Secret Number
+Both DSA and ElGamal require that the signer generate a unique secret number t for each message.
+If the same secret number were used for two different messages, it would expose the signer’s pri-
+vate key. Likewise, if a secret number t were predictable or guessable, the signer’s private key
+would be exposed.
+How is Alice’s private key exposed if the secret number for a message is known? In DSA, the
+signature is S=(M+aT)×t−1 mod q. Remember that t is the secret number, T is gt mod p mod q, and
+a is the signer’s private key. So if t is known (or can be guessed), then we can compute
+a=(St−M)T −1 mod q.
+Knowing Alice’s private key a, we can forge DSA signatures on anything.
+How is the private key exposed when two messages share the same secret number? In DSA, if
+m and m′ are signed using the same secret number t, then we can compute
+a=(S−S′)−1(hash(m)−hash(m′)) mod q.
+Similar arguments exist for ElGamal signatures. See Homework Problem 7.
+An application that NIST was particularly designing for was doing signatures on the type of
+low-cost, low-performance smart card available in the 1990s. For example, a smart card could be
+
+=== p.184 ===
+6.6
+HOW SECURE ARE RSA AND DIFFIE-HELLMAN?
+163
+embedded on a badge that would authenticate to a door. It would be unpleasant if a person had to
+wait many seconds for the door to open.
+DSA requires taking a multiplicative inverse mod q, which is quite expensive. Both the signer
+and the verifier will need to do this multiplicative inverse operation. But DSA can be implemented
+so that the signer can pre-compute a per-message secret t and the multiplicative inverse of t mod q.
+There are several ways of generating a unique secret number for each message.
+•
+Use truly random numbers. The problem with this is that it requires special hardware. It’s dif-
+ficult enough to make hardware predictable, but it’s even harder to make it predictably unpre-
+dictable.
+•
+Use a cryptographic pseudorandom number generator. The problem with this is that it
+requires nonvolatile storage in order to store its state.
+•
+Compute t to be a cryptographic hash of a combination of the message and the signer’s pri-
+vate key. The problem with this is that t (and therefore t−1) can’t be computed until the mes-
+sage is known.
+6.6 HOW SECURE ARE RSA AND DIFFIE-HELLMAN?
+A brute-force attack (trying all possible keys) requires an exponential (in the length of the key)
+work factor. The security of RSA is based on the difficulty of factoring. The security of
+Diffie-Hellman is based on the difficulty of solving the discrete log problem. The best-known algo-
+rithms for solving them on a classical computer are subexponential (less than exponential) but
+superpolynomial (more than any fixed-degree polynomial). Because the difficulty is subexponen-
+tial, the required size of the keys in these public key algorithms is much larger (say, 3072 bits) than
+a corresponding secret key (say 128 bits).
+NIST has constructed tables estimating the keysizes needed in various algorithms to get vari-
+ous levels of security (Figure 6-7). These may change if there are breakthroughs in cryptanalysis
+but should not be affected by speedups in hardware (though the needed level of security will be).
+The table starts at 80 bits, which was considered adequate at one time, but going forward, a crypto-
+graphic strength of at least 128 bits should be used.
+Note, as we will explain in Chapter 7 Quantum Computing, a sufficiently large quantum com-
+puter would be able to factor and compute discrete logs efficiently enough that none of the algo-
+rithms in this chapter would be secure, though secret key algorithms and hashes would survive.
+
+=== p.185 ===
+164
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.7
+6.7 ELLIPTIC CURVE CRYPTOGRAPHY (ECC)
+As we said in §6.6 How Secure Are RSA and Diffie-Hellman?, there are known subexponential (but
+superpolynomial) algorithms for breaking RSA and Diffie-Hellman based on modular arithmetic
+on a classical computer. Elliptic curve cryptography (ECC) is important because no one has (yet?)
+found subexponential algorithms (on a classical computer) for breaking it. Therefore, it is believed
+to be secure against attacks with classical computers with much smaller keysizes, which is impor-
+tant for performance. ECC is a popular replacement for public key cryptographic schemes like
+RSA, Diffie-Hellman, ElGamal, DSA, etc. For some of these cryptographic schemes, you can
+replace modular multiplication by elliptic curve multiplication directly, resulting in algorithms
+referred to as ECC Diffie-Hellman (or ECDH) and ECC DSA (or ECDSA). Of course, none of
+these would be secure if there were a sufficiently large quantum computer running Shor’s algorithm
+(§7.3 Shor’s Algorithm).
+In general, an elliptic curve is a set of points on the coordinate plane satisfying an equation
+of the form y2+axy+by = x3+cx2+dx+e, though only a few special forms of elliptic curves are used
+in cryptography. Note that ellipses are not elliptic curves. While some of the original mathematical
+exploration of elliptic curves was related indirectly to ellipses, there is no relationship that is useful
+in cryptography. Originally, elliptic curves were conceived where the two coordinates x and y were
+real or complex numbers, but cryptography uses elliptic curves where x and y are members of a
+finite field whose size is either a large prime p or a number of the form 2n. With finite field coordi-
+nates, there is no way to make a sensible graph that looks like curves, although they are still called
+“curves”. The currently most popular curves (because they give the best performance for a given
+level of security) have formulas of the form y2 = x3 + ax + b and use a finite field with mod p arith-
+metic where p is a large prime very close to (but less than) a power of 2. Elements on the curve are
+points with an x and y coordinate. Because the formula defining the curve has y2 on the left side of
+Security 
+Strength
+Secret
+KeySize
+Hash
+Size
+RSA
+Modulus
+DH
+DSA
+ECC
+KeySize
+Exponent Modulus
+q
+p
+80
+80
+160
+1024
+160
+1024
+160
+1024
+160
+112
+112
+224
+2048
+224
+2048
+224
+2048
+224
+128
+128
+256
+3072
+256
+3072
+256
+3072
+256
+192
+192
+384
+7680
+384
+7680
+384
+7680
+384
+256
+256
+512
+15360
+512
+15360
+512
+15360
+512
+Figure 6-7.  Security Strength of Various Algorithms
+
+=== p.186 ===
+6.7
+ELLIPTIC CURVE CRYPTOGRAPHY (ECC)
+165
+the equation, if the point 〈x, y〉 is on the curve, then 〈x, −y〉 is also on the curve. These will be the
+only points on the curve with that particular x coordinate, so specifying the x coordinate and the
+sign of the y coordinate is enough to determine the point. When encoding the value of an elliptic
+curve point, it is common to represent it as an x coordinate that is an integer between 0 and p and a
+single bit that distinguishes between the two possible y values.
+In order to use elliptic curves for, say, Diffie-Hellman, there needs to be some mathematical
+operation on two points on the curve that will always produce a third point on the curve. Let’s call
+that operation “multiplication”, although in ECC it will not look like any multiplication you are
+used to.
+Be warned when reading other papers about elliptic curve cryptography, most authors refer to
+the operation applied to points on the curve as addition rather than multiplication. Where we talk
+about raising g to some power, they will speak of scalar multiplication of g by an integer. This is
+just a matter of notation used and does not change any of the results. We believe the use of multipli-
+cation for the operation on points makes things clearer because it makes the parallels between the
+mod p and the elliptic curve versions of Diffie-Hellman and DSA more obvious. And while they
+call the repeated operation of a point with itself scalar multiplication, they still call the process of
+reversing that operation (which is needed to break the cryptosystem) computing a discrete loga-
+rithm rather than scalar division. When describing elliptic curves with the operation being addition,
+the identity element of the group is referred to as 0. If the operation is referred to as multiplication,
+the identity element is referred to as 1.
+The operation (that we call multiplication) has to be associative, so that you can use the
+repeated squaring trick to raise a number to a large power in time linear with the length of the expo-
+nent. In other words, to “exponentiate” a point by 128, you should be able to multiply the point by
+itself (you’ve now raised it to the power 2), then multiply the result by itself (you’ve now raised it to
+the power 4), multiply the result by itself (to have raised it to the power 8), and so on. Since this
+multiplication operation is associative, it will be true that (gx) y = gxy = (gy)x. And it is also impor-
+tant that doing discrete logs is hard (knowing g and gx, it is difficult to compute x). We’ll give the
+formulas for the multiplication operation shortly.
+Before giving the formulas, there is one more important detail. To make the set of points sat-
+isfying the elliptic curve formula a group, it is necessary to define one additional point, called the
+point at infinity, and come up with some unique representation for it in memory when doing this
+arithmetic on a computer. This is the identity element of the group, so we’ll call it 1. Multiplying
+any point by 1 is easy. For any point P, P×1 = 1×P = P. To multiply any two points 〈x1,y1〉 and
+〈x2,y2〉 where x1≠x2, the result is 〈x3,y3〉 where:
+•
+x3=((y2−y1)/(x2−x1))2−x1−x2
+•
+y3=((y2−y1)/(x2−x1))×(x1−x3) −y1
+
+=== p.187 ===
+166
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.7.1
+These formulas don’t work when x1=x2. If x1=x2, then either y1=y2 or y1= −y2. If y1= −y2, then the
+two points are inverses, and 〈x1,y1〉×〈x1,−y1〉=1. Multiplying a point by itself has a special for-
+mula: 〈x1,y1〉×〈x1,y1〉=〈x2,y2〉 where:
+•
+x2=((3x1
+2+a)/2y1)2−2x1 where a comes from the formula y2=x3+ax+b
+•
+y2=((3x1
+2+a)/2y1)×(x1−x2) −y1
+With point multiplication so defined, the set of points on an elliptic curve form a group, complete
+with an identity, inverses, and a multiplication operation that is commutative and associative. While
+more complex to understand, it is faster, at least for private key operations, since until someone
+comes up with a subexponential algorithm for breaking ECC, the keys can be smaller. For public
+key operations, such as signature verification, RSA is likely to be faster, even with larger keys,
+because it can use a small public exponent.
+Note that since the difficulty of Shor’s algorithm (§7.3) depends on the size of the key
+(whether doing ECC or modular arithmetic), ECC, with its smaller keys, will likely be broken
+before RSA.
+When doing cryptography with elliptic curve groups, we don’t always use all the elements of
+the group. We pick some element g of the group and use only elements that can be computed as gi
+for some integer i. This will be a subgroup of the elliptic curve group (sometimes the entire group).
+With the right choice of g, a, b, and p, the result will be a subgroup whose size is a prime about the
+same size as p.
+6.7.1 Elliptic Curve Diffie-Hellman (ECDH)
+Unlike mod p Diffie-Hellman and ElGamal, no one has discovered any separate operation to
+“break” an elliptic curve with an expensive operation that makes future breaking of individual pub-
+lic keys or exchanges using that curve easy. As a result, almost all uses of elliptic curve cryptogra-
+phy use one of the pre-calculated curves published by NIST [NIST13—Appendix D]. They have
+published a series of curves with different sizes (for different security strengths) and based on dif-
+ferent finite fields.
+The math associated with ECDH (Protocol 6-8) looks just like the math associated with
+Diffie-Hellman. Alice and Bob each choose a random number of twice the needed security strength
+(e.g., 256 bits for security comparable to AES-128). Alice raises the generator of the elliptic curve
+group to the power a, Bob raises it to the power b, and they exchange values. They then each com-
+
+=== p.188 ===
+6.7.2
+ELLIPTIC CURVE CRYPTOGRAPHY (ECC)
+167
+pute gab by raising the value they receive to the power of their private exponent. But an eavesdrop-
+per who sees ga and gb will not be able to compute gab without an extraordinary effort.
+6.7.2 Elliptic Curve Digital Signature Algorithm (ECDSA)
+The formulas for ECDSA are remarkably similar to those for DSA. It’s just that they use a different
+form of arithmetic. Given an elliptic curve group with some prime number n of elements and a gen-
+erator g, all the elements can be expressed as gi, where 0≤i<n. The exponents are integers and
+since gn=1, you can do arithmetic with them mod n.
+The points on the elliptic curve will have x and y coordinates and be expressed as an ordered
+pair 〈x, y〉. Alice will choose a public/private key pair where her private key will be a randomly cho-
+sen integer a between 2 and n−1. In order to sign a message m, she must perform the following
+steps:
+•
+Alice computes a hash of the message: M=hash(m)
+•
+Alice has a long-term public key A=ga. She chooses a per-message secret t.
+•
+She computes T=the x-coordinate of gt. The value T will be part of her signature on m.
+•
+She computes S=(M+aT)×t−1 mod n
+•
+Her signature on m is 〈T, S〉. Note that these are two integers—no curve points involved.
+The calculations Bob does to verify the signature also follow the same formulas as for DSA:
+•
+He calculates x=M×S −1 mod n.
+•
+He calculates y=T×S −1 mod n.
+•
+The signature is valid if T =the x-coordinate of g xAy
+As with DSA, Bob needs to do some additional checks to ensure that Alice’s value is properly gen-
+erated (see §6.4.3 Safe Primes and the Small-Subgroup Attack).
+Alice
+ga
+Bob
+gb
+Protocol 6-8. Elliptic Curve Diffie-Hellman Exchange
+
+=== p.189 ===
+168
+FIRST-GENERATION PUBLIC KEY ALGORITHMS
+6.8
+6.8 HOMEWORK
+1.
+In mod n arithmetic, why does x have a multiplicative inverse if and only if x is relatively
+prime to n?
+2.
+In section §6.4.2 Defenses Against MITM Attack, it states that encrypting the Diffie-Hellman
+value with the other side’s public key prevents the attack. Why is this the case, given that an
+attacker can encrypt whatever it wants with the other side’s public key?
+3.
+In RSA, given that the primes p and q are approximately the same size, approximately how
+big are p and q compared to n? How big is φ(n) compared to n?
+4.
+What is the probability that a randomly chosen number would not be relatively prime to some
+particular RSA modulus n? What threat would finding such a number pose?
+5.
+Suppose there is no enforced padding structure such as in PKCS #1. Suppose Fred sees your
+RSA signature on m1 and on m2 (i.e., he sees m1
+d mod n and m2
+d mod n). How does he com-
+pute the signature on each of m1
+j mod n (for positive integer j), m1
+−1 mod n, m1×m2 mod n,
+and in general m1
+j×m2
+k mod n (for arbitrary integers j and k)?
+6.
+Suppose we have the encoding that enables Carol to mount the cube root attack (see §6.3.5.2
+The Cube Root Problem). If Carol sends a message to Bob, supposedly signed by you, will
+there be anything suspicious and noticeable about the signed message, so that with very little
+additional computation, Bob can detect the forgery? Is there anything Carol can do to make
+her messages less suspicious?
+7.
+In ElGamal, how does knowing the secret number used for a signature reveal the signer’s pri-
+vate key? How do two signatures using the same secret number reveal the signer’s private
+key? Hint: p−1 is twice a prime. Even though not all numbers have inverses mod p−1, divi-
+sion can still be performed if one is willing to accept two possible answers. (We’re neglecting
+the case where the divisor is (p−1)/2, since it’s extremely unlikely.)
+8.
+Show that verification works in DSA.
+9.
+Suppose (see §6.3.4.3 Why a Non-Prime Has Multiple Square Roots of One) you know a non-
+trivial square root, y, of n. Show how this will let you factor n. Hint: (y2−1) mod n = 0.
+
+=== p.190 ===
+169
+7
+QUANTUM 
+COMPUTING
+7.1 WHAT IS A QUANTUM COMPUTER?
+Quantum mechanics predicts that it should be possible to build a computer that can do certain cal-
+culations much faster than would be possible on a conventional (classical) computer. Aspects of
+quantum mechanics may seem nonintuitive, but all evidence supports it. In this chapter, we describe
+how a quantum computer differs from a classical computer and give intuitive descriptions of the
+quantum algorithms most relevant to cryptography.
+There are entire books about quantum mechanics. Our goal isn’t to pack years of physics and
+math into a few pages but to give some insight into the concepts, terminology, and notation, as well
+as the algorithms that run on quantum computers. And for readers who want to study the topic more
+deeply, hopefully this introduction will make it easier to understand the deeper literature.
+When I2 challenged me4 to write something “really short” about what a quantum computer is,
+I4 wrote “a quantum computer is a magic box that factors numbers quickly.” We want to go into
+more detail than that, but keep the chapter reasonably intuitive and short.
+7.1.1 A Preview of the Conclusions
+First, we’ll hint at the conclusions, and then we’ll explain why they are true.
+A common misconception is that a quantum computer is faster than a classical computer, and
+that because Moore’s law is slowing down, eventually all computers will be replaced by quantum
+computers. This is definitely not true. There is only a narrow set of problems for which a quantum
+computer would be faster. The property of a quantum computer that makes it excel at some tasks is
+that it can compute, with only storage size n, as if it were operating on 2n values in parallel. How-
+ever, as we’ll see later in this chapter, it also has serious limitations, such as if you read the state you
+will see only one value and the others disappear. The magic of a typical quantum program is for the
+
+=== p.191 ===
+170
+QUANTUM COMPUTING
+7.1.2
+quantum computation to raise the likelihood that when you finally read a result, it will be a useful
+value.
+Another common misconception is that a quantum computer can solve NP-hard problems
+(such as the traveling salesman problem) in polynomial time. This is almost certainly not true.
+Although nobody has proven that it is impossible, no known quantum algorithm for solving such
+problems is that powerful. Indeed, a quantum algorithm that powerful would be nearly as surpris-
+ing, given our current state of knowledge, as a classical algorithm that was that powerful.
+Although a quantum computer can, in principle, do any calculation that a classical computer
+can do, for most calculations quantum computers would be no faster than conventional computers.
+Also, in practice, quantum computers are likely to be much more expensive to build and operate.
+For example, most designs would need to operate at temperatures very close to absolute zero. So it
+is not likely that quantum computers will ever serve more than a small niche market doing
+extremely CPU-intensive calculations on tiny amounts of data. However, there are two important
+quantum algorithms that are relevant to cryptography.
+•
+Grover’s algorithm, which makes brute-force search faster. This might seem worrisome for
+things like encryption or hashes, where a brute-force search can find a key or a pre-image.
+But the limit of Grover’s algorithm is that it only reduces the search time to the square root of
+the size of the search space. Squaring the size of the space being searched (for instance, using
+an encryption key twice as long) is more than adequate to protect against Grover’s algorithm.
+•
+Shor’s algorithm, which can efficiently factor numbers and calculate discrete logs. Shor’s
+algorithm, run on a sufficiently large quantum computer, would break all our widely used
+public key algorithms (e.g., RSA, Diffie-Hellman, elliptic curve cryptography, ElGamal). At
+the time of this writing, no quantum computer large enough to break the currently deployed
+public keys has ever been publicly demonstrated, and some experts remain skeptical that one
+ever will be built. There are a number of difficult engineering challenges that remain, and it
+may never be economically viable to overcome them. But because such a computer might be
+possible, it is important to convert to quantum-safe public key algorithms well before a quan-
+tum computer (of sufficient size) might exist. The cryptographic community is actively devel-
+oping and standardizing such algorithms, which we describe in Chapter 8 Post-Quantum
+Cryptography.
+7.1.2 First, What Is a Classical Computer?
+Classical computers compute on information stored in bits. Each bit stores either a 0 or a 1. A clas-
+sical computer with n bits can be in one of 2n states. For instance, with three bits, the possible states
+are 000, 001, 010, 011, 100, 101, 110, 111. A classical computer operates on bits using gates
+(such as AND and NOT) that take some number of bits as input and then output some number of
+
+=== p.192 ===
+7.1.3
+WHAT IS A QUANTUM COMPUTER?
+171
+bits. A classical gate can be described with a table that indicates, given the value of the input bit(s),
+what the value of the output bit(s) are. For instance, the classical AND gate’s table is:
+In quantum computation, there is an intuitively similar notion of a gate. However, whereas a
+classical gate reads inputs and writes the corresponding output value to a different location, a quan-
+tum gate operates on a collection of qubits and changes the state of those qubits. We’ll describe
+more about that later.
+7.1.3 Qubits and Superposition
+Instead of bits, a quantum computer uses qubits, where a qubit’s state can be a mixture of a 0 and a
+1. This is known as superposition. The standard notation for describing superposition is known as
+ket notation. A ket is a symbol or value written between a vertical bar and a right angle bracket rep-
+resenting a state. The state of one or more qubits is usually denoted by |ψ〉. The standard notation
+for a single qubit’s state is |ψ〉 = α|0〉+β|1〉. The coefficients (α and β) determine how likely the
+measured value will be 0 versus 1. Measuring a qubit (reading it) destroys the superposition infor-
+mation, and the qubit takes on the value read—either completely 0 (written as 1|0〉+0|1〉, or simply
+|0〉) or completely 1 (written as 0|0〉+1|1〉, or simply |1〉).
+The standard notation for the state of two qubits is |ψ〉 = α|00〉+β|01〉+γ|10〉+δ|11〉. The
+coefficients (α, β, γ, δ) determine how likely the measured value will be 00, 01,10, or 11.
+Once measured, a qubit is no different from a classical bit—it’s either 0 or 1. How does a
+qubit become a mixture of 0 and 1? A quantum computer can compute with gates that create super-
+position, as we will show in §7.1.5.
+The coefficients (α and β) of the qubit state are called probability amplitudes, and their
+squared absolute values are probabilities. Given that the total probability must be 1, |α|2+|β|2=1.
+The probability that a qubit in state α|0〉+β|1〉 would be read as 0 is |α|2, and the probability that it
+would be read as 1 is |β|2. For example, if α = 
+ and β= −
+, then the probability of the state α|0〉
++ β|1〉 being read as 0 is ½, and the probability of it being read as 1 is also ½. In most literature the
+coefficients are referred to as amplitudes.*
+* For a while, we’ll use the term coefficient rather than amplitude because α in the expression α|0〉 describes both the mag-
+nitude and the phase (see Figure 7-2), and the words amplitude and magnitude are often used as synonyms in nontechnical 
+English.
+Input
+Output
+00
+0
+01
+0
+10
+0
+11
+1
+1
+2
+------
+1
+2
+------
+
+=== p.193 ===
+172
+QUANTUM COMPUTING
+7.1.3
+The coefficients are actually complex numbers. But, for ease of drawing a figure, and because
+until we explain Shor’s algorithm we only need to use real coefficients, assume for now that the
+coefficients are real numbers. Given that the probabilities |α|2+|β|2 need to add up to 1, if you were
+to graph all the potential (real) values of α and β, you’d wind up with a circle of radius 1. Note that
+if you change the sign of α or β, the probability of reading 0 or 1 is not changed. For instance, in
+the left half of Figure 7-1, we show α|0〉+β|1〉. And in the right half of Figure 7-1, we show
+α|0〉−β|1〉. In both cases, the probability that the qubit would be measured as 0 is |α|2, and the prob-
+ability that the qubit would be measured as 1 is |β|2.
+If two coefficients are different, but they have the same absolute value, the two coefficients
+are said to have different phases. If the coefficient is a real number, the phase is just a choice of plus
+or minus. For complex numbers, there is a continuum of possible phases. (If we plot a complex
+coefficient x+yi as a vector in two dimensions, its phase is the angle the vector makes with the real
+axis, and its absolute value is the vector’s length. See Figure 7-2 and note that a coefficient can have
+absolute value no more than 1 and so can only exist within the radius-1 outer circle; any coefficient
+on the radius-m inner circle has absolute value m.)
+Why should we care about the phase of a coefficient if it doesn’t change the probability of
+that value being read? The answer is that in useful quantum computations the state is repeatedly
+altered by transformations called quantum gates before the state is measured, and the probability
+of reading a certain value after the gates are applied generally depends on what the phases of the
+Figure 7-1.  Real Coefficients
+|0〉
+1
+α
+β
+α|0〉+β|1〉
+|0〉
+1
+α
+−β
+α|0〉−β|1〉
+| 〉
+| 〉
+Figure 7-2.  A Complex Number x+yi with Absolute Value (aka Magnitude) m and Phase θ
+1
+0
+1
+−
+−i
+i
+yi
+x
+x+yi
+θ
+m
+
+=== p.194 ===
+7.1.3.1
+WHAT IS A QUANTUM COMPUTER?
+173
+coefficients were before the gates were applied. We’ll talk more about quantum gates later in the
+chapter.
+7.1.3.1 Example of a Qubit
+A photon behaves as a qubit, where the polarization of the photon can be thought of as its quantum
+state. It can be polarized to be up/down (which we’ll interpret as 1), right/left (which we’ll interpret
+as 0), or anything in between. If a polarizing filter is exactly aligned with the photon, the photon
+will definitely pass through the filter. If the filter is 90° off from the photon’s polarization, the pho-
+ton will definitely not pass through. If the filter is 45° off from the polarization of the photon, the
+photon will pass through with probability ½. More generally, if the photon is polarized at angle φ
+relative to the filter, then the probability that the photon passes through the filter is cos2φ.
+What’s happening is that the polarizing filter is measuring the photon. The values 0 and 1 are
+relative to the alignment of the filter; the photon’s state is sinφ |0〉+cosφ |1〉. If the photon passes
+through, it means it has been measured as 0 relative to the polarizer. And since measurement
+destroys the 1 component of the photon, the photon will now be exactly aligned with the filter.
+This behavior can easily be demonstrated in real life with three polarizing filters. If you put
+two filters aligned 90° from each other on top of each other, no light passes through (none of the
+photons get through). However, if you insert the third filter between those two, and align it 45° from
+the others, light will pass through the combination of the three filters (½ will pass through the first
+filter, then of those, ½ will pass through the second filter, and then of those, ½ will pass through the
+third filter). (See Homework Problem 1.)
+Note that what you define as 0 and 1 is arbitrary, as long as what is defined as 0 is orthogonal
+to what is defined as 1.
+7.1.3.2 Multi-Qubit States and Entanglement
+Another strange concept in quantum computers is entanglement—where a collection of qubits has
+a state that can be described collectively but cannot be described by specifying the states of the
+individual qubits. For instance, three qubits can be in a superposition of all eight possible classical
+states: 000, 001, 010, 011, 100, 101, 110, 111. To express the state |ψ〉 of the set of three qubits,
+the notation would be
+|ψ〉 = α|000〉+β|001〉+γ|010〉+δ|011〉+ε|100〉+ζ|101〉+η|110〉+θ|111〉.
+The probability is 1 that the set will be in one of those eight states. So,
+|α|2+|β|2+|γ|2+|δ|2+|ε|2+|ζ|2+|η|2+|θ|2 = 1,
+and the probability that the set of three qubits would be measured as 011 is |δ|2.
+It requires 2n complex numbers (coefficients) to express the state of n entangled qubits. How-
+ever, if the qubits are not entangled, i.e., are independent of each other, their state can be expressed
+more compactly, with only 2n coefficients. The state of the first qubit can be expressed as
+
+=== p.195 ===
+174
+QUANTUM COMPUTING
+7.1.4
+α1|0〉+β1|1〉. The state of the second qubit can be expressed as α2|0〉+β2|1〉. The state of the third
+qubit can be expressed as α3|0〉+β3|1〉, and so on. However, to specify the state of ten entangled
+qubits, it requires 1024 coefficients (one coefficient for each of the 210 possible values of ten bits).
+In contrast, if the ten qubits are unentangled, the state of each of the qubits can be expressed with
+two coefficients, requiring only 20 coefficients.
+While the compact notation using 2n coefficients cannot be used to describe an entangled
+state, the less compact notation using 2n coefficients can be used to describe unentangled states. In
+an unentangled state, you can derive the coefficients of all 2n classical states from the coefficients
+of |0〉 and |1〉 in each of the n unentangled qubit states. For instance, with three unentangled qubits
+in states α1|0〉+β1|1〉, α2|0〉+β2|1〉, α3|0〉+β3|1〉, respectively, the coefficient of state |000〉 in the
+collective state of three qubits would be α1α2α3. Likewise, the coefficient of |001〉 in the collective
+state would be α1α2β3, the coefficient of |010〉 would be α1β2α3, and so on. (See Homework Prob-
+lem 2.)
+7.1.4 States and Gates as Vectors and Matrices
+The quantum state of a collection of qubits can be represented as a column vector of coefficients,
+one for each bit combination. By convention, we’ll order the coefficients according to the corre-
+sponding bit combinations, so, for one qubit the order is just 0,1; for two qubits it’s 00,01,10,11.
+You can think of this as a shorthand to avoid writing out the bit combinations every time. For exam-
+ple, we can write α|0〉+β|1〉 as 
+A quantum gate can be represented as a matrix of multipliers. For a single-qubit gate, the first
+column gives the coefficients of final states |0〉 and |1〉 when the initial state is |0〉, while the second
+column gives the final state coefficients when the initial state is |1〉. Again, this is a shorthand to
+avoid writing out the bit combinations. When we describe gates, we’ll show their matrix representa-
+tions as well. For example, we can write the NOT gate as 
+An example of a 2-qubit gate is known as CNOT (controlled not) (Figure 7-3), which flips
+the second qubit between 0 and 1 if the first qubit is 1. It can be defined by how it acts on |00〉, |01〉,
+|10〉, and |11〉. In the matrix representation, the first column gives the coefficients of final states
+|00〉, |01〉, |10〉, and |11〉 when the initial state is |00〉. The second column gives the coefficients of
+final states |00〉, |01〉, |10〉, and |11〉 when the initial state is |01〉, and so forth.
+α
+β
+⎥⎦
+⎤
+⎢⎣
+⎡
+0
+1
+1
+0
+
+=== p.196 ===
+7.1.5
+WHAT IS A QUANTUM COMPUTER?
+175
+The beauty of this representation is that the application of a gate to a state is accomplished by
+multiplying the gate matrix times the state vector. For instance, to apply the NOT gate to a qubit in
+state α|0〉+β|1〉, you’d multiply the NOT matrix by the column vector representing the qubit state.
+The result of applying a sequence of gates is given by the product of the gate matrices in
+right-to-left order.
+7.1.5 Becoming Superposed and Entangled
+Entanglement and superposition are what can make a quantum computer more powerful than a
+classical computer. How do qubits become superposed and entangled? You’d likely start a computa-
+tion on a quantum computer by initializing the qubits to a known state, which would be done by
+measuring all the qubits. Now none of them are entangled, and they are all firmly 0s or 1s.
+There are various operations (gates) one can apply to qubits that will cause superposition
+and/or entanglement. For instance, superposition can be created on a single qubit using a quantum
+gate known as a Hadamard gate, which takes a qubit that is solidly zero or solidly one and sets it
+to be an equal mixture of 0 and 1. The Hadamard gate operation is shown in Figure 7-4:
+Gates that operate on a set of qubits can entangle the set. For instance, if you have unentan-
+gled qubits x, y, and z and operate on x and y, then x and y may become entangled. If you then oper-
+ate on y and z, then all three qubits (x, y, and z) may now be entangled. A gate might also unentangle
+previously entangled qubits.
+The truth table representation shows what the Hadamard gate does to a qubit initialized to 0
+or 1. If the qubit started out with a superposed state, for instance, α|0〉+β|1〉, then to calculate the
+output of the Hadamard on α|0〉+β|1〉, you add the outputs of |0〉 and |1〉 in proportion to the coeffi-
+initial state
+final state
+|00〉
+|00〉
+|01〉
+|01〉
+|10〉
+|11〉
+|11〉
+|10〉
+⎥
+⎥
+⎥
+⎥
+⎦
+⎤
+⎢
+⎢
+⎢
+⎢
+⎣
+⎡
+0
+1
+0
+0
+1
+0
+0
+0
+0
+0
+1
+0
+0
+0
+0
+1
+Figure 7-3.  CNOT Gate
+initial state
+final state
+|0〉
+|0〉+
+|1〉
+|1〉
+|0〉−
+|1〉
+truth table representation
+matrix representation
+1
+2
+------
+1
+2
+------
+⎥
+⎥
+⎦
+⎤
+⎢
+⎢
+⎣
+⎡
+−
+2
+1
+2
+1
+2
+1
+2
+1
+1
+2
+------
+1
+2
+------
+Figure 7-4.  Hadamard Gate
+
+=== p.197 ===
+176
+QUANTUM COMPUTING
+7.1.6
+cients of the input state. Since the coefficient of |0〉 in the input is α, and the output of |0〉 is
+|0〉+
+|1〉, you multiply the output of |0〉 by α to obtain 
+ |0〉+
+ |1〉. Likewise, you multiply
+the output of |1〉 (which is 
+|0〉−
+|1〉) by β.
+Adding the two results, the Hadamard gate’s output on a qubit with state α|0〉+β|1〉 is
+|0〉+
+|1〉. 
+This can also be calculated by multiplying the matrix representation of the Hadamard gate by
+the column vector representing the qubit state α|0〉+β|1〉:
+The reason we can multiply the output of a state by the coefficient of that superposed state in
+the input is due to one of the properties of quantum gates known as linearity, described in the next
+section.
+Now, for something really fascinating, what happens when you apply a Hadamard gate
+twice? Hadamard is its own inverse! (See Homework Problem 7.)
+7.1.6 Linearity
+Quantum gates satisfy the property of linearity. The intuition for linearity is that the output of a
+quantum gate is a weighted sum of the outputs of all the superposed classical input states, weighted
+by the coefficients of the superposed classical input states. So, if you know how the gate will oper-
+ate on the possible classical input states, you can multiply the output of each classical input state by
+the coefficient of that classical input state, and the sum will be the quantum state of the result.
+Linearity is nice, because it means that we can describe n-qubit quantum gates by tables that
+only describe the outputs produced when the input is one of the 2n classical states. The table is suf-
+ficient to determine what the gate will do to any input state, because all the possible quantum states
+can be expressed as a superposition (linear combination) of the 2n classical states. For example, for
+the CNOT gate (Figure 7-3), if the 2-qubit input state is α|00〉+β|01〉+γ|10〉+δ|11〉, linearity
+implies that the output state is α|00〉+β|01〉+δ|10〉+ γ|11〉.
+7.1.6.1 No Cloning Theorem
+An interesting consequence of linearity is that it is impossible to clone a qubit (or set of entangled
+qubits). If you had a qubit in state α|0〉+β|1〉, you might think you could ⊕ it into a qubit in state |0〉
+and wind up with two qubits, each in state α|0〉+β|1〉. But instead, you’d wind up with two entan-
+gled qubits in state α|00〉+β|11〉. (See Homework Problem 8.)
+1
+2
+------
+1
+2
+------
+α
+2
+------
+α
+2
+------
+1
+2
+------
+1
+2
+------
+α
+β
++
+2
+------------
+α
+β
+–
+2
+------------
+⎥
+⎥
+⎥⎦
+⎤
+⎢
+⎢
+⎢⎣
+⎡
+=
+⎥
+⎥
+⎦
+⎤
+⎢
+⎢
+⎣
+⎡
+−
++
+=
+⎥⎦
+⎤
+⎢⎣
+⎡
+⎥
+⎥
+⎦
+⎤
+⎢
+⎢
+⎣
+⎡
+−
+−
++
+2
+2
+2
+1
+2
+1
+2
+1
+2
+1
+2
+1
+2
+1
+2
+1
+2
+1
+β
+α
+β
+α
+β
+α
+β
+α
+β
+α
+
+=== p.198 ===
+7.1.7
+WHAT IS A QUANTUM COMPUTER?
+177
+An important implication of the no cloning theorem is that you can’t read a quantum state
+more than once. If you could clone the state, you could make lots of copies, and by reading them,
+read multiple of the superposed values. If you could read enough copies, you could then derive the
+probabilities of the various superposed states. But you can’t. Reading the quantum state destroys
+the superposition, and because of no cloning, you can only read it once.
+7.1.7 Operating on Entangled Qubits
+Quantum gates seldom operate on more than one or two qubits, because the engineering challenge
+of building a quantum gate increases wildly with the number of qubits it is acting upon. One could
+imagine a quantum gate that operates on n qubits, but in practice it would almost certainly be built
+out of gates that operate on one or two qubits at a time. The running time of a quantum algorithm
+employing a virtual n-qubit gate is adjusted to account for the actual gate configuration. So, given
+that we will only be using 1- or 2-qubit gates, what happens if you operate on a subset of entangled
+qubits?
+For instance, suppose there were three entangled qubits with state α|000〉+β|011〉+γ|100〉.
+Now suppose we use a NOT gate on the first qubit. The result would be α|100〉+β|111〉+γ|000〉.
+See Homework Problem 5 for a more complicated example.
+Measurement typically happens one qubit at a time. Suppose you measure one qubit of an
+entangled set of qubits and get the value 1. A side effect of the operation of measuring that qubit is
+that the coefficients of all the states that don’t match the measured value go to 0, and the coeffi-
+cients of all the states that do match the measured value are increased linearly to make the sum of
+their squared absolute values equal to 1. Note that this linear scaling does not change the phases of
+the remaining coefficients. (See Homework Problem 6.)
+7.1.8 Unitarity
+Linearity (§7.1.6) constrains the possible things a quantum gate can do, such as preventing cloning
+qubits. Another constraint on quantum gates is that they must be unitary. Unitarity is the property
+of a linear gate that says if the input state of the gate is normalized (i.e., the sum of the squared
+absolute values of the coefficients is 1), then the output state is normalized. These constraints are
+not arbitrarily imposed by us or by some committee. Instead, they result from the known laws of
+physics.
+Unitarity seems like a sensible property. It seems rather absurd to imagine that the probability
+of all measurement outcomes could add to something other than 1 after you do a physically possi-
+ble operation. Nonetheless, there are some operations that are forbidden by this constraint that seem
+
+=== p.199 ===
+178
+QUANTUM COMPUTING
+7.1.9
+like they should be legal operations. For example, suppose we tried to make a linear gate out of the
+operation that sets a qubit to 0. We will call this the “zeroize” gate, and its truth table will be
+Such a gate would violate unitarity, since when we apply the rule for linearity to the above truth
+table, we find the gate would take the normalized state 
+|0〉+
+|1〉 to the unnormalized state
+|0〉+
+|0〉 = |0〉. (Note that |0〉+
+|1〉 is normalized because 32+42 = 52.)
+Classical operations such as the zeroize gate that can’t be straightforwardly turned into a uni-
+tary gate are called irreversible operations. What they have in common is that they take at least two
+different inputs to the same output. In contrast, reversible classical operations, those that take every
+possible input to a different output, can be straightforwardly turned into valid unitary quantum
+gates. In the next two sections, we will show how to implement even irreversible classical opera-
+tions with quantum components, first by measurement and next by converting the irreversible clas-
+sical operation into a reversible classical operation.
+7.1.9 Doing Irreversible Operations by Measurement 
+One way to perform classical operations that are irreversible (from quantum building blocks) is to
+use measurement. For instance, the zeroize operation can be applied to a qubit as follows:
+1.
+Measure the qubit
+2.
+If you measure a 1, apply the NOT gate: |0〉→|1〉, |1〉→|0〉. If you measure a 0, do nothing.
+However, this way of implementing classical operations has a major drawback. When you measure
+a qubit in a superposition of multiple classical states, you only get information about one of the
+classical states in that superposition. Moreover, if the qubit you measured was entangled with some
+other qubits, it won’t be entangled with them after you make the measurement. Since superposition
+and entanglement are necessary for quantum computing to be more powerful than classical comput-
+ing, it would be unfortunate if measurement was the only way to do certain classical computations
+you wanted to use as part of a quantum algorithm.
+7.1.10 Making Irreversible Classical Operations Reversible 
+When we want to incorporate an irreversible classical computation into a quantum algorithm, it is
+typical to add some extra qubits to the operation in order to make it reversible (and therefore uni-
+tary).
+Input
+Output
+0
+0
+1
+0
+3
+5--
+4
+5--
+3
+5--
+4
+5--
+7
+5--
+3
+5--
+4
+5--
+
+=== p.200 ===
+7.1.11
+WHAT IS A QUANTUM COMPUTER?
+179
+Suppose you wanted to implement an irreversible function that, in the classical world, used i
+input bits and o output bits. One way that this can be made into a reversible function is by modify-
+ing the function so that it takes i+o input bits, computes the irreversible function on the first i bits,
+and ⊕s the result into the last o bits. If the o bits are initialized to 0, the computation is the same,
+and the new function is clearly reversible since if you execute it twice you get the original input.
+In a quantum version of this, assume the i input qubits are in a superposition and the o output
+qubits are 0s. After the function is executed, the i+o entangled qubits will be in a superposition of
+the same number of states, with the same coefficients. Each superposed value of the i+o entangled
+qubits consists of one of the original superposed values of the i input qubits, with the o qubits
+entangled with that state corresponding to the output of the function on that input.
+There are known algorithms for converting any computable classical function into a similarly
+efficient quantum circuit that acts in the way we just described.
+7.1.11 Universal Gate Sets
+The terms circuit and gate used in quantum computing were chosen to sound familiar to people
+used to conventional computers. In principle, all classical operations could be built out of NAND
+gates, and a circuit would carry out a more complex calculation (such as adding together two 32-bit
+quantities) using a large number of physical gates wired together.
+Similarly, in a quantum computer, all circuits can be approximated with a relatively small
+number of gate types. An example of a universal quantum gate set (a collection of gates from
+which any desired circuit can be constructed) is a Hadamard gate, a CNOT gate, and a π/8 gate.
+These gates can be defined as follows:
+Hadamard gate
+initial state
+final state
+|0〉
+|0〉+
+|1〉
+|1〉
+|0〉−
+|1〉
+CNOT gate
+initial state
+final state
+|00〉
+|00〉
+|01〉
+|01〉
+|10〉
+|11〉
+|11〉
+|10〉
+1
+2
+------
+1
+2
+------
+⎥
+⎥
+⎦
+⎤
+⎢
+⎢
+⎣
+⎡
+−
+2
+1
+2
+1
+2
+1
+2
+1
+1
+2
+------
+1
+2
+------
+⎥
+⎥
+⎥
+⎥
+⎦
+⎤
+⎢
+⎢
+⎢
+⎢
+⎣
+⎡
+0
+1
+0
+0
+1
+0
+0
+0
+0
+0
+1
+0
+0
+0
+0
+1
+
+=== p.201 ===
+180
+QUANTUM COMPUTING
+7.2
+The kinds of gates implemented in an actual quantum computer would depend on engineering
+tradeoffs between the cost of having more gates and the performance penalty of requiring more
+steps to implement a circuit.
+The above description is a little misleading because there is a continuum of possible quantum
+gates, and almost none of them can be constructed from finite sequences of these universal gates.
+But any possible quantum gate can be approximated as closely as desired with a finite sequence of
+universal gates.
+7.2 GROVER’S ALGORITHM
+Grover’s algorithm is a quantum algorithm that can do brute-force search in the square root of the
+time it would take on a classical computer. For instance, assume we want to know which n-bit
+secret key k encrypts plaintext m to ciphertext c. On a classical computer, we could try all possible
+(N=2n) keys, and on average, it would take 
+ guesses to find the right key (and worst case, N). On
+a quantum computer running Grover’s algorithm, the number of iterations to get n qubits into a
+state where it is very probable that the state will be read as the key k is proportional to
+=2n/2.
+π/8 gate
+initial state
+final state
+|0〉
+|0〉
+|1〉
+|1〉
+State and Gate Geometry
+In Figure 7-1, we showed the state of a qubit as a point on a unit circle. More generally, since
+amplitudes can be complex numbers, the state of a qubit is actually a point on a
+4-dimensional unit sphere, with the real and imaginary parts of each complex amplitude con-
+sidered as separate coordinates. Similarly, the state of a collection of n qubits is a point on a
+2n+1-dimensional unit sphere. It’s a unit sphere because states are normalized, i.e., the sum of
+the squared absolute values of all the amplitudes must be 1.
+A quantum gate must be unitary, which means that it is linear and maps states to states.
+The vector from the origin to any state has length 1, so the gate maps that vector to another
+vector of length 1. Because it is linear, the gate must map the vector between any two states to
+another of the same length. In other words, the gate preserves the distance between states. So
+the sphere of states remains rigid under gate application, which means that it can only rotate
+or flip. And if several states lie in a plane, they will still lie in a (likely different) plane after
+gate application.
+⎥
+⎥
+⎦
+⎤
+⎢
+⎢
+⎣
+⎡
++
+2
+1
+0
+0
+1
+i
+1
+i
++
+2
+----------
+N
+2---
+N
+
+=== p.202 ===
+7.2
+GROVER’S ALGORITHM
+181
+Grover’s algorithm begins by initializing n qubits such that if the set were read to produce an
+n-bit value, each of the N=2n possible values would be equally likely. It then iteratively boosts the
+probability of reading the value k (the answer we are searching for), little by little, until after
+roughly 
+=2n/2 iterations the likelihood of reading k will be close to 1.
+To superpose all N=2n possible n-bit values onto n qubits, we begin by zeroing each qubit
+(measuring it, and if it’s 1, inverting it) and then applying a Hadamard gate to each qubit. The left-
+most part of Figure 7-5 shows the amplitudes of each of the N=2n superposed values at this point,
+which will be 
+=2−n/2 for each.
+Now we will loop over the following two operations (the rest of Figure 7-5): 
+1.
+Multiply the amplitude of |k〉 by −1
+2.
+Reflect the amplitudes of all N=2n states across the mean of all the amplitudes
+Note that negating the amplitude of one state (|k〉) is a unitary operation (the probabilities still add
+up to 1 afterwards) since the squared absolute value of the amplitude of |k〉 will not change when
+the amplitude is multiplied by −1. It may be somewhat mysterious at this point how to create a
+quantum circuit that will recognize and negate the amplitude of |k〉, but we’ll explain how to do that
+in §7.2.2.
+Now we will reflect each of the amplitudes across the mean of all the amplitudes. The mean
+will be very close to the common amplitude of every state except |k〉, because there are N−1 of those
+and only one instance of |k〉. The mean will be slightly below all of them, because the amplitude of
+|k〉 (which is now negative) will bring down the average. You might be skeptical that this operation
+is unitary, but it is. In the next section, we will give an alternate description of this operation as a
+sequence of simple unitary operations.
+The rightmost part of Figure 7-5 shows the amplitudes after the first iteration. Notice that
+we’ve now made all the amplitudes (other than |k〉’s) smaller by a tiny amount (because the mean
+was so close to the amplitude of every other state). But we’ve made the amplitude of |k〉 a lot bigger,
+because it was further from the mean. Now, the amplitude of |k〉 is bigger by approximately a factor
+of three. Because the probability is the square of the amplitude, the chances of measuring k goes up
+by approximately a factor of nine after the first iteration. Despite that, it will still be very improba-
+ble, if we read the n qubits, that we’ll get k (assuming n is large). To make the figure legible, we’ve
+used n=4 qubits. However, to make Grover’s useful, a value of n=128 would be more realistic.
+N
+1
+N
+-------
+Figure 7-5.  First Iteration of Grover’s Algorithm, n=4, N=16, k=5
++
+−
+0
+probability amplitude
+k
+start of iteration
+k
+amplitude of |k〉 negated
+mean
+k
+amplitudes flipped about mean
+
+=== p.203 ===
+182
+QUANTUM COMPUTING
+7.2.1
+The next time we do the two operations
+1.
+Multiply the amplitude of |k〉 by −1
+2.
+Reflect the amplitudes of all N=2n states across the mean of all the amplitudes
+all the amplitudes (other than |k〉’s) again get a little bit smaller, and |k〉’s amplitude increases (but
+the increase is a little less than before since the mean is a little smaller). After iterating the optimal
+number of times, the amplitudes of each of the states (other than |k〉) are nearly 0, and the amplitude
+of |k〉 is nearly 1.
+Interestingly, if we continue iterating beyond the optimal number of times, the mean becomes
+negative. Then, when we reflect across the mean, the amplitude of |k〉 decreases, and the amplitude
+of the other states increases. If we overshoot the optimal number of iterations, then for a while it
+will become less and less likely that when we measure the qubits we’ll read k. Figure 7-6 shows
+how the probability of reading k changes as the algorithm proceeds. Note that the probability of
+reading k increases to a maximum then decreases as more iterations are performed, and then cycles.
+So it’s important to know when to stop iterating in order to have the best chance of reading the cor-
+rect result. You only get one chance to read a result.
+7.2.1 Geometric Description
+In general, a quantum state of n qubits, superposing N=2n classical states, is represented by a point
+on a 2N dimensional unit sphere. The reason it’s 2N (rather than N) is that the amplitudes, in the
+general case, are complex numbers. However, for Grover’s, we can focus on just one unit circle on
+that 2N dimensional sphere. That circle lies in a plane we’ll call Plane K (because the vertical coor-
+dinate is the amplitude of |k〉). The amplitude of |anything-but-k〉 (an equal superposition of all clas-
+sical states other than |k〉) is the horizontal coordinate.
+The initial state in Plane K (after initializing each qubit to 0 and then applying Hadamard to
+each) is shown in Figure 7-7. The amplitude of |k〉 is tiny (
+). So the state is just slightly above
+and counterclockwise from the horizontal axis. Let’s call that angle a. If we were using Grover’s to
+search for a 128-bit key, angle a would be way too small to show in a diagram, so we've chosen
+n=6 (N=26=64) for the figures. Figure 7-8 shows a full run of Grover’s.
+Figure 7-6.  Overview of Grover’s Algorithm, n=8
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30
+0
+1
+number of iterations
+probability of success
+1
+N
+-------
+
+=== p.204 ===
+7.2.2
+GROVER’S ALGORITHM
+183
+So, the state in Plane K will start at angle a. Each iteration will rotate the state counterclock-
+wise by an angle 2a. After 
+ iterations, the state in Plane K will have traveled roughly  around
+the circle, arriving near the top of the circle, so the probability of reading k will be nearly 1.
+Since the arc of the circle is nearly vertical at the initial state and levels off to near horizontal
+near the top of the circle, the amplitude of |k〉 (the vertical coordinate) increases more at the begin-
+ning than it does when the state nears the top of the circle. If there are too many iterations (going
+past the top of the circle), the amplitude of |k〉 starts decreasing. If you kept doing iterations, you’d
+cycle around the circle, with the probability of success decreasing to near 0 before increasing again
+once the amplitude of |k〉 goes negative.
+That is the high-level summary. Now we will explain how we can manage to do these opera-
+tions.
+7.2.2 How to Negate the Amplitude of |k〉
+We assume that there is some efficiently computable function f that takes an n-bit classical bitstring
+s and returns 1 if s has the correct value and returns 0 otherwise. For example, if we were searching
+for an s for which hash(s)=h, then f(s) would return 1 if hash(s)=h and return 0 otherwise. If we
+want to know what n-bit secret key encrypts plaintext p to ciphertext c, then f(s) would return 1 if p
+encrypted with key s is c and return 0 otherwise.
+For simplicity, we will assume that we know that s is an n-bit integer and that there is exactly
+one value, k, such that f(k)=1. That is, f(s)=1 if s=k and f(s)=0 otherwise.
+Figure 7-7.  Grover’s Plane K Initial State 
+Figure 7-8.  Grover’s Plane K State Progression
+amplitude of |anything-but-k〉
+amplitude of |k〉
+a
+Plane K
+initial state
+amplitude of |anything-but-k〉
+amplitude of |k〉
+0
+1
+2
+3
+4
+5
+6
+a
+n
+u
+m
+b
+e
+r
+o
+f
+it
+e
+r
+a
+ti
+o
+n
+s
+Plane K
+Grover’s algorithm, N = 64
+π
+4a
+-----
+π
+2--
+
+=== p.205 ===
+184
+QUANTUM COMPUTING
+7.2.3
+In order to construct a quantum version of f, say fQ, we will use an extra qubit, which we’ll
+refer to as the ancilla qubit, and a quantum circuit that will operate on n+1 qubits (the n qubits of s
+plus the one ancilla). Using the notation s;b to mean the value s together with the ancilla qubit b, fQ
+flips the ancilla between 0 and 1 when s=k, and leaves the ancilla alone for all other values of s.
+After performing fQ, we will have n+1 entangled qubits. If we read the qubits after only a few
+iterations of Grover’s, we’d almost certainly read a value s different from k in the first n qubits and
+0 in the ancilla. But if we were lucky enough to read k, we’d get k;1.
+We now describe how to negate the amplitude of |k;1〉 and leave the other amplitudes
+unchanged. We will need a quantum gate called a Z gate, which acts on a single qubit and takes |0〉
+to |0〉 and |1〉 to −|1〉.
+To negate the amplitude of |k;1〉, apply a Z gate to the ancilla. Since the ancilla is entangled
+with the other qubits, this multiplies the amplitude of state |k;1〉 by −1 and does not change any of
+the amplitudes for |s;0〉. (All states other than s=k will have the ancilla equal to 0.)
+Now apply fQ again. This leaves the ancilla unchanged for all values except k but flips the
+ancilla from 1 back to 0 for |k〉. Now the ancilla is solidly 0 for all states and is therefore no longer
+entangled with the other qubits. (See Homework Problem 11.)
+The circuit described above is not the most efficient way to negate the amplitude of |k〉, since
+it requires us to compute fQ twice. There is a cleverer way to negate the amplitude of |k〉. It turns out
+that if we set the ancilla qubit to Hadamard(|1〉)=
+|0〉−
+|1〉, then we only need to apply fQ once.
+It’s not obvious, but it works (see Homework Problem 12).
+So now we know how to negate the amplitude of |k〉, or to put it another way, we know how to
+reflect the amplitude of a selected state (in this case |k〉) across the horizontal axis.
+7.2.3 How to Reflect All the Amplitudes Across the Mean
+This is accomplished in a way very similar to negating the amplitude of |k〉 but is slightly more
+complicated to explain. What we really want to do is reflect the state across the line showing the
+initial state in Figure 7-7. We know from the previous section (§7.2.2) how to reflect an amplitude
+across the horizontal axis in a plane. But the line in Figure 7-7 that we want to reflect across is not
+horizontal.
+The trick we will use is to visit another plane, which we’ll call Plane Z (for zero), in which
+the horizontal axis is the amplitude of |0〉, and the vertical axis is the amplitude of |anything-but-0〉.
+The line we wanted to reflect across in Plane K will be the horizontal axis in Plane Z.
+Figure 7-9 shows the initial state (in Plane Z) at the beginning of Grover’s, when all the qubits
+are initialized to zero—the amplitude of |0〉 is 1, and the amplitude of all other states is 0. 
+To travel between Plane Z and Plane K, we apply a Hadamard to each of the n qubits. As the
+state travels from Plane Z to Plane K, it rotates counterclockwise by angle a. If we apply
+Hadamards while in Plane K, it will return to Plane Z, rotated clockwise by angle a.
+1
+2
+------
+1
+2
+------
+
+=== p.206 ===
+7.2.3
+GROVER’S ALGORITHM
+185
+The line we want to reflect across in Plane K is now horizontal in Plane Z, and we know how
+to reflect states across the horizontal axis.
+We mark which states we wish to reflect across the horizontal axis by flipping the ancilla
+between 0 and 1 for all states other than |0〉. We use a quantum function, say gQ, which flips the
+ancilla between 0 and 1 when the value of the n qubits is not equal to 0, and leaves the ancilla alone
+for |0〉.
+Now we apply a Z gate to the ancilla, and we’ve reflected all values (other than |0〉) across the
+horizontal axis. Then we need to apply gQ again to reset the ancilla to 0 for all states.
+Now we return to Plane K by applying Hadamards to the n qubits. The combination of the
+three operations
+•
+apply Hadamards to get from Plane K to Plane Z
+•
+reflect all states other than |0〉 across the x axis
+•
+apply Hadamards to get back to Plane K
+accomplishes the goal of reflecting all states across the mean of their amplitudes in plane K.
+This is depicted graphically in Figure 7-10.
+Figure 7-9.  Grover’s Plane Z Initial State
+amplitude of |0〉
+amplitude of |anything-but-0〉
+Plane Z
+Figure 7-10.  One Iteration of Grover’s
+Plane K
+start of iteration
+Plane K
+reflect across horizontal axis
+a
+Plane Z
+K to Z
+Plane Z
+reflect across horizontal axis
+a
+Plane K
+Z to K

@@ -1,0 +1,1759 @@
+
+=== p.69 ===
+CHAPTER 9. LEADER ELECTION
+67
+was to stop for any reason, like for a long GC pause, by the
+time it resumes another process could have won the election.
+• A period of time goes by with no winner — It’s unlikely but
+possible that multiple followers become candidates simulta-
+neously, and none manages to receive a majority of votes;
+this is referred to as a split vote. When that happens, the
+candidate will eventually time out and start a new election.
+The election timeout is picked randomly from a ﬁxed inter-
+val to reduce the likelihood of another split vote in the next
+election.
+Figure 9.1: Raft’s leader election algorithm represented as a state
+machine.
+9.2
+Practical considerations
+There are many more leader election algorithms out there than
+the one presented here, but Raft’s implementation is a modern
+take on the problem optimized for simplicity and understandabil-
+
+=== p.70 ===
+CHAPTER 9. LEADER ELECTION
+68
+ity, which is why I chose it. That said, you will rarely need to
+implement leader election from scratch, as you can leverage lin-
+earizable key-value stores, like etcd2 or ZooKeeper3, which offer
+abstractions that make it easy to implement leader election. The
+abstractions range from basic primitives like compare-and-swap
+to full-ﬂedged distributed mutexes.
+Ideally, the external store should at the very least offer an atomic
+compare-and-swap operation with an expiration time (TTL). The
+compare-and-swap operation updates the value of a key if and
+only if the value matches the expected one; the expiration time
+deﬁnes the time to live for a key, after which the key expires and is
+removed from the store if the lease hasn’t been extended. The idea
+is that each competing process tries to acquire a lease by creating
+a new key with compare-and-swap using a speciﬁc TTL. The ﬁrst
+process to succeed becomes the leader and remains such until it
+stops renewing the lease, after which another process can become
+the leader.
+The TTL expiry logic can also be implemented on the client-side,
+like this locking library4 for DynamoDB does, but the implemen-
+tation is more complex, and it still requires the data store to offer
+a compare-and-swap operation.
+You might think that’s enough to guarantee there can’t be more
+than one leader in your application. Unfortunately, that’s not the
+case.
+To see why, suppose there are multiple processes that need to up-
+date a ﬁle on a shared blob store, and you want to guarantee that
+only a single process at a time can do so to avoid race conditions.
+To achieve that, you decide to use a distributed mutex, a form of
+leader election. Each process tries to acquire the lock, and the one
+that does so successfully reads the ﬁle, updates it in memory, and
+writes it back to the store:
+2https://etcd.io/
+3https://zookeeper.apache.org/
+4https://aws.amazon.com/blogs/database/building-distributed-locks-with-
+the-dynamodb-lock-client/
+
+=== p.71 ===
+CHAPTER 9. LEADER ELECTION
+69
+if lock.acquire():
+try:
+content = store.read(blob_name)
+new_content = update(content)
+store.write(blob_name, new_content)
+except:
+lock.release()
+The problem here is that by the time the process writes the content
+to the store, it might no longer be the leader and a lot might have
+happened since it was elected. For example, the operating system
+might have preempted and stopped the process, and several sec-
+onds will have passed by the time it’s running again. So how can
+the process ensure that it’s still the leader then? It could check one
+more time before writing to the store, but that doesn’t eliminate
+the race condition, it just makes it less likely.
+To avoid this issue, the data store downstream needs to verify that
+the request has been sent by the current leader. One way to do
+that is by using a fencing token. A fencing token5 is a number that
+increases every time that a distributed lock is acquired — in other
+words, it’s a logical clock. When the leader writes to the store, it
+passes down the fencing token to it. The store remembers the value
+of the last token and accepts only writes with a greater value:
+success, token = lock.acquire()
+if success:
+try:
+content = store.read(blob_name)
+new_content = update(content)
+store.write(blob_name, new_content, token)
+except:
+lock.release()
+This approach adds complexity as the downstream consumer, the
+blob store, needs to support fencing tokens. If it doesn’t, you are
+out of luck, and you will have to design your system around the
+5https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-
+locking.html
+
+=== p.72 ===
+CHAPTER 9. LEADER ELECTION
+70
+fact that occasionally there will be more than one leader. For ex-
+ample, if there are momentarily two leaders and they both perform
+the same idempotent operation, no harm is done.
+Although having a leader can simplify the design of a system as it
+eliminates concurrency, it can become a scaling bottleneck if the
+number of operations performed by the leader increases to the
+point where it can no longer keep up. When that happens, you
+might be forced to re-design the whole system.
+Also, having a leader introduces a single point of failure with a
+large blast radius; if the election process stops working or the
+leader isn’t working as expected, it can bring down the entire
+system with it.
+You can mitigate some of these downsides by introducing parti-
+tions and assigning a different leader per partition, but that comes
+with additional complexity. This is the solution many distributed
+data stores use.
+Before considering the use of a leader, check whether there are
+other ways of achieving the desired functionality without it. For
+example, optimistic locking is one way to guarantee mutual ex-
+clusion at the cost of wasting some computing power. Or per-
+haps high availability is not a requirement for your application, in
+which case having just a single process that occasionally crashes
+and restarts is not a big deal.
+As a rule of thumb, if you must use leader election, you have to
+minimize the work it performs and be prepared to occasionally
+have more than one leader if you can’t support fencing tokens end-
+to-end.
+
+=== p.73 ===
+Chapter 10
+Replication
+Data replication is a fundamental building block of distributed sys-
+tems. One reason to replicate data is to increase availability. If
+some data is stored exclusively on a single node, and that node
+goes down, the data won’t be accessible anymore. But if the data
+is replicated instead, clients can seamlessly switch to a replica. An-
+other reason for replication is to increase scalability and perfor-
+mance; the more replicas there are, the more clients can access the
+data concurrently without hitting performance degradations.
+Unfortunately replicating data is not simple, as it’s challenging
+to keep replicas consistent with one another. In this chapter, we
+will explore Raft’s replication algorithm1, which is one of the algo-
+rithms that provide the strongest consistency guarantee possible
+— the guarantee that to the clients, the data appears to be located
+on a single node, even if it’s actually replicated.
+Raft is based on a technique known as state machine replication. The
+main idea behind it is that a single process, the leader, broadcasts
+the operations that change its state to other processes, the follow-
+ers. If the followers execute the same sequence of operations as
+the leader, then the state of each follower will match the leader’s.
+Unfortunately, the leader can’t simply broadcast operations to the
+1https://raft.github.io/
+
+=== p.74 ===
+CHAPTER 10. REPLICATION
+72
+followers and call it a day, as any process can fail at any time, and
+the network can lose messages. This is why a large part of the al-
+gorithm is dedicated to fault-tolerance.
+10.1
+State machine replication
+When the system starts up, a leader is elected using Raft’s leader
+election algorithm, which we discussed in chapter 9. The leader is
+the only process that can make changes to the replicated state. It
+does so by storing the sequence of operations that alter the state
+into a local ordered log, which it then replicates to the followers;
+it’s the replication of the log that allows the state to be replicated
+across processes.
+As shown in Figure 10.1, a log is an ordered list of entries where
+each entry includes:
+• the operation to be applied to the state, like the assignment
+of 3 to x;
+• the index of the entry’s position in the log;
+• and the term number (the number in each box).
+When the leader wants to apply an operation to its local state, it
+ﬁrst appends a new log entry for the operation into its log. At this
+point, the operation hasn’t been applied to the local state just yet;
+it has only been logged.
+The leader then sends a so-called AppendEntries request to each
+follower with the new entry to be added. This message is also sent
+out periodically, even in the absence of new entries, as it acts as a
+heartbeat for the leader.
+When a follower receives an AppendEntries request, it appends the
+entry it received to its log and sends back a response to the leader
+to acknowledge that the request was successful. When the leader
+hears back successfully from a majority of followers, it considers
+the entry to be committed and executes the operation on its local
+state.
+The committed log entry is considered to be durable and will even-
+
+=== p.75 ===
+CHAPTER 10. REPLICATION
+73
+Figure 10.1: The leader’s log is replicated to its followers. This
+ﬁgure appears in Raft’s paper.
+tually be executed by all available followers. The leader keeps
+track of the highest committed index in the log, which is sent in
+all future AppendEntries requests. A follower only applies a log en-
+try to its local state when it ﬁnds out that the leader has committed
+the entry.
+Because the leader needs to wait only for a majority of followers, it
+can make progress even if some processes are down, i.e., if there
+are 2𝑓+ 1 followers, the system can tolerate up to 𝑓failures. The
+algorithm guarantees that an entry that is committed is durable
+and will eventually be executed by all the processes in the system,
+not just those that were part of the original majority.
+So far, we have assumed there are no failures, and the network
+is reliable. Let’s relax these assumptions. If the leader fails, a fol-
+lower is elected as the new leader. But, there is a caveat: because
+the replication algorithm only needs a majority of the processes
+to make progress, it’s possible that when a leader fails, some pro-
+
+=== p.76 ===
+CHAPTER 10. REPLICATION
+74
+cesses are not up-to-date.
+To avoid that an out-of-date process becomes the leader, a process
+can’t vote for one with a less up-to-date log. In other words, a
+process can’t win an election if it doesn’t contain all committed
+entries. To determine which of two processes’ logs is more up-to-
+date, the index and term of their last entries are compared. If the
+logs end with different terms, the log with the later term is more up-
+to-date. If the logs end with the same term, whichever log is longer
+is more up-to-date. Since the election requires a majority vote, and
+a candidate’s log must be at least as up-to-date as any other process
+in that majority to win the election, the elected process will contain
+all committed entries.
+What if a follower fails? If an AppendEntries request can’t be deliv-
+ered to one or more followers, the leader will retry sending it indef-
+initely until a majority of the followers successfully appended it to
+their logs. Retries are harmless as AppendEntries requests are idem-
+potent, and followers ignore log entries that have already been ap-
+pended to their logs.
+So what happens when a follower that was temporarily unavail-
+able comes back online? The resurrected follower will eventually
+receive an AppendEntries message with a log entry from the leader.
+The AppendEntries message includes the index and term number
+of the entry in the log that immediately precedes the one to be ap-
+pended. If the follower can’t ﬁnd a log entry with the same index
+and term number, it rejects the message, ensuring that an append
+to its log can’t create a hole. It’s as if the leader is sending a puzzle
+piece that the follower can’t ﬁt in its version of the puzzle.
+When the AppendEntries request is rejected, the leader retries send-
+ing the message, this time including the last two log entries — this
+is why we referred to the request as AppendEntries, and not as Ap-
+pendEntry. This dance continues until the follower ﬁnally accepts
+a list of log entries that can be appended to its log without creating
+a hole. Although the number of messages exchanged can be opti-
+mized, the idea behind it is the same: the follower waits for a list
+of puzzle pieces that perfectly ﬁt its version of the puzzle.
+
+=== p.77 ===
+CHAPTER 10. REPLICATION
+75
+10.2
+Consensus
+State machine replication can be used for much more than just
+replicating data since it’s a solution to the consensus problem. Con-
+sensus2 is a fundamental problem studied in distributed systems
+research, which requires a set of processes to agree on a value in a
+fault-tolerant way so that:
+• every non-faulty process eventually agrees on a value;
+• the ﬁnal decision of every non-faulty process is the same ev-
+erywhere;
+• and the value that has been agreed on has been proposed by
+a process.
+Consensus has a large number of practical applications. For ex-
+ample, a set of processes agreeing which one should hold a lock
+or commit a transaction are consensus problems in disguise. As
+it turns out, deciding on a value can be solved with state machine
+replication. Hence, any problem that requires consensus can be
+solved with state machine replication too.
+Typically, when you have a problem that requires consensus, the
+last thing you want to do is to solve it from scratch by implement-
+ing an algorithm like Raft. While it’s important to understand
+what consensus is and how it can be solved, many good open-
+source projects implement state machine replication and expose
+simple APIs on top of it, like etcd and ZooKeeper.
+10.3
+Consistency models
+Let’s take a closer look at what happens when a client sends a re-
+quest to a replicated store. In an ideal world, the request executes
+instantaneously, as shown in Figure 10.2.
+But in reality, things are quite different — the request needs to
+reach the leader, which then needs to process it and ﬁnally send
+back a response to the client. As shown in Figure 10.3, all these
+actions take time and are not instantaneous.
+2https://en.wikipedia.org/wiki/Consensus_(computer_science)
+
+=== p.78 ===
+CHAPTER 10. REPLICATION
+76
+Figure 10.2: A write request executing instantaneously.
+Figure 10.3: A write request can’t execute instantaneously because
+it takes time to reach the leader and be executed.
+The best guarantee the system can provide is that the request
+executes somewhere between its invocation and completion time.
+You might think that this doesn’t look like a big deal; after all, it’s
+what you are used to when writing single-threaded applications.
+If you assign 1 to x and read its value right after, you expect to ﬁnd
+1 in there, assuming there is no other thread writing to the same
+variable. But, once you start dealing with systems that replicate
+their state on multiple nodes for high availability and scalability,
+all bets are off. To understand why that’s the case, we will explore
+different ways to implement reads in our replicated store.
+
+=== p.79 ===
+CHAPTER 10. REPLICATION
+77
+In section 10.1, we looked at how Raft replicates the leader’s state
+to its followers. Since only the leader can make changes to the state,
+any operation that modiﬁes it needs to necessarily go through the
+leader. But what about reads? They don’t necessarily have to go
+through the leader as they don’t affect the system’s state. Reads
+can be served by the leader, a follower, or a combination of leader
+and followers. If all reads were to go through the leader, the read
+throughput would be limited by that of a single process. But, if
+reads can be served by any follower instead, then two clients, or
+observers, can have a different view of the system’s state, since
+followers can lag behind the leader.
+Intuitively, there is a trade-off between how consistent the ob-
+servers’ views of the system are, and the system’s performance
+and availability.
+To understand this relationship, we need to
+deﬁne precisely what we mean by consistency. We will do so with
+the help of consistency models3, which formally deﬁne the possible
+views of the system’s state observers can experience.
+10.3.1
+Strong consistency
+If clients send writes and reads exclusively to the leader, then every
+request appears to take place atomically at a very speciﬁc point in
+time as if there was a single copy of the data. No matter how many
+replicas there are or how far behind they are lagging, as long as the
+clients always query the leader directly, from their point of view
+there is a single copy of the data.
+Because a request is not served instantaneously, and there is a sin-
+gle process serving it, the request executes somewhere between its
+invocation and completion time. Another way to think about it
+is that once a request completes, it’s side-effects are visible to all
+observers as shown in Figure 10.4.
+Since a request becomes visible to all other participants between
+its invocation and completion time, there is a real-time guarantee
+that must be enforced; this guarantee is formalized by a consis-
+3https://jepsen.io/consistency
+
+=== p.80 ===
+CHAPTER 10. REPLICATION
+78
+Figure 10.4: The side-effects of a strongly consistent operation are
+visible to all observers once it completes.
+tency model called linearizability4, or strong consistency. Lineariz-
+ability is the strongest consistency guarantee a system can provide
+for single-object requests.
+What if the client sends a read request to the leader and by the
+time the request gets there, the server assumes it’s the leader, but
+it actually was just deposed? If the ex-leader was to process the
+request, the system would no longer be strongly consistent. To
+guard against this case, the presumed leader ﬁrst needs to contact
+a majority of the replicas to conﬁrm whether it still is the leader.
+Only then it’s allowed to execute the request and send back the re-
+sponse to the client. This considerably increases the time required
+to serve a read.
+10.3.2
+Sequential consistency
+So far, we have discussed serializing all reads through the leader.
+But doing so creates a single choke point, which limits the system’s
+throughput. On top of that, the leader needs to contact a majority
+4https://jepsen.io/consistency/models/linearizable
+
+=== p.81 ===
+CHAPTER 10. REPLICATION
+79
+of followers to handle a read, which increases the time it takes to
+process a request. To increase the read performance, we could al-
+low the followers to handle requests as well.
+Even though a follower can lag behind the leader, it will always
+receive new updates in the same order as the leader. Suppose a
+client only ever queries follower 1, and another only ever queries
+follower 2. In that case, the two clients will see the state evolving
+at different times, as followers are not entirely in sync (see Figure
+10.5).
+Figure 10.5: Although followers have a different view of the sys-
+tems’ state, they process updates in the same order.
+The consistency model in which operations occur in the same or-
+der for all observers, but doesn’t provide any real-time guarantee
+about when an operation’s side-effect becomes visible to them, is
+called sequential consistency5. The lack of real-time guarantees is
+what differentiates sequential consistency from linearizability.
+5https://jepsen.io/consistency/models/sequential
+
+=== p.82 ===
+CHAPTER 10. REPLICATION
+80
+A producer/consumer system synchronized with a queue is an ex-
+ample of this model you might be familiar with; a producer pro-
+cess writes items to the queue, which a consumer reads. The pro-
+ducer and the consumer see the items in the same order, but the
+consumer lags behind the producer.
+10.3.3
+Eventual consistency
+Although we managed to increase the read throughput, we had
+to pin clients to followers — what if a follower goes down? We
+could increase the availability of the store by allowing a client to
+query any follower. But, this comes at a steep price in terms of
+consistency. Say there are two followers, 1 and 2, where follower
+2 lags behind follower 1. If a client queries follower 1 and right
+after follower 2, it will see a state from the past, which can be very
+confusing. The only guarantee the client has is that eventually, all
+followers will converge to the ﬁnal state if the writes to the system
+stop. This consistency model is called eventual consistency.
+It’s challenging to build applications on top of an eventually con-
+sistent data store because the behavior is different from the one
+you are used to when writing single-threaded applications. Sub-
+tle bugs can creep up that are hard to debug and reproduce. Yet,
+in eventual consistency’s defense, not all applications require lin-
+earizability. You need to make the conscious choice whether the
+guarantees offered by your data store, or lack thereof, satisfy your
+application’s requirements.
+An eventually consistent store is perfectly ﬁne if you want to keep
+track of the number of users visiting your website, as it doesn’t re-
+ally matter if a read returns a number that is slightly out of date.
+But for a payment processor, you deﬁnitely want strong consis-
+tency.
+10.3.4
+CAP theorem
+When a network partition happens, parts of the system become
+disconnected from each other. For example, some clients might
+
+=== p.83 ===
+CHAPTER 10. REPLICATION
+81
+no longer be able to reach the leader. The system has two choices
+when this happens, it can either:
+• remain available by allowing followers to serve reads, sacri-
+ﬁcing strong consistency;
+• or guarantee strong consistency by failing reads that can’t
+reach the leader.
+This concept is expressed by the CAP theorem6, which can be sum-
+marized as: “strong consistency, availability and partition toler-
+ance: pick two out of three.” In reality, the choice really is only
+between strong consistency and availability, as network faults are
+a given and can’t be avoided.
+Even though network partitions can happen, they are usually rare.
+But, there is a trade-off between consistency and latency in the ab-
+sence of a network partition. The stronger the consistency guar-
+antee is, the higher the latency of individual operations must be.
+This relationship is expressed by the PACELC theorem7. It states
+that in case of network partitioning (P) in a distributed computer
+system, one has to choose between availability (A) and consistency
+(C), but else (E), even when the system is running normally in the
+absence of partitions, one has to choose between latency (L) and
+consistency (C).
+10.4
+Practical considerations
+To provide high availability and performance, off-the-shelf dis-
+tributed data stores — sometimes referred to as NoSQL stores
+— come with counter-intuitive consistency guarantees.
+Others
+have knobs that allow you to choose whether you want better
+performance or stronger consistency guarantees, like Azure’s
+Cosmos DB8 and Cassandra9. Because of that, you need to know
+what the trade-offs are. With what you have learned here, you
+6https://en.wikipedia.org/wiki/CAP_theorem
+7https://en.wikipedia.org/wiki/PACELC_theorem
+8https://docs.microsoft.com/en-us/azure/cosmos-db/consistency-levels
+9https://docs.datastax.com/en/cassandra-oss/3.0/cassandra/dml/dmlCon
+figConsistency.html
+
+=== p.84 ===
+CHAPTER 10. REPLICATION
+82
+will be in a much better place to understand why the trade-offs are
+there in the ﬁrst place and what they mean for your application.
+
+=== p.85 ===
+Chapter 11
+Transactions
+Transactions provide the illusion that a group of operations that
+modify some data has exclusive access to it and that either all op-
+erations complete successfully, or none does. You can typically
+leverage transactions to modify data owned by a single service,
+as it’s likely to reside in a single data store that supports transac-
+tions. On the other hand, transactions that update data owned by
+different services, each with its own data store, are challenging to
+implement. This chapter will explore how to add transactions to
+your application when your data model is partitioned.
+11.1
+ACID
+Consider a money transfer from one bank account to another. If
+the withdrawal succeeds, but the deposit doesn’t, the funds need
+to be deposited back into the source account — money can’t just
+disappear into thin air. In other words, the transfer needs to ex-
+ecute atomically; either both the withdrawal and the deposit suc-
+ceed, or neither do. To achieve that, the withdrawal and deposit
+need to be wrapped in an inseparable unit: a transaction.
+In a traditional relational database, a transaction is a group of
+operations for which the database guarantees a set of properties,
+
+=== p.86 ===
+CHAPTER 11. TRANSACTIONS
+84
+known as ACID:
+• Atomicity guarantees that partial failures aren’t possible; ei-
+ther all the operations in the transactions complete success-
+fully, or they are rolled back as if they never happened.
+• Consistency guarantees that the application-level invariants,
+like a column that can’t be null, must always be true. Con-
+fusingly, the “C” in ACID has nothing to do with the con-
+sistency models we talked about so far, and according to
+Joe Hellerstein, the “C” was tossed in to make the acronym
+work1. Therefore, we will safely ignore this property in the
+rest of this chapter.
+• Isolation guarantees that the concurrent execution of trans-
+actions doesn’t cause any race conditions.
+• Durability guarantees that once the data store commits the
+transaction, the changes are persisted on durable storage.
+The use of a write-ahead log2 (WAL) is the standard method
+used to ensure durability.
+When using a WAL, the data
+store can update its state only after log entries describing
+the changes have been ﬂushed to permanent storage. Most
+of the time, the database doesn’t read from this log at all.
+But if the database crashes, the log can be used to recover its
+prior state.
+Transactions relieve you from a whole range of possible failure sce-
+narios so that you can focus on the actual application logic rather
+than all possible things that can go wrong. This chapter explores
+how distributed transactions differ from ACID transactions and
+how you can implement them in your systems. We will focus our
+attention mainly on atomicity and isolation.
+11.2
+Isolation
+A set of concurrently running transactions that access the same
+data can run into all sorts of race conditions, like dirty writes, dirty
+reads, fuzzy reads, and phantom reads:
+1http://www.bailis.org/blog/when-is-acid-acid-rarely/
+2https://www.postgresql.org/docs/9.1/wal-intro.html
+
+=== p.87 ===
+CHAPTER 11. TRANSACTIONS
+85
+• A dirty write happens when a transaction overwrites the
+value written by another transaction that hasn’t been
+committed yet.
+• A dirty read happens when a transaction observes a write
+from a transaction that hasn’t completed yet.
+• A fuzzy read happens when a transaction reads an object’s
+value twice, but sees a different value in each read because
+a committed transaction updated the value between the two
+reads.
+• A phantom read happens when a transaction reads a set of ob-
+jects matching a speciﬁc condition, while another transaction
+adds, updates, or deletes an object matching the same condi-
+tion. For example, if one transaction is summing all employ-
+ees’ salaries while another deletes some employee records
+simultaneously, the sum of the salaries will be wrong at com-
+mit time.
+To protect against these race conditions, a transaction needs to be
+isolated from others. An isolation level protects against one or more
+types of race conditions and provides an abstraction that we can
+use to reason about concurrency. The stronger the isolation level
+is, the more protection it offers against race conditions, but the less
+performant it is.
+Transactions can have different types of isolation levels that are
+deﬁned based on the type of race conditions they forbid, as shown
+in Figure 11.1.
+Serializability is the only isolation level that guards against all pos-
+sible race conditions. It guarantees that the side effects of executing
+a set of transactions appear to be the same as if they had executed
+sequentially, one after the other. But, we still have a problem —
+there are many possible orders that the transactions can appear to
+be executed in, as serializability doesn’t say anything about which
+one to pick.
+Suppose we have two transactions A and B, and transaction B com-
+pletes 5 minutes after transaction A. A system that guarantees seri-
+alizability can reorder them so that B’s changes are applied before
+
+=== p.88 ===
+CHAPTER 11. TRANSACTIONS
+86
+Figure 11.1: Isolation levels deﬁne which race conditions they for-
+bid.
+A’s. To add a real-time requirement on the order of transactions,
+we need a stronger isolation level: strict serializability. This level
+combines serializability with the real-time guarantees that lineariz-
+ability provides so that when a transaction completes, its side ef-
+fects become immediately visible to all future transactions.
+(Strict) serializability is slow as it requires coordination, which cre-
+ates contention in the system. As a result, there are many different
+isolation levels that are simpler to implement and also perform bet-
+ter. Your application might not need serializability, but you need
+to consciously decide which isolation level to use and understand
+its implications, or your data store will silently make the decision
+for you; for example, PostgreSQL’s default isolation3 is read com-
+3https://www.postgresql.org/docs/12/transaction-iso.html
+
+=== p.89 ===
+CHAPTER 11. TRANSACTIONS
+87
+mitted. When in doubt, choose strict serializability.
+There are more isolation levels and race conditions than the ones
+we discussed here. Jepsen4 provides a good formal reference of the
+existing isolation levels, how they relate to one another, and which
+guarantees they offer. Although vendors typically document the
+isolation levels their products offer, these speciﬁcations don’t al-
+ways match5 the formal deﬁnitions.
+Now that we know what serializability is, let’s look at how it can be
+implemented and why it’s so expensive in terms of performance.
+Serializability can be achieved either with a pessimistic or an opti-
+mistic concurrency control mechanism.
+11.2.1
+Concurrency control
+Pessimistic concurrency control uses locks to block other transac-
+tions from accessing a data item. The most popular pessimistic
+protocol is two-phase locking6 (2PL). 2PL has two types of locks, one
+for reads and one for writes. A read lock can be shared by multi-
+ple transactions that access the data item in read-only mode, but
+it blocks transactions trying to acquire a write lock. The latter can
+be held only by a single transaction and blocks anyone else trying
+to acquire either a read or write lock on the data item.
+There are two phases in 2PL, an expanding and a shrinking one.
+In the expanding phase, the transaction is allowed only to acquire
+locks, but not to release them. In the shrinking phase, the transac-
+tion is permitted only to release locks, but not to acquire them. If
+these rules are obeyed, it can be formally proven that the protocol
+guarantees serializability.
+The optimistic approach to concurrency control doesn’t block, as
+it checks for conﬂicts only at the very end of a transaction. If a
+conﬂict is detected, the transaction is aborted or restarted from
+the beginning.
+Generally, optimistic concurrency control is im-
+4https://jepsen.io/consistency
+5https://jepsen.io/analyses
+6https://en.wikipedia.org/wiki/Two-phase_locking
+
+=== p.90 ===
+CHAPTER 11. TRANSACTIONS
+88
+plemented with multi-version concurrency control7 (MVCC). With
+MVCC, the data store keeps multiple versions of a data item. Read-
+only transactions aren’t blocked by other transactions, as they can
+keep reading the version of the data that was committed at the time
+the transaction started. But, a transaction that writes to the store is
+aborted or restarted when a conﬂict is detected. While MVCC per
+se doesn’t guarantee serializability, there are variations of it that
+do, like Serializable Snapshot Isolation8 (SSI).
+Optimistic concurrency makes sense when you have read-heavy
+workloads that only occasionally perform writes, as reads don’t
+need to take any locks. For write-heavy loads, a pessimistic pro-
+tocol is more efﬁcient as it avoids retrying the same transactions
+repeatedly.
+I have deliberately not spent much time describing 2PL and
+MVCC, as it’s unlikely you will have to implement them in your
+systems. But, the commercial data stores your systems depend on
+use one or the other technique to isolate transactions, so you must
+have a basic grasp of the tradeoffs.
+11.3
+Atomicity
+Going back to our original example of sending money from one
+bank account to another, suppose the two accounts belong to two
+different banks that use separate data stores. How should we go
+about guaranteeing atomicity across the two accounts? We can’t
+just run two separate transactions to respectively withdraw and
+deposit the funds — if the second transaction fails, then the sys-
+tem is left in an inconsistent state. We need atomicity: the guar-
+antee that either both transactions succeed and their changes are
+committed, or that they fail without any side effects.
+7https://en.wikipedia.org/wiki/Multiversion_concurrency_control
+8https://wiki.postgresql.org/wiki/SSI
+
+=== p.91 ===
+CHAPTER 11. TRANSACTIONS
+89
+11.3.1
+Two-phase commit
+Two-phase commit9 (2PC) is a protocol used to implement atomic
+transaction commits across multiple processes. The protocol is
+split into two phases, prepare and commit. It assumes a process acts
+as coordinator and orchestrates the actions of the other processes,
+called participants. Generally, the client application that initiates
+the transaction acts as the coordinator for the protocol.
+When a coordinator wants to commit a transaction to the partici-
+pants, it sends a prepare request asking the participants whether
+they are prepared to commit the transaction (see Figure 11.2). If all
+participants reply that they are ready to commit, the coordinator
+sends out a commit message to all participants ordering them to
+do so. In contrast, if any process replies that it’s unable to com-
+mit, or doesn’t respond promptly, the coordinator sends an abort
+request to all participants.
+Figure 11.2: The two-phase commit protocol consists of a prepare
+and a commit phase.
+9https://en.wikipedia.org/wiki/Two-phase_commit_protocol
+
+=== p.92 ===
+CHAPTER 11. TRANSACTIONS
+90
+There are two points of non-return in the protocol. If a participant
+replies to a prepare message that it’s ready to commit, it will have
+to do so later, no matter what. The participant can’t make progress
+from that point onward until it receives a message from the coor-
+dinator to either commit or abort the transaction. This means that
+if the coordinator crashes, the participant is completely blocked.
+The other point of non-return is when the leader decides to com-
+mit or abort the transaction after receiving a response to its prepare
+message from all participants. Once the coordinator makes the de-
+cision, it can’t change its mind later and has to see through that the
+transaction is committed or aborted, no matter what. If a partici-
+pant is temporarily down, the coordinator will keep retrying until
+the request eventually succeeds.
+Two-phase commit has a mixed reputation10. It’s slow, as it re-
+quires multiple round trips to complete a transaction and blocks
+when there is a failure. If either the coordinator or a participant
+fails, then all processes part of the transactions are blocked until
+the failing process comes back online. On top of that, the partic-
+ipants need to implement the protocol; you can’t just take Post-
+greSQL and Cassandra and expect them to play ball with each
+other.
+If we are willing to increase complexity, there is a way to make
+the protocol more resilient to failures. Atomically committing a
+transaction is a form of consensus, called “uniform consensus,”
+where all the processes have to agree on a value, even the faulty
+ones. In contrast, the general form of consensus introduced in sec-
+tion 10.2 only guarantees that all non-faulty processes agree on the
+proposed value. Therefore, uniform consensus is actually harder11
+than consensus.
+Yet, an off-the-shelf consensus implementation can still be used to
+make 2PC more robust to failures. For example, replicating the co-
+ordinator with a consensus algorithm like Raft makes 2PC resilient
+10http://dbmsmusings.blogspot.com/2019/01/its-time-to-move-on-from-
+two-phase.html
+11https://infoscience.epfl.ch/record/88273/files/CBS04.pdf?version=1
+
+=== p.93 ===
+CHAPTER 11. TRANSACTIONS
+91
+to coordinator failures. Similarly, the participants could also be
+replicated.
+As a historical side-note, the ﬁrst versions of modern large-scale
+data stores that came out in the late 2000s used to be referred to as
+NoSQL stores as their core features were focused entirely on scala-
+bility and lacked the guarantees of traditional relational databases,
+such as ACID transactions. But in recent years, that has mostly
+changed as distributed data stores have continued to add features
+that only traditional databases offered, and ACID transactions
+have become the norm rather than the exception. For example,
+Google’s Spanner12 implements transactions across partitions
+using a combination of 2PC and state machine replication.
+11.4
+Asynchronous transactions
+2PC is a synchronous blocking protocol; if any of the participants
+isn’t available, the transaction can’t make any progress, and the
+application blocks completely. The assumption is that the coordi-
+nator and the participants are available and that the duration of
+the transaction is short-lived. Because of its blocking nature, 2PC
+is generally combined with a blocking concurrency control mech-
+anism, like 2PL, to provide isolation.
+But, some types of transactions can take hours to execute, in which
+case blocking just isn’t an option. And some transactions don’t
+need isolation in the ﬁrst place. Suppose we were to drop the iso-
+lation requirement and the assumption that the transactions are
+short-lived. Can we come up with an asynchronous non-blocking
+solution that still provides atomicity?
+11.4.1
+Log-based transactions
+A typical pattern13 in modern applications is replicating the same
+data in different data stores tailored to different use cases, like
+12https://static.googleusercontent.com/media/research.google.com/en//arc
+hive/spanner-osdi2012.pdf
+13https://queue.acm.org/detail.cfm?id=3321612
+
+=== p.94 ===
+CHAPTER 11. TRANSACTIONS
+92
+search or analytics. Suppose we own a product catalog service
+backed by a relational database, and we decided to offer an ad-
+vanced full-text search capability in its API. Although some rela-
+tional databases offer basic full-text search functionality, a dedi-
+cated database such as Elasticsearch is required for more advanced
+use cases.
+To integrate with the search index, the catalog service needs to up-
+date both the relational database and the search index when a new
+product is added or an existing product is modiﬁed or deleted. The
+service could just update the relational database ﬁrst, and then the
+search index; but if the service crashes before updating the search
+index, the system would be left in an inconsistent state. As you can
+guess by now, we need to wrap the two updates into a transaction
+somehow.
+We could consider using 2PC, but while the relational database
+supports the X/Open XA14 2PC standard, the search index
+doesn’t, which means we would have to implement that func-
+tionality from scratch. We also don’t want the catalog service to
+block if the search index is temporarily unavailable. Although
+we want the two data stores to be in sync, we can accept some
+temporary inconsistencies. In other words, eventual consistency
+is acceptable for our use case.
+To solve this problem, let’s introduce an message log in our appli-
+cation. A log15 is an append-only, totally ordered sequence of mes-
+sages, in which each message is assigned a unique sequential in-
+dex. Messages are appended at the end of the log, and consumers
+read from it in order. Kafka16 and Azure Event Hubs17 are two
+popular implementations of logs.
+Now, when the catalog service receives a request from a client
+to create a new product, rather than writing to the relational
+database, or the search index, it appends a product creation
+14https://en.wikipedia.org/wiki/X/Open_XA
+15https://www.confluent.io/blog/using-logs-to-build-a-solid-data-infrastruc
+ture-or-why-dual-writes-are-a-bad-idea/
+16https://kafka.apache.org
+17https://azure.microsoft.com/en-gb/services/event-hubs/
+
+=== p.95 ===
+CHAPTER 11. TRANSACTIONS
+93
+message to the message log.
+The append acts as the atomic
+commit step for the transaction. The relational database and the
+search index are asynchronous consumers of the message log,
+reading entries in the same order as they were appended and
+updating their state at their own pace (see Figure 11.3). Because
+the message log is ordered, it guarantees that the consumers see
+the entries in the same order.
+Figure 11.3: The producer appends entries at the end of the log,
+while the consumers read the entries at their own pace.
+The consumers periodically checkpoint the index of the last mes-
+sage they processed. If a consumer crashes and comes back online
+after some time, it reads the last checkpoint and resumes reading
+messages from where it left off. Doing so ensures there is no data
+loss even if the consumer was ofﬂine for some time.
+But, there is a problem as the consumer can potentially read the
+same message multiple times. For example, the consumer could
+process a message and crash before checkpointing its state. When
+it comes back online, it will eventually re-read the same message.
+Therefore, messages need to be idempotent so that no matter how
+many times they are read, the effect should be the same as if they
+had been processed only once. One way to do that is to decorate
+each message with a unique ID and ignore messages with dupli-
+cate IDs at read time.
+
+=== p.96 ===
+CHAPTER 11. TRANSACTIONS
+94
+We have already encountered the log abstraction in chapter 10
+when discussing state machine replication. If you squint a little,
+you will see that what we have just implemented here is a form
+of state machine replication, where the state is represented by all
+products in the catalog, and the replication happens across the
+relational database and the search index.
+Message logs are part of a more general communication interac-
+tion style referred to as messaging. In this model, the sender and
+the receiver don’t communicate directly with each other; they ex-
+change messages through a channel that acts as a broker.
+The
+sender sends messages to the channel, and on the other side, the
+receiver reads messages from it.
+A message channel acts as a temporary buffer for the receiver. Un-
+like the direct request-response communication style we have been
+using so far, messaging is inherently asynchronous as sending a
+message doesn’t require the receiving service to be online.
+A message has a well-deﬁned format, consisting of a header and
+a body. The message header contains metadata, such as a unique
+message ID, while its body contains the actual content. Typically, a
+message can either be a command, which speciﬁes an operation to
+be invoked by the receiver, or an event, which signals the receiver
+that something of interest happened in the sender.
+Services use inbound adapters to receive messages from messag-
+ing channels, which are part of their API surface, and outbound
+adapters to send messages, as shown in Figure 11.4. The log ab-
+straction we have used earlier is just one form of messaging chan-
+nel. Later in the book, we will encounter other types of channels,
+like queues, that don’t guarantee any ordering of the messages.
+11.4.2
+Sagas
+Suppose we own a travel booking service. To book a trip, the
+travel service has to atomically book a ﬂight through a dedicated
+service and a hotel through another. However, either of these ser-
+vices can fail their respective requests. If one booking succeeds,
+
+=== p.97 ===
+CHAPTER 11. TRANSACTIONS
+95
+Figure 11.4: Inbound messaging adapters are part of a service’s
+API surface.
+but the other fails, then the former needs to be canceled to guar-
+antee atomicity. Hence, booking a trip requires multiple steps to
+complete, some of which are only required in case of failure. Since
+appending a single message to a log is no longer sufﬁcient to com-
+mit the transaction, we can’t use the simple log-oriented solution
+presented earlier.
+The Saga18 pattern provides a solution to this problem. A saga is
+a distributed transaction composed of a set of local transactions
+𝑇1, 𝑇2, ..., 𝑇𝑛, where 𝑇𝑖has a corresponding compensating local
+transaction 𝐶𝑖used to undo its changes. The Saga guarantees that
+either all local transactions succeed, or in case of failure, that the
+compensating local transactions undo the partial execution of the
+transaction altogether. This guarantees the atomicity of the pro-
+tocol; either all local transactions succeed, or none of them do. A
+Saga can be implemented with an orchestrator, the transaction’s
+coordinator, that manages the execution of the local transactions
+across the processes involved, the transaction’s participants.
+18https://www.cs.cornell.edu/andru/cs711/2002fa/reading/sagas.pdf
+
+=== p.98 ===
+CHAPTER 11. TRANSACTIONS
+96
+In our example, the travel booking service is the transaction’s co-
+ordinator, while the ﬂight and hotel booking services are the trans-
+action’s participants. The Saga is composed of three local transac-
+tions: 𝑇1 books a ﬂight, 𝑇2 books a hotel, and 𝐶1 cancels the ﬂight
+booked with 𝑇1.
+At a high level, the Saga can be implemented with the workﬂow19
+depicted in Figure 11.5:
+1. The coordinator initiates the transaction by sending a book-
+ing request to the ﬂight service (𝑇1). If the booking fails, no
+harm is done, and the coordinator marks the transaction as
+aborted.
+2. If the ﬂight booking succeeds, the coordinator sends a book-
+ing request to the hotel service (𝑇2). If the request succeeds,
+the transaction is marked as successful, and we are all done.
+3. If the hotel booking fails, the transaction needs to be aborted.
+The coordinator sends a cancellation request to the ﬂight ser-
+vice to cancel the ﬂight it previously booked (𝐶1). Without
+the cancellation, the transaction would be left in an inconsis-
+tent state, which would break its atomicity guarantee.
+The coordinator can communicate asynchronously with the par-
+ticipants via message channels to tolerate temporarily unavailable
+ones. As the transaction requires multiple steps to succeed, and
+the coordinator can fail at any time, it needs to persist the state
+of the transaction as it advances. By modeling the transaction as
+a state machine, the coordinator can durably checkpoint its state
+to a database as it transitions from one state to the next. This en-
+sures that if the coordinator crashes and restarts, or another pro-
+cess is elected as the coordinator, it can resume the transaction
+from where it left off by reading the last checkpoint.
+There is a caveat, though; if the coordinator crashes after sending
+a request but before backing up its state, it will have to re-send
+the request when it comes back online. Similarly, if sending a re-
+quest times-out, the coordinator will have to retry it, causing the
+19http://web.archive.org/web/20161205130022/http://kellabyte.com:
+80/2012/05/30/clarifying-the-saga-pattern
+
+=== p.99 ===
+CHAPTER 11. TRANSACTIONS
+97
+Figure 11.5: A workﬂow implementing an asynchronous transac-
+tion.
+message to appear twice at the receiving end. Hence, the partici-
+pants have to de-duplicate the messages they receive to make them
+idempotent.
+In practice, you don’t need to build orchestration engines from
+scratch to implement such workﬂows. Serverless cloud compute
+services such as AWS Step Functions20 or Azure Durable Func-
+tions21 make it easy to create fully-managed workﬂows.
+11.4.3
+Isolation
+We started our journey into asynchronous transactions as a way to
+design around the blocking nature of 2PC. To get here, we had to
+sacriﬁce the isolation guarantee that traditional ACID transactions
+provide. As it turns out, we can work around the lack of isolation
+20https://aws.amazon.com/step-functions
+21https://docs.microsoft.com/en-us/azure/azure-functions/durable/durabl
+e-functions-orchestrations
+
+=== p.100 ===
+CHAPTER 11. TRANSACTIONS
+98
+as well. For example, one way to do that is with the use of semantic
+locks22. The idea is that any data the Saga modiﬁes is marked with
+a dirty ﬂag. This ﬂag is only cleared at the end of the transaction
+when it completes. Another transaction trying to access a dirty
+record can either fail and roll back its changes, or block until the
+dirty ﬂag is cleared. The latter approach can introduce deadlocks,
+though, which requires a strategy to mitigate them.
+22https://dl.acm.org/doi/10.5555/284472.284478
+
+=== p.101 ===
+Part III
+Scalability
+
+=== p.102 ===
+Introduction
+Now that we understand how to coordinate processes, we
+are ready to dive into one of the main use cases for building
+distributed systems: scalability.
+A scalable application can increase its capacity as its load increases.
+The simplest way to do that is by scaling up and running the appli-
+cation on more expensive hardware, but that only brings you so far
+since the application will eventually reach a performance ceiling.
+The alternative to scaling up is scaling out by distributing the load
+over multiple nodes. This part explores 3 categories — or dimen-
+sions — of scalability patterns: functional decomposition, partition-
+ing, and duplication. The beauty of these dimensions is that they are
+independent of each other and can be combined within the same
+application.
+Functional decomposition
+Functional decomposition is the process of taking an application
+and breaking it down into individual parts. Think of the last time
+you wrote some code; you most likely decomposed it into func-
+tions, classes, and modules. The same idea can be taken further by
+decomposing an application into separate services, each with its
+own well-deﬁned responsibility.
+Section 12.1 discusses the advantages and pitfalls of splitting an
+application into a set of independently deployable services.
+Section 12.2 describes how external clients can communicate with
+
+=== p.103 ===
+101
+an application after it has been decomposed into services using an
+API gateway. The gateway acts as the proxy for the application by
+routing, composing, and translating requests.
+Section 12.3 discusses how to decouple an API’s read path from its
+write path so that their respective implementations can use differ-
+ent technologies that ﬁt their speciﬁc use cases.
+Section 12.4 dives into asynchronous messaging channels that de-
+couple producers on one end of a channel from consumers on the
+other end. Thanks to channels, communication between two par-
+ties is possible even if the destination is temporarily not available.
+Messaging provides several other beneﬁts, which we will explore
+in this section, along with best practices and pitfalls you can run
+into.
+Partitioning
+When a dataset no longer ﬁts on a single node, it needs to be par-
+titioned across multiple nodes. Partitioning is a general technique
+that can be used in a variety of circumstances, like sharding TCP
+connections across backends in a load balancer.
+We will explore different sharding strategies in section 13.1, such as
+range and hash partitioning. Then, in section 13.2, we will discuss
+how to rebalance partitions either statically or dynamically.
+Duplication
+The easiest way to add more capacity to a service is to create more
+instances of it and have some way of routing, or balancing, re-
+quests to them. This can be a fast and cheap way to scale out a
+stateless service, as long as you have considered the impact on
+the service’s dependencies. Scaling out a stateful service is signiﬁ-
+cantly more challenging as some form of coordination is required.
+Section 14.1 introduces the concept of load balancing requests
+across nodes and its implementation using commodity machines.
+We will start with DNS load balancing and then dive into the
+implementation of load balancers that operate at the transport and
+application layer of the network stack. Finally, we will discuss
+
+=== p.104 ===
+102
+geo load balancing that allows clients to communicate with the
+geographically closest datacenter.
+Section 14.2 describes how to replicate data across nodes and keep
+it in sync. Although we have already discussed one way of doing
+that with Raft in chapter 10, in this section, we will take a broader
+look at the topic and explore different approaches with varying
+trade-offs (single-leader, multi-leader, and leaderless).
+Section 14.3 discusses the beneﬁts and pitfalls of caching. We will
+start by discussing in-process caches ﬁrst, which are easy to imple-
+ment but have several pitfalls. Finally, we will look at the pros and
+cons of external caches.
+
+=== p.105 ===
+Chapter 12
+Functional
+decomposition
+12.1
+Microservices
+An application typically starts its life as a monolith. Take a modern
+backend of a single-page JavaScript application (SPA), for exam-
+ple. It might start out as a single stateless web service that exposes
+a RESTful HTTP API and uses a relational database as a backing
+store. The service is likely to be composed of a number of compo-
+nents or libraries that implement different business capabilities, as
+shown in Figure 12.1.
+As the number of feature teams contributing to the same codebase
+increases, the components become increasingly coupled over time.
+This leads the teams to step on each other’s toes more and more
+frequently, decreasing their productivity.
+The codebase becomes complex enough that nobody fully under-
+stands every part of it, and implementing new features or ﬁxing
+bugs becomes time-consuming. Even if the backend is componen-
+tized into different libraries owned by different teams, a change
+to a library requires the service to be redeployed. And if a change
+
+=== p.106 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+104
+Figure 12.1: A monolithic backend composed of multiple compo-
+nents.
+introduces a bug like a memory leak, the entire service can poten-
+tially be affected by it. Additionally, rolling back a faulty build
+affects the velocity of all teams, not just the one that introduced
+the bug.
+One way to mitigate the growing pains of a monolithic backend is to
+split it into a set of independently deployable services that commu-
+nicate via APIs, as shown in Figure 12.2. The APIs decouple the
+services from each other by creating boundaries that are hard to
+violate, unlike the ones between components running in the same
+process.
+This architectural style is also referred to as the microservice archi-
+tecture. The term micro can be misleading, though — there doesn’t
+have to be anything micro about the services. In fact, I would argue
+that if a service doesn’t do much, it just creates more operational
+overhead than beneﬁts. A more appropriate name for this architec-
+ture is service-oriented architecture1, but unfortunately, that name
+comes with some old baggage as well. Perhaps in 10 years, we will
+call the same concept with yet another name, but for now we will
+1https://en.wikipedia.org/wiki/Service-oriented_architecture
+
+=== p.107 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+105
+Figure 12.2: A backend split into independently deployable ser-
+vices that communicate via APIs.
+have to stick to microservices.
+12.1.1
+Beneﬁts
+Breaking down the backend by business capabilities into a set of
+services with well-deﬁned boundaries allows each service to be
+developed and operated by a single small team. Smaller teams
+can increase the application’s development speed for a variety of
+reasons:
+• They are more effective as the communication overhead
+grows quadratically2 with the team’s size.
+• Since each team dictates its own release schedule and has
+complete control over its codebase, less cross-team commu-
+2https://en.wikipedia.org/wiki/The_Mythical_Man-Month
+
+=== p.108 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+106
+nication is required, and therefore decisions can be taken in
+less time.
+• The codebase of a service is smaller and easier to digest by its
+developers, reducing the time it takes to ramp up new hires.
+Also, a smaller codebase doesn’t slow down IDEs as much,
+which makes developers more productive.
+• The boundaries between services are much stronger than the
+boundaries between components in the same process. Be-
+cause of that, when a developer needs to change a part of
+the backend, they only need to understand a small part of
+the whole.
+• Each service can be scaled independently and adopt a differ-
+ent technology stack based on its own needs. The consumers
+of the APIs don’t care how the functionality is implemented
+after all. This makes it easy to experiment and evaluate new
+technologies without affecting other parts of the system.
+• Each microservice can have its own independent data model
+and data store(s) that best ﬁt its use-cases, allowing develop-
+ers to change its schema without affecting other services.
+12.1.2
+Costs
+The microservice architecture adds more moving parts to the over-
+all system, and this doesn’t come for free. The cost of fully em-
+bracing microservices is only worth paying if it can be amortized
+across dozens of development teams.
+Development experience
+Nothing forbids the use of different languages, libraries, and data-
+stores in each microservice, but doing so transforms the applica-
+tion into an unmaintainable mess. For example, it becomes more
+challenging for a developer to move from one team to another if
+the software stack is completely different. And think of the sheer
+number of libraries, one for each language adopted, that need to be
+supported to provide common functionality that all services need,
+like logging.
+It’s only reasonable then that a certain degree of standardization
+
+=== p.109 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+107
+is needed. One way to do that, while still allowing some degree of
+freedom, is to loosely encourage speciﬁc technologies by provid-
+ing a great development experience for the teams that stick with
+the recommended portfolio of languages and technologies.
+Resource provisioning
+To support a large number of independent services, it should be
+simple to spin up new machines, data stores, and other commodity
+resources — you don’t want every team to come up with their own
+way of doing it. And once these resources have been provisioned,
+they have to be conﬁgured. To be able to pull this off, you will
+need a fair amount of automation.
+Communication
+Remote calls are expensive and come with all the caveats we dis-
+cussed earlier in the book. You will need defense mechanisms
+to protect against failures and leverage asynchrony and batching
+to mitigate the performance hit of communicating across the net-
+work. All of this increases the system’s complexity.
+Much of what is described in this book is about dealing with this
+complexity, and as it should be clear by now, it doesn’t come cheap.
+That being said, even a monolith doesn’t live in isolation since it’s
+being accessed by remote clients, and it’s likely to use third-party
+APIs as well. So eventually, these issues need to be solved there as
+well, albeit on a smaller scale.
+Continuous integration, delivery, and deployment
+Continuous integration ensures that code changes are merged into
+the main branch after an automated build and test suites have run.
+Once a code change has been merged, it should be automatically
+published and deployed to a production-like environment, where
+a battery of integration and end-to-end tests run to ensure that the
+service doesn’t break any dependencies or use cases.
+While testing individual microservices is not more challenging
+than testing a monolith, testing the integration of all the microser-
+vices is an order of magnitude harder. Very subtle and unexpected
+
+=== p.110 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+108
+behavior can emerge when individual services interact with each
+other.
+Operations
+Unlike with a monolith, it’s much more expensive to staff each
+team responsible for a service with its own operations team. As
+a result, the team that develops a service is typically also on-call
+for it. This creates friction between adding new features and op-
+erating the service as the team needs to decide what to prioritize
+during each sprint.
+Debugging systems failures becomes more challenging as well, as
+you can’t just load the whole application on your local machine
+and step through it with a debugger. The system has more ways to
+fail, since there are more moving parts. This is why good logging
+and monitoring becomes crucial.
+Eventual consistency
+A side effect of splitting an application into separate services is that
+the data model no longer resides in a single data store. As we have
+learned in previous chapters, atomically updating records stored
+in different data stores, and guaranteeing strong consistency, is
+slow, expensive, and hard to get right. Hence, this type of archi-
+tecture usually requires embracing eventual consistency.
+12.1.3
+Practical considerations
+Splitting an application into services adds a lot of complexity to
+the overall system. Because of that, it’s generally best to start with
+a monolith and split it up only when there is a good reason to do
+so3.
+Getting the boundaries right between the services is challenging —
+it’s much easier to move them around within a monolith until you
+ﬁnd a sweet spot. Once the monolith is well matured and growing
+pains start to rise, then you can start to peel off one microservice
+at a time from it.
+3https://martinfowler.com/bliki/MicroservicePremium.html
+
+=== p.111 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+109
+You should only start with a microservice-ﬁrst approach if you al-
+ready have experience with it, and you either have built out a plat-
+form for it or have accounted for the time it will take you to build
+one.
+
+=== p.112 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+110
+12.2
+API gateway
+After you have split an application into a set of services, each with
+its own API, you need to rethink how clients communicate with
+the application. A client might need to perform multiple requests
+to different services to fetch all the information it needs to complete
+a speciﬁc operation. This can be very expensive on mobile devices
+where every network request consumes precious battery life.
+Moreover, clients need to be aware of implementation details, like
+the DNS names of all the internal services. This makes it challeng-
+ing to change the application’s architecture as it could require all
+clients to be upgraded. To make matters worse, if clients are dis-
+tributed to individual consumers (e.g., an app on the App Store),
+there might not be an easy way to force them all to upgrade to a
+new version. The bottom line is that once a public API is out there,
+you better be prepared to maintain it for a very long time.
+As is typical in computer science, we can solve this problem by
+adding a layer of indirection. The internal APIs can be hidden by
+a public one that acts as a facade, or proxy, for the internal services
+(see Figure 12.3). The service that exposes the public API is called
+the API gateway, which is transparent to its clients since they have
+no idea they are communicating through an intermediary.
+The API gateway provides multiple features, like routing, compo-
+sition, and translation.
+12.2.1
+Routing
+The API gateway can route the requests it receives to the appro-
+priate backend service. It does so with the help of a routing map,
+which maps the external APIs to the internal ones. For example,
+the map might have a 1:1 mapping between an external path and
+internal one. If in the future the internal path changes, the public
+API can continue to expose the old path to guarantee backward
+compatibility.
+
+=== p.113 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+111
+Figure 12.3: The API gateway hides the internal APIs from its
+clients.
+12.2.2
+Composition
+While data of a monolithic application typically resides in a sin-
+gle data store, in a distributed system, it’s spread across multiple
+services. As such, some use cases might require stitching data
+back together from multiple sources. The API gateway can offer a
+higher-level API that queries multiple services and composes their
+responses within a single one that is then returned to the client.
+This relieves the client from knowing which services to query and
+reduces the number of requests it needs to perform to get the data
+it needs.
+Composition can be hard to get right. The availability of the com-
+posed API decreases as the number of internal calls increases since
+each has a non-zero probability of failure. Additionally, the data
+across the services might be inconsistent as some updates might
+
+=== p.114 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+112
+not have propagated to all services yet; in that case, the gateway
+will have to somehow resolve this discrepancy.
+12.2.3
+Translation
+The API gateway can translate from one IPC mechanism to an-
+other. For example, it can translate a RESTful HTTP request into
+an internal gRPC call.
+The gateway can also expose different APIs to different types of
+clients. For example, a web API for a desktop application can po-
+tentially return more data than the one for a mobile application, as
+the screen estate is larger and more information can be presented
+at once. Also, network calls are expensive for mobile clients, and
+requests generally need to be batched to reduce battery usage.
+To meet these different and competing requirements, the gateway
+can provide different APIs tailored to different use cases and trans-
+late these APIs to the internal ones. An increasingly popular ap-
+proach to tailor APIs to individual use cases is to use graph-based
+APIs.
+A graph-based API exposes a schema composed of types,
+ﬁelds, and relationships across types. The API allows a client to
+declare what data it needs and let the gateway ﬁgure out how to
+translate the request into a series of internal API calls.
+This approach reduces the development time as there is no need
+to introduce different APIs for different use cases, and the clients
+are free to specify what they need. There is still an API, though; it
+just happens that it’s described with a graph schema. In a way, it’s
+as if the gateway grants the clients the ability to perform restricted
+queries on its backend APIs. GraphQL4 is the most popular tech-
+nology in the space at the time of writing.
+12.2.4
+Cross-cutting concerns
+As the API gateway is a proxy, or middleman, for the services be-
+hind it, it can also implement cross-cutting functionality that oth-
+erwise would have to be re-implemented in each service. For ex-
+4https://graphql.org/
+
+=== p.115 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+113
+ample, the API gateway could cache frequently accessed resources
+to improve the API’s performance while reducing the bandwidth
+requirements on the services or rate-limit requests to protect the
+services from being overwhelmed.
+Among the most critical cross-cutting aspects of securing a service,
+authentication and authorization are top-of-mind. Authentication
+is the process of validating that a so-called principal — a human
+or an application — issuing a request from a client is who it says
+it is. Authorization instead is the process of granting the authen-
+ticated principal permissions to perform speciﬁc operations, like
+creating, reading, updating, or deleting a particular resource. Typ-
+ically this is implemented by assigning a principal one or more
+roles that grant speciﬁc permissions. Alternatively, an access con-
+trol list can be used to grant speciﬁc principals access to speciﬁc
+resources.
+A monolithic application can implement authentication and autho-
+rization with session tokens. A client sends its credentials to the ap-
+plication API’s login endpoint, which validates the credentials. If
+that’s successful, the endpoint returns a session token5 to the client,
+typically through an HTTP cookie. The client then includes the
+token in all future requests.
+The application uses the session token to retrieve a session object
+from an in-memory cache or an external data store. The object con-
+tains the principal’s ID and the roles granted to it, which are used
+by the application’s API handlers to decide whether to allow the
+principal to perform an operation or not.
+Translating this approach to a microservice architecture is not
+that straightforward. For example, it’s not obvious which service
+should be responsible for authenticating and authorizing requests,
+as the handling of requests can span multiple services.
+One approach is to have the API gateway be responsible for au-
+thenticating external requests, since that’s their point of entry. This
+allows centralizing the logic to support different authentication
+5e.g., a cryptographically-strong random number
+
+=== p.116 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+114
+mechanisms into a single component, hiding the complexity from
+internal services. In contrast, authorizing requests is best left to
+individual services to avoid coupling the API gateway with their
+domain logic.
+When the API gateway has authenticated a request, it creates a
+security token. The gateway passes this token to the internal ser-
+vices responsible for handling the request, which in turn will pass
+it downstream to their dependencies (see Figure 12.4).
+Figure 12.4:
+1. API client sends a request with credentials to API gateway
+2. API gateway tries to authenticate credentials with auth service
+3. Auth service validates credentials and replies with a security
+token
+4. API gateway sends a request to service A including the security
+token
+5. API gateway sends a request to service B including the security
+token
+6. API gateway composes the responses from A and B and replies
+to the client
+
+=== p.117 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+115
+When an internal service receives a request with a security token
+attached to it, it needs to have a way to validate it and obtain the
+principal’s identity and its roles. The validation differs depending
+on the type of token used, which can be either opaque and not con-
+tain any information (e.g., an UUID), or be transparent and embed
+the principal’s information within the token itself.
+The downside of opaque tokens is that they require services to call
+an external auth service to validate a token and retrieve the princi-
+pal’s information. Transparent tokens eliminate that call at the ex-
+pense of making it harder to revoke issued tokens that have fallen
+into the wrong hands.
+The most popular standard for transparent tokens is the JSON Web
+Token6 (JWT). A JWT is a JSON payload that contains an expiration
+date, the principal’s identity, roles, and other metadata. The pay-
+load is signed with a certiﬁcate trusted by internal services. Hence,
+no external calls are needed to validate the token.
+OpenID Connect7 and OAuth 28 are security protocols that you can
+use to implement token-based authentication and authorization.
+We have barely scratched the surface on the topic, and there are
+entire books9 written on the subject you can read to learn more
+about it.
+Another widespread mechanism to authenticate applications is the
+use API keys. An API key is a custom key that allows the API gate-
+way to identify which application is making a request and limit
+what they can do. This approach is popular for public APIs, like
+the one offered by Github or Twitter.
+12.2.5
+Caveats
+One of the drawbacks of using an API gateway is that it can be-
+come a development bottleneck. As it’s coupled with the services
+it’s hiding, every new service that is created needs to be wired up
+6https://jwt.io/
+7https://openid.net/connect/
+8https://oauth.net/2/
+9https://www.manning.com/books/microservices-security-in-action
+
+=== p.118 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+116
+to it. Additionally, whenever the API of service changes, the gate-
+way needs to be modiﬁed as well.
+The other downside is that the API gateway is one more service
+that needs to be developed, maintained, and operated. Also, it
+needs to be able to scale to whatever the request rate is for all the
+services behind it. That said, if an application has dozens of ser-
+vices and APIs, the upside is greater than the downside and it’s
+generally a worthwhile investment.
+So how do you go about implementing a gateway? You can roll
+your own API gateway, using a proxy framework as a starting
+point, like NGINX10. Or better yet, you can use an off-the-shelf
+solution, like Azure API Management11.
+10https://www.nginx.com/
+11https://azure.microsoft.com/en-gb/services/api-management/
+
+=== p.119 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+117
+12.3
+CQRS
+The API’s gateway ability to compose internal APIs is quite lim-
+ited, and querying data distributed across services can be very in-
+efﬁcient if the composition requires large in-memory joins.
+Accessing data can also be inefﬁcient for reasons that have nothing
+to do with using a microservice architecture:
+• The data store used might not be well suited for speciﬁc
+types of queries. For example, a vanilla relational data store
+isn’t optimized for geospatial queries.
+• The data store might not scale to handle the number of reads,
+which could be several orders of magnitude higher than the
+number of writes.
+In these cases, decoupling the read path from the write path can
+yield substantial beneﬁts. This approach is also referred to as the
+Command Query Responsibility Segregation12 (CQRS) pattern.
+The two paths can use different data models and data stores that ﬁt
+their speciﬁc use cases (see Figure 12.5). For example, the read path
+could use a specialized data store tailored to a particular query pat-
+tern required by the application, like geospatial or graph-based.
+To keep the read and write data models synchronized, the write
+path pushes updates to the read path whenever the data changes.
+External clients could still use the write path for simple queries,
+but complex queries are routed to the read path.
+This separation adds more complexity to the system. For exam-
+ple, when the data model changes, both paths might need to be
+updated. Similarly, operational costs increase as there are more
+moving parts to maintain and operate. Also, there is an inherent
+replication lag between the time a change has been applied on the
+write path and the read path has received and applied it, which
+makes the system sequentially consistent.
+12https://martinfowler.com/bliki/CQRS.html
+
+=== p.120 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+118
+Figure 12.5: In this example, the read and write paths are separated
+out into different services.
+12.4
+Messaging
+When an application is decomposed into services, the number of
+network calls increases, and with it, the probability that a request’s
+destination is momentarily unavailable. So far, we have mostly as-
+sumed services communicate using a direct request-response com-
+munication style, which requires the destination to be available
+and respond promptly. Messaging — a form of indirect communi-
+cation — doesn’t have this requirement, though.
+Messaging was ﬁrst introduced when we discussed the implemen-
+tation of asynchronous transactions in section 11.4.1. It is a form
+of indirect communication in which a producer writes a message
+to a channel — or message broker — that delivers the message to
+a consumer on the other end.
+By decoupling the producer from the consumer, the former gains
+
+=== p.121 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+119
+the ability to communicate with the latter even if it’s temporarily
+unavailable. Messaging provides several other beneﬁts:
+• It allows a client to execute an operation on a service asyn-
+chronously. This is particularly convenient for operations
+that can take a long time to execute. For example, suppose
+a video needs to be converted to multiple formats optimized
+for different devices. In that case, the client could write a
+message to a channel to trigger the conversion and be done
+with it.
+• It can load balance messages across a pool of consumers,
+which can dynamically be added or removed to match the
+current load.
+• It helps to smooth out load spikes allowing consumers to
+read messages at their own pace without getting overloaded.
+Because there is an additional hop between the producer and
+consumer, the communication latency is necessarily going to be
+higher, more so if the channel has a large backlog of messages
+waiting to be processed. Additionally, the system’s complexity
+increases as there is one more service, the message broker, that
+needs to be maintained and operated — as always, it’s all about
+tradeoffs.
+Any number of producers can write messages to a channel, and
+similarly, multiple consumers can read from it. Depending on how
+the channel delivers messages to consumers, it can be classiﬁed as
+either point-to-point or publish-subscribe. In a point-to-point chan-
+nel, a speciﬁc message is delivered to exactly one consumer. In-
+stead, in a publish-subscribe channel, a copy of the same message is
+delivered to all consumers.
+A message channel can be used for a variety of different commu-
+nication styles.
+One-way messaging
+In this messaging style, the producer writes a message to a point-
+to-point channel with the expectation that a consumer will eventu-
+ally read and process it (see Figure 12.6).
+
+=== p.122 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+120
+Figure 12.6: One-way messaging style
+Request-response messaging
+This messaging style is similar to the direct request-response style
+we are familiar with, albeit with the difference that the request
+and response messages ﬂow through channels. The consumer has
+a point-to-point request channel from which it reads messages,
+while every producer has its own dedicated response channel (see
+Figure 12.7).
+When a producer writes a message to the request channel, it dec-
+orates it with a request id and a reference to its response channel.
+After a consumer has read and processed the message, it writes
+a reply to the producer’s response channel, tagging it with the re-
+quest’s id, which allows the producer to identify the request it be-
+longs to.
+Figure 12.7: Request-response messaging style
+
+=== p.123 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+121
+Broadcast messaging
+In this messaging style, a producer writes a message to a publish-
+subscribe channel to broadcast it to all consumers (see Figure 12.8).
+This mechanism is generally used to notify a group of processes
+that a speciﬁc event has occurred. We have already encountered
+this pattern when discussing log-based transactions in section
+11.4.1.
+Figure 12.8: Broadcast messaging style
+12.4.1
+Guarantees
+A message channel is implemented by a messaging service, like
+AWS SQS13 or Kafka14. The messaging service, or broker, acts as
+a buffer for messages. It decouples producers from consumers so
+that they don’t need to know the consumers’ addresses, how many
+of them there are, or whether they are available.
+Different message brokers implement the channel abstraction dif-
+ferently depending on the tradeoffs and the guarantees they offer.
+For example, you would think that a channel should respect the
+insertion order of its messages, but you will ﬁnd that some im-
+plementations, like SQS standard queues15, don’t offer any strong
+ordering guarantees. Why is that?
+Because a message broker needs to scale out just like the applica-
+tions that use it, its implementation is necessarily distributed. And
+when multiple nodes are involved, guaranteeing order becomes
+13https://aws.amazon.com/sqs/
+14https://kafka.apache.org
+15https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDevelo
+perGuide/standard-queues.html
+
+=== p.124 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+122
+challenging as some form of coordination is required. Some bro-
+kers, like Kafka, partition a channel into multiple sub-channels,
+each small enough to be handled entirely by a single process. The
+idea is that if there is a single broker process responsible for the
+messages of a sub-channel, then it should be trivial to guarantee
+their order.
+In this case, when messages are sent to the channel, they are par-
+titioned into sub-channels based on a partition key. To guarantee
+that the message order is preserved end-to-end, only a single con-
+sumer process can be allowed to read from a sub-channel16.
+Because the channel is partitioned, it suffers from several draw-
+backs. For example, a speciﬁc partition can become much hotter
+than the others, and the single consumer reading from it might not
+be able to keep up with the load. In that case, the channel needs to
+be repartitioned, which can temporarily degrade the broker since
+messages need to be reshufﬂed across all partitions. Later in the
+chapter, we will learn more about the pros and cons of partition-
+ing.
+Now you see why not having to guarantee the order of messages
+makes the implementation of a broker much simpler. Ordering is
+just one of the many tradeoffs a broker needs to make, such as:
+• delivery guarantees, like at-most-once or at-least-once;
+• message durability guarantees;
+• latency;
+• messaging standards supported, like AMQP17;
+• support for competing consumers;
+• broker limits, such as the maximum supported size of mes-
+sages.
+Because there are so many different ways to implement channels,
+in the rest of this section we will make some assumptions for the
+sake of simplicity:
+16This is also referred to as the competing consumer pattern, which is implemented
+using leader election
+17https://en.wikipedia.org/wiki/Advanced_Message_Queuing_Protocol
+
+=== p.125 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+123
+• Channels are point-to-point and support an arbitrary num-
+ber of producers and consumers.
+• Messages are delivered to consumers at-least-once.
+• While a consumer is processing a message, the message re-
+mains persisted in the channel, but other consumers can’t
+read it for the duration of a visibility timeout. The visibility
+timeout guarantees that if the consumer crashes while pro-
+cessing the message, the message will become visible to other
+consumers again when the timeout triggers. When the con-
+sumer is done processing the message, it deletes it from the
+channel preventing it from being received by any other con-
+sumer in the future.
+The above guarantees are very similar to what cloud services such
+as Amazon’s SQS18 and Azure Storage Queues19 offer.
+12.4.2
+Exactly-once processing
+As mentioned, a consumer has to delete a message from the chan-
+nel once it’s done processing it so that it won’t be read by another
+consumer.
+If the consumer deletes the message before processing it, there is a
+risk it could crash after deleting the message and before processing
+it, causing the message to be lost for good. On the other hand, if
+the consumer deletes the message only after processing it, there is
+a risk that the consumer might crash after processing the message
+but before deleting it, causing the same message to be read again
+later on.
+Because of that, there is no such thing20 as exactly-once message deliv-
+ery. The best a consumer can do is to simulate exactly-once message
+processing by requiring messages to be idempotent.
+18https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDevelo
+perGuide/standard-queues.html
+19https://docs.microsoft.com/en-us/azure/service-bus-messaging/service-
+bus-azure-and-service-bus-queues-compared-contrasted
+20https://bravenewgeek.com/you-cannot-have-exactly-once-delivery-redux/
+
+=== p.126 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+124
+12.4.3
+Failures
+When a consumer fails to process a message, the visibility timeout
+triggers, and the message is eventually delivered to another con-
+sumer. What happens if processing a speciﬁc message consistently
+fails with an error, though? To guard against the message being
+picked up repeatedly in perpetuity, we need to limit the maximum
+number of times the same message can be read from the channel.
+To enforce a maximum number of retries, the broker can stamp
+messages with a counter that keeps track of the number of
+times the message has been delivered to a consumer.
+If the
+broker doesn’t support this functionality out of the box, it can be
+implemented by the consumers.
+Once you have a way to count the number of times a message has
+been retried, you still have to decide what to do when the maxi-
+mum is reached. A consumer shouldn’t delete a message without
+processing it, as that would cause data loss. But what it can do is
+remove the message from the channel after writing it to a dead let-
+ter channel — a channel that acts as a buffer for messages that have
+been retried too many times.
+This way, messages that consistently fail are not lost forever but
+merely put on the side so that they don’t pollute the main channel,
+wasting consumers’ processing resources. A human can then in-
+spect these messages to debug the failure, and once the root cause
+has been identiﬁed and ﬁxed, move them back to the main channel
+to be reprocessed.
+12.4.4
+Backlogs
+One of the main advantages of using a messaging broker is that it
+makes the system more robust to outages. Producers can continue
+to write messages to a channel even if one or more consumers are
+not available or are degraded. As long as the rate of arrival of
+messages is lower or equal to the rate they are being deleted from
+the channel, everything is great. When that is no longer true, and
+consumers can’t keep up with producers, a backlog starts to build
+
+=== p.127 ===
+CHAPTER 12. FUNCTIONAL DECOMPOSITION
+125
+up.
+A messaging channel introduces a bi-modal behavior in the sys-
+tem. In one mode, there is no backlog, and everything works as
+expected. In the other, a backlog builds up, and the system en-
+ters a degraded state. The issue with a backlog is that the longer it
+builds up, the more resources and/or time it will take to drain it.
+There are several reasons for backlogs, for example:
+• more producers came online, and/or their throughput in-
+creased, and the consumers can’t match their rate;
+• the consumers have become slower to process individual
+messages, which in turn decreased their deletion rate;
+• the consumers fail to process a fraction of the messages,
+which are picked up again by other consumers until they
+eventually end up in the dead letter channel. This can cause
+a negative feedback loop that delays healthy messages and
+wastes the consumers’ processing time.
+To detect backlogs, you should measure the average time a mes-
+sage waits in the channel to be read for the ﬁrst time. Typically,
+brokers attach a timestamp of when the message was ﬁrst written
+to it. The consumer can use that timestamp to compute how long
+the message has been waiting in the channel by comparing it to the
+timestamp taken when the message was read. Although the two
+timestamps have been generated by two physical clocks that aren’t
+perfectly synchronized (see section 8.1), the measure still provides
+a good indication of the backlog.
+12.4.5
+Fault isolation
+A speciﬁc producer that emits “poisonous” messages that repeat-
+edly fail to be processed can degrade the whole system and poten-
+tially cause backlogs, since messages are processed multiple times
+before they end up in the dead-letter channel. Therefore, it’s im-
+portant to ﬁnd ways to deal with problematic producers before
+they start to affect the rest of the system21.
+21These producers are also referred to as noisy neighbors

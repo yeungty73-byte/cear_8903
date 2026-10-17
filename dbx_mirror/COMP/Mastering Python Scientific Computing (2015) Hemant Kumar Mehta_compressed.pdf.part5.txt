@@ -1,0 +1,1717 @@
+
+=== p.232 ===
+Chapter 8
+[ 207 ]
+Engines and QtConsole
+The px magic function allows users to connect QtConsole to engines for debugging 
+purposes. The following program fragment demonstrates connecting QtConsole to 
+engines by binding the engine's kernel to listen for a connection:
+%px from IPython.parallel import bind_kernel; bind_kernel()
+%px %qtconsole
+%px %connect_info
+Advanced features of IPython
+In subsequent subsections, we will have discussions of the various advanced features 
+of IPython.
+Fault-tolerant execution
+The IPython task interface prepares the engines as fault-tolerant and dynamic-load-
+balanced cluster systems. In the task interface, the user does not have access to the 
+engine. Instead, task allocation completely depends on the scheduler, and this makes 
+the design of the interface simple, flexible, and powerful.
+If a task fails in IPython, for any reason, then the task will be requeued and its 
+execution will be attempted again. A user can configure the system to take a 
+predefined number of retries if there is a failure, and they can also resubmit the task.
+If required, users can explicitly resubmit any task. Alternatively, they can set a flag  
+to retry the task for a predefined number of times—by setting a flag of the view  
+or scheduler.
+If the user is sure that the cause of the error is not a bug or problem in the code,  
+then they can set the retries flag to any integer value from 1 to the total number  
+of engines.
+The reason for the maximum limit being equal to the number of engines is that the 
+task will not be resubmitted to the engine on which it has failed.
+There are two options for setting the flag value for the number of resubmissions. One 
+is setting all subsequent tasks after setting the value using the LoadBalancedView 
+(consider the object name to be lbvw) object, as follows:
+lbvw.retries = 4
+
+=== p.233 ===
+Parallel and Large-scale Scientific Computing
+[ 208 ]
+The other is setting the value using with ...temp_flags for a single block, like this:
+with lbvw.temp_flags(retries=4):
+    lbview.apply(task_tobe_retried)
+Dynamic load balancing
+The scheduler can also be configured to perform scheduling on the basis of various 
+scheduling policies. IPython supports a number of schemes to allocate the task to 
+the machine in the case of a load balancing request. It is also very easy to integrate 
+custom schemes. There are two ways of selecting a scheme. One is to set the 
+taskSchedulerscheme_name attribute of the controller's config object. The second 
+option is to select the scheme by passing the scheme argument to ipcontroller,  
+as follows:
+ipcontroller --scheme=<schemename>
+Here is an example:
+ipcontroller --scheme=lru
+The <schemename> function can be any of the following:
+•	
+lru: Least Recently Used (LRU) is a scheme that assigns the task to the least 
+recently used engine.
+•	
+plainrandom: In this scheme, the scheduler randomly picks an engine to run 
+the task.
+•	
+twobin: This scheme uses NumPy functions to assign the task. It is the 
+combination of plainrandom and lru, as it randomly picks two engines and 
+selects the least recently used out of the two.
+•	
+leastload: This scheme is the default scheme of the scheduler. It assigns the 
+task to the least loaded engine (that is, the engine that has the least number of 
+remaining tasks).
+•	
+weighted: This scheme is a variant of the twobin scheme, as it randomly 
+picks two engines and assigns the load or number of outstanding tasks 
+as an inverse of the weight. It assigns the task to the engine that has a 
+comparatively lesser load.
+
+=== p.234 ===
+Chapter 8
+[ 209 ]
+Pushing and pulling objects between clients 
+and engines
+Besides calling functions and executing code on engines, IPython allows users 
+to move Python objects among the IPython client and engines. The push method 
+pushes the objects from clients to the engines, and the pull method can be used to 
+pull back any object from the engines to the clients. In nonblocking mode, push and 
+pull returns the AsyncResult objects. To display the result in nonblocking mode, 
+we can pull the objects as follows: rslt = drctview.pull(('a','b','c')). We 
+can call rslt.get() to display the values in the pulled object. In several cases, it 
+is highly useful to partition the input data sequence and push different partitions 
+to different engines. This partitioning is implemented as scatter and gather 
+functions, similar to MPI. The scatter operation is used to push the partitioned 
+sequence from the client (IPython session) to the engines, and the gather operation 
+is used to fetch the partitions back to the client from the engines.
+All of this functionality is demonstrated in the following program. At the end, a 
+parallel dot product of two matrices is implemented using scatter and gather:
+import numpy as np
+from IPython import parallel
+clients = parallel.Client(profile='testprofile')
+drctview = clients[:]
+drctview.block = True
+drctview.push(dict(a=1.03234,b=3453))
+drctview.pull('a')
+drctview.pull('b', targets=0)
+drctview.pull(('a','b'))
+drctview.push(dict(c='speed'))
+drctview.pull(('a','b','c'))
+drctview.block = False
+rslt = drctview.pull(('a','b','c'))
+rslt.get()
+drctview.scatter('a',range(16))
+drctview['a']
+drctview.gather('a')
+def paralleldot(vw, mat1, mat2):
+    vw['mat2'] = mat2
+    vw.scatter('mat1', mat1)
+    vw.execute('mat3=mat1.dot(mat2)')
+    return vw.gather('mat3', block=True)
+a = np.matrix('1 2 3; 4 5 6; 7 8 9')
+b = np.matrix('4 5 6; 7 8 9; 10 11 12')
+paralleldot(drctview, a,b)
+
+=== p.235 ===
+Parallel and Large-scale Scientific Computing
+[ 210 ]
+The following program demonstrates the methods that enable the pushing of 
+an object from clients to engines and pulling of the results back from engines to 
+clients. It performs the dot product of two matrices on all the engines and, in the 
+end, collects the results. It also verifies that all the results are the same using the 
+allclose() methods, and then returns True if the objects are the same. In the 
+execute command in the following program, the print mat3 statement is added 
+with the purpose of displaying the output of the standard output devices of all the 
+engines using the display_outputs() method:
+import numpy as np
+from IPython.parallel import Client
+ndim = 5
+mat1 = np.random.randn(ndim, ndim)
+mat2 = np.random.randn(ndim, ndim)
+mat3 = np.dot(mat1,mat2)
+clnt = Client(profile='testprofile')
+clnt.ids
+dvw = clnt[:]
+dvw.execute('import numpy as np', block=True)
+dvw.push(dict(a=mat1, b=mat2), block=True)
+rslt = dvw.execute('mat3 = np.dot(a,b); print mat3', block=True)
+rslt.display_outputs()
+dot_product = dvw.pull('mat3', block=True)
+print dot_product
+np.allclose(mat3, dot_product[0])
+np.allclose(dot_product[0], dot_product[1])
+np.allclose(dot_product[1], dot_product[2])
+np.allclose(dot_product[2], dot_product[3])
+Database support for storing the requests  
+and results
+The IPython hub stores information about the requests and the results of processing 
+tasks for later use. Its default database is SQLite, and at present, it supports 
+MongoDB and an in-memory database called DictDB. The users have to configure 
+the database to be used for their profile. In the active profile folder, there is a file 
+called ipcontroller_config.py. This file will be created when we start ipcluster. 
+This file has a c.HubFactory.db_class entry; users are supposed to set it to the 
+database of their choice, as follows:
+#dict-based in-memory database named as dictdb
+c.HubFactory.db_class = 'IPython.parallel.controller.dictdb.DictDB'
+# For MongoDB:
+
+=== p.236 ===
+Chapter 8
+[ 211 ]
+c.HubFactory.db_class = 'IPython.parallel.controller.mongodb.MongoDB'
+# For SQLite:
+c.HubFactory.db_class = 'IPython.parallel.controller.sqlitedb.
+SQLiteDB'
+The default value of this attribute is NoDB, which signifies that no database will 
+be used. To get the result of any executed task, the user can call the get_result 
+function on the client object. The client object has a better method called db_query() 
+for getting more insights into the task's results. This method is designed in the 
+MongoDB query style. It takes a dictionary query object with keys from the list of the 
+TaskRecord keys with the exact value or MongoDB queries. These arguments follow 
+the {'operator' : 'argument(s)'} syntax. It also has an optional argument 
+named keys. This argument is used to specify the keys to be retrieved. It returns 
+a list of TaskRecord dict. By default, it retrieves all keys except the buffers for the 
+request and the result. The msg_id key will always be included in the response, 
+similar to MongoDB. Various TaskRecord keys are explained in the following list:
+•	
+msg_id: This value is the uuid (bytes) type. It represents the message ID.
+•	
+header: This value is the dict type, and it holds the request header.
+•	
+content: This value is the dict type, and it holds the request content that 
+will be generally empty.
+•	
+buffers: This value is the list (bytes) type, and it will be a buffer containing 
+serialized request objects.
+•	
+Submitted: This value is the datetime type, and it holds the submission 
+timestamp.
+•	
+client_uuid: This value is the uuid (universally unique identifier in bytes).
+•	
+engine_uuid: This value is the uuid (bytes) type that holds the identification 
+of the engine's socket.
+•	
+started: This value is the datetime type, and it holds the time when the 
+task execution was started on an engine.
+•	
+completed: This value is the datetime type, and it holds the time when the 
+task execution was finished on an engine.
+•	
+resubmitted: This value is the datetime type, and it holds the time of 
+resubmission of the task, if it is applicable.
+•	
+result_header: This value is the dict type, and it holds the header of  
+the result.
+•	
+result_content: This value is the dict type, and it holds the content of  
+the result.
+
+=== p.237 ===
+Parallel and Large-scale Scientific Computing
+[ 212 ]
+•	
+result_buffers: This value is the list(bytes) type and it will be a buffer 
+containing serialized result objects.
+•	
+queue: This value is the bytes type, and it represents the name of the queue 
+for the task.
+•	
+stdout: This is a stream of standard output (stdout) data.
+•	
+stderr: This is a stream of standard error (stderr) data.
+The following program demonstrates the concept of the db_query() and  
+get_result() methods for accessing the result information:
+from IPython import parallel
+from datetime import datetime, timedelta
+clients = parallel.Client(profile='testprofile')
+incomplete_task = clients.db_query({'complete' : None}, keys=['msg_
+id', 'started'])
+one_hourago = datetime.now() - timedelta(1./24)
+tasks_started_hourago = clients.db_query({'started' : {'$gte' : one_
+hourago },'client_uuid' : clients.session.session})
+tasks_started_hourago_other_client = clients.db_query({'started' 
+: {'$le' : hourago }, 'client_uuid' : {'$ne' : clients.session.
+session}})
+uuids_of_3_n_4 = map(clients._engines.get, (3,4))
+headers_of_3_n_4 = clients.db_query({'engine_uuid' : {'$in' : uuids_
+of_3_n_4 }}, keys='result_header')
+The following relational operators are supported in db_query as MongoDB:
+•	
+'$in': This represents an in operation on the list/sequence
+•	
+'$nin': This represents a not in operation on the list/sequence
+•	
+'$eq': This is used to represent equal to (==)
+•	
+'$ne': This is used to represent not equal to (!=)
+•	
+'$gt': This is used to represent greater than (>)
+•	
+'$gte': This is used to represent greater than or equal to (>=)
+•	
+'$lt': This is used to represent less than (<)
+•	
+'$lte': This is used to represent less than or equal to (<=)
+
+=== p.238 ===
+Chapter 8
+[ 213 ]
+Using MPI in IPython
+Generally, parallel algorithm running on multiple engines requires movement 
+of data among the engines. We have already covered IPython's built-in way of 
+performing this data movement. However, this is a slow operation as it is not a direct 
+transfer between the clients and the engines. The data has to be transferred through 
+the controller. A better way of achieving good performance is by using a message 
+passing interface (MPI). IPython's parallel computing has excellent support for 
+integration with MPI. To use MPI with IPython parallel computing, we need to 
+install an MPI implementation such as OpenMPI or MPICH2/MPICH and the mpi4py 
+python package. After the installation, test whether the system is able to execute the 
+mpiexec or mpirun command.
+After testing the installation and before actually running the MPI programs, the user 
+is required to create a profile for MPI execution using the following command:
+ipython profile create --parallel --profile=mpi
+After profile creation, add the following line to ipcluster_config.py in the 
+profile_mpi folder:
+c.IPClusterEngines.engine_launcher_class = 'MPIEngineSetLauncher'
+Now, the system is ready to execute MPI-based programs on IPython. The user can 
+start the cluster using the following command:
+ipcluster start -n 4 --profile=mpi
+The preceding command starts the IPython controller and uses mpiexec to start  
+four engines.
+The following program defines a function that calculates the sum of a distributed 
+array. Save the file with the name as parallelsum.py, as this name will be used in 
+the next program, which actually calls this function:
+from mpi4py import MPI
+import numpy as np
+def parallelsum(arr):
+    localsum = np.sum(arr)
+    receiveBuffer = np.array(0.0,'d')
+    MPI.COMM_WORLD.Allreduce([localsum, MPI.DOUBLE],
+        [receiveBuffer, MPI.DOUBLE],
+        op=MPI.SUM)
+    return receiveBuffer
+
+=== p.239 ===
+Parallel and Large-scale Scientific Computing
+[ 214 ]
+The function defined in the preceding program is now called in order to execute it on 
+multiple engines. This is done to perform a parallel sum of the array:
+from IPython.parallel import Client
+clients = Client(profile='mpi')
+drctview = clients[:]
+drctview.activate() 
+#execute the program name passed as argument
+drctview.run(parallelsum.py.py')
+drctview.scatter('arr',np.arange(20,dtype='float'))
+drctview['arr']
+# calling of the function
+%px sum_of_array = parallelsum(arr)
+drctview['sum_of_array']
+Managing dependencies among tasks
+It has strong support for managing dependencies among various tasks. In most 
+scientific and commercial applications, only load balancing schemes are not  
+enough to manage their complexity. These applications require dependencies  
+among multiple tasks. These dependencies describe the specific software, Python 
+module, operating system, or hardware requirements; sequence; timing; and  
+places of execution of a task from the set of the task. IPython supports two kinds  
+of dependencies, namely functional dependency and graph dependency.
+Functional dependency
+Functional dependency is used to determine whether a particular engine is 
+capable of running a task. This concept is implemented using a special exception, 
+UnmetDependency, from IPython.parallel.error. If a task fails with an 
+UnmetDependency exception, the scheduler doesn't propagate this error to the 
+client. Instead, it handles this error and submits this task to some other engine. 
+The scheduler repeats this process until a suitable engine is found. Moreover, the 
+scheduler doesn't submit the task to an engine twice.
+Decorators for functional dependency
+Although the user is allowed to manually raise an UnmetDependency exception, 
+IPython has provided two decorators to manage this dependency issue. There are 
+two decorators and a class used for functional dependencies:
+
+=== p.240 ===
+Chapter 8
+[ 215 ]
+•	
+@require: This decorator manages the dependency of a task that requires 
+that a particular Python module, local function, or local object be available 
+on an engine when the decorated function is called. Functions will be 
+pushed to the engine with their names, and objects can be passed using the 
+arg keyword. We can pass the names of all the Python modules required 
+to execute this task. Using this decorator, a user can define a function to 
+be executed on only those engines where the module names passed to this 
+decorator are available and importable.
+For example, the function defined in the following code fragment depends 
+on the NumPy and pandas modules as it is using randn from NumPy and 
+Series from pandas. If, for some task, we call this function, then it will be 
+executed on the machine where these two modules are importable. When 
+this function is called, NumPy and pandas will be imported.
+from IPython.parallel import depend, require
+# the following function uses randn and Series
+@require('pandas', 'numpy')
+def func_uses_functions_from_numpy_pandas():
+  return performactivity()
+•	
+@depend: This decorator allows users to define a function that has a 
+dependency on some other function. It determines whether the dependency 
+is met or not. Before starting the task, the dependency function will be called, 
+and if this function returns true, then the actual processing of the task will 
+be started. Moreover, if this dependency function returns false, then the 
+dependency is considered to be unmet and the task is propagated to some 
+other engine.
+For example, the following code fragment first creates a dependency function 
+that verifies that the operating system of the engine matches the given 
+operating system. This is determined because the user wishes to write two 
+different functions to perform the specific activity on the Linux and Windows 
+operating systems:
+from IPython.parallel import depend, require
+def find_operating_system(plat):
+    import sys
+    return sys.platform.startswith(plat)
+@depend(find_operating_system, 'linux')
+def linux_specific_task():
+    perform_activity_on_linux()
+@depend(platform_specific, 'win')
+def linux_specific_windows():
+    perform_activity_on_windows()
+
+=== p.241 ===
+Parallel and Large-scale Scientific Computing
+[ 216 ]
+Graph dependency
+There is another important class of dependencies, where tasks are dependent on each 
+other in such a manner that a task must be executed after some or all specific tasks 
+have been executed successfully. Another dependency may be as follows: a task 
+must be executed on a destination where a specific set of dependencies has been met. 
+Generally, the user requires an option to specify the time and location to run a given 
+task as a function of time, location, and result of some other task. There is a separate 
+class named as Dependency to manage graph dependency and Dependency is the 
+subclass of class Set. It contains set of message IDs corresponding to the tasks and 
+it also has some attributes. These attributes help in checking whether the specified 
+dependencies have been met or not:
+•	
+any|all: These are the attributes to specify that if any of the specified 
+dependencies is completed or has been met. This will be specified by  
+setting all attributes of dependence that default to True.
+•	
+success: This attribute defaults to True and is used to specify that a 
+dependency is considered to be met if the specified task is successful.
+•	
+failure: This attribute defaults to False and is used to specify that a 
+dependency is considered to be met if the specified task has failed.
+•	
+after: This attribute is used to specify that the dependent task should be 
+executed after the execution of the specified task.
+•	
+follow: The follow attribute specifies that the dependent task should be 
+executed on the same destination as one of the dependency tasks.
+•	
+timeout: This attribute is used to specify the duration for which the 
+scheduler must wait for the dependencies to be met. It defaults to 0 to 
+indicate that the dependent task will wait forever. After the timeout period, 
+the dependent task fails with the DependencyTimeout exception.
+There are some tasks that work as cleanup tasks. They are supposed to run only when 
+the specified task has failed. The user should use failure=True,success=False for 
+such tasks. For some dependent tasks, it is required that the dependency task should 
+be completed successfully. In such situations, the user must set success=True and 
+failure=False. There are certain situations where the user wants the dependent task 
+to be executed independently of the success or failure of the dependency tasks. In such 
+situations, the user must use success=failure=True.
+
+=== p.242 ===
+Chapter 8
+[ 217 ]
+Impossible dependencies
+There may some dependencies that are impossible to meet. If this possibility is not 
+handled by the scheduler, then the scheduler may wait forever for the dependency to 
+be met. To cope up with this situation, the scheduler analyzes the graph dependency 
+to estimate the possibility that the dependency can be met. If the scheduler is able to 
+identify that the dependency of a certain task cannot be met, then this task will fail 
+with an ImpossibleDependency error. The following code fragment demonstrates 
+the use of the graph dependency among tasks:
+from IPython.parallel import *
+clients = ipp.Client(profile='testprofile')
+lbview = clients.load_balanced_view()
+task_fail = lbview.apply_async(lambda : 1/0)
+task_success = lbview.apply_async(lambda : 'success')
+clients.wait()
+print("Fail task executed on %i" % task_fail.engine_id)
+print("Success task executed on %i" % task_success.engine_id)
+with lbview.temp_flags(after=task_success):
+    print(lbview.apply_sync(lambda : 'Perfect'))
+with lbview.temp_flags(follow=pl.Dependency([task_fail, task_success], 
+failure=True)):
+    lbview.apply_sync(lambda : "impossible")
+with lbview.temp_flags(after=Dependency([task_fail, task_success], 
+failure=True, success=False)):
+    lbview.apply_sync(lambda : "impossible")
+def execute_print_engine(**flags):
+    for idx in range(4):
+        with lbview.temp_flags(**flags):
+            task = lbview.apply_async(lambda : 'Perfect')
+            task.get()
+            print("Task Executed on %i" % task.engine_id)
+execute_print_engine(follow=Dependency([task_fail, task_success], 
+all=False))
+execute_print_engine(after=Dependency([task_fail, task_success], 
+all=False))
+execute_print_engine(follow=Dependency([task_fail, task_success], 
+all=False, failure=True, success=False))
+execute_print_engine(follow=Dependency([task_fail, task_success], 
+all=False, failure=True))
+
+=== p.243 ===
+Parallel and Large-scale Scientific Computing
+[ 218 ]
+The DAG dependency and the NetworkX library
+Generally, it is better to represent parallel workflows in terms of Directed Acyclic 
+Graph (DAG). Python has a popular library called NetworkX for using graphs. 
+The graph is a collection of nodes and directed edges. The edges connect various 
+nodes; each edge has an associated direction. We can use this concept to represent 
+dependencies. For example, edge(task1, task2) from task1 to task2 denotes that 
+task2 depends on task1. Similarly, edge(task2, task1) denotes that task1 depends 
+on task2. This graph must not contain any cycle in it, which is why it is called an 
+acyclic graph.
+Now consider the six-node DAG depicted in the following figure. It indicates that 
+Task0 doesn't depend on any task, and so it can be started immediately. Whereas, 
+Task1 and Task2 depend on Task0, so they will start after Task0 finishes. Then, 
+Task3 depends on both Task1 and Task2, so it will be executed after the end of 
+Task1 and Task2. Similarly, Task4 and Task5 will be executed after the end of 
+Task3. Task6 depends on Task4 only. Hence, it will be started after Task4 finishes  
+its execution.
+Task6
+Task4
+Task1
+Task3
+Task0
+Task5
+Task2
+
+=== p.244 ===
+Chapter 8
+[ 219 ]
+Here is a source code fragment that represents the DAG depicted in the preceding 
+figure. In the code, the tasks are represented by their number; that is, Task0 is 
+represented by 0, Task1 is represented by 1, and so on:
+import networkx as ntwrkx
+import matplotlib.pyplot as plt
+demoDAG = ntwrkx.DiGraph()
+map(demoDAG.add_node, range(6))
+demoDAG.add_edge(0,1)
+demoDAG.add_edge(0,2)
+demoDAG.add_edge(1,3)
+demoDAG.add_edge(2,3)
+demoDAG.add_edge(3,4)
+demoDAG.add_edge(3,5)
+demoDAG.add_edge(4,6)
+pos = { 0 : (0,0), 1 : (-1,1), 2 : (1,1), 3 : (0,2), 4 : (-1,3), 5 : 
+(1, 3), 6 : (-1, 4)}
+labels={}
+labels[0]=r'$0$'
+labels[1]=r'$1$'
+labels[2]=r'$2$'
+labels[3]=r'$3$'
+labels[4]=r'$4$'
+labels[5]=r'$5$'
+labels[6]=r'$6$'
+ntwrkx.draw(demoDAG, pos, edge_color='r')
+ntwrkx.draw_networkx_labels(demoDAG, pos, labels, font_size=16)
+plt.show()
+The following program creates the same diagram with colored edges and the vertex 
+with the labels of vertices:
+import networkx as ntwrkx
+import matplotlib.pyplot as plt
+demoDAG = ntwrkx.DiGraph()
+map(demoDAG.add_node, range(6))
+pos = { 0 : (0,0), 1 : (-1,1), 2 : (1,1), 3 : (0,2), 4 : (-1,3), 5 : 
+(1, 3), 6 : (-1, 4)}
+
+=== p.245 ===
+Parallel and Large-scale Scientific Computing
+[ 220 ]
+ntwrkx.draw(demoDAG, pos)
+ntwrkx.draw_networkx_edges(demoDAG,pos,
+                       edgelist=[(0,1),(0,2),(1,3),(2, 3),(3, 
+4)],edge_color='r')
+ntwrkx.draw_networkx_edges(demoDAG,pos,
+                       edgelist=[(3,5),(4,6)],edge_color='b')
+ntwrkx.draw_networkx_nodes(demoDAG,pos,
+                       nodelist=[0,1,2,3,4],
+                       node_color='r',
+                       node_size=500,
+                   alpha=0.8)
+ntwrkx.draw_networkx_nodes(G,pos,
+                       nodelist=[5,6],
+                       node_color='b',
+                       node_size=500,
+                   alpha=0.8)
+labels={}
+labels[0]=r'$0$'
+labels[1]=r'$1$'
+labels[2]=r'$2$'
+labels[3]=r'$3$'
+labels[4]=r'$4$'
+labels[5]=r'$5$'
+labels[6]=r'$6$'
+ntwrkx.draw_networkx_labels(demoDAG, pos, labels, font_size=16)
+plt.show() 
+Using IPython on an Amazon EC2 cluster with 
+StarCluster
+StarCluster is designed and developed to simplify the process of using a cluster of 
+virtual machines on Amazon Elastic Compute Cloud (EC2). It is an open source 
+toolkit for cluster computing on Amazon EC2. Besides performing automatic 
+cluster configuration, StarCluster also provides Amazon Machine Images (AMIs) 
+customized to support toolkits and libraries for scientific computing and software 
+development. These AMIs consist of ATLAS, IPython, NumPy, OpenMPI, SciPy, and 
+others. The user can retrieve the list of available AMIs using the following command 
+on a machine that has StarCluster installed:
+starcluster listpublic
+
+=== p.246 ===
+Chapter 8
+[ 221 ]
+StarCluster has a very simple and intuitive interface for elastic management of 
+computing cluster and storage management. After the installation, the user must 
+update its default config file to update the details of the Amazon EC2 account, 
+including the address, region, credentials, and public/private key pair.
+After the installation and configuration, the user can control the Amazon EC2 cluster 
+from a local IPython installation using the following command:
+starcluster shell --ipcluster=clusterName
+If there is any error in the configuration, it will be displayed by the preceding 
+command. If the configuration is correct, then this command starts the development 
+shell of StarCluster and configures a parallel session for the remote cluster on 
+Amazon EC2. StarCluster automatically creates a parallel client by the name of 
+ipclient and views for the entire cluster by the name of ipview. The user can use 
+these variables (ipclient and ipview) to run the parallel task on the Amazon EC2 
+cluster. The following code fragment displays the engine IDs of the cluster using 
+ipclient and runs a small parallel task using ipview:
+ipclient.ids
+result = ipview.map_async(lambda i: i**5, range(26))
+print result.get()
+The user is also allowed to use IPython parallel scripts with StarCluster. If the user 
+wants to run the IPython parallel scripts on the remote Amazon EC2 cluster from 
+the local IPython session, then they are supposed to use some configuration details 
+during the creation of parallel clients, as follows:
+from IPython.parallel import Client
+remoteclients = Client('<userhome>/.starcluster/
+ipcluster/<clustername>-<yourregion>.json',  sshkey='/path/to/cluster/
+keypair.rsa')
+Specifically, suppose the name of a cluster is packtcluster, the region is  
+us-west-2, and the keypair name is packtKey, which is stored in /home/user/.
+ssh/packtKey.rsa. Then, the previous code will be changed to the following:
+from IPython.parallel import Client
+remoteclients = Client('/home/user/.starcluster/ipcluster/
+packtcluster-us-west-2.json', sshkey='/home/user/.ssh/packtKey.rsa')
+After these two lines, all of the remaining code will be executed on the remote cluster 
+on Amazon EC2.
+
+=== p.247 ===
+Parallel and Large-scale Scientific Computing
+[ 222 ]
+A note on security of IPython
+Security issues have been taken care of while designing IPython's architecture. The 
+capability-based client authentication model, along with the SSH-tunneled TCP/IP 
+channels, manages the main potential security issues and allows users to utilize the 
+IPython cluster in open networks.
+There is no security provided by ZeroMQ. Hence, SSH tunnels are the main source 
+for establishing a secure connection. The Client object fetches information about the 
+establishment of a connection to the controller from the ipcontroller-client.json 
+file, and then it creates tunnels using OpenSSH/Paramiko.
+It also uses the concept of HMAC digests to sign messages using a shared key that 
+protects the users of shared machines. There is a session object that handles the 
+message protocol. This object verifies the validity of messages using a unique key. By 
+default, this key is a 128-bit pseudo-random number, similar to the number generated 
+by uuid.uuid4(). Generally, during parallel computations, the IPython client is used 
+to send Python functions, commands, and data to the IPython engines for execution 
+and processing of data. IPython ensures that only the client is responsible for, and 
+capable of using the capability of the engine. The engine inherits the capability and 
+permission from the user that started the engine.
+To prevent unauthorized access, authentication- and key-related information is 
+encoded in the JSON file that is used by clients to get access to the IPython controller. 
+A user can grant access to authorized persons by limiting the key's distribution.
+Well-known parallel programming styles
+Owing to the evolution of computer hardware and software, parallel programs can 
+be designed, developed, and implemented using several styles. We can implement 
+a program using the concurrent, parallel, or distributed manner. Often, one of 
+the previously mentioned techniques is used to implement programs for efficient 
+execution and improved performance. The subsequent subsections discuss these 
+models and the common issues associated with them.
+Issues in parallel programming
+All of these models depend on the basic concepts of execution of different parts  
+of the program on separate computing elements (CPU and computing node). 
+Generally, these models divide the program into multiple workers, and each worker 
+starts its execution on a different computing element. In spite of the performance 
+benefits, this type of execution of programs—using multiple workers—brings 
+forth multiple complications in communication. This issue is called Inter-process 
+Communication (IPC). 
+
+=== p.248 ===
+Chapter 8
+[ 223 ]
+There are several classic IPC problems that require the attention of the developer, 
+namely deadlock, starvation, and race condition:
+•	
+Deadlock: A deadlock is a condition wherein two or more workers are in an 
+infinite waiting state to acquire the resources occupied by the other waiting 
+worker. There are four necessary and sufficient conditions for this, namely 
+mutual exclusion, hold and wait, no pre-emption, and circular wait. If these 
+conditions occur during the execution of any program, then the program gets 
+blocked and cannot continue the execution:
+°°
+Mutual exclusion means that the resources are non-sharable
+°°
+By hold and wait, we mean that each of the workers under the 
+deadlock is holding some resources and requesting for some 
+additional resources
+°°
+No pre-emption means that the resources allocated to a worker 
+cannot be pre-empted and allocated to another worker
+°°
+Finally, by circular wait, we mean that the workers under the 
+deadlock form a chain, or circular list, in which each worker is 
+waiting for the resources held by the next worker on the list
+•	
+Starvation: This condition arises when multiple workers compete for a 
+single resource. In such a situation, each worker is assigned a priority for 
+resource allocation. Sometimes, this priority assignment becomes unfair, and 
+the execution of some of the workers is delayed for a long time. Consider 
+a situation where there are two types of workers competing for a resource: 
+the workers with high priority and workers with low priority. If there is a 
+continuous arrival of high-priority workers, then there might be a situation 
+where some low-priority workers suffer a long (infinite) wait to get the 
+resource released by high-priority workers.
+•	
+Race condition: This issue arises when there are multiple workers 
+performing both read and write operations on common data and there is 
+a lack of synchronization among the operations performed by them. As an 
+example, suppose two workers read a common piece of data from a database, 
+modify its value, and then write this data back to the database. If these 
+operations are not performed in a well-synchronized sequence, they will 
+leave the database in an inconsistent state.
+There are certain techniques that can be used to avoid these issues, although their 
+detailed discussion is beyond the scope of this book. Let's discuss the types of 
+parallel computing in subsequent subsections.
+
+=== p.249 ===
+Parallel and Large-scale Scientific Computing
+[ 224 ]
+Parallel programming
+In the parallel style of program development, the program is divided into multiple 
+workers that execute on separate CPUs without competing for one CPU, as 
+presented in the following figure. These CPUs may be individual processors of 
+multicore computers, or they may be on separate computers and use a technique 
+such as a Message Passing Interface (MPI) for communication.
+Division into Multiple Processes
+Parallel
+Program
+Process 1
+Process 2
+Process 3
+Process n
+CPU 1
+CPU 2
+CPU 3
+CPU n
+.....
+.....
+Concurrent programming
+In concurrent programming, multiple workers of the user's program get executed 
+on a single CPU or fewer CPUs than the number of workers (as depicted in the next 
+figure). These workers compete for CPUs under the control of a CPU scheduler. 
+The CPU scheduler uses multiple schemes to allocate the workers to the CPUs. The 
+CPU scheduler schemes are used to create a ranking of workers, and the workers get 
+execution in the order of this rank.
+These workers may be implemented using multiple processes or multiple threads. 
+Both processes and threads concurrently perform some part of the execution of the 
+main program. The main difference between threads and processes is that a thread 
+consumes less memory than a process. Hence, threads are called lightweight.
+
+=== p.250 ===
+Chapter 8
+[ 225 ]
+Concurrent Program
+Division into Multiple Processes/Thread
+CPU
+Process/
+Thread
+1
+Process/
+Thread
+2
+Process/
+Thread
+3
+Process/
+Thread
+n
+.....
+Scheduler
+Scheduler
+Queue
+Distributed programming
+In distributed programming, the workers of the program execute on different 
+computers connected across a network. There are different frameworks for the 
+execution of these programs. The network also uses different topologies, and 
+in some cases, both the scheme data and the process may be distributed. This 
+model of parallel computing is becoming more popular with time, as it offers 
+several advantages, including low cost, fault tolerance, high scalability, and 
+others. In distributed programming, each component has independent memory 
+and processing, while in parallel programming, multiple processors/CPUs share 
+common memory.
+Distributed Program
+Distributed program execution
+
+=== p.251 ===
+Parallel and Large-scale Scientific Computing
+[ 226 ]
+Multiprocessing in Python
+The multiprocessing module supports the creation and execution of multiple 
+processes that can run independently on multiple CPUs in a multicore environment. 
+It has two important models for supporting multiprocessing; one is based on the 
+Process class and the other is based on the Pool class.
+This program demonstrates multiprocessing using the Process class:
+import multiprocessing as mpcs
+import random
+import string
+output_queue = mpcs.Queue()
+def strings_random(len, output_queue):
+  generated_string = ''.join(random.choice(string.ascii_lowercase  + 
+string.ascii_uppercase + string.digits)
+    for i in range(len))
+  output_queue.put(generated_string)
+procs = [mpcs.Process(target=strings_random, args=(8, output_queue)) 
+for i in range(7)]
+for proc in procs:
+  proc.start()
+for proc in procs:
+  proc.join()
+results = [output_queue.get() for pro in procs]
+print(results)
+The process-based class returns the results in the sequence of completion of the 
+process. If the user needs to retrieve an ordered result, they have to put in extra 
+efforts, as done in the following code. To obtain an ordered result, another parameter 
+is added to the function and finally to the output. This represents the position or the 
+sequence of the process and, finally, the result is sorted on the parameter. This idea 
+is demonstrated in the following program using the Process class and a position 
+parameter in the output:
+import multiprocessing as mpcs
+import random
+import string
+
+=== p.252 ===
+Chapter 8
+[ 227 ]
+output_queue = mpcs.Queue()
+def strings_random(len, position, output_queue):
+  generated_string = ''.join(random.choice(string.ascii_lowercase  + 
+string.ascii_uppercase + string.digits)
+    for i in range(len))
+  output_queue.put((position, generated_string))
+procs = [mpcs.Process(target=strings_random, args=(5, pos, output)) 
+for pos in range(4)]
+for proc in procs:
+  proc.start()
+for proc in procs:
+  proc.join()
+results = [output_queue.get() for pro in procs]
+results.sort()
+results = [rslt[1] for rslt in results]
+print(results)
+The Pool class provides the map and apply methods for parallel computation, and 
+it also supports the asynchronous versions of these methods. The map and apply 
+methods lock the main program until a process has finished, and this concept can be 
+used to produce the sequential output demanded by specific applications.
+Multithreading in Python
+Python's threading module allows users to create multiple threads of a process to 
+perform concurrent computation. The threads of a process share the same data space 
+with the main process/thread, which enables data sharing and easy communication 
+with each other. Threads are also called lightweight processes, as they require much 
+less memory than processes.
+The following program demonstrates the creation and starting of threads:
+import threading
+import time
+class demoThread (threading.Thread):
+  def __init__(self, threadID, name, ctr):
+    threading.Thread.__init__(self)
+    self.threadID = threadID
+    self.name = name
+    self.ctr = ctr
+
+=== p.253 ===
+Parallel and Large-scale Scientific Computing
+[ 228 ]
+  def run(self):
+    print "Start of The Thread: " + self.name
+    print_time(self.name, self.ctr, 8)
+    print "Thread about to Exit:" + self.name
+def print_time(threadName, delay, counter):
+    while counter:
+      time.sleep(delay)
+      print "%s: %s" % (threadName, time.ctime(time.time()))
+      counter -= 1
+thrd1 = demoThread(1, "FirstThread", 4)
+thrd2 = demoThread(2, "SecondThread", 5)
+thrd1.start()
+thrd2.start()
+print "Main Thread Exits"
+This program starts two threads. If you observe the output of the program, you will 
+notice that there is no sequence of thread execution. The "Main Thread Exits" 
+string is displayed first, followed by the random sequences of thread names and 
+"Thread about to Exit: ThreadName".
+We have options for synchronizing this output so that the order of thread completion 
+can be maintained. The following program first executes the first thread. Then, after 
+its exit, the second thread gets executed. Finally, the main thread exits. The thread 
+sequence is maintained by acquiring a lock, and this lock is released before the exit 
+so that the second thread can be started. The main thread calls the join method on 
+all thread objects. This method blocks the main thread for the completion of various 
+other threads:
+import threading
+import time
+class demoThread (threading.Thread):
+  def __init__(self, threadID, name, ctr):
+    threading.Thread.__init__(self)
+    self.threadID = threadID
+    self.name = name
+    self.ctr = ctr
+  def run(self):
+    print "Start of The Thread: " + self.name
+    threadLock.acquire()
+    print_time(self.name, self.ctr, 8)
+    print "Thread about to Exit:" + self.name
+    threadLock.release()
+
+=== p.254 ===
+Chapter 8
+[ 229 ]
+def print_time(threadName, delay, counter):
+    while counter:
+      time.sleep(delay)
+      print "%s: %s" % (threadName, time.ctime(time.time()))
+      counter -= 1
+threadLock = threading.Lock()
+thrds = []
+thrd1 = demoThread(1, "FirstThread", 4)
+thrd2 = demoThread(2, "SecondThread", 5)
+thrd1.start()
+thrd2.start()
+thrds.append(thrd1)
+thrds.append(thrd2)
+for thrd in threads:
+  thrd.join()
+print "Main Thread Exits"
+Hadoop-based MapReduce in Python
+Hadoop is an open source framework for distributed storage and processing of huge 
+datasets in a computing cluster. The Hadoop system has three main components: 
+MapReduce for processing, the Hadoop Distributed File System (HDFS), and a 
+large-scale database called HBase for storing datasets. HDFS supports storage of very 
+huge dataset files. It distributes the datasets submitted by users on various cluster 
+nodes. It splits the datasets into multiple chunks and keeps bookkeeping information 
+about the chunks and nodes. HBase is a database designed to support large-scale 
+databases and developed on top of HDFS. It is an open source, column-oriented, 
+non-relational, distributed database.
+MapReduce is a framework that is designed to perform distributed processing on 
+huge datasets in a computing cluster. Hadoop is an open source implementation 
+of the MapReduce framework. The MapReduce program is composed of two main 
+components: map and reduce. The map function is for performing filtering of the input 
+dataset and writing its sorted output to the filesystem. Later, this output is used by 
+the reduce function to perform summarization, and the final output is again written 
+to the filesystem. The MapReduce framework follows the Single Program, Multiple 
+Data (SPMD) model, as it processes the same program on multiple datasets.
+
+=== p.255 ===
+Parallel and Large-scale Scientific Computing
+[ 230 ]
+In a Hadoop system, the complete functionality is divided into many components. 
+There are two master nodes. One is Job Tracker, which keeps track of the map and 
+reduce processes at the slave nodes, called task tracker nodes. The second master 
+node is namenode, which contains the information about which chunk of the split 
+data files is stored on a particular slave node called data node. To avoid a single 
+point of failure, users may install a secondary namenode. It is recommended to have 
+a number of slave nodes called task tracker nodes/data nodes to execute the actual 
+map and reduce processes. Each slave node behaves as a task tracker node and 
+data node. The performance of a MapReduce application is directly proportional 
+to the number of slave nodes. The Hadoop system also performs automatic failure 
+recovery; if one of the task tracker nodes fails at runtime, then its responsibility will 
+automatically be distributed to the other task tracker, and the processing continues 
+without failure.
+The following program demonstrates the development of a Hadoop-based 
+MapReduce program in Python. It processes the common crawl datasets. These 
+datasets contain petabytes of web crawling data collected over a long period. It 
+contains web page data, extracted metadata, and extracted text stored in Web 
+ARChive (WARC) format. These datasets are stored on Amazon S3 as part of the 
+Amazon public datasets program. More information about these datasets can be 
+found at http://commoncrawl.org/the-data/get-started/:
+import sys
+for line in sys.stdin:
+  try:
+    line = line.strip()
+    # split the line into words
+    words = line.split()
+    # increase counters  
+    if words[0] == "WARC-Target-URI:" :
+      uri = words[1].split("/")
+      print '%s\t%s' % (uri[0]+"//"+uri[2], 1)
+  except Exception:
+    print "There is some Error"
+The preceding program is the map part, and the following program is the  
+reduce part:
+from operator import itemgetter
+import sys
+current_word = None
+current_count = 0
+word = None
+
+=== p.256 ===
+Chapter 8
+[ 231 ]
+for line in sys.stdin:
+    line = line.strip()
+    word, count = line.split('\t', 1)
+    try:
+        count = int(count)
+    except ValueError:
+        continue
+    if current_word == word:
+        current_count += count
+    else:
+        if current_word:
+            print '%s\t%s' % (current_word, current_count)
+        current_count = count
+        current_word = word
+if current_word == word:
+    print '%s\t%s' % (current_word, current_count)
+Before executing the previous program, the user needs to transfer the input dataset 
+file with the name web-crawl.txt in their HDFS home folder. To execute the 
+program, the user should run the following command:
+#hadoop jar /usr/local/apache/hadoop2/share/hadoop/tools/lib/hadoop-
+streaming-2.6.0.jar -file /mapper.py    -mapper /mapper.py -file /
+reducer.py   -reducer /reducer.py -input /sample_crawl_data.txt 
+-output /output
+Spark in Python
+Spark is a general-purpose cluster computing system. It supports high-level APIs 
+for Java, Python, and Scala. This enables easy writing of parallel tasks. It was 
+proposed and developed in contrast to the two-stage model of Hadoop's disk-based 
+MapReduce, as it follows an in-memory model and provides maximum 100 percent 
+performance improvement for some specific applications. It is highly suitable for 
+implementing machine learning applications/algorithms.
+
+=== p.257 ===
+Parallel and Large-scale Scientific Computing
+[ 232 ]
+Spark requires cluster management and a distributed storage system. It provides a 
+simple interface for various distributed storages, including Amazon S3, Cassandra, 
+HDFS, and so on. Moreover, it supports standalone—that is, the spark native cluster, 
+Hadoop, YARN, and Apache Mesos for the cluster management.
+The Spark Python API is named PySpark, and it exposes the Spark programming 
+model to Python. We can develop Spark-based applications either in the Python shell 
+that is opened using PySpark, or by using the IPython session. We can also develop 
+the program first and then run it using the pyspark command.
+Summary
+In this chapter, we discussed the concepts of high-performance scientific computing 
+using IPython. We started the discussion from the basic concepts of parallel 
+computing. After the basic concepts, we discussed the detailed architecture of 
+IPython parallel computing. Later, we discussed the development of sample  
+parallel programs, IPython magic functions, and parallel decorators.
+We also covered the advanced features of IPython: fault tolerance, dynamic load 
+balancing, managing dependencies among tasks, object movement between clients 
+and engines, IPython database support, using MPI from IPython, and managing 
+the Amazon EC2 cluster using StarCluster from IPython. Then we discussed 
+multiprocessing and multithreading in Python. At the end, we covered the 
+development of distributed applications using Hadoop and Spark in Python.
+In the next chapter, we will discuss several real-life case studies of using Python's 
+tools/APIs for scientific computing. We will consider applications from various  
+basic and advanced branches of science.
+
+=== p.258 ===
+[ 233 ]
+Revisiting Real-life 
+Case Studies
+This chapter discusses several case studies of scientific computing applications, 
+APIs/libraries, and tools designed and developed in Python.
+In this chapter, we will be discussing some case studies of applying Python in the 
+following areas of science:
+•	
+Specialized hardware/software
+•	
+Applications for meteorologists
+•	
+Designing and modeling
+•	
+Applications for High-energy Physics
+•	
+Computational chemistry
+•	
+Biological science
+•	
+Embedded systems
+These applications, tools, and libraries cover various social, scientific, and 
+commercial areas, including applications for NGOs, software or hardware for 
+scientific education, and applications for meteorologists. They also cover tools and 
+APIs for conceptual designs of aircraft, applications for earthquake risk assessment, 
+and applications designed for energy efficiency of manufacturing processes. Apart 
+from these, analysis code generators for High-energy Physics, applications for 
+computation chemistry, a blind audio tactile mapping system, tools for air traffic 
+control, embedded systems for energy-efficient lights, maritime designing APIs,  
+and molecular modeling toolkits are also covered.
+
+=== p.259 ===
+Revisiting Real-life Case Studies
+[ 234 ]
+Scientific computing applications 
+developed in Python
+Python is a popular language for developing scientific applications. Specially, it is 
+most suitable for applications that demand low costs and applications that require 
+high performance. In subsequent subsections, we will be covering some applications, 
+tools, and products that use Python in some or other form.
+The one Laptop per Child project used Python 
+for their user interface
+One Laptop per Child (OLPC) is a project started at the Massachusetts Institute 
+of Technology (MIT). The project has grown with support from people who create 
+software and hardware and by solid community involvement to fulfill the mission of 
+OLPC. The idea behind this project is to develop low-cost educational laptops with 
+innovative hardware and software. The simple and convincing mission of OLPC is 
+to create opportunities of education for poor children by providing them with low-
+cost, low-powered laptops with software and applications designed for collaborative 
+learning. The primary goal of this mission is the production and distribution of 
+a low-cost and low-power laptop named OLPC XO. This XO is manufactured by 
+Quanta Computer, a Taiwanese company. Unlike other computers, XO uses flash 
+memory instead of a hard drive and a Fedora Linux-based operating system. It also 
+uses mobile ad hoc networking designed on the 802.11s wireless mesh network 
+protocol. The XO laptop is shown in the following image:
+Source: http://images.flatworldknowledge.com/lule/lule-fig13_004.jpg
+
+=== p.260 ===
+Chapter 9
+[ 235 ]
+Sugar is a free and open source desktop environment designed with a noble focus 
+on interactive learning, and it is the interaction interface of XO. Sugar doesn't have 
+the concept of desktop, folders, and windows. Instead of these, it starts with a 
+home view; from this screen, users can select any activity. Applications designed 
+for Sugar are called activities. Activities include an application along with sharing 
+and collaboration capabilities. To save the application's state and history, Sugar 
+implements a journal that allows users to restore activities. The journal automatically 
+stores the user's session and provides an interface to retrieve the history by date. 
+Each activity has access to a built-in interface for the journal and other features, such 
+as the clipboard. Sugar's activity runs in full screen mode and lets users use only one 
+program at a time.
+Sugar is available for many platforms, as follows:
+•	
+XO laptop: An XO laptop runs Sugar as the default interface
+•	
+Live CD and Live USB stick: Sugar is also available on live CDs / USB sticks
+•	
+A package for Linux distributions: Sugar is available as a package for most 
+Linux platforms—as an alternative desktop
+•	
+An OS image (using virtualization): Users can also install Sugar on the 
+Windows or Macintosh operating system using virtualization
+The Python language is used to develop Sugar and various activities in Sugar. 
+Developers can use Python to extend Sugar and add new applications/activities.  
+The home screen of Sugar is depicted in the following screenshot:
+
+=== p.261 ===
+Revisiting Real-life Case Studies
+[ 236 ]
+The source of the preceding screenshot is http://2.bp.blogspot.com/_
+PPJgknwAe5o/S_8kh3r1qII/AAAAAAAAAGk/qmJdLae1pQ8/s1600/2009-SugarLabs-
+Homeview.png.
+Soon after the launch of XO, it received strong support from the community as it 
+runs free and is a piece of open source software that allows developers to understand 
+and improve the software. XO has a high-resolution, easy-to-read screen and 
+supports a book reader mode and multiple languages. The book reader mode  
+of the XO laptop is shown in this image:
+Source: http://regmedia.co.uk/2008/01/16/ebook.jpg
+ExpEYES – eyes for science
+Inter University Accelerator Centre (IUAC) in India has started a project called 
+Physics with Homemade Equipment and Innovative Experiments (PHOENIX). 
+The idea behind this project is to improve the quality of scientific education by 
+experimentation. The major activity of the project is the development of low-cost 
+laboratory equipment. Another project under this initiative is Experiments for 
+Young Engineers and Scientists (ExpEYES), designed with the focus on learning by 
+exploration. ExpEYES is suitable for high school and higher classes. The design is 
+optimized to meet the main objective, that is, low-cost devices. This device runs on 
+5-volt USB power.
+
+=== p.262 ===
+Chapter 9
+[ 237 ]
+To use ExpEYES, the user can access it by connecting it to a USB port of a computer 
+and the interface application. It has 32 I/O terminals arranged on both sides for 
+connecting to external signals. The user can control and monitor the voltages at the 
+terminals. To measure other parameters, such as force, pressure, temperature, and so 
+on, the user is supposed to convert them into electrical signals using the appropriate 
+sensor elements. For example, a temperature sensor will give a voltage that indicates 
+the temperature. ExpEYES is shown in the following image:
+Source: http://expeyes.in/sites/default/files/images/diode-rectifier-
+photo.jpg
+Actual learning requires exploration and performing experimentation. Experiments 
+in physics require controlling and measuring of various parameters, such as 
+acceleration, current, force, pressure, temperature, velocity, voltage, and so on. 
+A number of properties require automated measurements as their values change 
+rapidly (for example, AC mains voltage). These automated measurements require 
+the involvement of computers.
+
+=== p.263 ===
+Revisiting Real-life Case Studies
+[ 238 ]
+A Python interpreter and a Python module for accessing the serial port are required to 
+run ExpEYES on any computer. The device driver program handles the USB interface; 
+the driver presents the USB port as the RS232 port to application programs. The 
+communication part of ExpEYES is handled by using a library written in the Python 
+language. A GUI program is developed for each of the supported experiments. The 
+user can also develop a Python program to perform new experiments. ExpEYES is 
+available as a live CD and an installation for Linux and Windows. It is an affordable 
+scientific laboratory that is both portable and extensible. It supports a wide range of 
+experimentation from high school up to the post graduate level.
+The latest version of ExpEYES is called ExpEYES Junior. This version has some 
+added features, while some of the earlier features have been removed from it. It can 
+also be interfaced with Android-based smart devices. The following image depicts 
+ExpEYES Junior:
+Source: http://expeyes.in/sites/default/files/Experiments/Photos/half-
+wave.jpg
+
+=== p.264 ===
+Chapter 9
+[ 239 ]
+The initial software was written in the C language, but it was soon changed to 
+Python. This change brings with it two major advantages. The first advantage is 
+that support for the development of GUI-based programs is drastically increased. 
+The other advantage is that this has enabled easy development of new experiments 
+because of Python's support for hardware interaction.
+A weather prediction application in Python
+Generally, meteorologists compare their forecasts with the actual weather for the 
+concerned period. This is performed with the purpose of optimizing and improving 
+the quality of their model, which collects the weather information of the real 
+measurement that collects actual readings. ForecastWatch helps meteorologists 
+and others compare, communicate, and understand the accuracy of their weather 
+forecast. It provides essential analyses and unbiased data with the purpose of 
+improving the quality of the forecast. ForecastWatch consistently collects data from 
+various sources of weather forecast and tallies this data with actual observations. 
+It compares each forecast with observations made at more than 850 locations in the 
+United States of America and Canada. In this comparison, high and low temperature, 
+opacity, precipitation, and wind forecasts are verified. ForecastWatch generates 
+a large number of month-wise statistical measures for the accuracy of data and 
+aggregates them by country, state, and specific location.
+ForecastWatch is composed of four major components, as follows:
+•	
+Input process for acquiring forecasts: This is named forecast parser, and 
+it collects the forecasts from the web portal of each forecast provider to be 
+verified. It parses the data and inserts it into the database for comparison 
+with the actual data.
+•	
+Input process for acquiring measured climatological data: This is termed 
+as the actual parser. It retrieves the actual data provided by the National 
+Weather Service from the National Climatic Data Centre. This data contains 
+high and low temperatures, precipitation, and significant weather events. 
+The actual parser stores this data in the database and performs the scoring  
+of weather forecasts in comparison with actual data. It stores this information 
+in the database as well.
+•	
+Data aggregation engine: After collection and scoring, the data is processed 
+by the data aggregation engine so as to arrange it in monthly blocks and 
+yearly blocks separated by location, number of days, and provider.
+
+=== p.265 ===
+Revisiting Real-life Case Studies
+[ 240 ]
+•	
+Web application framework: Initially, the web interface was designed in 
+PHP, and then it was redesigned in Python. Redesigning using Python has 
+simplified the web development and improved its integration with the other 
+three components of the system. A Python-based web application framework 
+called Quixote is used to develop pure Python-based web applications.
+This is a pure Python-based application, as Python is used to develop all the four 
+components, from an interesting web interface to the time-consuming input/output-
+bound data collection process and the high-performance aggregation engine. The 
+developers selected Python as it has a number of standard libraries that can be 
+utilized in data collection, parsing, and storing in the database. The multithreading 
+library is used to scale the data collection to a large number of cities in the data 
+collection processes. The aggregation engine has also been developed in Python. It 
+uses a Python database library named MySQLdb to execute database queries for 
+the MySQL database that is created by the input processes to store the forecast and 
+climatological data.
+An aircraft conceptual designing tool and API 
+in Python
+In this section, we are going to discuss a tool and an API developed to support the 
+conceptual designs of aircraft. First, we will be discussing the VAMPzero tool.  
+Then, we will discuss the pyACDT API.
+The German Aerospace Centre (abbreviated as DLR in German) is the national 
+center for aerospace, energy, and transportation research in Germany. Their focus 
+is to carry out research for aeronautics and space and develop software for related 
+research and development projects. DLR uses Python to develop software tools  
+and APIs.
+VAMPzero is a software tool for conceptual designs of aircraft; it has enabled 
+DLR to tackle challenges and provide flexibility and transparency in the aircraft 
+conceptual design process. The requirements in aircraft design change frequently, 
+as they use novel technologies. VAMPzero's flexible process enables users to adopt 
+these changes. VAMPzero is based on well-known handbook methods and is highly 
+extensible. It allows its users to trace back the calculation history and export data in 
+CPACS format. Designing a new system with VAMPzero includes outer geometry, 
+along with engines, structures, systems, and costs. VAMPzero is the first open source 
+tool made for aircraft conceptual design that supports working in a multidisciplinary 
+environment. Programming for VAMPzero is done in Python. It is developed with 
+the objective of having a tool that quickly performs the aircraft design process.
+
+=== p.266 ===
+Chapter 9
+[ 241 ]
+There is a framework developed by the scientists in the Advanced Aircraft Design 
+Lab at the Royal Military College of Canada, called Python aircraft conceptual 
+design toolbox (pyACDT). pyACDT is a Python-based object-oriented framework 
+developed to perform analyzing, defining, designing, and optimization of aircraft 
+configurations. It consists of several modules for representing each of the major 
+disciplinary analyses needed at the conceptual design stage. This framework 
+represents models of various aircraft components, engine components, characteristics, 
+and disciplinary analyses using the concept of object-oriented programming. The 
+following figure depicts the various modules of pyACDT, corresponding to various 
+disciplines. The design of the framework allows users to easily change constraints, 
+design variables, disciplinary analyses, and objective functions.
+Aerodynamics
+Flight Dynamics
+& Control
+Weights &
+Balance
+Performance
+Loads
+Emissions &
+Noise
+Systems
+Propulsion
+Structures
+and Stress
+Cost
+pyACDT
+OpenQuake Engine
+The Global Earthquake Model is a collaborative effort of several organizations of 
+regional, national, and international levels and a number of individuals to develop 
+uniform and open standards for worldwide calculation and communication of 
+the risk of earthquakes. This foundation is a public-private partnership, in which 
+thousands of people are contributing in all possible ways, including their time and 
+knowledge. This is done to work in various global projects, as a user of the software 
+by using and testing them, reviewing the outcomes of projects and participation in 
+meetings. The activities governed by GEM are highly crucial, as the vulnerability 
+to earthquakes is increasing day by day, and still most of the world is lacking in 
+reliable risk assessment tools and data. Moreover, we lacked global standards to 
+compare various approaches of risk analysis. To get a proper understanding of an 
+earthquake's consequences and behavior, it is considered better to work together 
+across the globe. GEM was created to manage these issues. 
+
+=== p.267 ===
+Revisiting Real-life Case Studies
+[ 242 ]
+The GEM Foundation works the following main areas:
+•	
+Earthquake risk assessment tools: The primary focus is to design, develop, 
+and enhance high-quality tools for earthquake risk assessment
+•	
+Earthquake risk information: GEM also works in the direction of collection 
+and generation of methods and guidelines for datasets and models for 
+earthquake risk information
+•	
+Collaborative risk assessment projects: The GEM foundation works on the 
+development and implementation of collaborative risk assessment projects  
+of various scales
+•	
+Technology transfer and capacity development: GEM also works for capacity 
+building and knowledge transfer related to earthquake risk assessment
+Under the umbrella, scientists are developing best practices, creating common 
+datasets, and developing models for seismic hazard and risk assessment. The GEM 
+foundation is integrating all of these contributions into a web-based OpenQuake 
+toolkit. This toolkit is accessible to the worldwide stakeholders. The OpenQuake 
+engine is developed in the Python language and used by engineers, financial  
+experts, government officials, and scientists to perform earthquake hazard and  
+risk assessment.
+OpenQuake is a web-based risk assessment toolkit that offers a single integrated 
+environment to calculate, visualize, and investigate earthquake risks; capture new 
+data; and share the findings for collaborative learning.
+The OpenQuake engine uses five main calculators to work in different areas of 
+seismic risk assessment and mitigation. The brief description of these calculators  
+is as follows:
+•	
+Scenario risk calculator: This calculator is highly useful for raising social 
+awareness toward the risk of earthquakes and for proper emergency 
+planning and management. It is used to calculate the losses and loss  
+statistics for a single earthquake scenario for the given set of assets.
+•	
+Scenario damage assessment calculator: This calculator is useful for 
+assessment of the seismic vulnerability of various assets under study. It 
+supports the estimation of the damage done to a particular asset from the 
+collection of assets.
+•	
+Probabilistic event-based risk calculator: This calculator is useful for 
+computing the aggregated expected losses of a collection of assets. It is 
+capable of computing the probability of losses and loss statistics for a given 
+collection of assets using the probabilistic hazard.
+
+=== p.268 ===
+Chapter 9
+[ 243 ]
+•	
+Classical PSHA-based risk calculator: The output of this calculator can be 
+utilized to prioritize the risk mitigation efforts for various assets at different 
+locations. This calculator performs the computation of the probability of 
+losses and loss statistics for a single asset. Moreover, these computations for 
+different assets at several locations can be used to perform comparative risk 
+assessment among the assets.
+•	
+Benefit–cost ratio calculator: This calculator is useful for prioritizing various 
+regions that require strengthening activities and for identifying the seismic 
+design that is economically suitable for a given region. It computes and finds 
+out whether the use of retrofitting or strengthening measures for a specific 
+set of buildings is economically fruitful.
+SMS Siemag AG application for energy 
+efficiency
+SMS Siemag AG is a market leader in metallurgical plant and rolling mill technology. 
+The company is working with their clients to improve the energy efficiency of 
+their casting plants and their impact on the environment. The company named 
+this operation Eco Mode. In this mode, at a particular time, the devices that are not 
+required for production are automatically shut down or switched to power saving 
+mode. This automatic process is governed by Python-based software. This Python-
+based application is used to measure and record the power consumption of various 
+consumers. In this way, it performs logging and evaluation of power consumption  
+of the various generator units in different operating modes.
+Automated code generator for analysis of 
+High-energy Physics data
+The Large Hadron Collider (LHC) is the world's biggest man-made machine 
+designed to perform particle physics experiments. The main aim of these experiments 
+is to confirm the theories of particle physics and discover new particles. This has 
+started another era of High-energy Physics (HEP).
+This is the biggest scientific experiment ever performed. Here are some facts about it:
+•	
+Nearly 100 countries have been involved
+•	
+Approximately 500 institutes are collaborating
+•	
+Around 10,000 people are working on / benefitting from the experiments
+•	
+The cost of the project is about 4 billion Euros
+•	
+The length of LHC tunnel is 27 km
+
+=== p.269 ===
+Revisiting Real-life Case Studies
+[ 244 ]
+This gigantic machine produces large amounts of data of a 10 petabytes/year scale. 
+It is impossible to store and manage so much data at a single site. To cope up with 
+this problem, CERN has developed a grid computing environment in collaboration 
+with almost all of the HEP institutions of the world. This grid is a massive parallel 
+processing system with a network of institution, sharing storage space and 
+processing power. For better performance, the analysis job is transparently  
+executed on the system that has the data to be analyzed.
+In the LHC tunnel, two proton beams are circulated. They collide at four 
+experimental points every 25 nanoseconds. As a result of these collisions, many 
+particles are produced. Some of these produced particles are well-known, and it is 
+expected that some others may be new and unknown as yet.
+To properly extract the information from this collision data, the physicists have to 
+write codes for each physics signature they are interested in. This code would be 
+efficient only if one signature is to be handled at a time. However, they need to write 
+many such analysis codes to scan all possible new physics signatures. All of these 
+codes are mostly similar and are created by copying the common code; generally, this 
+common code may be error-prone, as there are many codes to debug and maintain.
+To cope up with this issue, the scientists at CERN have worked on a new idea for 
+the HEP community—to develop a computer-aided software engineering package 
+in Python that takes care of the common code and algorithms and automatically 
+generates analysis code. As this code is automatically generated from user inputs, it 
+proves to be more efficient and less error-prone. It enables physicists to properly take 
+care of the physics part, as the analysis code is automatically generated. This package 
+is named WatchMan. WatchMan is an object-oriented framework that has been 
+developed completely in Python. It allows physicists to focus mainly on their idea, 
+without any worry about analysis code, as it builds complete analysis code from user 
+settings. It is developed using two tools developed in Python at CERN: PyROOT (a 
+Python toolbox for data analysis) and rootcint (the Python and C++ binding system). 
+The process of WatchMan is presented in the following figure:
+Generated
+code
+Results of
+Experiments
+User Settings
+WatchMan
+
+=== p.270 ===
+Chapter 9
+[ 245 ]
+Python for computational chemistry 
+applications
+AstraZeneca, a well-known pharmaceutical company, provides effective medicines 
+for cancer, cardiovascular diseases, gastrointestinal and other infections, pain 
+control, and other diseases. Generally, it takes a long time (usually decades) to 
+discover a new drug. The biggest challenge is to identify the possible candidates  
+out of the vast range of molecules that may produce good drugs as early as possible.
+There are several techniques for predicting the properties and behavior of molecules. 
+These techniques are developed by computational chemists and used to ensure that 
+a particular molecule will not be toxic to the body and can be stable, will perform the 
+desired activities, and will ultimately get eliminated automatically.
+The problem with these techniques is that their results alone are not sufficient, and 
+the chemists have to perform actual experiments. These molecules must be tested in 
+the laboratory to observe their behavior and reaction. Various computational models 
+are used to shortlist the good candidates to be tested to save time.
+Before AstraZeneca enhanced the drug identification process, experimental chemists 
+and computational chemists were dependent on each other for drug identification. 
+As experimental chemists did not have much exposure to computational techniques, 
+computation chemists were supposed to help them run the computer predictions, 
+and that is a complex process. This dependency was affecting the progress of both 
+computational and experimental chemists, as computational chemists invested their 
+time to frequently run the routine models instead of developing new techniques 
+for predictions. If there were some technique that enabled experimental chemists to 
+perform computational predictions, then it would improve the process and make the 
+drug prediction process easy and faster.
+There was a successful web-based tool designed by Pierre Bruneau using Perl scripts. 
+This tool used a molecular property calculator tool called Drone. It was adopted by 
+AstraZeneca to enhance its backend tool Drone to be more manageable, extensible, 
+and robust. This new backend tool was named PyDrone.
+Strong explicit error handling and strict type checking enhanced the robustness of 
+Drone when it was implemented in Python (PyDrone). Initially during the testing 
+phase, PyDrone kept throwing exceptions for a number of cases that were silently 
+executed by Drone. The developers found that these exceptions had identified 
+several new error cases that were not handled previously. The new code, with added 
+error handling coding, improved robustness, as many new erroneous cases were 
+handled by the code.
+
+=== p.271 ===
+Revisiting Real-life Case Studies
+[ 246 ]
+To improve the extensibility of PyDrone, a rule base has been added. This rule base 
+consists of a data cache and a property name for predicting function mapping.
+The rule base works like a Python dictionary object. For each requested property, 
+it first looks for the cache. If it is found, then it is used. Otherwise, the associated 
+function is called for computation.
+The result will be returned and stored in the cache for future use. For a new 
+prediction, the developer adds the new function to the function table. In this way, 
+PyDrone becomes capable of managing all present and future methods of prediction.
+Python for developing a Blind Audio 
+Tactile Mapping System
+The Blind Audio Tactile Mapping System (BATS) for visually disabled people 
+provides them with access to maps. Before the invention of this system, there were 
+no maps of the ancient world that could be accessible to visually disabled people. 
+The project was started in the University of North Carolina with a small group. 
+Python was selected instead of C++ or Java. This was initially a tough decision, as 
+the team did not have much idea of Python and they were proficient in C++ and 
+Java. Ultimately, this decision was a wise decision, as Python has an extensive 
+collection of libraries and modules that are desirable for the development of such 
+applications.
+BATS uses the ArcView data files provided by the Ancient World Mapping Center. 
+ArcView/ArcGIS is a piece of fully functional GIS software used to visualize, 
+manage, create, and analyze geographical data. Initially, they produced two ASCII 
+text files for the surface types and elevation of maps. This information is prepared as 
+a grid of 1024 x 768 that matches the resolution of the display and the touch pad used 
+in the system. This grid information is read and stored in a Python array. The data 
+scales down to fit the BATS model. It is then stored in a compressed file; the program 
+decompresses and loads this data into the appropriate data structure to perform 
+fast startup. There is one-to-one correspondence between the display pixel and the 
+value in the file. This system is highly responsive and promptly takes care of user 
+movements. Various audio/visual effects have been used to represent movements  
+in different areas, such as oceans or land.
+
+=== p.272 ===
+Chapter 9
+[ 247 ]
+BATS is composed of two major components, namely a graphical user interface and 
+a data manager. The data manager enables the user interface to manage the data. The 
+user interface has a touch pad, a number keypad, and a voice synthesizer for helping 
+visually disabled people. User movements on the touch pad are captured through 
+wxPython. For user movements, there are mouse motion events in wxPython; these 
+events are used to trigger the query to the surface type and database of various cities. 
+The mouse and key events are handled by wxPython to produce voice feedback. 
+BATS also uses Microsoft's Speech API.
+wxPython is cross-platform GUI API that allows Python programmers to develop 
+GUI-based programs with rich user interfaces and event handling.
+The data manager stores various values in three numerical arrays and an ODBC 
+connection to the MS Access database. These arrays store the altitude, the land 
+type, and a key value from the database. The key value is used to query the Access 
+database, which retrieves the information on the city that corresponds to the given 
+location.
+TAPTools for air traffic control
+Developing generalized air traffic control solutions requires extra effort, as the 
+features of each airport are unique in various aspects, such as design, regulatory 
+compliances, and infrastructure. The most significant component of an air traffic 
+control system is its user interface customization.
+Frequentis is a frontline solution provider in the field of air traffic management, public 
+safety, and transport. They use Python to develop their TAPTools product family, 
+which works on the tower and airport tools that are part of air traffic control. Air traffic 
+controllers use these to control runway lighting and navigational aid instruments, 
+monitor the navigation instruments, and keep track of the weather conditions.
+Designing a fresh user interface for each customer is a tedious and time-consuming 
+task. To manage this problem, Frequentis has developed a tool to design the user 
+interface layout, named PanView. This tool can be used to design and build a user 
+interface that will be executed by the related software, called PanMachine. This 
+software runs on a piece of specially designed hardware called PowerPanel. These 
+tools can be used to easily develop a prototype of a layout. Initially, PanView and 
+PanMachine used a scripting language called Lua. Lua was used to connect the user 
+interface with the actual functionality of the air traffic control system.
+In comparison with Python, there were a number of problems in using Lua. In the 
+event of an error, it provides limited information. It does not have any list data 
+structure, and it is difficult to write larger programs as it has limited standard libraries.
+
+=== p.273 ===
+Revisiting Real-life Case Studies
+[ 248 ]
+The Finnish Civil Aviation Administration wanted to run the user interface 
+layout not only on PowerPanel but also on web browsers. This project forced the 
+reimplementation of PanMachine in Java to enable the execution in browsers. As Lua 
+cannot be run under Java, Frequentis redesigned it as a Python-based implementation. 
+They selected Python and the Java implementation of Python, called Jython. This will 
+enable the user to run the user interface layout on both PowerPanel and PanMachine, 
+which are implemented in Java. For PowerPanel, Python is implemented in C, and 
+Jython is implemented in Java and used for the browser. After this step, the Frequentis 
+developers redesigned the Lua layout in Python. The Python code written for layouts 
+was very short in comparison to the Lua layouts, and thus highly manageable.
+Energy-efficient lights with an embedded 
+system
+Carmanah Technologies is a leader in the market of solar-powered LED lightings. 
+This company is the manufacturer and supplier of a complete range of lights that can 
+be used for different purposes, including airfield illumination, industrial markers, 
+marine applications, railways, roadways, transits, and others. The company started 
+by producing self-contained and autonomous solar-powered lights for marine 
+navigation. Now, Carmanah's market spans the whole world, specifically places with 
+extreme conditions, such as open oceans, deserts, the far north, and others. These 
+days, electric lighting has become so complex that it should satisfy properties such 
+as autonomous and self-contained light. The usable solar radiation around the light 
+varies with the weather, season, location of the light, orientation of the solar panel, 
+and other attributes. There are some special applications; these lights also support 
+programmable interfaces, provide different outputs according to the inputs, connect 
+to a centralized control station through wireless networking, and are fit for other 
+complex scenarios.
+It requires a great combination of electrical, electronic, mechanical, and optical 
+design to develop such lights. Each light is operated using an embedded software 
+program that runs on a microcontroller. These lights are autonomous in the sense 
+that each light maintains itself and performs its functionality as per the modeled 
+requirement.
+Generally, embedded systems need components of high reliability, low power 
+consumption, and small size. To fulfil these requirements, special processor chips 
+called microcontrollers have been designed. These microprocessors combine CPU 
+memory and peripherals on a single chip in a very low cost. Besides the embedded 
+functionality written on the microprocessor ROM, there are several functions that 
+require the desktop/laptop system during the development and maintenance periods.
+
+=== p.274 ===
+Chapter 9
+[ 249 ]
+Now, consider an example in which the embedded software is compiled 
+on conventional systems; the object code is then loaded onto the desired 
+microcontroller. Similarly, during maintenance, troubleshooting the deployed device 
+requires additional hardware, such as a laptop, to execute the diagnostic utility. 
+Python offers a number of features to perform the actual and support activities for 
+embedded system development. These features include compactness of Python 
+programs, automated memory management, simple and powerful object-oriented 
+facilities of Python, and so on.
+Carmanah uses Python adoption in several key areas of the life cycle of its embedded 
+systems. For example, they use Python programs to control the software building 
+process, stress and unit testing, the device simulator, and other areas.
+Scientific computing libraries developed 
+in Python
+In Python, a number of libraries are developed for different application domains. 
+These libraries are developed to build commercial applications as well as scientific 
+applications. The following subsections cover some of the selected scientific 
+computing libraries.
+A maritime designing API by Tribon
+Tribon Solutions works in the area of computer aided design and modeling 
+solutions. Their focus is to improve the overall efficiency of maritime applications. 
+The Tribon software suite supports the complete life cycle of ship building. This 
+requires highly concurrent processes to cope up with the situations. They have 
+developed a central repository and a single source of information for people 
+who work on the design and construction of ships. This model is called Product 
+Information Model (PIM). These people may be designers, material administrators, 
+manufacturing team members, planners, and others involved in the overall process.
+In general, ship designs are unique; yet, the focus of their designers is to reduce costs 
+by proving the process through standardization and parameter-driven design. This 
+process is mostly vendor dependent due to different design principles, governmental 
+regulations and standards, and the facilities and infrastructure of the vendor. Tribon 
+handles this problem to allow the vendors to develop on their own. The Tribon 
+technology has created an easy-to-use, platform-independent, extensible, and 
+embeddable API.
+
+=== p.275 ===
+Revisiting Real-life Case Studies
+[ 250 ]
+Tribon has selected Python because of a number of features, such as the product being 
+embeddable and extensible, no license cost, and platform independence. Tribon's 
+solution doesn't get affected by any updated release of Python. The applications 
+developed by their clients are platform independent, and thus the clients have moved 
+them across platforms without many problems and changes in code. These solutions 
+have improved the design process of some parts from a couple of weeks to a few 
+days, with improved overall quality. This is because the design, computations, and 
+other processes are being automated. They named this product Tribon Vitesse.
+Molecular Modeling Toolkit
+The Molecular Modeling Toolkit (MMTK) is a Python library for molecular modeling 
+and simulation with a focus on biomolecular systems. It is an open source library 
+developed using the Python and C languages. Biomolecular simulations take a longer 
+time than in general, which take a few weeks. This processing requires complex data 
+structures to describe biomolecules. The Python and C languages have been selected 
+for being high-level interpreted languages and performance-efficient compiled 
+languages. This is a nice combination for complex and high-performance-demanding 
+simulations.
+Python is selected instead of TCL and Perl because it has a number of desired 
+features, such as integration with compiled languages, library support, object-oriented 
+programming style, and readability.
+The user of the MMTK library accesses it as pure Python library, as the C language 
+code used to develop MMTK is completely written in the form of a Python extension 
+module. This code is written only for the time- and performance-critical aspects of 
+the library. For example, interaction energy evaluation is a time-critical function, and 
+energy minimization and molecular dynamics are iterative processes that take much 
+more time to complete; they require high-performance processing. These functions 
+are implemented in the C language to avoid overhead of the Python language. 
+On the other hand, MMTK extensively uses numerical Python, LAPACK, and the 
+NetCDF Python libraries. MMTK also supports shared memory parallel processing 
+(using multithreading) and distributed memory parallel processing (using MPI).
+MMTK is designed with the purpose of making it highly extensible. There is no need 
+to modify the MMTK code to add algorithms, energy terms, and specialized data 
+types. For visualization-related activities, MMTK depends on external tools; VMD 
+and PyMOL are especially integrated with MMTK. Generally, MMTK users use 
+Python scripts to access the library. However, several programs use MMTK with a 
+graphical user interface, for example, the DomainFinder and nMOLDYN programs.
+
+=== p.276 ===
+Chapter 9
+[ 251 ]
+MMTK is composed of three major categories of classes. The largest category is the 
+set of classes used to represent atoms and molecules and the classes that manage 
+the database of molecules and fragments. There is a separate subclass of the generic 
+molecule class for representing biomolecules such as DNA, proteins, and RNA. The 
+second (and important) part of MMTK implements various schemas to calculate 
+interaction energies. The third part of MMTK handles input- and output-related 
+functionality. This code is designed to perform read and write functionality for some 
+popular file formats and a custom MMTK format based on the NetCDF format. 
+MMTK's files are portable across various platforms and they are binary in type. As 
+these files are binary files, they are smaller in size and allow efficient access.
+Standard Python packages
+Besides these, there are specific tools, APIs, and applications available; you can visit 
+the Python Package Index, available online at http://pypi.python.org. It contains 
+thousands of modules (mostly developed in Python) for specific applications. These 
+applications again cover a number of scientific, commercial, and computational 
+domains. There are modules for bioinformatics, healthcare, geospatial analysis, 
+instrumentation, engineering, mathematics, and other branches. The web portal 
+maintains a category-wise list of packages. The following list contains some selected 
+packages from science and engineering domains:
+•	
+fluiddyn: A framework for studying fluid dynamics
+•	
+DeCiDa: Device and circuit data analysis
+•	
+python-vxi11: A Python VXI-11 driver for controlling instruments over the 
+Ethernet
+•	
+pygr: This is a Python graph-database toolkit oriented primarily toward 
+bioinformatics applications
+•	
+Brainiac: These are various components for use in an artificial intelligence 
+system, and they are entirely usable on their own
+•	
+pyephem: This computes the positions of planets and stars
+•	
+PyMca: This is an X-ray fluorescence analysis toolkit and application
+•	
+openallure: A voice-and-vision-enabled dialog system
+•	
+BOTEC: A simple astrophysics and orbital mechanics simulator
+•	
+pyDGS: Wavelet-based digital grain size analysis
+•	
+MetagenomeDB: A database of metagenomic sequences and annotations 
+•	
+biofrills: These are bioinformatics utilities for molecular sequence analysis
+•	
+python-bioformat: Read-and-write file formats for life sciences 

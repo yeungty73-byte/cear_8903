@@ -1,0 +1,1611 @@
+
+=== p.373 ===
+Improving Model Performance
+[ 352 ]
+The simplest way to tune a learner requires only that you specify a model type 
+via the method parameter. Since we used C5.0 decision trees previously with the 
+credit model, we'll continue our work by optimizing this learner. The basic train() 
+command for tuning a C5.0 decision tree using the default settings is as follows:
+> library(caret)
+> RNGversion("3.5.2")
+> set.seed(300)
+> m <- train(default ~ ., data = credit, method = "C5.0")
+First, the set.seed() function is used to initialize R's random number generator 
+to a set starting position. You may recall that we used this function in several prior 
+chapters. By setting the seed parameter (in this case to the arbitrary number 300), the 
+random numbers will follow a predefined sequence. This allows simulations that use 
+random sampling to be repeated with identical results—a very helpful feature if you 
+are sharing code or attempting to replicate a prior result.
+Next, we define a tree as default ~ . using the R formula interface. This 
+models loan default status (yes or no) using all of the other features in the 
+credit data frame. The parameter method = "C5.0" tells caret to use the 
+C5.0 decision tree algorithm.
+After you've entered the preceding command, there may be a significant delay 
+(depending upon your computer's capabilities) as the tuning process occurs. Even 
+though this is a fairly small dataset, a substantial amount of calculation must occur. 
+R must repeatedly generate random samples of data, build decision trees, compute 
+performance statistics, and evaluate the result.
+The result of the experiment is saved in an object named m. If you would like 
+to examine the object's contents, the command str(m) will list all the associated 
+data, but this can be substantial. Instead, simply type the name of the object for 
+a condensed summary of the results. For instance, typing m yields the following 
+output (note that labels have been added for clarity):
+
+=== p.374 ===
+Chapter 11
+[ 353 ]
+The labels highlight four main components in the output:
+1.	 A brief description of the input dataset: If you are familiar with your data 
+and have applied the train() function correctly, this information should 
+not be surprising.
+2.	 A report of the preprocessing and resampling methods applied: Here we 
+see that 25 bootstrap samples, each including 1,000 examples, were used 
+to train the models.
+3.	 A list of the candidate models evaluated: In this section, we can confirm 
+that 12 different models were tested based on the combinations of three 
+C5.0 tuning parameters: model, trials, and winnow. The average accuracy 
+and kappa statistics for each candidate model are also shown.
+4.	 The choice of best model: As the footnote describes, the model with the 
+largest accuracy was selected. This was the C5.0 model that used a decision 
+tree with 20 trials and the setting winnow = FALSE.
+
+=== p.375 ===
+Improving Model Performance
+[ 354 ]
+After identifying the best model, the train() function uses its tuning parameters 
+to build a model on the full input dataset, which is stored in the m list object 
+as m$finalModel. In most cases, you will not need to work directly with the 
+finalModel sub-object. Instead, simply use the predict() function with the 
+m object as follows:
+> p <- predict(m, credit)
+The resulting vector of predictions works as expected, allowing us to create 
+a confusion matrix that compares the predicted and actual values:
+> table(p, credit)
+p      no yes
+  no  700   2
+  yes   0 298
+Of the 1,000 examples used for training the final model, only two were misclassified. 
+However, it is very important to note that since the model was built on both the 
+training and test data, this accuracy is optimistic and thus should not be viewed 
+as indicative of performance on unseen data. The bootstrap estimate of 73 percent 
+(shown in the train() model summary output) is a more realistic estimate of 
+future performance.
+In addition to the automatic parameter tuning, using the caret package's train() 
+and predict() functions also offers a couple of benefits beyond the functions 
+found in the stock packages.
+First, any data preparation steps applied by the train() function will be similarly 
+applied to the data used for generating predictions. This includes transformations 
+like centering and scaling, as well as imputation of missing values. Allowing caret 
+to handle the data preparation will ensure that the steps that contributed to the best 
+model's performance will remain in place when the model is deployed.
+Second, the predict() function provides a standardized interface for obtaining 
+predicted class values and predicted class probabilities, even for model types that 
+ordinarily would require additional steps to obtain this information. The predicted 
+classes are provided by default:
+> head(predict(m, credit))
+[1] no  yes no  no  yes no
+Levels: no yes
+
+=== p.376 ===
+Chapter 11
+[ 355 ]
+To obtain the estimated probabilities for each class, use the type = "prob" 
+parameter:
+> head(predict(m, credit, type = "prob"))
+         no        yes
+1 0.9606970 0.03930299
+2 0.1388444 0.86115561
+3 1.0000000 0.00000000
+4 0.7720279 0.22797208
+5 0.2948062 0.70519385
+6 0.8583715 0.14162851
+Even in cases where the underlying model refers to the prediction probabilities 
+using a different string (for example, "raw" for a naiveBayes model), the 
+predict() function will translate type = "prob" to the appropriate parameter 
+setting automatically.
+Customizing the tuning process
+The decision tree we created previously demonstrates the caret package's ability 
+to produce an optimized model with minimal intervention. The default settings 
+allow optimized models to be created easily. However, it is also possible to change 
+the default settings to something more specific to a learning task, which may assist 
+with unlocking the upper echelon of performance.
+Each step in the model selection process can be customized. To illustrate this 
+flexibility, let's modify our work on the credit decision tree to mirror the process we 
+used in Chapter 10, Evaluating Model Performance. If you recall, we had estimated the 
+kappa statistic using 10-fold CV. We'll do the same here, using kappa to optimize 
+the boosting parameter of the decision tree. Note that decision tree boosting was 
+previously covered in Chapter 5, Divide and Conquer – Classification Using Decision 
+Trees and Rules, and will also be covered in greater detail later in this chapter.
+The trainControl() function is used to create a set of configuration options 
+known as a control object. This object guides the train() function and allows for 
+the selection of model evaluation criteria, such as the resampling strategy and the 
+measure used for choosing the best model. Although this function can be used to 
+modify nearly every aspect of a tuning experiment, we'll focus on two important 
+parameters: method and selectionFunction.
+
+=== p.377 ===
+Improving Model Performance
+[ 356 ]
+If you're eager for more details, you can use the ?trainControl 
+command for a list of all the parameters.
+For the trainControl() function, the method parameter is used to set the 
+resampling method, such as holdout sampling or k-fold CV. The following table 
+lists the possible method types, as well as any additional parameters for adjusting 
+the sample size and number of iterations. Although the default options for these 
+resampling methods follow popular convention, you may choose to adjust these 
+depending upon the size of your dataset and the complexity of your model.
+Resampling Method
+Method Name
+Additional Options and Default Values
+Holdout sampling
+LGOCV
+p = 0.75 (training data proportion)
+k-fold CV
+cv
+number = 10 (number of folds)
+Repeated k-fold CV
+repeatedcv
+number = 10 (number of folds)
+repeats = 10 (number of iterations)
+Bootstrap sampling
+boot
+number = 25 (resampling iterations)
+0.632 bootstrap
+boot632
+number = 25 (resampling iterations)
+Leave-one-out CV
+LOOCV
+None
+The selectionFunction parameter is used to specify the function that will choose 
+the optimal model among the various candidates. Three such functions are included. 
+The best function simply chooses the candidate with the best value on the specified 
+performance measure. This is used by default. The other two functions are used to 
+choose the most parsimonious, or simplest, model that is within a certain threshold 
+of the best model's performance. The oneSE function chooses the simplest candidate 
+within one standard error of the best performance, and tolerance uses the simplest 
+candidate within a user-specified percentage.
+Some subjectivity is involved with the caret package's ranking 
+of models by simplicity. For information on how models are ranked, 
+see the help page for the selection functions by typing ?best at the 
+R command prompt.
+To create a control object named ctrl that uses 10-fold CV and the oneSE selection 
+function, use the following command (note that number = 10 is included only for 
+clarity; since this is the default value for method = "cv", it could have been omitted):
+> ctrl <- trainControl(method = "cv", number = 10,
+                       selectionFunction = "oneSE")
+
+=== p.378 ===
+Chapter 11
+[ 357 ]
+We'll use the result of this function shortly.
+In the meantime, the next step in defining our experiment is to create the grid 
+of parameters to optimize. The grid must include a column named for each 
+tuning parameter in the desired model. It must also include a row for each desired 
+combination of parameter values. Since we are using a C5.0 decision tree, this means 
+we'll need columns named model, trials, and winnow. For other machine learning 
+models, refer to the table presented earlier in this chapter or use the modelLookup() 
+function to lookup the parameters as described previously.
+Rather than filling this data frame cell by cell—a tedious task if there are many 
+possible combinations of parameter values—we can use the expand.grid() 
+function, which creates data frames from the combinations of all values supplied. 
+For example, suppose we would like to hold constant model = "tree" and winnow 
+= FALSE while searching eight different values of trials. This can be created as:
+> grid <- expand.grid(model = "tree",
+                      trials = c(1, 5, 10, 15, 20, 25, 30, 35),
+                      winnow = FALSE)
+The resulting grid data frame contains 1*8*1 = 8 rows:
+> grid
+  model trials winnow
+1  tree      1  FALSE
+2  tree      5  FALSE
+3  tree     10  FALSE
+4  tree     15  FALSE
+5  tree     20  FALSE
+6  tree     25  FALSE
+7  tree     30  FALSE
+8  tree     35  FALSE
+The train() function will build a candidate model for evaluation using each 
+row's combination of model parameters.
+Given this search grid and the control list created previously, we are ready to run 
+a thoroughly customized train() experiment. As before, we'll set the random 
+seed to the arbitrary number 300 in order to ensure repeatable results. But this 
+time, we'll pass our control object and tuning grid while adding a parameter 
+metric = "Kappa", indicating the statistic to be used by the model evaluation 
+function—in this case, "oneSE". The full command is as follows:
+> RNGversion("3.5.2")
+> set.seed(300)
+
+=== p.379 ===
+Improving Model Performance
+[ 358 ]
+> m <- train(default ~ ., data = credit, method = "C5.0",
+             metric = "Kappa",
+             trControl = ctrl,
+             tuneGrid = grid)
+This results in an object that we can view by typing its name:
+> m
+Although much of the output is similar to the automatically tuned model, there are 
+a few differences of note. Because 10-fold CV was used, the sample size to build each 
+candidate model was reduced to 900 rather than the 1,000 used in the bootstrap. As 
+we requested, eight candidate models were tested. Additionally, because model and 
+winnow were held constant, their values are no longer shown in the results; instead, 
+they are listed as a footnote.
+The best model here differs quite significantly from the prior experiment. Before, the 
+best model used trials = 20, whereas here, it used trials = 1. This change is due 
+to the fact that we used the oneSE rule rather than the best rule to select the optimal 
+model. Even though the 35-trial model offers the best raw performance according 
+to kappa, the single-trial model offers nearly the same performance with a much 
+simpler algorithm.
+
+=== p.380 ===
+Chapter 11
+[ 359 ]
+Due to the large number of configuration parameters, caret can seem 
+overwhelming at first. Don't let this deter you—there is no easier way 
+to test the performance of models using 10-fold CV. Instead, think of 
+the experiment as defined by two parts: a trainControl() object that 
+dictates the testing criteria, and a tuning grid that determines what model 
+parameters to evaluate. Supply these to the train() function and with 
+a bit of computing time, your experiment will be complete!
+Improving model performance with  
+meta-learning
+As an alternative to increasing the performance of a single model, it is possible 
+to combine several models to form a powerful team. Just as the best sports teams 
+have players with complementary rather than overlapping skillsets, some of the best 
+machine learning algorithms utilize teams of complementary models. Since a model 
+brings a unique bias to a learning task, it may readily learn one subset of examples, 
+but have trouble with another. Therefore, by intelligently using the talents of several 
+diverse team members, it is possible to create a strong team of multiple weak learners.
+This technique of combining and managing the predictions of multiple models 
+falls into a wider set of meta-learning methods, which are techniques that involve 
+learning how to learn. This includes anything from simple algorithms that 
+gradually improve performance by iterating over design decisions—for instance, 
+the automated parameter tuning used earlier in this chapter—to highly complex 
+algorithms that use concepts borrowed from evolutionary biology and genetics 
+for self-modifying and adapting to learning tasks.
+For the remainder of this chapter, we'll focus on meta-learning only as it pertains 
+to modeling a relationship between the predictions of several models and the desired 
+outcome. The teamwork-based techniques covered here are quite powerful and are 
+used quite often to build more effective classifiers.
+Understanding ensembles
+Suppose you were a contestant on a television trivia show that allowed you to choose 
+a panel of five friends to assist you with answering the final question for the million-
+dollar prize. Most people would try to stack the panel with a diverse set of subject 
+matter experts. A panel containing professors of literature, science, history, and art, 
+along with a current pop-culture expert would be safely well rounded. Given their 
+breadth of knowledge, it would be unlikely that a question would stump the group.
+
+=== p.381 ===
+Improving Model Performance
+[ 360 ]
+The meta-learning approach that utilizes a similar principle of creating a varied 
+team of experts is known as an ensemble. All ensemble methods are based on the 
+idea that by combining multiple weaker learners, a stronger learner is created. The 
+various ensemble methods can be distinguished, in large part, by the answers to 
+two questions:
+•	
+How are the weak learning models chosen and/or constructed?
+•	
+How are the weak learners' predictions combined to make a single 
+final prediction?
+When answering these questions, it can be helpful to imagine the ensemble in terms 
+of the following process diagram; nearly all ensemble approaches follow this pattern:
+Figure 11.1: Ensembles combine multiple weaker models into a single stronger model
+First, input training data is used to build a number of models. The allocation 
+function dictates how much of the training data each model receives. Do they 
+each receive the full training dataset or merely a sample? Do they each receive 
+every feature or a subset?
+Although the ideal ensemble includes a diverse set of models, the allocation function 
+can increase diversity by artificially varying the input data to bias the resulting 
+learners, even if they are the same type. For instance, in an ensemble of decision 
+trees, the allocation function might use bootstrap sampling to construct unique 
+training datasets for each tree, or it may pass each one a different subset of features. 
+On the other hand, if the ensemble already includes a diverse set of algorithms—
+such as a neural network, a decision tree, and a k-NN classifier—then the allocation 
+function might pass the data on to each algorithm relatively unchanged.
+After the ensemble's models are constructed, they can be used to generate a set 
+of predictions, which must be managed in some way. The combination function 
+governs how disagreements among the predictions are reconciled. For example, 
+the ensemble might use a majority vote to determine the final prediction, or it 
+could use a more complex strategy such as weighting each model's votes based 
+on its prior performance.
+
+=== p.382 ===
+Chapter 11
+[ 361 ]
+Some ensembles even utilize another model to learn a combination function from 
+various combinations of predictions. For example, suppose that when M1 and M2 
+both vote yes, the actual class value is usually no. In this case, the ensemble could 
+learn to ignore the vote of M1 and M2 when they agree. This process of using the 
+predictions of several models to train a final arbiter model is known as stacking.
+Figure 11.2: Stacking is a sophisticated ensemble that uses a learning algorithm to combine predictions
+One of the benefits of using ensembles is that they may allow you to spend less 
+time in pursuit of a single best model. Instead, you can train a number of reasonably 
+strong candidates and combine them. Yet convenience isn't the only reason why 
+ensemble-based methods continue to rack up wins in machine learning competitions; 
+ensembles also offer a number of performance advantages over single models:
+•	
+Better generalizability to future problems: As the opinions of several 
+learners are incorporated into a single final prediction, no single bias is 
+able to dominate. This reduces the chance of overfitting to a learning task.
+•	
+Improved performance on massive or miniscule datasets: Many models 
+run into memory or complexity limits when an extremely large set of features 
+or examples are used, making it more efficient to train several small models 
+than a single full model. Conversely, ensembles also do well on the smallest 
+datasets because resampling methods like bootstrapping are inherently part 
+of many ensemble designs. Perhaps most importantly, it is often possible 
+to train an ensemble in parallel using distributed computing methods.
+•	
+The ability to synthesize data from distinct domains: Since there is no  
+one-size-fits-all learning algorithm, the ensemble's ability to incorporate 
+evidence from multiple types of learners is increasingly important as 
+complex phenomena rely on data drawn from diverse domains.
+•	
+A more nuanced understanding of difficult learning tasks: Real-world 
+phenomena are often extremely complex, with many interacting intricacies. 
+Models that divide the task into smaller portions are likely to more 
+accurately capture subtle patterns that a single global model might miss.
+
+=== p.383 ===
+Improving Model Performance
+[ 362 ]
+None of these benefits would be very helpful if you weren't able to easily apply 
+ensemble methods in R, and there are many packages available to do just that. 
+Let's take a look at several of the most popular ensemble methods and how they 
+can be used to improve the performance of the credit model we've been working on.
+Bagging
+One of the first ensemble methods to gain widespread acceptance used a technique 
+called bootstrap aggregating, or bagging for short. As described by Leo Breiman 
+in 1994, bagging generates a number of training datasets by bootstrap sampling the 
+original training data. These datasets are then used to generate a set of models using 
+a single learning algorithm. The models' predictions are combined using voting 
+(for classification) or averaging (for numeric prediction).
+For additional information on bagging, refer to Bagging predictors, 
+Breiman, L, Machine Learning, 1996, Vol. 24, pp. 123-140.
+Although bagging is a relatively simple ensemble, it can perform quite well as long 
+as it is used with relatively unstable learners, that is, those generating models that 
+tend to change substantially when the input data changes only slightly. Unstable 
+models are essential in order to ensure the ensemble's diversity in spite of only minor 
+variations between the bootstrap training datasets. For this reason, bagging is often 
+used with decision trees, which have the tendency to vary dramatically given minor 
+changes in input data.
+The ipred package offers a classic implementation of bagged decision trees. To 
+train the model, the bagging() function works similarly to many of the models used 
+previously. The nbagg parameter is used to control the number of decision trees 
+voting in the ensemble (with a default value of 25). Depending on the difficulty of the 
+learning task and the amount of training data, increasing this number may improve 
+the model's performance, up to a limit. The downside is that this creates additional 
+computational expense, and a large number of trees may take some time to train.
+After installing the ipred package, we can create the ensemble as follows. We'll stick 
+to the default value of 25 decision trees:
+> library(ipred)
+> RNGversion("3.5.2")
+> set.seed(300)
+> mybag <- bagging(default ~ ., data = credit, nbagg = 25)
+
+=== p.384 ===
+Chapter 11
+[ 363 ]
+The resulting model works as expected with the predict() function:
+> credit_pred <- predict(mybag, credit)
+> table(credit_pred, credit$default)
+           
+credit_pred  no yes
+        no  699   2
+        yes   1 298
+Given the preceding results, the model seems to have fit the training data extremely 
+well. To see how this translates into future performance, we can use the bagged trees 
+with 10-fold CV using the train() function in the caret package. Note that the 
+method name for the ipred bagged trees function is treebag:
+> library(caret)
+> RNGversion("3.5.2")
+> set.seed(300)
+> ctrl <- trainControl(method = "cv", number = 10)
+> train(default ~ ., data = credit, method = "treebag",
+         trControl = ctrl)
+Bagged CART
+1000 samples
+  16 predictor
+   2 classes: 'no', 'yes'
+No pre-processing
+Resampling: Cross-Validated (10 fold)
+Summary of sample sizes: 900, 900, 900, 900, 900, 900, ...
+Resampling results:
+  Accuracy  Kappa    
+  0.746     0.3540389
+The kappa statistic of 0.35 for this model suggests that the bagged tree model 
+performs at least as well as the best C5.0 decision tree we tuned earlier in this chapter, 
+which had a 0.32 kappa statistic. This illustrates the power of ensemble methods; a set 
+of simple learners, working together, can outperform very sophisticated models.
+
+=== p.385 ===
+Improving Model Performance
+[ 364 ]
+Boosting
+Another common ensemble-based method is called boosting, because it boosts 
+the performance of weak learners to attain the performance of stronger learners. 
+This method is based largely on the work of Robert Schapire and Yoav Freund, 
+who have published extensively on the topic.
+For additional information on boosting, refer to Boosting: Foundations and 
+Algorithms, Schapire, RE, Freund, Y, Cambridge, MA: The MIT Press, 2012.
+Similar to bagging, boosting uses ensembles of models trained on resampled 
+data and a vote to determine the final prediction. There are two key distinctions. 
+First, the resampled datasets in boosting are constructed specifically to generate 
+complementary learners. Second, rather than giving each learner an equal vote, 
+boosting gives each learner's vote a weight based on its past performance. Models 
+that perform better have greater influence over the ensemble's final prediction.
+Boosting will result in performance that is often better and certainly no worse than 
+the best of the models in the ensemble. Since the models in the ensemble are built 
+to be complementary, it is possible to increase ensemble performance to an arbitrary 
+threshold simply by adding additional classifiers to the group, assuming that each 
+additional classifier performs better than random chance. Given the obvious utility 
+of this finding, boosting is thought to be one of the most significant discoveries in 
+machine learning.
+Although boosting can create a model that meets an arbitrarily low 
+error rate, this may not always be reasonable in practice. For one, the 
+performance gains are incrementally smaller as additional learners are 
+gained, making some thresholds practically infeasible. Additionally, 
+the pursuit of pure accuracy may result in the model being overfitted 
+to the training data and not generalizable to unseen data.
+A boosting algorithm called AdaBoost, or adaptive boosting, was proposed by 
+Freund and Schapire in 1997. The algorithm is based on the idea of generating weak 
+leaners that iteratively learn a larger portion of the difficult-to-classify examples 
+in the training data by paying more attention (that is, giving more weight) to often 
+misclassified examples.
+Beginning from an unweighted dataset, the first classifier attempts to model the 
+outcome. Examples that the classifier predicted correctly will be less likely to appear 
+in the training dataset for the following classifier, and conversely, the difficult-to-
+classify examples will appear more frequently. 
+
+=== p.386 ===
+Chapter 11
+[ 365 ]
+As additional rounds of weak learners are added, they are trained on data with 
+successively more difficult examples. The process continues until the desired 
+overall error rate is reached or performance no longer improves. At that point, 
+each classifier's vote is weighted according to its accuracy on the training data 
+on which it was built.
+Though boosting principles can be applied to nearly any type of model, the 
+principles are most commonly used with decision trees. We already used boosting 
+in this way in Chapter 5, Divide and Conquer – Classification Using Decision Trees 
+and Rules, as a method to improve the performance of a C5.0 decision tree.
+The AdaBoost.M1 algorithm provides another tree-based implementation of AdaBoost 
+for classification. The AdaBoost.M1 algorithm can be found in the adabag package.
+For more information about the adabag package, refer to adabag: An R 
+Package for Classification with Boosting and Bagging, Alfaro, E, Gamez, M, 
+Garcia, N, Journal of Statistical Software, 2013, Vol. 54, pp. 1-35.
+Let's create an AdaBoost.M1 classifier for the credit data. The general syntax for 
+this algorithm is similar to other modeling techniques:
+> RNGversion("3.5.2")
+> set.seed(300)
+> m_adaboost <- boosting(default ~ ., data = credit)
+As usual, the predict() function is applied to the resulting object to make 
+predictions:
+> p_adaboost <- predict(m_adaboost, credit)
+Departing from convention, rather than returning a vector of predictions, this 
+returns an object with information about the model. The predictions are stored 
+in a sub-object called class:
+> head(p_adaboost$class)
+[1] "no"  "yes" "no"  "no"  "yes" "no"
+A confusion matrix can be found in the confusion sub-object:
+> p_adaboost$confusion
+               Observed Class
+Predicted Class  no yes
+            no  700   0
+            yes   0 300
+
+=== p.387 ===
+Improving Model Performance
+[ 366 ]
+Did you notice that the AdaBoost model made no mistakes? Before you get your 
+hopes up, remember that the preceding confusion matrix is based on the model's 
+performance on the training data. Since boosting allows the error rate to be reduced 
+to an arbitrarily low level, the learner simply continued until it made no more errors. 
+This likely resulted in overfitting on the training dataset.
+For a more accurate assessment of performance on unseen data, we need to use 
+another evaluation method. The adabag package provides a simple function to 
+use 10-fold CV:
+> RNGversion("3.5.2")
+> set.seed(300)
+> adaboost_cv <- boosting.cv(default ~ ., data = credit)
+Depending on your computer's capabilities, this may take some time to run, during 
+which it will log each iteration to screen—on my recent MacBook Pro computer, 
+it took about four minutes. After it completes, we can view a more reasonable 
+confusion matrix:
+> adaboost_cv$confusion
+               Observed Class
+Predicted Class  no yes
+            no  594 151
+            yes 106 149
+We can find the kappa statistic using the vcd package as described in Chapter 10, 
+Evaluating Model Performance:
+> library(vcd)
+> Kappa(adaboost_cv$confusion)
+            value    ASE     z  Pr(>|z|)
+Unweighted 0.3607 0.0323 11.17 5.914e-29
+Weighted   0.3607 0.0323 11.17 5.914e-29
+With a kappa of about 0.361, this is our best-performing credit scoring model yet. 
+Let's see how it compares to one last ensemble method.
+The AdaBoost.M1 algorithm can be tuned in caret by specifying 
+method = "AdaBoost.M1".
+
+=== p.388 ===
+Chapter 11
+[ 367 ]
+Random forests
+Another ensemble-based method called random forests (or decision tree forests) 
+focuses only on ensembles of decision trees. This method was championed by 
+Leo Breiman and Adele Cutler, and combines the base principles of bagging with 
+random feature selection to add additional diversity to the decision tree models. 
+After the ensemble of trees (the forest) is generated, the model uses a vote to 
+combine the trees' predictions.
+For more detail on how random forests are constructed, refer to 
+Random Forests, Breiman, L, Machine Learning, 2001, Vol. 45, pp. 5-32.
+Random forests combine versatility and power into a single machine learning 
+approach. Because the ensemble uses only a small, random portion of the full feature 
+set, random forests can handle extremely large datasets, where the so-called "curse of 
+dimensionality" might cause other models to fail. At the same time, its error rates for 
+most learning tasks are on a par with nearly any other method.
+Although the term "random forests" is trademarked by Breiman and 
+Cutler, the term is sometimes used colloquially to refer to any type 
+of decision tree ensemble. A pedant would use the more general 
+term "decision tree forests" except when referring to the specific 
+implementation by Breiman and Cutler.
+It's worth noting that relative to other ensemble-based methods, random forests are 
+quite competitive and offer key advantages. For instance, random forests tend to 
+be easier to use and less prone to overfitting. The following table lists the general 
+strengths and weaknesses of random forest models:
+Strengths
+Weaknesses
+•	 An all-purpose model that performs 
+well on most problems
+•	 Can handle noisy or missing data, 
+as well as categorical or continuous 
+features
+•	 Selects only the most important 
+features
+•	 Can be used on data with 
+an extremely large number 
+of features or examples
+•	 Unlike a decision tree, the model 
+is not easily interpretable
+
+=== p.389 ===
+Improving Model Performance
+[ 368 ]
+Due to their power, versatility, and ease of use, random forests are one of the most 
+popular machine learning methods. Later in this chapter, we'll compare a random 
+forest model head-to-head against the boosted C5.0 tree.
+Training random forests
+Though there are several packages to create random forests in R, the randomForest 
+package is perhaps the implementation most faithful to the specification by Breiman 
+and Cutler, and is also supported by caret for automated tuning. The syntax for 
+training this model is as follows:
+By default, the randomForest() function creates an ensemble of 500 trees that consider 
+sqrt(p) random features at each split, where p is the number of features in the training 
+dataset and sqrt() refers to R's square root function. Whether or not these default 
+parameters are appropriate depends on the nature of the learning task and training 
+data. Generally, more complex learning problems and larger datasets (both more 
+features as well as more examples) work better with a larger number of trees, though 
+this needs to be balanced with the computational expense of training more trees.
+
+=== p.390 ===
+Chapter 11
+[ 369 ]
+The goal of using a large number of trees is to train enough that each feature 
+has a chance to appear in several models. This is the basis of the sqrt(p) default 
+value for the mtry parameter; using this value limits the features sufficiently such 
+that substantial random variation occurs from tree to tree. For example, since the 
+credit data has 16 features, each tree would be limited to splitting on four features 
+at any time.
+Let's see how the default randomForest() parameters work with the credit data. 
+We'll train the model just as we have done with other learners. Again, the set.
+seed() function ensures that the result can be replicated:
+> library(randomForest)
+> RNGversion("3.5.2")
+> set.seed(300)
+> rf <- randomForest(default ~ ., data = credit)
+To look at a summary of the model's performance, we can simply type the resulting 
+object's name:
+> rf
+Call:
+ randomForest(formula = default ~ ., data = credit)
+               Type of random forest: classification
+                     Number of trees: 500
+No. of variables tried at each split: 4
+        OOB estimate of  error rate: 23.3%
+Confusion matrix:
+     no yes class.error
+no  638  62  0.08857143
+yes 171 129  0.57000000
+The output shows that the random forest included 500 trees and tried four variables 
+at each split, as expected. At first glance, you might be alarmed at the seemingly 
+poor performance according to the confusion matrix—the error rate of 23.3 percent 
+is far worse than the resubstitution error of any of the other ensemble methods so 
+far. However, this confusion matrix does not show resubstitution error. Instead, 
+it reflects the out-of-bag error rate (listed in the output as OOB estimate of error 
+rate), which, unlike resubstitution error, is an unbiased estimate of the test set error. 
+This means that it should be a fairly reasonable estimate of future performance.
+
+=== p.391 ===
+Improving Model Performance
+[ 370 ]
+The out-of-bag estimate is computed during the construction of the random forest. 
+Essentially, any example not selected for a single tree's bootstrap sample can be used 
+to test the model's performance on unseen data. At the end of the forest construction, 
+for each of the 1,000 examples in the dataset, the trees that did not use the example 
+in training are allowed to make a prediction. These predictions are tallied for each 
+example and a vote is taken to determine the single final prediction for the example. 
+The total error rate of such predictions becomes the out-of-bag error rate.
+In Chapter 10, Evaluating Model Performance, it was stated that any given 
+example has a 63.2 percent chance of being included in a bootstrap sample. 
+This implies that an average of 36.8 percent of the 500 trees in the random 
+forest voted for each of the 1,000 examples in the out-of-bag estimate.
+To calculate the kappa statistic on the out-of-bag predictions, we can use the function 
+in the vcd package as follows. The code applies the Kappa() function to the first two 
+rows and columns of the confusion object, which stores the confusion matrix of the 
+out-of-bag predictions for the rf random forest model object:
+> library(vcd)
+> Kappa(rf$confusion[1:2,1:2])
+           value     ASE     z  Pr(>|z|)
+Unweighted 0.381 0.03215 11.85 2.197e-32
+Weighted   0.381 0.03215 11.85 2.197e-32
+With a kappa statistic of 0.381, the random forest is our best-performing model 
+yet. It was higher than the best boosted C5.0 decision tree, which had a kappa of 
+about 0.325, and also higher than the AdaBoost.M1 model, which had a kappa of 
+about 0.361. Given this impressive initial result, we should attempt a more formal 
+evaluation of its performance.
+Evaluating random forest performance 
+in a simulated competition
+As mentioned previously, the randomForest() function is supported by 
+caret, which allows us to optimize the model while at the same time calculating 
+performance measures beyond the out-of-bag error rate. To make things interesting, 
+let's compare an auto-tuned random forest to the best auto-tuned boosted C5.0 
+model we've developed. We'll treat this experiment as if we were hoping to 
+identify a candidate model for submission to a machine learning competition.
+
+=== p.392 ===
+Chapter 11
+[ 371 ]
+We must first load caret and set our training control options. For the most accurate 
+comparison of model performance, we'll use repeated 10-fold CV, or 10-fold CV 
+repeated 10 times. This means that the models will take a much longer time to build 
+and will be more computationally intensive to evaluate, but since this is our final 
+comparison, we should be very sure that we're making the right choice; the winner 
+of this showdown, selected via the "best" performance metric, will be our only entry 
+into the machine learning competition.
+Additionally, we'll add a few new options to the trainControl() function. First, 
+we'll set the savePredictions and classProbs parameters to TRUE, which saves 
+the holdout sample predictions and predicted probabilities for plotting the ROC 
+curve later. Then, we'll also set the summaryFunction to twoClassSummary, which 
+is a caret function that computes performance metrics like AUC. The full control 
+object is defined as follows:
+> library(caret)
+> ctrl <- trainControl(method = "repeatedcv",
+                       number = 10, repeats = 10,
+                       selectionFunction = "best",
+                       savePredictions = TRUE,
+                       classProbs = TRUE,
+                       summaryFunction = twoClassSummary)
+Next, we'll set up the tuning grid for the random forest. The only tuning parameter 
+for this model is mtry, which defines how many features are randomly selected at 
+each split. By default, we know that the random forest will use sqrt(16), or four 
+features per tree. To be thorough, we'll also test values half of that, and twice that, 
+as well as the full set of 16 features. Thus, we need to create a grid with values of 
+2, 4, 8, and 16 as follows:
+> grid_rf <- expand.grid(mtry = c(2, 4, 8, 16))
+A random forest that considers the full set of features at each 
+split is essentially the same as a bagged decision tree model.
+We'll supply the resulting grid to the train() function with the ctrl object, and 
+use the "ROC" metric to select the best model. This metric refers to the area under the 
+ROC curve. The complete experiment can be run as follows:
+> RNGversion("3.5.2"); set.seed(300)
+> m_rf <- train(default ~ ., data = credit, method = "rf",
+                metric = "ROC", trControl = ctrl,
+                tuneGrid = grid_rf)
+
+=== p.393 ===
+Improving Model Performance
+[ 372 ]
+The preceding command may take some time to complete, as it has quite a bit 
+of work to do—on my recent MacBook Pro computer, it took about seven minutes! 
+When the random forests are finished training, we'll compare the best forest to the 
+best boosted decision tree among trees with 10, 25, 50, and 100 iterations using the 
+following caret experiment:
+> grid_c50 <- expand.grid(model = "tree",
+                          trials = c(10, 25, 50, 100),
+                          winnow = FALSE)
+> RNGversion("3.5.2"); set.seed(300)
+> m_c50 <- train(default ~ ., data = credit, method = "C5.0",
+                 metric = "ROC", trControl = ctrl,
+                 tuneGrid = grid_c50)
+When the C5.0 decision tree finally completes, we can compare the two approaches 
+side by side. For the random forest model, the results are:
+> m_rf
+Resampling results across tuning parameters:
+  mtry  ROC        Sens       Spec      
+   2    0.7579643  0.9900000  0.09766667
+   4    0.7695071  0.9377143  0.30166667
+   8    0.7739714  0.9064286  0.38633333
+  16    0.7747905  0.8921429  0.44100000
+For the boosted C5.0 model, the results are:
+> m_c50
+Resampling results across tuning parameters:
+  trials  ROC        Sens       Spec     
+   10     0.7399571  0.8555714  0.4346667
+   25     0.7523238  0.8594286  0.4390000
+   50     0.7559857  0.8635714  0.4436667
+  100     0.7566286  0.8630000  0.4450000
+Based on these head-to-head results, the random forest with mtry = 16 appears to 
+be our winner, as its best AUC of 0.775 is better than the AUC of 0.757 for the best 
+boosted C5.0 model.
+
+=== p.394 ===
+Chapter 11
+[ 373 ]
+To visualize their performance, we can use the pROC package to plot the ROC curves. 
+We'll supply the roc() function with the observed (obs) values of the loan default, 
+as well as the estimated probability of "yes" for the loan default. Note that these 
+were saved by caret because we requested them via the trainControl() function. 
+We can then plot() the ROC curves as follows:
+> library(pROC)
+> roc_rf <- roc(m_rf$pred$obs, m_rf$pred$yes)
+> roc_c50 <- roc(m_c50$pred$obs, m_c50$pred$yes)
+> plot(roc_rf, col = "red", legacy.axes = TRUE)
+> plot(roc_c50, col = "blue", add = TRUE)
+As anticipated, the resulting curves show that the random forest with an AUC 
+of 0.775 slightly outperforms the boosted C5.0 model with an AUC of 0.757. 
+The random forest is the outermost curve in the following R plot:
+Figure 11.3: ROC curves comparing a random forest (outermost curve)  
+to a boosted C5.0 decision tree on the loan default dataset
+Based on our experiment, we would submit a random forest to the competition 
+as our top-performing model. However, until it actually makes predictions on 
+the competition test set, we have no way of knowing for sure whether our random 
+forest will end up winning. Given our performance estimates, it's the safest bet of the 
+models we evaluated, and with a bit of luck, perhaps we'll come away with the prize.
+
+=== p.395 ===
+Improving Model Performance
+[ 374 ]
+Summary
+After reading this chapter, you should now know the base techniques that are used 
+to win data mining and machine learning competitions. Automated tuning methods 
+can assist with squeezing every bit of performance out of a single model. On the 
+other hand, performance gains are also possible by creating groups of machine 
+learning models that work together.
+Although this chapter was designed to help you prepare competition-ready models, 
+note that your fellow competitors have access to the same techniques. You won't be 
+able to get away with stagnancy; therefore, continue to add proprietary methods 
+to your bag of tricks. Perhaps you can bring unique subject-matter expertise to the 
+table, or perhaps your strengths include an eye for detail in data preparation. In any 
+case, practice makes perfect, so take advantage of open competitions to test, evaluate, 
+and improve your own machine learning skillset.
+In the next chapter—the last in this book—we'll take a bird's-eye look at ways to 
+apply machine learning to some highly specialized and difficult domains using 
+R. You'll gain the knowledge needed to apply machine learning to tasks at the 
+cutting edge of the field, involving extremely large, challenging, or unusual datasets.
+
+=== p.396 ===
+[ 375 ]
+Specialized Machine 
+Learning Topics
+Congratulations on reaching this point in your machine learning journey! If you 
+have not already started work on your own projects, you will do so soon. And in 
+doing so, you may find that the task of turning data into action is more difficult 
+than it first appeared.
+As you gathered data, you might have realized that the information was trapped in 
+a proprietary format or spread across pages on the web. Making matters worse, after 
+spending hours reformatting the data, maybe your computer slowed to a crawl after 
+it ran out of memory. Perhaps R even crashed or froze your machine. Hopefully you 
+were undeterred, as these issues can be remedied with a bit more effort.
+This chapter covers techniques that may not apply to every project, but will prove 
+useful for working around such specialized issues. You might find the information 
+particularly useful if you tend to work with data that is:
+•	
+Stored in unstructured or proprietary formats such as web pages, web APIs, 
+spreadsheets, or databases
+•	
+From a specialized domain such as bioinformatics or social network analysis
+•	
+Too large to fit in memory or unable to complete analyses in a reasonable 
+time
+You're not alone if you suffer from any of these problems. Although there is no 
+panacea—these issues are the bane of many data scientists as well as the reason 
+data skills are in high demand—through the dedicated efforts of the R community, 
+a number of R packages provide a head start toward solving these issues.
+
+=== p.397 ===
+Specialized Machine Learning Topics
+[ 376 ]
+This chapter provides a cookbook of solutions. Even if you are an experienced 
+R veteran, you may discover a package that simplifies your workflow. Or, perhaps 
+one day you will author a package that makes work easier for everybody else!
+Managing and preparing real-world data
+Unlike the examples in this book, real-world data is rarely packaged in a simple CSV 
+form that can be downloaded from a website. Instead, significant effort is needed 
+to prepare data for analysis. Data must be collected, merged, sorted, filtered, or 
+reformatted to meet the requirements of the learning algorithm. This process is 
+known informally as data munging or data wrangling.
+Data preparation has become even more important as the size of typical datasets 
+has grown from megabytes to gigabytes and data is gathered from unrelated and 
+messy sources, many of which are stored in massive databases. Several packages 
+and resources for retrieving and working with proprietary data formats and 
+databases are listed in the following sections.
+Making data "tidy" with the tidyverse packages
+A new approach has been rapidly taking shape as the dominant paradigm for 
+working with data in R. Championed by Hadley Wickham, the mind behind many 
+of the packages that drove much of R's initial surge of interest, this new wave is 
+now backed by a much larger team at RStudio. The company's RStudio desktop 
+application, which makes R substantially more user-friendly, integrates nicely into 
+this new ecosystem, which is known as the tidyverse because it provides a universe 
+of packages devoted to tidy data. The entire set can be installed with the install.
+packages("tidyverse") command.
+A growing number of resources are available online to learn more about the tidyverse, 
+starting with its homepage at https://www.tidyverse.org. Here, you can learn 
+about the various packages included in the set, a few of which will be described in 
+this chapter. Additionally, the book R for Data Science by Hadley Wickham and Garrett 
+Grolemund is available freely online at https://r4ds.had.co.nz and illustrates how 
+the tidyverse's "opinionated" approach simplifies data science projects.
+I am often asked the question of how R compares to Python for data 
+science and machine learning. RStudio and the tidyverse are perhaps R's 
+greatest asset and point of distinction. There is arguably no easier way 
+to begin a data science journey. Once you've learned the "tidy" way of 
+doing data analysis, you are likely to wish the tidyverse functionality 
+existed everywhere!
+
+=== p.398 ===
+Chapter 12
+[ 377 ]
+Generalizing tabular data structures with tibble
+The tidyverse collection includes the tibble package and data structure—named as 
+a pun on the word "table." A tibble acts almost exactly like a data frame but includes 
+additional functionality for convenience and simplicity. They can be used almost 
+everywhere a data frame can be used. Detailed information about tibbles can be 
+found in the corresponding R for Data Science chapter at https://r4ds.had.co.nz/
+tibbles.html or by typing the vignette("tibble") command in R.
+Most of the time, using tibbles will be transparent and seamless. However, in case 
+you need to convert a tibble to a data frame, use the as.data.frame() function. To 
+go in the other direction and convert a data frame to a tibble, use the as_tibble() 
+function as follows:
+> library(tibble)
+> credit <- read.csv("credit.csv")
+> credit_tbl <- as_tibble(credit)
+Typing the name of this object demonstrates the tibble's cleaner and more 
+informative output than a standard data frame:
+Figure 12.1: Displaying a tibble object results in more informative output than a standard data frame
+It is important to note the distinctions between tibbles and data frames, as the tidyverse 
+will automatically create a tibble object for many of its operations. Overall, you are 
+likely to find that tibbles are less annoying than data frames. They generally make 
+smarter assumptions about the data, which means you will spend less time redoing R's 
+work—like recoding strings as factors or vice versa. Indeed, a key distinction between 
+tibbles and data frames is that a tibble never assumes stringsAsFactors = TRUE. 
+Additionally, a tibble can also use column names that would be invalid in base R, 
+such as `my var`, as long as they are surrounded by the backtick (`) character.
+
+=== p.399 ===
+Specialized Machine Learning Topics
+[ 378 ]
+Tibbles are the base object in the tidyverse and enable the additional benefits of the 
+complementary packages outlined in the sections that follow.
+Speeding and simplifying data preparation  
+with dplyr
+The dplyr package is the heart of the tidyverse, as it provides the basic 
+functionality that allows data to be transformed and manipulated. It also provides 
+a straightforward way to begin working with larger datasets in R. Though there are 
+other packages that have greater raw speed or are capable of handling even more 
+massive datasets, dplyr is still quite capable, and is a good first step to take if you 
+run into limitations with base R.
+Combined with tidyverse tibble objects, dplyr unlocks some impressive functionality:
+•	
+With a focus on data frames rather than vectors, new operators are 
+introduced that allow common data transformations to be performed with 
+much less code while remaining highly readable.
+•	
+The dplyr package makes reasonable assumptions about data frames that 
+optimize your effort as well as memory use. If possible, it avoids making 
+copies of data by pointing to the original value instead.
+•	
+Key portions of the code are written in C++, which according to the authors, 
+yields a 20x to 1,000x performance increase over base R for many operations.
+•	
+R data frames are limited by available memory. With dplyr, tibbles can be 
+linked transparently to disk-based databases that can exceed what can be 
+stored in memory.
+The dplyr grammar of working with data becomes second nature after the initial 
+learning curve has been passed. There are five key verbs in the dplyr grammar, 
+which perform many of the most common transformations to data tables. Beginning 
+with a tibble, one may choose to:
+•	
+filter() rows of data by values of the columns
+•	
+select() columns of data by name
+•	
+mutate() columns into new columns by transforming the values
+•	
+summarize() rows of data by aggregating values into a summary
+•	
+arrange() rows of data by sorting the values
+These five dplyr verbs are brought together in sequences using a pipe operator. 
+Represented by the %>% symbols, the pipe operator literally "pipes" data from one 
+function to another. The use of pipes allows the creation of powerful chains of 
+functions for processing tables of data.
+
+=== p.400 ===
+Chapter 12
+[ 379 ]
+The pipe operator is part of the magrittr package by Stefan Milton 
+Bache and Hadley Wickham, installed by default with the tidyverse 
+collection. The name is a play on René Magritte's famous painting of a 
+pipe (you may recall seeing it in Chapter 1, Introducing Machine Learning). 
+For more information, visit its tidyverse page at https://magrittr.
+tidyverse.org.
+To illustrate the power of dplyr, imagine a scenario in which you are asked to 
+examine loan applicants 21 years old or older, and find their average loan duration 
+(in years), grouped by whether or not the applicants defaulted. With this in mind, 
+it is not difficult to follow the following dplyr grammar, which reads almost like 
+a pseudocode retelling of that task:
+> credit %>%
+    filter(age >= 21) %>%
+    mutate(years_loan_duration =
+             months_loan_duration / 12) %>%
+    select(default, years_loan_duration) %>%
+    group_by(default) %>%
+    summarize(mean_duration = mean(years_loan_duration))
+# A tibble: 2 x 2
+  default mean_duration
+  <fct>           <dbl>
+1 no               1.61
+2 yes              2.09
+This is just one small example of how sequences of dplyr commands can make 
+complex data manipulation tasks simpler. This is on top of the fact that, due to 
+dplyr's more efficient code, the steps often execute more quickly than the equivalent 
+commands in base R! Providing a complete dplyr tutorial is beyond the scope of this 
+book, but there are many learning resources available online, including an R for Data 
+Science chapter at https://r4ds.had.co.nz/transform.html.
+Reading and writing to external data files
+A frustrating aspect of data analysis is the large amount of work required to pull and 
+combine data from various proprietary formats. Vast troves of data exist in files and 
+databases that simply need to be unlocked for use in R. Thankfully, packages exist 
+for exactly this purpose.
+
+=== p.401 ===
+Specialized Machine Learning Topics
+[ 380 ]
+Importing tidy tables with readr
+The tidyverse includes the readr package as a faster solution for loading tabular 
+data like CSV files into R. This is described in the data import chapter in R for 
+Data Science at https://r4ds.had.co.nz/data-import.html, but the basic 
+functionality is simple.
+The package provides a read_csv() function, much like base R's read.csv(), that 
+loads data from CSV files. The key difference is that the tidyverse is much speedier—
+about 10x faster according to the package authors—and is smarter about the format of 
+the columns to be loaded. For example, it has the capability to handle numbers with 
+currency characters, parse date columns, and is better at handling international data.
+To create a tibble from a CSV file, simply use the read_csv() function as follows:
+> library(readr)
+> credit <- read_csv("credit.csv")
+This will use the default parsing settings, which will be displayed in the R output. 
+The defaults may be overridden by providing the column specifications via a col() 
+function call passed to read_csv().
+Importing Microsoft Excel, SAS, SPSS, and Stata 
+files with rio
+What used to be a tedious and time-consuming process, requiring knowledge of 
+specific tricks and tools across multiple R packages, has been made trivial by an R 
+package called rio (an acronym for R input and output). This package, by Chung-
+hong Chan, Geoffrey CH Chan, Thomas J. Leeper, and Christopher Gandrud, is 
+described as a "Swiss-Army Knife for Data I/O." It is capable of importing and 
+exporting a large variety of file formats including, but not limited to, tab-separated 
+(.tsv) and comma-separated (.csv), JSON, Stata (.dta), SPSS (.sav and .por), 
+Microsoft Excel (.xls and .xlsx), Weka (.arff), and SAS (.sas7bdat and .xpt).
+For the complete list of file types rio can import and export, as well as 
+more detailed usage examples, see http://cran.r-project.org/
+web/packages/rio/vignettes/rio.html.
+The rio package consists of three functions for working with proprietary data 
+formats: import(), export(), and convert(). Each does exactly what you'd expect 
+from their name. Consistent with the package's philosophy of keeping things simple, 
+each function uses the file name extension (such as .csv or .xlsx) to guess the type 
+of file to import, export, or convert.
+
+=== p.402 ===
+Chapter 12
+[ 381 ]
+For example, to import the credit data CSV file used in previous chapters,  
+simply type:
+> library(rio)
+> credit <- import("credit.csv")
+This creates the credit data frame as expected; as a bonus, not only did we not have 
+to specify the CSV file type, rio automatically set stringsAsFactors = FALSE as 
+well as other reasonable defaults.
+To export the credit data frame to Microsoft Excel (.xlsx) format, use the export() 
+function while specifying the desired filename as follows. For other formats, simply 
+change the file extension to the desired output type.
+> export(credit, "credit.xlsx")
+It is also possible to convert the CSV file to another format directly, without an 
+import step, using the convert() function. For example, this converts the credit CSV 
+file to Stata (.dta) format:
+> convert("credit.csv", "credit.dta")
+Though the rio package covers many common proprietary data formats, it does 
+not do everything. The next section covers another way to get data into R via 
+database queries.
+Querying data in SQL databases
+Large datasets are often stored in a database management system (DBMS) such 
+as Oracle, MySQL, PostgreSQL, Microsoft SQL, or SQLite. These systems allow the 
+datasets to be accessed using the Structured Query Language (SQL), a programming 
+language designed to pull data from databases.
+The tidy approach to managing database 
+connections
+RStudio version 1.1 introduced a graphical approach for connecting to databases. 
+The connections tab in the top-right portion of the interface lists all of the existing 
+database connections found on your system. The creation of these connections 
+is typically performed by a database administrator, and is specific to the type of 
+database as well as the operating system. For instance, on Microsoft Windows, you 
+may need to install the appropriate database drivers as well as use the ODBC Data 
+Source Administrator application; on MacOS and Unix/Linux you may need to 
+install the drivers and edit an odbc.ini file. 
+
+=== p.403 ===
+Specialized Machine Learning Topics
+[ 382 ]
+Complete documentation about the potential connection types and installation 
+instructions is available at https://db.rstudio.com.
+Figure 12.2: The "New Connection" button in RStudio v1.1 or greater opens  
+an interface that will assist you with connecting to any pre-defined data sources
+Behind the scenes, the graphical interface uses a variety of R packages to manage the 
+connections to these data sources. At the core of this functionality is the DBI package, 
+which provides a tidyverse-compliant front-end interface to the database. The 
+DBI package also manages the back-end database driver, which must be provided 
+by another R package. Such packages let R connect to Oracle (ROracle), MySQL 
+(RMySQL), PostgreSQL (RPostgreSQL), and SQLite (RSQLite), among many others.
+To illustrate this functionality, we'll use the DBI and RSQLite packages to connect to 
+a SQLite database containing the credit dataset used previously. SQLite is a simple 
+database that doesn't require running a server. It simply connects to a database 
+file on a machine, which here is named credit.sqlite3. Before starting, be sure 
+you've installed both of the required packages and saved the database file into your 
+R working directory. After doing this, you can connect to the database using the 
+following command:
+> con <- dbConnect(RSQLite::SQLite(), "credit.sqlite3")
+To prove the connection has succeeded, we can list the database tables to confirm the 
+credit table exists as expected:
+> dbListTables(con)
+[1] "credit"
+
+=== p.404 ===
+Chapter 12
+[ 383 ]
+From here, we can send SQL query commands to the database and return records as 
+R data frames. For instance, to return the loan applicants with an age of 45 years or 
+greater, we would query the database as follows:
+> res <- dbSendQuery(con, "SELECT * FROM credit WHERE age >= 45")
+The entire result set can be fetched as a data frame using the following command:
+> credit_age45 <- dbFetch(res)
+To confirm that it worked, we'll examine the summary statistics, which confirm that 
+the ages begin at 45 years:
+> summary(credit_age45$age)
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max.
+  45.00   48.00   52.00   53.98   60.00   75.00
+When our work is done, it is advisable to clear the query result set and close the 
+database connection to free these resources:
+> dbClearResult(res)
+> dbDisconnect(con)
+In addition to SQLite and the database-specific R packages, the odbc package allows 
+R to connect to many different types of databases using a single protocol known as 
+the Open Database Connectivity (ODBC) standard. The ODBC standard can be 
+used regardless of operating system or DBMS.
+If you have previously connected to an ODBC database, you may have referred 
+to it via its data source name (DSN). You can use the DSN to create a database 
+connection with a single line of R code:
+> con <- dbConnect(odbc:odbc(), "my_data_source_name")
+If you have a more complicated setup, or want to specify the connection properties 
+manually, you can specify a full connection string as arguments to the DBI package 
+dbConnect() function as follows:
+> library(DBI)
+> con <- dbConnect(odbc::odbc(),
+                   database = "my_database",
+                   uid = "my_username",
+                   pwd = "my_password",
+                   host = "my.server.address",
+                   port = 1234)
+
+=== p.405 ===
+Specialized Machine Learning Topics
+[ 384 ]
+With the connection established, queries can be sent to the ODBC database and 
+tables can be returned as data frames using the same functions that were used for the 
+SQLite example previously.
+Due to security and firewall settings, the instructions for configuring an 
+ODBC network connection are highly specific to each situation. If you 
+are having trouble setting up the connection, check with your database 
+administrator. The RStudio team also provides helpful information at 
+https://db.rstudio.com/best-practices/drivers/.
+Using a database backend with dplyr
+Connecting dplyr to an external database is no more difficult than using it with 
+a traditional data frame. The dbplyr package (database plyr) allows any database 
+supported by the DBI package to be used as a backend for dplyr. The connection 
+allows tibble objects to be pulled from the database. Generally, one does not need to 
+do more than simply install the dbplyr package, and dplyr can then take advantage 
+of its functionality.
+For example, let's connect to the SQLite credit.sqlite3 database used previously, 
+then save its credit table as a tibble object using the tbl() function as follows:
+> library(DBI)
+> con <- dbConnect(RSQLite::SQLite(), "credit.sqlite3")
+> credit_tbl <- con %>% tbl("credit")
+In spite of the fact that dplyr has been routed through a database, the credit_tbl 
+object here will act exactly like any other tibble and will gain all the other benefits 
+of the dplyr package. Note that the steps would be largely similar if the SQLite 
+database was replaced with a database residing across a network on a more 
+traditional SQL server.
+For example, to query the database for credit applicants with age at least 45 years, 
+and display the age summary statistics for this group, we can pipe the tibble through 
+the following sequence of functions:
+> library(dplyr)
+> credit_tbl %>%
+    filter(age >= 45) %>%
+    select(age) %>%
+    collect() %>%
+    summary()
+      age       
+
+=== p.406 ===
+Chapter 12
+[ 385 ]
+ Min.   :45.00  
+ 1st Qu.:48.00  
+ Median :52.00  
+ Mean   :53.98  
+ 3rd Qu.:60.00  
+ Max.   :75.00
+Note that the dbplyr functions are "lazy," which means that no work is done in the 
+database until it is necessary. Thus, the collect() function forces dplyr to retrieve 
+the results from the server so that the summary statistics may be calculated.
+Given a database connection, many dplyr commands will be translated seamlessly 
+into SQL on the backend. This means that the same R code used on smaller data 
+frames can also be used to prepare larger datasets stored in SQL databases—the 
+heavy lifting is done on the remote server, rather than your local laptop or desktop 
+machine. In this way, learning the tidyverse suite of packages ensures your code 
+will apply to any type of project from small to massive.
+A traditional approach to SQL connectivity  
+with RODBC
+As an alternative to the RStudio and the tidyverse approach, it is also possible 
+to connect to SQL servers using the RODBC package by Brian Ripley. The RODBC 
+functions retrieve data from an ODBC-compliant SQL server and create an R 
+data frame. Although this package is still widely used, it is substantially slower 
+in benchmarking tests than the newer odbc package, and is listed here primarily 
+for reference.
+The RODBC package vignette, which you can access in R with the 
+command vignette("RODBC"), provides a wealth of information about 
+connecting to various databases. Be sure to check here if you get stuck.
+To open a connection called mydb to the database with the DSN my_dsn, use the 
+odbcConnect() function:
+> library(RODBC)
+> my_db <- odbcConnect("my_dsn")
+Alternatively, if your ODBC connection requires a username and password, they 
+should be specified when calling the odbcConnect() function:
+> my_db <- odbcConnect("my_dsn",
+    uid = "my_username",
+    pwd = "my_password")
+
+=== p.407 ===
+Specialized Machine Learning Topics
+[ 386 ]
+With an open database connection, we can use the sqlQuery() function to create an 
+R data frame from the database rows pulled by SQL queries. This function, like many 
+functions that create data frames, allows us to specify stringsAsFactors = FALSE 
+to prevent R from automatically converting character data to factors.
+The sqlQuery() function uses typical SQL queries as shown in the  
+following command:
+> my_query <- "select * from my_table where my_value = 1"
+> results_df <- sqlQuery(channel = my_db, query = my_query,
+    stringsAsFactors = FALSE)
+The resulting results_df object is a data frame containing all of the rows selected 
+using the SQL query stored in my_query.
+When you are done using the database, the connection can be closed as shown in the 
+following command:
+> odbcClose(my_db)
+This will close the my_db connection. Although R will automatically close ODBC 
+connections at the end of an R session, it is better practice to do so explicitly.
+Working with online data and services
+With growing amounts of data available from web-based sources, it is increasingly 
+important for machine learning projects to be able to access and interact with online 
+services. R is able to read data from online sources natively, with some caveats. 
+First, by default, R cannot access secure websites (those using https:// rather than 
+the http:// protocol). Secondly, it is important to note that most web pages do not 
+provide data in a form that R can understand. The data will need to be parsed, or 
+broken apart and rebuilt into a structured form before it can be useful. We'll discuss 
+the workarounds shortly.
+However, if neither of these caveats apply, that is, if the data are already online in 
+a non-secure website and in a tabular form like CSV that R can understand natively, 
+then R's read.csv() and read.table() functions can access it from the web just as 
+if it were on your local machine. Simply supply the full Uniform Resource Locator 
+(URL) for the dataset as follows:
+> mydata <- read.csv("http://www.mysite.com/mydata.csv")
+R also provides functionality for downloading other files from the web, even if R 
+cannot use them directly. For a text file, try the readLines() function as follows:
+> mytext <- readLines("http://www.mysite.com/myfile.txt")
+
+=== p.408 ===
+Chapter 12
+[ 387 ]
+For other types of files, the download.file() function can be used. To download 
+a file to R's current working directory, simply supply the URL and destination 
+filename as follows:
+> download.file("http://www.mysite.com/myfile.zip", "myfile.zip")
+Beyond this base functionality, there are numerous packages that extend R's 
+capabilities for working with online data, the most basic of which will be covered in 
+the sections that follow. Because the web is massive and ever changing, these sections 
+are far from a comprehensive set of all the ways R can connect to online data. There 
+are literally hundreds of packages for everything from niche to massive projects.
+For the most complete and up-to-date list of packages, refer to the regularly 
+updated CRAN Web Technologies and Services task view at http://
+cran.r-project.org/web/views/WebTechnologies.html.
+Downloading the complete text of web pages
+The RCurl package by Duncan Temple Lang provides a more robust way of 
+accessing web pages by providing an R interface to the curl (client for URLs) 
+utility, a command-line tool for transferring data over networks. The curl program 
+is a widely used tool that acts much like a programmable web browser; given a set 
+of commands, it can access and download the content of nearly anything available 
+on the web. And unlike R, it can access secure websites, as well as post instructions 
+to online forms. It is an incredibly powerful utility.
+Precisely because it is so powerful, a complete curl tutorial is outside the 
+scope of this chapter. Instead, refer to the online RCurl documentation at 
+http://www.omegahat.net/RCurl/.
+After installing and loading the RCurl package, downloading a page is as  
+simple as typing:
+> packt_page <- getURL("https://www.packtpub.com/")
+This will save the full text of the Packt Publishing homepage (including all web 
+markup) into the R character object named packt_page. As shown in the following 
+lines, this is not very useful as-is:
+> str(packt_page, nchar.max = 200)
+ chr "<!DOCTYPE html>\n    <html xmlns=\"http://www.w3.org/1999/xhtml\" 
+lang=\"en\" xml:lang=\"en\">\n    <head>\n        <title>Packt Publishing 
+| Technology Books, eBooks & Videos</title>"| __truncated__
+
+=== p.409 ===
+Specialized Machine Learning Topics
+[ 388 ]
+The reason that the first 200 characters of the page look like nonsense is that websites 
+are written using Hypertext Markup Language (HTML), which combines the page 
+text with special tags that tell web browsers how to display it. The <title> and </
+title> tags here surround the page's title, telling the browser that this is the Packt 
+Publishing homepage. Similar tags are used to denote other portions of the page.
+Though curl is the cross-platform standard for accessing online content, if you 
+work with web data frequently in R, the httr package by Hadley Wickham builds 
+upon the foundation of RCurl to make accessing HTML web data more convenient 
+and R-like. Rather than using RCurl, the httr package uses its own curl package 
+behind the scenes to retrieve the website data. We can see some of the differences 
+immediately by attempting to download the Packt Publishing homepage using the 
+httr package's GET() function:
+> library(httr)
+> packt_page <- GET("https://www.packtpub.com")
+> str(packt_page, max.level = 1)
+List of 10
+ $ url        : chr "https://www.packtpub.com/"
+ $ status_code: int 200
+ $ headers    :List of 11
+  ..- attr(*, "class")= chr [1:2] "insensitive" "list"
+ $ all_headers:List of 1
+ $ cookies    :'data.frame':    0 obs. of  7 variables:
+ $ content    : raw [1:162392] 3c 21 44 4f ...
+ $ date       : POSIXct[1:1], format: "2019-02-24 23:41:59"
+ $ times      : Named num [1:6] 0 0.00372 0.16185 0.45156...
+  ..- attr(*, "names")= chr [1:6] "redirect" "namelookup" "connect" 
+"pretransfer" ...
+ $ request    :List of 7
+  ..- attr(*, "class")= chr "request"
+ $ handle     :Class 'curl_handle' <externalptr>
+ - attr(*, "class")= chr "response"
+Where the getURL() function in RCurl downloaded only the HTML, the httr 
+package's GET() function returns a list with properties of the query in addition to 
+the HTML. To access the page content itself, we need to use the content() function:
+> str(content(packt_page, type = "text"), nchar.max = 200)
+ chr "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" 
+lang=\"en\" xml:lang=\"en\">\n\t<head>\n\t\t<title>Packt Publishing | 
+Technology Books, eBooks & Videos</title>\n\t\t<script>\n\t\t\tdata"| __
+truncated__
+
+=== p.410 ===
+Chapter 12
+[ 389 ]
+In order to use this data in an R program, it is necessary to process the HTML data 
+to structure it in a format such as a list or data frame. Functions for doing so are 
+discussed in the sections that follow.
+For detailed httr documentation and tutorials, visit the project 
+homepage at https://httr.r-lib.org. The quick start guide 
+is particularly helpful for learning the base functionality.
+Parsing the data within web pages
+Because there is a consistent structure to the HTML tags of many web pages, it is 
+possible to write programs that look for desired sections of the page and extracts 
+them for compilation into a dataset. This practice of harvesting data from websites 
+and transforming it into a structured form is known as web scraping.
+Though frequently used, web scraping should be considered a last resort 
+for getting data from the web. This is because any changes to the underlying 
+HTML structure may break your code, requiring effort to fix, or worse, 
+introducing unnoticed errors into your data. Additionally, many websites' 
+terms of use agreements explicitly forbid automated data extraction, not 
+to mention the fact that your program's traffic may overload their servers. 
+Always check the site's terms of use before beginning your project; you may 
+even find that the site offers their data freely via a developer agreement. 
+You may also keep a lookout for a file named robots.txt, which is a 
+web standard that describes what parts of a site bots are allowed to crawl.
+The rvest package (a pun on the term "harvest") by Hadley Wickham makes web 
+scraping a largely effortless process, assuming the data you want can be found in 
+a consistent place within the HTML.
+Let's start with a simple example using the Packt Publishing homepage. We begin 
+by downloading the page as before, using the read_html() function in the rvest 
+package. Note that this function, when supplied with a URL, simply calls the GET() 
+function in Hadley Wickham's httr package:
+> library(rvest)
+> packt_page <- read_html("https://www.packtpub.com")
+Suppose we'd like to scrape the page title; looking at the previous HTML code, 
+we know that there is only one title per page, wrapped within <title> and </
+title> tags. To pull the title, we supply the tag name to the html_node() function, 
+then a second html_text() function that translates the result to plain text:
+> html_node(packt_page, "title") %>% html_text()
+[1] "Packt Publishing | Technology Books, eBooks & Videos"
+
+=== p.411 ===
+Specialized Machine Learning Topics
+[ 390 ]
+Notice the use of the %>% pipe operator. Just like with the base dplyr package, the 
+use of pipes allows the creation of powerful chains of functions for processing HTML 
+data with rvest.
+Let's try a slightly more interesting example. Suppose we'd like to scrape a list 
+of all packages on the CRAN machine learning task view. We begin as before by 
+downloading the HTML page using the read_html() function:
+> library(rvest)
+> cran_ml <- read_html("http://cran.r-project.org/web/views/
+MachineLearning.html")
+If we view the source of the website in a web browser, one section appears to have 
+the data we're interested in. Note that only a subset of the output is shown here:
+  <h3>CRAN packages:</h3>
+  <ul>
+    <li><a href="../packages/ahaz/index.html">ahaz</a></li>
+    <li><a href="../packages/arules/index.html">arules</a></li>
+    <li><a href="../packages/bigrf/index.html">bigrf</a></li>
+    <li><a href="../packages/bigRR/index.html">bigRR</a></li>
+    <li><a href="../packages/bmrm/index.html">bmrm</a></li>
+    <li><a href="../packages/Boruta/index.html">Boruta</a></li>
+    <li><a href="../packages/bst/index.html">bst</a></li>
+    <li><a href="../packages/C50/index.html">C50</a></li>
+    <li><a href="../packages/caret/index.html">caret</a></li>
+The <h3> tags imply a heading of level 3, while the <ul> and <li> tags refer to the 
+creation of an unordered list (that is, bulleted as opposed to ordered/numbered) 
+and list items, respectively. The data elements we want are surrounded by <a> 
+tags, which are hyperlink anchor tags that link to the CRAN page for each package.
+Because the CRAN page is actively maintained and may be changed at 
+any time, do not be surprised if your results differ from those shown here.
+With this knowledge in hand, we can scrape the links much like we did previously. 
+The one exception is that because we expect to find more than one result, we need to 
+use the html_nodes() function to return a vector of results rather than html_node(), 
+which returns only a single item. The following function call returns <a> tags nested 
+within <li> tags:
+> ml_packages <- html_nodes(cran_ml, "li a")
+
+=== p.412 ===
+Chapter 12
+[ 391 ]
+Let's peek at the result using the head() function:
+> head(ml_packages, n = 5)
+{xml_nodeset (5)}
+[1] <a href="../packages/nnet/index.html">nnet</a>
+[2] <a href="../packages/RSNNS/index.html">RSNNS</a>
+[3] <a href="../packages/rnn/index.html">rnn</a>
+[4] <a href="../packages/deepnet/index.html">deepnet</a>
+[5] <a href="../packages/RcppDL/index.html">RcppDL</a>
+The result includes the <a> HTML output. To eliminate this, simply pipe the result 
+into the html_text() function. The result is a vector containing the names of all 
+packages listed in the CRAN machine learning task view, here piped into the head() 
+function to display only its first few values:
+> ml_packages %>% html_text() %>% head()
+[1] "nnet"    "RSNNS"   "rnn"     "deepnet" "RcppDL"  "h2o"
+These are simple examples that merely scratch the surface of what is possible with 
+the rvest package. Using the pipe functionality, it is possible to look for tags nested 
+within tags, or specific classes of HTML tags. For these types of complex examples, 
+refer to the package's documentation.
+In general, web scraping is always a process of iterate-and-refine as 
+you identify more specific criteria to exclude or include specific cases. 
+The most difficult cases may even require a human eye to achieve 100 
+percent accuracy.
+Parsing XML documents
+XML is a plaintext, human-readable, but structured markup language upon which 
+many document formats have been based. It employs a tagging structure in some 
+ways similar to HTML, but is far stricter about formatting. For this reason, it is 
+a popular online format for storing structured datasets.
+The XML package by Duncan Temple Lang provides a suite of R functionality based 
+on the popular C-based libxml2 parser for reading and writing XML documents. 
+It is the grandfather of XML parsing packages in R and is still widely used.
+Information on the XML package, including simple examples to get you 
+started quickly, can be found at the project's website at http://www.
+omegahat.net/RSXML/.
+
+=== p.413 ===
+Specialized Machine Learning Topics
+[ 392 ]
+More recently, the xml2 package by Hadley Wickham has surfaced as an easier and 
+more R-like interface to the libxml2 library. The rvest package, which was covered 
+earlier in this chapter, utilizes xml2 behind-the-scenes to parse HTML; therefore, 
+rvest can obviously also be used to parse XML.
+The xml2 homepage is found at http://xml2.r-lib.org.
+Because parsing XML is so closely related to parsing HTML, the exact syntax is not 
+covered here. Please refer to these packages' documentation for examples.
+Parsing JSON from web APIs
+Online applications communicate to one another using web-accessible functions 
+known as application programming interfaces (API). These interfaces act much like 
+a typical website; they receive a request from a client at a particular URL and return 
+a response. The difference is that where a normal website returns HTML meant for 
+display in a web browser, an API typically returns data in a structured form meant 
+for processing by a machine.
+Though it is not uncommon to find XML-based APIs, perhaps the most common 
+API data structure today is JavaScript Object Notation (JSON). Like XML, this is 
+a standard, plaintext format, most often used for data structures and objects on the 
+web. The format has become popular recently due to its roots in browser-based 
+JavaScript applications, but despite the pedigree, its utility is not limited to the web. 
+The ease with which JSON data structures can be understood by humans and parsed 
+by machines makes it an appealing data structure for many types of projects.
+JSON is based on a simple {key: value} format. The { } brackets denote a JSON 
+object, and the key and value denote a property of the object and the status of 
+that property. An object can have any number of properties, and the properties 
+themselves may be objects. For example, a JSON object for this book might look 
+something like this:
+{
+  "title": "Machine Learning with R",
+  "author": "Brett Lantz",
+  "publisher": {
+     "name": "Packt Publishing",
+     "url": "https://www.packtpub.com"
+  },
+  "topics": ["R", "machine learning", "data mining"],
+  "MSRP": 54.99
+}
+
+=== p.414 ===
+Chapter 12
+[ 393 ]
+This example illustrates the data types available to JSON: numeric, character, array 
+(surrounded by [ and ] characters), and object. Not shown are the null and Boolean 
+(true or false) values. The transmission of these types of objects from application 
+to application, and application to web browser, is what powers many of the most 
+popular websites.
+For details about the JSON format, visit http://www.json.org/.
+There are a number of packages that can convert to and from JSON data. The 
+jsonlite package by Jeroen Ooms quickly gained prominence because it creates 
+data structures that are more consistent and R-like than other packages, especially 
+when using data from web APIs. For detailed information on how to use this 
+package, visit its GitHub page at https://github.com/jeroen/jsonlite.
+After installing the jsonlite package, to convert from an R object to a JSON string, 
+we use the toJSON() function. Notice that in the output the quote characters have 
+been escaped using the \" notation:
+> library(jsonlite)
+> ml_book <- list(book_title = "Machine Learning with R",
+                  author = "Brett Lantz")
+> toJSON(ml_book)
+{"book_title":["Machine Learning with R"],
+ "author":["Brett Lantz"]}
+To convert a JSON string to an R object, use the fromJSON() function. Quotes in the 
+string need to be escaped as shown:
+> ml_book_json <- "{
+  \"title\": \"Machine Learning with R\",
+  \"author\": \"Brett Lantz\",
+  \"publisher\": {
+    \"name\": \"Packt Publishing\",
+    \"url\": \"https://www.packtpub.com\"
+  },
+  \"topics\": [\"R\", \"machine learning\", \"data mining\"],
+  \"MSRP\": 54.99
+}"
+> ml_book_r <- fromJSON(ml_book_json)
+
+=== p.415 ===
+Specialized Machine Learning Topics
+[ 394 ]
+This results in a list structure in a form much like the JSON:
+> str(ml_book_r)
+List of 5
+ $ title    : chr "Machine Learning with R"
+ $ author   : chr "Brett Lantz"
+ $ publisher:List of 2
+  ..$ name: chr "Packt Publishing"
+  ..$ url : chr "https://www.packtpub.com"
+ $ topics   : chr [1:3] "R" "machine learning" "data mining"
+ $ MSRP     : num 55
+For more information on the jsonlite package, see The jsonlite Package: 
+A Practical and Consistent Mapping Between JSON Data and R Objects, Ooms, 
+J, 2014. Available at http://arxiv.org/abs/1403.2805.
+Public facing APIs allow programs like R to systematically query websites to retrieve 
+results in JSON format using packages like Rcurl and httr. Nearly all websites that 
+provide interesting data offer APIs for querying, although some charge fees and 
+require an access key for doing so. Popular examples include the APIs for Twitter, 
+Google Maps, and Facebook. Though a full tutorial for using web APIs is worthy 
+of a separate book, the basic process relies on only a couple of steps—it's the details 
+that are tricky.
+Suppose we wanted to query the Apple iTunes API to find the albums released 
+by The Beatles. We first need to review the iTunes API documentation at https://
+affiliate.itunes.apple.com/resources/documentation/itunes-store-web-
+service-search-api/ to determine the URL and parameters needed to make this 
+query. We then supply this information to the httr package GET() function, adding 
+a list of query parameters in to send to the search URL:
+> library(httr)
+> music_search <- GET("https://itunes.apple.com/search",
+                      query = list(term = "Beatles",
+                                   media = "music",
+                                   entity = "album",
+                                   limit = 10))
+By typing the name of the resulting object, we can see some details about the request:
+> music_search
+Response [https://itunes.apple.com/search?term=Beatles&media=music&entity
+=album&limit=10]
+
+=== p.416 ===
+Chapter 12
+[ 395 ]
+  Date: 2019-02-25 00:33
+  Status: 200
+  Content-Type: text/javascript; charset=utf-8
+  Size: 9.75 kB
+{
+ "resultCount":10,
+ "results": [
+{"wrapperType":"collection", "collectionType":"Album", "artistId":136975, 
+"collectionId":402060584, "amgArtistId":3644, "artistName":"The B...
+To access the resulting JSON, we use the content() function, which we can then 
+convert to an R object with the jsonlite package's fromJSON() function:
+> library(jsonlite)
+> music_results <- fromJSON(content(music_search))
+The music_results object is a list containing the data returned from the iTunes API. 
+Although the results are too large to print here, the str(music_results) command 
+will display the structure of this object, which shows that the interesting data is 
+stored as sub-objects within the results object. For example, the vector of album 
+titles can be found as the collectionName sub-object:
+> music_results$results$collectionName
+ [1] "The Beatles Box Set"                   
+ [2] "Abbey Road"                            
+ [3] "The Beatles (White Album)"             
+ [4] "The Beatles 1967-1970 (The Blue Album)"
+ [5] "1 (2015 Version)"                      
+ [6] "Sgt. Pepper's Lonely Hearts Club Band" 
+ [7] "The Beatles 1962-1966 (The Red Album)" 
+ [8] "Revolver"                              
+ [9] "Rubber Soul"                           
+[10] "Love"
+These data elements could then be used in an R program as desired.
+Because the Apple iTunes API may be updated in the future, if you find 
+that your results differ from those shown here, please check the Packt 
+Publishing support page for this book for updated code.
+
+=== p.417 ===
+Specialized Machine Learning Topics
+[ 396 ]
+Working with domain-specific data
+Machine learning has undoubtedly been applied to problems across every discipline. 
+Although the basic techniques are similar across all domains, some are so specialized 
+that communities have formed to develop solutions to the challenges unique to the 
+field. This leads to the discovery of new techniques and new terminology that is 
+relevant only to domain-specific problems.
+This section covers a pair of domains that use machine learning techniques 
+extensively, but require specialized knowledge to unlock their full potential. Since 
+entire books have been written on these topics, this will serve as only the briefest of 
+introductions. For more detail, seek out the help provided by the resources cited in 
+each section.
+Analyzing bioinformatics data
+The field of bioinformatics is concerned with the application of computers and data 
+analysis to the biological domain, particularly with regard to better understanding 
+the genome. As genetic data is unique compared to many other types, data 
+analysis in the field of bioinformatics offers a number of unique challenges. For 
+example, because living creatures have a tremendous number of genes and genetic 
+sequencing is still relatively expensive, typical datasets are much wider than they 
+are long; that is, they have more features (genes) than examples (creatures that have 
+been sequenced). This creates problems when attempting to apply conventional 
+visualizations, statistical tests, and machine learning methods to such data. 
+Additionally, the use of proprietary microarray "lab-on-a-chip" techniques requires 
+highly specialized knowledge simply to load the genetic data.
+A CRAN task view listing some of R's specialized packages for statistical 
+genetics and bioinformatics is available at http://cran.r-project.
+org/web/views/Genetics.html.
+The Bioconductor project of the Fred Hutchinson Cancer Research Center in Seattle, 
+Washington, aims to solve some of these problems by providing a standardized set 
+of methods of analyzing genomic data. Using R as its foundation, Bioconductor adds 
+bioinformatics-specific packages and documentation specific to base R software.
+Bioconductor provides workflows for analyzing DNA and protein microarray data 
+from common microarray platforms such as Affymetrix, Illumina, NimbleGen, and 
+Agilent. Additional functionality includes sequence annotation, multiple testing 
+procedures, specialized visualizations, tutorials, documentation, and much more.

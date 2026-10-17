@@ -1,0 +1,2025 @@
+
+=== p.207 ===
+{
+if (isPassSafeFromAllOpponents(BallPos, ShotTarget, NULL, power))
+{
+return true;
+}
+}
+}
+return false;
+}
+SoccerTeam::FindPass
+The FindPass method is called by a player to determine if a pass to a team-
+mate is possible and, if so, which position and teammate is best to pass the
+ball to.
+The method takes as parameters a pointer to the player requesting the
+pass; a reference to a pointer that will point to the receiving player (if a
+pass is found); a reference to a vector, PassTarget, to which will be
+assigned the position the pass will be made to; the power the ball will be
+kicked with; and a value representing the minimum distance a receiver
+should be from the passing player, MinPassingDistance.
+The method then iterates through all the passer’s teammates and calls
+GetBestPassToReceiver for each of those that are at least MinPassing-
+Distance from the passer. GetBestPassToReceiver examines a number of
+potential passing locations for the teammate under consideration and, if a
+pass can be safely made, stores the best opportunity in the vector
+BallTarget.
+After all the teammates have been considered, if a valid pass has been
+found, the one that is closest to the opponent’s baseline is assigned to
+PassTarget and the pointer to the player that should receive the pass is
+assigned to receiver. The method then returns true.
+Here is the listing for you to examine.
+bool SoccerTeam::FindPass(const PlayerBase*const passer,
+PlayerBase*&
+receiver,
+Vector2D&
+PassTarget,
+double
+power,
+double
+MinPassingDistance)const
+{
+std::vector<PlayerBase*>::const_iterator curPlyr = Members().begin();
+double
+ClosestToGoalSoFar = MaxDouble;
+Vector2D BallTarget;
+//iterate through all this player's team members and calculate which
+//one is in a position to be passed the ball
+184 |
+Chapter 4
+Designing the AI
+TLFeBOOK
+
+=== p.208 ===
+for (curPlyr; curPlyr != Members().end(); ++curPlyr)
+{
+//make sure the potential receiver being examined is not this player
+//and that it’s farther away than the minimum pass distance
+if ( (*curPlyr != passer) &&
+(Vec2DDistanceSq(passer->Pos(), (*curPlyr)->Pos()) >
+MinPassingDistance*MinPassingDistance))
+{
+if (GetBestPassToReceiver(passer, *curPlyr, BallTarget, power))
+{
+//if the pass target is the closest to the opponent's goal line found
+//so far, keep a record of it
+double Dist2Goal = fabs(BallTarget.x - OpponentsGoal()->Center().x);
+if (Dist2Goal < ClosestToGoalSoFar)
+{
+ClosestToGoalSoFar = Dist2Goal;
+//keep a record of this player
+receiver = *curPlyr;
+//and the target
+PassTarget = BallTarget;
+}
+}
+}
+}//next team member
+if (receiver) return true;
+else return false;
+}
+SoccerTeam::GetBestPassToReceiver
+Given a passer and a receiver, this method examines several different posi-
+tions situated around the receiver to test if a pass may be made safely to
+any of them. If a pass can be made, the method stores the best pass — the
+one to the position closest to the opponent’s baseline — in the parameter
+PassTarget, and returns true.
+Let me talk you through the algorithm using the situation shown in Fig-
+ure 4.23.
+bool SoccerTeam::GetBestPassToReceiver(const PlayerBase* const passer,
+const PlayerBase* const receiver,
+Vector2D&
+PassTarget,
+double
+power)const
+{
+Sports Simulation — Simple Soccer | 185
+Designing the AI
+TLFeBOOK
+
+=== p.209 ===
+First of all, the method calculates how long it will take for the ball to reach
+the receiver’s position and immediately returns false if it’s impossible to
+reach this point given the kicking force, power.
+//first, calculate how much time it will take for the ball to reach
+//this receiver
+double time = Pitch()->Ball()->TimeToCoverDistance(Pitch()->Ball()->Pos(),
+receiver->Pos(),
+power);
+//return false if ball cannot reach the receiver after having been
+//kicked with the given power
+if (time <= 0) return false;
+It’s now possible to calculate how far the receiver is able to move within
+this time, using the equation x = vt. The intercept points of the tangents
+from the ball to this range circle represent the limits of the receiver’s pass
+envelope. See Figure 4.24.
+//the maximum distance the receiver can cover in this time
+double InterceptRange = time * receiver->MaxSpeed();
+In other words, assuming it does not waste time turning around or acceler-
+ating to maximum speed, the receiver can reach positions ip1 or ip2 just in
+time to intercept the ball. However in reality, this distance is often too
+large, especially if the distance between the receiver and passer is reaching
+the limits within which a pass can be made (often ip1 and ip2 will end up
+situated outside the playing area). It’s much better to consider passes to
+positions that lay well within this region. This will reduce the chance of
+opponents intercepting the ball and also make the pass less prone to
+186 |
+Chapter 4
+Designing the AI
+Figure 4.23. A typical passing situation
+TLFeBOOK
+
+=== p.210 ===
+unforeseen difficulties (such as the receiver having to maneuver around
+opponents to reach the pass target). It also gives the receiver some “space,”
+some time in which it can reach the position and then orient itself properly
+in time to receive the pass. With this in mind, the intercept range is scaled
+down to about a third of its original size. See Figure 4.25.
+//Scale down the intercept range
+const double ScalingFactor = 0.3;
+InterceptRange *= ScalingFactor;
+Sports Simulation — Simple Soccer | 187
+Designing the AI
+Figure 4.25. The receiver’s range is reduced.
+Figure 4.24. The limits of the receiver’s range
+TLFeBOOK
+
+=== p.211 ===
+As you can see, this looks much more reasonable and more like the type of
+passing range a human soccer player would consider. The next step is to
+calculate the positions of ip1 and ip2. These will be considered as potential
+passing targets. In addition, the method will also consider a pass directly to
+the receiver’s current location. These three positions are stored in the array
+Passes.
+//calculate the pass targets that are positioned at the intercepts
+//of the tangents from the ball to the receiver's range circle.
+Vector2D ip1, ip2;
+GetTangentPoints(receiver->Pos(),
+InterceptRange,
+Pitch()->Ball()->Pos(),
+ip1,
+ip2);
+const int NumPassesToTry = 3;
+Vector2D Passes[NumPassesToTry] = {ip1, receiver->Pos(), ip2};
+Finally, the method iterates through each potential pass to make sure the
+position is located within the playing area and to ensure it’s safe from an
+interception attempt by any opponents.
+The loop makes a note of the best valid pass it examines and returns the
+result accordingly.
+// this pass is the best found so far if it’s:
+//
+//
+1. Farther upfield than the closest valid pass for this receiver
+//
+found so far
+//
+2. Within the playing area
+//
+3. Cannot be intercepted by any opponents
+double ClosestSoFar = MaxDouble;
+bool
+bResult
+= false;
+for (int pass=0; pass<NumPassesToTry; ++pass)
+{
+double dist = fabs(Passes[pass].x - OpponentsGoal()->Center().x);
+if (( dist < ClosestSoFar) &&
+Pitch()->PlayingArea()->Inside(Passes[pass]) &&
+isPassSafeFromAllOpponents(Pitch()->Ball()->Pos(),
+Passes[pass],
+receiver,
+power))
+{
+ClosestSoFar = dist;
+PassTarget
+= Passes[pass];
+bResult
+= true;
+}
+}
+188 |
+Chapter 4
+Designing the AI
+TLFeBOOK
+
+=== p.212 ===
+return bResult;
+}
+Making Estimates and Assumptions Work for You
+You have probably noticed I’ve used many estimates and assumptions
+throughout the calculations described in this chapter. At first, this may
+seem like a bad thing because, as programmers, we’re used to making sure
+everything works “just so,” like perfect clockwork automatons.
+Sometimes, however, it’s beneficial to design your game’s AI in such a
+way that it makes occasional mistakes. This, as far as making computer
+game AI goes, can be a Good Thing. Why? Because it’s more realistic.
+Humans make mistakes and misjudgments all the time, and therefore the
+occasional mistake made by the AI makes for a much more entertaining
+experience from a human player’s perspective.
+There are two ways of inducing mistakes. The first is to make the AI
+“perfect” and dumb it down. The second is to allow “errors” to creep in by
+making assumptions or estimates when designing the algorithms the AI
+uses. You have seen both of these methods used in Simple Soccer. An
+example of the former is when random noise is used to introduce a small
+amount of error in direction every time the ball is kicked. An example of
+the latter is where circles instead of ellipses are used to describe an oppo-
+nent’s intercept range.
+When deciding how to create error and uncertainty in your AI, you must
+examine each appropriate algorithm carefully. My advice is this: If an algo-
+rithm is easy to code and doesn’t require much processor time, do it the
+“correct” way, make it perfect, and dumb down to taste. Otherwise, check
+if it’s possible to make any assumptions or estimates to help reduce the
+complexity of the algorithm. If your algorithm can be simplified in this
+way, code it, then make sure you test it thoroughly to ensure the AI per-
+forms satisfactorily.
+Summing Up
+Simple Soccer demonstrates how team-based AI for a sports game can be
+created using only a handful of basic AI techniques. Of course, as it stands,
+the behavior is neither particularly sophisticated nor complete. As your
+knowledge of AI techniques and experience increase you will see many
+areas where the design of Simple Soccer can be improved or added to. For
+starters, though, you might like to try your hand at some of the following
+practice exercises.
+Sports Simulation — Simple Soccer | 189
+Making Estimates and Assumptions Work for You
+TLFeBOOK
+
+=== p.213 ===
+Practice Makes Perfect
+The following exercises have been designed to reinforce each of the differ-
+ent skills you have learned so far in the book. I hope you have a lot of fun
+completing them.
+1. As it stands, the dribbling behavior is poor: If the supporting player
+cannot move into a suitable position quickly enough, the attacker will
+happily dribble the ball in a straight line directly into the hands of the
+opposing team’s goalkeeper (or into the rear wall, whichever comes
+first). Improve this behavior by adding logic to prevent the attacker
+from moving too far ahead of the supporting player. Found that easy?
+What other ways can you think of to improve an attacker’s behavior?
+Can you create players that can dribble the ball around opponents?
+2. Other than the change of home regions, there isn’t any defensive play
+implemented in the example code. Create players that are able to
+interpose themselves between the opponent’s attacking and supporting
+players.
+3. Adjust the support spot calculator to try different scoring schemes.
+There are many options for you to experiment with here. For example,
+you could rate a position for the quality of being equidistant from all
+the opponents or for the quality of being ahead of the controlling
+player’s position. You could even vary the rating scheme based on
+where the controlling and supporting players are located.
+4. Create additional states at the team level to implement more varied
+tactics. In addition to just assigning different home regions to the
+players, create states that assign roles to some of the players too. One
+tactic might be to hem in the opposing team’s attacking player by
+assigning players to surround it. Another could be to command some
+of the players to stay close — to “mark” in soccer terminology — any
+of the opponents the AI perceives as a threat (like one situated near
+the home goal for example).
+5. Change the program so that a passing player kicks the ball with the
+correct force required for it to arrive at the receiver’s feet with a
+velocity of your choice.
+6. Introduce the idea of stamina. All players start off with the same
+amount of stamina and as they run around the field they use it up. The
+less stamina they have, the slower they can run and the less power
+they can put into their shots. They can only recover their stamina if
+they are motionless.
+7. Implement a referee. This is not as easy as it first sounds. The referee
+must always try to position itself where it can see the ball and players
+without interfering with the action.
+190 |
+Chapter 4
+Summing Up
+TLFeBOOK
+
+=== p.214 ===
+ NOTE
+To assist you, I’ve left some of the debug code in the Simple Soccer
+project. When you compile and run the program, you will see an additional win-
+dow to which you can output debug information. Any information sent to this
+window is also output to a file called DebugLog.txt that you can view after the
+program has been exited. (Be careful though — if you are outputting lots of
+debug info, this text file can grow quickly.)
+To write to the debug console, use the format:
+debug_con << "This is a number : " << 3 << "";
+The "" at the end of the line gives a line return. You can send any type to the
+console that has overloaded the << operator.
+When you have finished debugging you can remove the console by com-
+menting out the line #define DEBUG in the DebugConsole.h file. This will route
+all your debugging comments to a dummy stream.
+In addition to the debug console, the main program has options accessible
+through the menus to give you immediate visual feedback of some of the key
+concepts.
+Sports Simulation — Simple Soccer | 191
+Summing Up
+TLFeBOOK
+
+=== p.215 ===
+This page intentionally left blank.
+TLFeBOOK
+
+=== p.216 ===
+Chapter 5
+The Secret Life of Graphs
+T
+his chapter focuses on a mind-bogglingly useful mathematical abstrac-
+tion called a graph. You’ll be using graphs a lot in game AI. In fact,
+you’ve already seen them: The state transition bubble diagrams from Chap-
+ter 1 are a type of graph. Graphs and their baby brothers, trees, are used by
+game AI programmers all the time. They can be used for a whole variety of
+things — from enabling game agents to travel between two points effi-
+ciently, to deciding what to build next in a strategy game and solving
+puzzles.
+The first part of this chapter will be spent introducing you to the differ-
+ent kinds of graphs and the terminology associated with them. You’ll learn
+what graphs actually are, how they can be used, and how to code them effi-
+ciently. The remainder of the chapter will describe, in lots of detail, many
+of the search algorithms available to exploit the full power of graphs.
+Graphs
+When developing the AI for games, one of the most common uses of
+graphs is to represent a network of paths an agent can use to navigate
+around its environment. When I first learned this I was confused, as all my
+life I’d known a graph to look like the graphs I was taught to draw at
+193
+Figure 5.1. A typical graph
+TLFeBOOK
+
+=== p.217 ===
+school — something like the familiar shape shown in Figure 5.1, for
+example.
+I’d always thought of graphs as useful for visualizing the rise and fall of
+some property, like the temperature charts shown on TV weather reports or
+sales figures, stuff like that, and so I was left wondering how this sort of
+graph could possibly be used to represent the paths weaving around the
+walls and obstacles in a game environment. If you have never studied
+graph theory, then this is possibly the way you think about graphs too. I
+guess it’s just the way we are conditioned. However, let me show you
+something interesting. Check out Figure 5.2.
+This is the same graph, but I’ve changed the axis labeling to represent the x
+and y coordinates of Cartesian space, adding a few cosmetic embellish-
+ments so that now it represents a path meandering close to a river. In fact it
+looks like something your average person on the street would refer to as a
+map. Indeed, the whole image is a map, but the series of waypoints and the
+footpath connecting them is represented by a very simple graph. Now I
+realize a few of you will be thinking this is no big deal, but I believe that
+for many this subtle shift in perspective can be a revelation. It certainly was
+for me. In graph terminology, the waypoints are called nodes (or some-
+times vectors) and the footpaths connecting them are called edges (or
+sometimes arcs).
+Figure 5.3 shows some more examples of graphs. As you can see, they
+can assume a wide variety of configurations.
+194 |
+Chapter 5
+Graphs
+Figure 5.2
+TLFeBOOK
+
+=== p.218 ===
+In a broader context, a graph is a symbolic representation of a network, and
+while the nodes and edges may represent a spatial relationship, such as the
+example previously discussed, this doesn’t have to be the case. Graphs can
+be used to represent networks of any kind, from telephone networks and
+the World Wide Web to electronic circuits and artificial neural networks.
+ NOTE
+Graphs can be either connected or unconnected. A graph is consid-
+ered to be connected when it’s possible to trace a path from every single node
+to every other.
+Graphs A, B, D, and E in Figure 5.3 are examples of connected graphs.
+Graphs C and F are examples of unconnected graphs.
+A More Formal Description
+A graph, G, can be formally defined as the set of nodes or vertices, N, link-
+ing with the set of edges, E. You will often find this written as:
+(5.1)
+If each node in a graph is labeled with an integer in the range 0 to (N-1), an
+edge can now be referred to by the nodes it connects, for example 3-5 or
+19-7.
+Many graphs have edges that are weighted — they contain information
+about the cost of moving from one node to another. For example, in the
+graph shown in Figure 5.2, the cost of traversing an edge is the distance
+between the two nodes it connects. In a graph representing the tech-tree for
+The Secret Life of Graphs | 195
+Graphs
+Figure 5.3. Examples of graphs
+
+
+,
+G
+N E
+
+TLFeBOOK
+
+=== p.219 ===
+a Warcraft-like RTS game the edges might indicate the resources required
+to upgrade each unit.
+ NOTE
+Although a graph may have multiple connections to the same node or
+even looped connections connecting a node to itself, these features are rarely
+necessary for game AI and will not be considered in the following pages.
+Trees
+Most programmers are aware of the tree data structure. Trees are used pro-
+fusely throughout all programming disciplines. However, you may not
+realize that trees are the subset of graphs comprising all graphs that are
+acyclic (containing no cyclic paths). Graph E in Figure 5.3 is a tree, and
+that’s probably the shape you are familiar with, but graph D is also a tree.
+Graph F is a forest of trees.
+Graph Density
+The ratio of edges to nodes indicates whether a graph is sparse or dense.
+Sparse graphs have few connections per node and dense graphs many. Fig-
+ure 5.4 shows an example of both types. In order to reduce complexity and
+keep CPU and memory usage to a minimum, you should prefer sparse
+graphs whenever possible, for example, when designing a graph for use in
+path planning (see Chapter 8).
+Knowing whether a graph is dense or sparse is helpful when selecting an
+appropriate data structure to encode the graph’s structure, since an imple-
+mentation that is efficient for a dense graph is probably not going to be
+efficient for one that is sparse.
+Digraphs
+So far we have assumed that if it’s possible to travel from node A to node
+B, then it’s also possible to do the reverse. This may not always be the
+case. Sometimes you may need to implement a graph where the connec-
+tions are directional. For example, your game may have a “death-slide”
+positioned across a river. An agent should only be able to traverse this one
+196 |
+Chapter 5
+Graphs
+Figure 5.4. Examples of dense and sparse graphs
+TLFeBOOK
+
+=== p.220 ===
+way — from the top to the bottom — so we have to find a way of repre-
+senting this type of connection.
+Alternatively, it may be possible to travel between two nodes in either
+direction but the cost of each traversal may be different. A good example
+of this is if you want your agents to take the terrain’s gradients into consid-
+eration. After all, it’s easy for a vehicle to travel efficiently and quickly
+downhill, but it takes a lot more fuel for a vehicle to move uphill, and its
+top speed will be much slower. We can reflect this information using a
+graph called a digraph, or DAG for short.
+A digraph has edges that are directed, or one way. The nodes that define
+a directed edge are known as an ordered pair and specify the direction of
+the edge. For example, the ordered pair 16-6 indicates that it’s possible to
+travel from node 16 to node 6 but not from node 6 to 16. In this example,
+node 16 is known as the source node and node 6 the destination node.
+Figure 5.5 shows a small digraph. The edges are drawn using arrows to
+indicate their direction.
+When designing a data structure for graphs it’s often helpful to think of
+undirected graphs as digraphs with two edges connecting each connected
+pair of nodes. This is convenient because both types of graphs (directed
+and undirected) can then be represented by the same data structure. For
+example, the sparse undirected graph shown in Figure 5.4 can be repre-
+sented by the digraph shown in Figure 5.6.
+Graphs in Game AI
+Before we move on to the implementation of the code for a graph, let’s
+take a quick look at some of the things you can use a graph for in the
+development of a game’s AI, starting with the most popular use: navigation
+or pathfinding.
+The Secret Life of Graphs | 197
+Graphs
+Figure 5.5. A simple digraph. Note that
+in the world of digraphs, unconnected
+graphs are more frequent as they may
+contain nodes that are only reachable
+from one direction.
+Figure 5.6. Representing an undirected
+graph as a digraph
+TLFeBOOK
+
+=== p.221 ===
+Navigation Graphs
+A navigation graph, or navgraph, is an abstraction of all the locations in a
+game environment the game agents may visit and of all the connections
+between those points. Consequently, a well-designed navgraph is a data
+structure embodying all the possible paths through the game environment
+and is therefore extremely handy for helping your game agents decide how
+to get from A to B.
+Each node in a navgraph usually represents the position of a key area or
+object within the environment and each edge represents the connections
+between those points. Furthermore, each edge will have an associated cost,
+which in the simplest case represents the distance between the nodes it con-
+nects. This type of graph is known to mathematicians as a Euclidian graph.
+Figure 5.7 shows a navigation graph created for a small walled environ-
+ment and highlights a path through that graph.
+I’d like to make it clear that a game agent is not restricted to moving along
+the graph edges as though it were a train traveling along rails. An agent can
+move to any unobstructed position within the game environment, but it
+uses the navigation graph to negotiate its environment — to plan paths
+between two or more points and to traverse them. For example, if an agent
+positioned at point A finds it necessary to move to position B, it can use the
+navgraph to calculate the best route between the nodes closest to those
+points.
+Figure 5.7 is typical of a navigation graph created for a first-person
+shooter. Other types of games may find a different node layout more effec-
+tive. RTS/RPG type games, for instance, are often based upon a grid of
+tiles or cells, where each tile represents a different type of terrain such as
+198 |
+Chapter 5
+Graphs
+Figure 5.7. A simple navigation graph. The collection of all the edges and nodes con-
+stitute the graph. The highlighted edges represent a possible path through the graph.
+TLFeBOOK
+
+=== p.222 ===
+grass, road, mud, etc. Therefore, it’s convenient to create a graph using the
+center points of each tile and assigning edge costs based upon the distance
+between cells weighted for the terrain type the edge moves over. This
+approach enables game agents to easily calculate paths that avoid water,
+prefer traveling on roads to mud, and meander around mountains. Figure
+5.8 shows the sort of cell layout you can expect to see utilized in an
+RTS/RPG.
+Because some RTS/RPG games can use literally hundreds of thousands of
+cells, the disadvantage of this approach is that the graphs can be extremely
+large, costly to search, and take up large amounts of memory. Fortunately
+for AI developers, some of these problems can be avoided using techniques
+you will learn later in the book.
+ TIP
+If you are creating a “stealth ‘em up” like the games Thief and Thief 2 by
+Looking Glass Studios/Eidos Interactive, you can use a navgraph that has its
+edges weighted by how much sound a character would make traversing the
+edge. Edges that are quiet to traverse such as those along carpet would have
+low edge weights, and loud edges high values. Designing your graphs this way
+enables your game characters to find the quietest path between two rooms.
+Dependency Graphs
+Dependency graphs are used in resource management type games to
+describe the dependencies between the various buildings, materials, units,
+and technologies available to a player. Figure 5.9 shows part of a depend-
+ency graph created for such a game. This kind of graph makes it easy to see
+what prerequisites are required for the creation of each type of resource.
+The Secret Life of Graphs | 199
+Graphs
+Figure 5.8. A typical cell-based environment. Although not shown for clarity, graph
+nodes are positioned in the centers of the cells with edges connecting adjacent nodes.
+The PathFinder demo for this chapter uses this type of navgraph.
+TLFeBOOK
+
+=== p.223 ===
+Dependency graphs are invaluable when designing an AI for this type of
+genre because the AI can use them to decide on strategies, predict the
+future status of an opponent, and assign resources effectively. Here are
+some examples based upon the graph shown in the figure.
+1. If the AI is preparing for battle and ascertains that archers are going to
+be advantageous, it can examine the dependency graph to conclude
+that before it can produce archers, it must first make sure it has a bar-
+racks and the technology of arrows. It also knows that in order to
+produce arrows it must have a lumber mill producing wood. There-
+fore, if the AI already has a lumber mill it can assign resources to
+building a barracks or vice versa. If the AI has neither a barracks nor a
+lumber mill it can inspect the technology graph further to determine
+that it’s probably advantageous to build the barracks before the lumber
+mill. Why? Because the barracks is a prerequisite for three different
+kinds of fighting unit, whereas a lumber mill is only a prerequisite for
+producing wood. The AI has already determined a battle is imminent,
+so it should realize (if you’ve designed it correctly, of course) that it
+should be putting resources into making fighting units as soon as pos-
+sible, because as we all know, knights and foot soldiers make better
+warriors than planks of wood!
+2. If an enemy foot soldier carrying a gun comes into the AI’s territory,
+the AI can work backward through the graph to conclude that:
+ The enemy must have already built a forge and a lumber mill.
+ The enemy must have developed the technology of gunpowder.
+ The enemy must be producing the resources of wood and iron.
+200 |
+Chapter 5
+Graphs
+Figure 5.9. A simple dependency graph
+TLFeBOOK
+
+=== p.224 ===
+Further examination of the graph would indicate that the enemy
+probably either has cannons or is currently building them. Nasty!
+The AI can use this information to decide on the best plan of
+attack. For example, the AI would know that to prevent any more
+gun-toting enemies from reaching its territory, it should target the
+enemy’s forge and lumber mill. It can also infer that sending an assas-
+sin to hit the enemy blacksmith would weaken its foe considerably,
+and perhaps devote resources toward creating an assassin for this
+purpose.
+3. Often, a technology or specific unit is key to a team winning a game.
+If the costs of building each resource are assigned to the dependency
+graph’s edges, then the AI can use this information to calculate the
+most efficient route to produce that resource.
+State Graphs
+A state graph is a representation of every possible state a system can be in
+and the transitions between those states. This collection of a system’s
+potential states is known as its state space. A graph of this type can be
+searched to see if a particular state is possible or to find the most efficient
+route to a specific state.
+Let’s look at a simple example using the “Towers of Hanoi” puzzle.
+In this simple version of the puzzle there are three pegs — A, B, and C —
+and three rings of varying sizes that fit over the pegs. The rings start off
+positioned in order of size over peg A. The aim of the puzzle is to move the
+rings until they are all positioned on peg C, also in order of size. Only one
+ring may be moved at a time. A ring may be placed either on an empty peg
+or on top of a ring that is bigger than itself.
+We can represent the state space of this puzzle using a graph where each
+node represents one of the possible states the puzzle may occupy. The
+edges of the graph represent the transitions between the states: If it’s
+The Secret Life of Graphs | 201
+Graphs
+Figure 5.10. The Towers of Hanoi
+TLFeBOOK
+
+=== p.225 ===
+possible to move directly from one state to another there will be an edge
+connecting the two states; otherwise there will be no connection. The graph
+is constructed by first creating a node that contains the start state of the
+puzzle. This is known as the root node. The root node is then expanded by
+adding all the states attainable from that node to the graph, and then each
+of those states is expanded, and so on, until all the possible states and tran-
+sitions have been added to the graph. Each state’s previous state is called
+its parent state, and the new state is called the child of the parent state.
+Figure 5.11 shows this process. An arrow connecting two states means
+that one state can be reached from the other by moving one of the disks.
+The graph gets complicated quickly, so I’ve omitted many of the possible
+states to make it easier to see one of the paths leading to a solution.
+202 |
+Chapter 5
+Graphs
+Figure 5.11. Expanding the states for the Towers of Hanoi puzzle. The dotted boxes
+indicate states that have not been expanded.
+TLFeBOOK
+
+=== p.226 ===
+A state graph can easily be searched to find a goal state. In this example,
+the goal state is one where all the pieces are positioned on peg C in the cor-
+rect order. By searching the state space it’s possible to not only find a
+single solution, but to find every possible solution or the solution requiring
+the fewest moves (or the most moves if that’s what you are looking for).
+The average number of child nodes radiating from each parent node is
+known as a graph’s branching factor. For some problems, such as the puz-
+zle example we have discussed here, the branching factor is low — on the
+order of one to three branches per node — making it possible to represent
+with a graph the entire state space in a computer’s memory. For many
+domains though, the branching factor is much higher and the number of
+potential states grows enormously as the distance from the root node (the
+depth of the graph) increases. With these types of systems it’s impossible to
+represent the entire state space because it will quickly exceed the memory
+capabilities of even the most powerful computer. Even if such a graph
+could be stored, it would still take eons to complete a search. Conse-
+quently, these types of graphs are created and searched by expanding a few
+nodes at a time, typically (but not always) using algorithms that direct the
+search toward the goal state.
+Implementing a Graph Class
+Two popular data structures used to represent graphs are adjacency matri-
+ces and adjacency lists. Adjacency matrix graphs use a two-dimensional
+matrix of Booleans or floats to store a graph’s connectivity information.
+Booleans are used if there is no cost associated with traversing an edge and
+floats are used when there is an associated cost, such as for a navigation
+graph where each edge represents the distance between two nodes. The
+exact implementation is, of course, up to the designer and the needs of his
+problem. Figure 5.12 shows what the adjacency matrix looks like for the
+digraph in Figure 5.6.
+The Secret Life of Graphs | 203
+Implementing a Graph Class
+Figure 5.12. An adjacency matrix
+TLFeBOOK
+
+=== p.227 ===
+Each “1” represents a connection between two nodes, and each “0” repre-
+sents the lack of a connection. By reading the values directly off the matrix
+from Figure 5.12, we know that there is no connection from node 2 to 6,
+but there is an edge connecting 4 to 2.
+Adjacency matrices are intuitive, but for large sparse graphs this type of
+representation is inefficient as most of the matrix is used storing unneces-
+sary zero values. A much better data structure for sparse graphs (the most
+commonly occurring graphs in game AI) is the adjacency list.
+For each node present, an adjacency list graph stores a linked list of all
+its adjacent edges. Figure 5.13 shows how this works for the previous
+example.
+Adjacency lists are efficient for storing sparse graphs because they don’t
+waste space storing null connections. The amount of space required to store
+a graph using this type of data structure is proportional to N + E (number
+of nodes + number of edges), whereas for an adjacency matrix it is propor-
+tional to N2 (number of nodes squared).
+As most of the graphs you will come across in AI game development are
+sparse, an adjacency list will frequently be your data structure of choice.
+With this in mind let’s take a look at the source code required to implement
+such a graph.
+The GraphNode Class
+GraphNode encapsulates the minimum information a node requires for an
+adjacency list graph representation: a unique identifying number, or index.
+Here’s the listing of the graph node declaration:
+class GraphNode
+{
+protected:
+//every node has an index. A valid index is >= 0
+int
+m_iIndex;
+public:
+204 |
+Chapter 5
+Implementing a Graph Class
+Figure 5.13. An adjacency list representation of the digraph from Figure 5.6
+TLFeBOOK
+
+=== p.228 ===
+GraphNode():m_iIndex(invalid_node_index){}
+GraphNode(int idx):m_iIndex(idx){}
+virtual ~GraphNode(){}
+int
+Index()const;
+void SetIndex(int NewIndex);
+};
+Because often you will require that a node contains additional information,
+GraphNode is typically used as a base class from which to derive custom-
+built nodes. For example, a navigation graph’s nodes must store spatial
+information, and a dependency graph’s nodes must contain information
+about the assets they represent.
+A node class designed for use within a navigation graph might look
+something like this:
+template < class extra_info = void*>
+class NavGraphNode : public GraphNode
+{
+protected:
+//the node's position
+Vector2D
+m_vPosition;
+//often you will require a navgraph node to contain additional information.
+//For example a node might represent a pickup such as armor in which
+//case m_ExtraInfo could be an enumerated value denoting the pickup type,
+//thereby enabling a search algorithm to search a graph for specific items.
+//Going one step further, m_ExtraInfo could be a pointer to the instance of
+//the item type the node is twinned with. This would allow a search algorithm
+//to test the status of the pickup during the search. See Chapter 8 for further
+//info.
+extra_info
+m_ExtraInfo;
+public:
+/*INTERFACE OMITTED */
+};
+Please note that although the node class listed here uses a 2D vector to rep-
+resent a node’s position, a graph can exist in any number of dimensions
+you like. If you are creating a navigation graph for a 3D game, simply use
+3D vectors. Everything will work just the same.
+The GraphEdge Class
+The GraphEdge class encapsulates the basic information required to denote a
+connection between two graph nodes. Here’s the code:
+class GraphEdge
+{
+protected:
+The Secret Life of Graphs | 205
+Implementing a Graph Class
+TLFeBOOK
+
+=== p.229 ===
+//An edge connects two nodes. Valid node indices are always positive.
+int
+m_iFrom;
+int
+m_iTo;
+//the cost of traversing the edge
+double
+m_dCost;
+public:
+//ctors
+GraphEdge(int from, int to, double cost):m_dCost(cost),
+m_iFrom(from),
+m_iTo(to)
+{}
+GraphEdge(int from, int to):m_dCost(1.0),
+m_iFrom(from),
+m_iTo(to)
+{}
+GraphEdge():m_dCost(1.0),
+m_iFrom(invalid_node_index),
+m_iTo(invalid_node_index)
+{}
+Occasionally it’s useful to be able to create a GraphEdge with either or both
+indices set to an “invalid” (negative) value. The enumerated value
+invalid_node_index found in the file NodeTypeEnumerations.h is used
+here to initialize From and To in the default constructor.
+virtual ~GraphEdge(){}
+int
+From()const;
+void
+SetFrom(int NewIndex);
+int
+To()const;
+void
+SetTo(int NewIndex);
+double Cost()const;
+void
+SetCost(double NewCost);
+};
+If you are working on a platform where memory use is a much greater con-
+cern than the speed of searching a graph, you can get good savings on
+cell-based graphs (or graphs of equal or greater density) by not explicitly
+storing the cost of each edge. Instead, you can save memory by omitting
+the cost field from the GraphEdge class and calculate the cost “on-the-fly”
+using a function of attributes of its two adjacent nodes. For example, if the
+edge cost is equal to the distance between two nodes, the function would be
+the Euclidean distance. Something like:
+206 |
+Chapter 5
+Implementing a Graph Class
+TLFeBOOK
+
+=== p.230 ===
+//cost from A to B
+cost = Distance(NodeA.Position, NodeB.Position)
+Because there are usually eight times more edges than vertices in this type
+of graph, the memory savings can be considerable when large numbers of
+nodes are involved.
+The SparseGraph Class
+Graph nodes and edges are grouped together in the SparseGraph class. This
+is implemented as a class template, enabling this type of graph to use any
+appropriate node and edge types. Algorithms that operate on graphs should
+be able to access the node and edge data quickly. With this in mind, the
+SparseGraph class is designed so that each node’s index number keys
+directly into a vector of graph nodes (m_Nodes) and a vector of adjacency
+edge lists (m_Edges), giving a lookup time of O(1). However, this creates a
+problem when a node is removed from the graph, since if it were to be
+removed from m_Nodes also, all the indexing for any higher indexed nodes
+would be invalidated. Therefore, instead of erasing the node from the vec-
+tor, its index is set to the enumerated value invalid_node_index, and all the
+methods of SparseGraph treat this value as if there were no node present.
+Here is the listing of SparseGraph’s declaration.
+template <class node_type, class edge_type>
+class SparseGraph
+{
+public:
+//enable easy client access to the edge and node types used in the graph
+typedef edge_type
+EdgeType;
+typedef node_type
+NodeType;
+//a few more useful typedefs
+typedef std::vector<node_type>
+NodeVector;
+typedef std::list<edge_type>
+EdgeList;
+typedef std::vector<EdgeList>
+EdgeListVector;
+private:
+//the nodes that comprise this graph
+NodeVector
+m_Nodes;
+//a vector of adjacency edge lists. (each node index keys into the
+//list of edges associated with that node)
+EdgeListVector
+m_Edges;
+//is this a directed graph?
+bool
+m_bDigraph;
+The Secret Life of Graphs | 207
+Implementing a Graph Class
+TLFeBOOK
+
+=== p.231 ===
+//the index of the next node to be added
+int
+m_iNextNodeIndex;
+/* EXTRANEOUS DETAIL OMITTED */
+public:
+//ctor
+SparseGraph(bool digraph): m_iNextNodeIndex(0), m_bDigraph(digraph){}
+//returns the node at the given index
+const NodeType&
+GetNode(int idx)const;
+//non-const version
+NodeType&
+GetNode(int idx);
+//const method for obtaining a reference to an edge
+const EdgeType& GetEdge(int from, int to)const;
+//non const version
+EdgeType& GetEdge(int from, int to);
+//retrieves the next free node index
+int
+GetNextFreeNodeIndex()const;
+//adds a node to the graph and returns its index
+int
+AddNode(NodeType node);
+//removes a node by setting its index to invalid_node_index
+void
+RemoveNode(int node);
+//methods to add and remove edges
+void
+AddEdge(EdgeType edge);
+void
+RemoveEdge(int from, int to);
+Note how the class has methods for removing nodes and edges. This is a
+necessary feature if your graph is dynamic and has the ability to change as
+the game progresses. For example, it’s easy to represent the disruption
+wreaked by an earthquake by removing (and sometimes by adding) edges
+from a navigation graph. Alternatively, gameplay similar to that of Com-
+mand & Conquer can add and remove edges as players build or blast away
+bridges and walls.
+//returns the number of active + inactive nodes present in the graph
+int
+NumNodes()const;
+//returns the number of active nodes present in the graph
+int
+NumActiveNodes()const;
+//returns the number of edges present in the graph
+int
+NumEdges()const;
+208 |
+Chapter 5
+Implementing a Graph Class
+TLFeBOOK
+
+=== p.232 ===
+//returns true if the graph is directed
+bool
+isDigraph()const;
+//returns true if the graph contains no nodes
+bool
+isEmpty()const;
+//returns true if a node with the given index is present in the graph
+bool isPresent(int nd)const;
+//methods for loading and saving graphs from an open file stream or from
+//a filename
+bool
+Save(const char* FileName)const;
+bool
+Save(std::ofstream& stream)const;
+bool
+Load(const char* FileName);
+bool
+Load(std::ifstream& stream);
+//clears the graph ready for new node insertions
+void Clear();
+//iterators clients may use to access nodes and edges
+class ConstEdgeIterator;
+class EdgeIterator;
+class NodeIterator;
+class ConstNodeIterator;
+};
+From the information in this section you have learned that graphs are a
+powerful tool to have at your disposal. However, the graph data structure
+alone has few uses. Much of the power of graphs is only realized when
+they are operated upon by algorithms designed to explore them, either to
+find a specific node or to find a path between nodes. The rest of this chap-
+ter is devoted to a study of several of those algorithms.
+Graph Search Algorithms
+Graph theory has been a popular area of study of mathematicians for many
+years and numerous algorithms have been devised to search and explore a
+graph’s topology. Among other things, by utilizing search algorithms it is
+possible to:
+ Visit every node in a graph, effectively mapping out the graph’s
+topology.
+ Find any path between two nodes. This is useful if you want to find a
+node but you don’t really care how you get there. For example, this
+type of search can be used to find one (or more) of the solutions to
+the Towers of Hanoi puzzle.
+ Find the best path between two nodes. What is “best” depends on the
+problem. If the graph to be searched is a navgraph, the best path may
+be the shortest path between two nodes, the path that takes an agent
+between two points in the fastest time, the path that avoids enemy
+line of sight, or the most quiet path (à la Thief). If the graph is a state
+The Secret Life of Graphs | 209
+Graph Search Algorithms
+TLFeBOOK
+
+=== p.233 ===
+graph such as that for the Towers of Hanoi puzzle, then the best path
+will be the one reaching the solution in the fewest steps.
+Before I get to the nitty-gritty I’d like to make it clear that many of you are
+initially going to find some of these algorithms difficult to understand. In
+fact I think graph search algorithms should come with a health warning.
+Something like the following would be appropriate:
+WARNING!
+Beware! Search algorithms have the ability to create in the average human
+brain terrible amounts of frustration and confusion, leading to headaches,
+nausea, and sleep deprivation. Spontaneous and excessive howling is not
+uncommon. Please be aware these symptoms are commonplace in the early
+stages of the learning curve and are not generally cause for concern. Nor-
+mal service is usually resumed within a reasonable length of time. (If
+symptoms persist, however, stay clear of busy roads, razor blades, and
+loaded weapons. Seek medical advice at the earliest opportunity.)
+Seriously though, for many people this stuff can be difficult to understand.
+For this reason I’m going to take my time explaining each algorithm. It’s
+very important that you understand the theory and don’t just use these tech-
+niques in a “cut and paste” fashion, because often you may want to modify
+an algorithm to suit your own requirements. Without an understanding of
+how these searches work, any modification will be almost impossible and
+you’ll be left scratching your head in frustration.
+Strap yourself into your seat then. Let’s get on with it!
+Uninformed Graph Searches
+Uninformed graph searches, or blind searches as they are sometimes
+known, search a graph without regard to any associated edge costs. They
+can distinguish individual nodes and edges however, enabling them to
+identify a target node or to recognize previously visited nodes or edges.
+This is the only information required to either completely explore a graph
+(to visit every node) or find a path between two nodes.
+Depth First Search
+Meet little Billy. Billy is standing at the entrance to a typical theme park: a
+conglomeration of rides and other attractions and the paths meandering
+through the park that connect them. Billy doesn’t have a map but he’s eager
+to discover what rides and other entertainment the park has to offer.
+Fortunately Billy knows about graph theory and he quickly spots the
+similarity between the layout of a theme park and a graph. He sees that
+each attraction can be represented by a node and the paths between them
+by edges. Knowing this, Billy can ensure he visits every attraction and
+walks down every path using a search algorithm called the depth first
+search, or DFS for short.
+210 |
+Chapter 5
+Graph Search Algorithms
+TLFeBOOK
+
+=== p.234 ===
+The depth first search is so named because it searches by moving as
+deep into the graph as possible. When it hits a dead end it backtracks to a
+shallower node where it can continue its exploration. Using the theme park
+as an example, this is how the algorithm works:
+From the entrance to the park (the source node), Billy makes a note of
+its description and of the paths that extend outward from it (the edges) on a
+slip of paper. Next, he chooses one of the paths to walk down. It makes no
+difference which — he can choose one at random provided it’s a path he
+hasn’t already explored. Every time a path leads Billy to a new attraction
+he makes a note of its name and of the paths connected to it. The illustra-
+tions labeled A to D in Figure 5.14 demonstrate the first few steps of this
+process. The thin black lines represent unexplored paths and the high-
+lighted lines show the paths Billy has chosen to walk down.
+When he reaches the position shown at D, Billy notices that no new paths
+lead from the Pirate Ship (in graph parlance this node is known as a termi-
+nal node). Therefore, to continue the search he backtracks to the 3D
+Cinema where there are further unexplored paths to traverse. See Figure
+5.15 E.
+When he reaches the Ice Blaster there are four unexplored paths to try.
+The first two he navigates lead back to previously visited places — the
+Entrance and the Funhouse — so he marks each path as explored before
+backtracking to the Ice Blaster to try another route. Eventually he finds a
+path leading to the Slot Machines. See Figure 5.15 F, G, and H.
+The Secret Life of Graphs | 211
+Graph Search Algorithms
+Figure 5.14
+TLFeBOOK
+
+=== p.235 ===
+This process of moving forward through the graph as far as possible before
+backtracking to previously unexplored paths continues until the entire
+theme park has been mapped. Steps I to L in Figure 5.15 show the next few
+steps of the process. Figure 5.16 shows the finished graph after Billy has
+visited every attraction and walked down every path.
+212 |
+Chapter 5
+Graph Search Algorithms
+Figure 5.15
+TLFeBOOK
+
+=== p.236 ===
+ NOTE
+Given a source node, the depth first search can only guarantee that
+all the nodes and edges will be visited in a connected graph. Remember, a con-
+nected graph is one where any node can be reached from any other. If you are
+searching an unconnected graph, such as C in Figure 5.3, then the algorithm
+must be expanded to include a source node for each sub-graph.
+Implementing the Algorithm
+The DFS is implemented as a class template and can be used with any
+graph implementation (such as a dense graph) using the same interface as
+the SparseGraph class shown earlier. First let’s walk through the class dec-
+laration, then I’ll go on to describe the search algorithm itself.
+template<class graph_type>
+class Graph_SearchDFS
+{
+private:
+//to aid legibility
+enum {visited, unvisited, no_parent_assigned};
+//create typedefs for the edge and node types used by the graph
+typedef typename graph_type::EdgeType Edge;
+typedef typename graph_type::NodeType Node;
+private:
+//a reference to the graph to be searched
+const graph_type &
+m_Graph;
+//this records the indexes of all the nodes that are visited as the
+//search progresses
+std::vector<int>
+m_Visited;
+The Secret Life of Graphs | 213
+Graph Search Algorithms
+Figure 5.16. Billy’s completed map
+TLFeBOOK
+
+=== p.237 ===
+m_Visited contains the same number of elements as there are nodes in the
+graph. Each element is initially set to unvisited. As the search progresses,
+every time a node is visited its corresponding element in m_Visited will be
+set to visited.
+//this holds the route taken to the target.
+std::vector<int>
+m_Route;
+m_Route also contains the same number of elements as there are nodes in
+the graph. Each element is initially set to no_parent_assigned. As the graph
+search proceeds, this vector stores the route to the target node by recording
+the parents of each node at the relevant index. For example, if the path to
+the target follows the nodes 3 - 8 - 27, then m_Route[8] will hold 3 and
+m_Route[27] will hold 8.
+//the source and target node indices
+int
+m_iSource,
+m_iTarget;
+When you explore a graph, more often than not you’ll be searching for a
+specific target (or targets). To use the theme park analogy again, it’s as
+though you are searching for a particular ride such as the rollercoaster.
+With this in mind, search algorithms usually make use of a termination
+condition, generally in the form of a target node index.
+//true if a path to the target has been found
+bool
+m_bFound;
+//this method performs the DFS search
+bool Search();
+This method is the code that implements the depth first search algorithm.
+We’ll dive into its guts in just a moment.
+public:
+Graph_SearchDFS(const graph_type& graph,
+int
+source,
+int
+target = -1 ):
+m_Graph(graph),
+m_iSource(source),
+m_iTarget(target),
+m_bFound(false),
+m_Visited(m_Graph.NumNodes(), unvisited),
+m_Route(m_Graph.NumNodes(), no_parent_assigned)
+{
+m_bFound = Search();
+}
+//returns true if the target node has been located
+bool
+Found()const{return m_bFound;}
+//returns a vector of node indexes that comprise the shortest path
+214 |
+Chapter 5
+Graph Search Algorithms
+TLFeBOOK
+
+=== p.238 ===
+//from the source to the target
+std::list<int> GetPathToTarget()const;
+};
+The DFS search algorithm is implemented using a std::stack of const
+pointers to the edges comprising the graph it is searching. A stack is a last
+in, first out data structure (usually abbreviated to LIFO). The stack is used
+in a similar way to the sheet of paper our friend Billy used to explore the
+theme park: Edges are pushed onto it as the search proceeds, just as Billy
+jotted down the paths as he explored.
+Have a quick look at the code for the Search method and then I’ll talk
+you through it with an example to make sure you understand how it does
+its magic.
+template <class graph_type>
+bool Graph_SearchDFS<graph_type>::Search()
+{
+//create a std stack of pointers to edges
+std::stack<const Edge*> stack;
+//create a dummy edge and put on the stack
+Edge Dummy(m_iSource, m_iSource, 0);
+stack.push(&Dummy);
+//while there are edges on the stack keep searching
+while (!stack.empty())
+{
+//grab the next edge
+const Edge* Next = stack.top();
+//remove the edge from the stack
+stack.pop();
+//make a note of the parent of the node this edge points to
+m_Route[Next->To] = Next->From();
+//and mark it visited
+m_Visited[Next->To()] = visited;
+//if the target has been found the method can return success
+if (Next->To() == m_iTarget)
+{
+return true;
+}
+//push the edges leading from the node this edge points to onto
+//the stack (provided the edge does not point to a previously
+//visited node)
+graph_type::ConstEdgeIterator ConstEdgeItr(m_Graph, Next->To());
+for (const Edge* pE=ConstEdgeItr.begin();
+!ConstEdgeItr.end();
+pE=ConstEdgeItr.next())
+The Secret Life of Graphs | 215
+Graph Search Algorithms
+TLFeBOOK
+
+=== p.239 ===
+{
+if (m_Visited[pE->To()] == unvisited)
+{
+stack.push(pE);
+}
+}
+}//while
+//no path to target
+return false;
+}
+To help your understanding let’s examine a simple example. Using the
+undirected graph shown in Figure 5.17, let’s say we want to search for
+node 3 (the target node), commencing the search from node 5 (the source
+node).
+Search begins by creating a dummy edge — one leading from the source
+node back to the source node — and putting it on the stack. See Figure
+5.18. The highlight indicates that the edge is on the stack.
+The search proceeds by entering a while loop. While there are still unex-
+plored edges on the stack, the algorithm iterates through the following
+steps. The comments in brackets describe the situation for the first iteration
+through the loop.
+1. Remove the topmost edge from the stack. (The dummy edge [5 - 5].)
+2. Note the parent of the edge’s destination node by inserting the parent’s
+index in the vector m_Routes, at the element referred to by the destina-
+tion node’s index. (Because a dummy edge is used to start the
+algorithm, the parent of node 5 is also node 5. Therefore m_Routes[5]
+is set to 5.)
+216 |
+Chapter 5
+Graph Search Algorithms
+Figure 5.17. A simple graph search problem
+TLFeBOOK
+
+=== p.240 ===
+3. Mark the edge’s destination node as visited by assigning the enumera-
+tion visited to the relevant index in the m_Visited vector
+(m_Visited[5] = visited).
+4. Test for termination. If the edge’s destination node is the target node,
+then the search can return success. (5 is not the target node so the
+search continues.)
+5. If the edge’s destination node is not the target, then provided the node
+the current edge points to has not already been visited, all its adjacent
+edges are pushed onto the stack. (The edges [5 - 2], [5 - 4], and [5 - 6]
+are pushed into stack.)
+Figure 5.19 shows the state of play of the algorithm after one iteration of
+the while loop. The gray color of the source node indicates that it’s been
+marked as visited.
+The Secret Life of Graphs | 217
+Graph Search Algorithms
+Figure 5.18. A dummy edge is placed on the stack.
+Figure 5.19. The edges leading from node 5 are placed on the stack.
+TLFeBOOK
+
+=== p.241 ===
+At this point, the algorithm branches back to the beginning of the while
+loop, pops the next edge off the top of the stack (edge [5 - 2]), marks its
+destination node as visited (node 2), and makes a note of the parent of the
+destination node (node 5 is the parent of node 2).
+Next, the algorithm considers what edges should be pushed onto the
+stack. Node 2 (which edge [5 - 2] points to) has two adjacent edges: [2 - 1]
+and [2 - 5]. Node 5 has been marked as visited so edge [2 - 5] does not get
+added to the stack. As node 1 hasn’t been visited, the edge leading to it,
+[2 - 1], is pushed onto the stack. See Figure 5.20. The thick black line from
+[5 - 2] indicates that particular edge will not be considered further.
+Once again the algorithm branches back to the beginning of the while loop
+and pops the next edge off the stack (edge [2 -1]), marks its destination
+node as visited (node 1), and makes a note of its parent (node 2 is the par-
+ent of node 1). Node 1 has edges leading to node 3 and node 2. Node 2 has
+already been visited so only the edge [1 - 3] is pushed onto the stack. See
+Figure 5.21.
+218 |
+Chapter 5
+Graph Search Algorithms
+Figure 5.20
+Figure 5.21
+TLFeBOOK
+
+=== p.242 ===
+This time when the algorithm pops the next edge [1 - 3] from the stack,
+after the usual procedure of marking the destination node and noting the
+parent, the algorithm finds that it has located the target, at which point the
+algorithm exits. At this stage the status is as shown in Figure 5.22.
+During the search, the path to the target node is stored in the vector m_Route
+(represented in the previous figures by the table used to store each node’s
+parents). The method GetPathToTarget extracts this information and returns
+it as a vector of integers representing the indices of the nodes an agent must
+follow to move from source to target. Here’s what the source code looks
+like:
+template <class Graph>
+std::list<int> Graph_SearchDFS<Graph>::GetPathToTarget()const
+{
+std::list<int> path;
+//just return an empty path if no path to target found or if
+//no target has been specified
+if (!m_bFound || m_iTarget<0) return path;
+int nd = m_iTarget;
+path.push_back(nd);
+while (nd != m_iSource)
+{
+nd = m_Route[nd];
+path.push_back(nd);
+}
+return path;
+}
+The Secret Life of Graphs | 219
+Graph Search Algorithms
+Figure 5.22
+TLFeBOOK
+
+=== p.243 ===
+This is a very simple method. It starts by testing to see what the parent of
+the target node is, and then the parent of that node, and so on until the
+source node is reached. In the example you have been following in the last
+few pages, the path this method returns is 5 - 2 - 1 - 3.
+ NOTE
+For speed and efficiency, the implementations of the search algo-
+rithms described in this chapter are designed to operate on graphs created prior
+to the search. However, for some problems it will be impossible to do this
+because the expected size of the graph is either too large to store in memory or
+because it’s necessary to conserve memory by only creating those nodes and
+edges that are essential to the search. For example, if you wanted to search the
+state space of a game like chess, it’s impossible to build a state graph prior to
+the search due to the massive number of possible states. Instead, nodes and
+edges must be created as the search proceeds.
+The DFS in Action
+To give you some useful visual feedback I’ve created a demo program to
+accompany this chapter, which demonstrates the various graph searches on
+a grid layout navigation graph. This type of node arrangement is commonly
+found in tile-based games where a node is positioned in the center of each
+tile and edges connect to the closest eight neighbors. See Screenshot 5.1.
+The vertical and horizontal lines represent the tile boundaries, the dots are
+the graph nodes, and the thin lines extending from the nodes are the con-
+necting edges. Unfortunately, the screenshot is printed in grayscale, so it
+may not be easy to see everything clearly. If you are close to a computer
+I’d recommend you run the executable PathFinder.exe, and press the “G”
+key to see the graph displayed.
+220 |
+Chapter 5
+Graph Search Algorithms
+Screenshot 5.1
+TLFeBOOK
+
+=== p.244 ===
+ NOTE
+Although in the real world the diagonal connections in the PathFinder
+demo are longer than the vertical and horizontal connections, the depth first
+search has no knowledge of any associated edge cost and therefore treats all
+edges as equal.
+I’ve used a grid-based node arrangement for the demo because it makes it
+easy to create experimental graphs by blocking in tiles to represent obsta-
+cles or varying terrain. However, this does not mean that your game must
+use a grid-based graph. I’m emphasizing this point because I frequently
+see newcomers struggle to understand how a graph can be in any shape
+other than a grid. They say things like, “I know how the XYZ search algo-
+rithm works for tile-based RTS games, but is it possible to use it in my
+FPS?” I see this sort of question a lot and I suppose it’s because the major-
+ity of demos, tutorials, and articles about pathfinding show examples using
+a grid-based node layout (for the reasons already listed), and I guess people
+assume that’s the way it’s got to be. Please… I’m begging you, don’t make
+the same mistake! Graphs can be any shape you like (and in any number of
+dimensions).
+Anyway, let’s get back to the DFS. Screenshot 5.2 shows a simple map
+I’ve created by blocking out some of the tiles as obstacles.
+As it’s printed in grayscale, I’ve made the source and target nodes easier to
+see by marking them with a square and a cross, respectively. The numbers
+in the bottom right-hand corner show the number of nodes and edges in the
+underlying graph.
+The Secret Life of Graphs | 221
+Graph Search Algorithms
+Screenshot 5.2. A simple test map (To aid clarity,
+the graph is not shown, just the tiles.)
+TLFeBOOK
+
+=== p.245 ===
+DFS Improvements
+Some graphs can be very deep and the DFS can easily get delayed by
+going too far down the wrong path. In the worst-case scenario, the DFS
+may be unable to recover from a wrong choice early on in the search,
+becoming permanently stuck.
+As an example, let’s say you want to find the solution to a randomly
+mixed-up Rubik’s Cube. The entire state space for this problem is enor-
+mous and prohibits the generation of the complete state graph prior to
+any search, therefore nodes are created on-the-fly as each state is
+expanded starting from the root node. At some point in the search, the
+DFS algorithm may choose an edge leading to a sub-graph of the state
+space that does not contain a solution state, but that is too large to
+expand fully given the computational power available. This results in a
+solution never being returned by the DFS, and the computer will effec-
+tively hang.
+Fortunately, by limiting how many edges deep the DFS algorithm
+searches before it starts to backtrack, this can be prevented. This is called
+depth limited search. By utilizing depth limited search, provided the depth
+is one the algorithm can search given the computational power avail-
+able, the DFS will always return a solution if there is one to be found at
+that depth.
+However, depth limited search has a major drawback. How do you
+know what limit to set for the maximum search depth? For most problem
+domains it’s impossible to judge what that limit should be. Using the
+Rubik’s Cube as an example, a solution might be three moves away or
+fifteen. If the maximum search depth is set at ten, it may or may not find
+a solution. If it is set too high, the number of possible states may result in
+a search that hangs. Fortunately, there is a way around this problem:
+iterative deepening DFS.
+Iterative deepening search works by using the DFS to search a graph
+with a depth limit of one, then depth two, then three, and so on until the
+search is complete. Although at first glance this may appear to be a
+waste of resources as the nodes at shallower depths are searched multi-
+ple times, in reality the majority of nodes are always on the fringe of the
+search. This is especially true of searches through graphs with a high
+branching factor. Given a branching factor of eight, like that of the graph
+in the PathFinder demo, the number of nodes on the fringe is shown in
+Table 5.1.
+222 |
+Chapter 5
+Graph Search Algorithms
+TLFeBOOK
+
+=== p.246 ===
+Table 5.1
+Depth
+Fringe Nodes
+Total Nodes
+0
+1
+1
+1
+8
+9
+2
+64
+73
+3
+512
+585
+4
+4096
+4681
+n
+8n
+1+ …+8n–1+8n
+I imagine a few of you might be thinking something along the lines of
+“But if, during a normal DFS search, a depth of n hangs the computer,
+surely when the iterative deepening DFS reaches the same depth it
+will also hang the computer!” The answer is yes, if the IDDFS is per-
+mitted to go that deep you will get problems, but the secret to using
+the iterative deepening approach is to impose a cutoff, usually defined
+as a time limit. When the time allocated to the search expires, the
+algorithm terminates, regardless of what level it has reached.
+A spin-off from this methodical approach is that given enough time
+and a valid target, the iterative deepening DFS will not only find the
+target, but it will find the target in the fewest steps possible.
+The Secret Life of Graphs | 223
+Graph Search Algorithms
+TLFeBOOK
+
+=== p.247 ===
+The line in Screenshot 5.3 illustrates the path the DFS has made in its
+quest for the target. As you can see, it meanders around over almost the
+entire map area before stumbling upon the target node, clearly demonstrat-
+ing that, although the DFS finds the target, it doesn’t guarantee to find the
+best route to the target.
+Also note in this example that the DFS has not explored any edges not on
+the path to the target node. When the target node can be reached via multi-
+ple paths this is a common trait of the DFS, making it a speedy algorithm
+to employ when the path length is unimportant (i.e., if searching a state
+space to see whether a particular state exists as opposed to determining the
+fastest route to that state).
+Breadth First Search
+Although the plain-vanilla DFS guarantees to find a target node in a con-
+nected graph, it does not guarantee to find the best path to that node — the
+path containing the fewest edges. In the previous example, the DFS
+resulted in a path spanning three edges even though the best path spans
+two: 5 - 4 - 3. See Figure 5.22 on page 219.
+The BFS algorithm fans out from the source node and examines each of
+the nodes its edges lead to before fanning out from those nodes and exam-
+ining all the edges they connect to and so on. You can think of the search as
+exploring all the nodes that are one edge away from the source node, then
+all the nodes two edges away, then three edges, and so on until the target
+node is found. Therefore, as soon as the target is located, the path leading
+to it is guaranteed to contain the fewest edges possible. (There may be
+other paths of equal length, but there will be no shorter path.)
+224 |
+Chapter 5
+Graph Search Algorithms
+Screenshot 5.3. The DFS in action
+TLFeBOOK
+
+=== p.248 ===
+Implementing the Algorithm
+The algorithm for BFS is almost exactly the same as for DFS except it uses
+a first in, first out (FIFO) queue instead of a stack. Consequently, this time
+edges are retrieved from the queue in the same order they are put onto the
+queue. Take a look at the source code for the BFS Search method.
+template <class graph_type>
+bool Graph_SearchBFS< graph_type>::Search()
+{
+//create a std queue of pointer's edges
+std::queue<const Edge*> Q;
+//create a dummy edge and put on the queue
+const Edge Dummy(m_iSource, m_iSource, 0);
+Q.push(&Dummy);
+//mark the source node as visited
+m_Visited[m_iSource] = visited;
+//while there are edges in the queue keep searching
+while (!Q.empty())
+{
+//grab the next edge
+const Edge* Next = Q.front();
+Q.pop();
+//mark the parent of this node
+m_Route[Next->To()] = Next->From();
+//exit if the target has been found
+if (Next->To() == m_iTarget)
+{
+return true;
+}
+//push the edges leading from the node at the end of this edge
+//onto the queue
+graph_type::ConstEdgeIterator ConstEdgeItr(m_Graph, Next->To());
+for (const Edge* pE=ConstEdgeItr.begin();
+!ConstEdgeItr.end();
+pE=ConstEdgeItr.next())
+{
+//if the node hasn't already been visited we can push the
+//edge onto the queue
+if (m_Visited[pE->To()] == unvisited)
+{
+Q.push(pE);
+//the node is marked as visited here, BEFORE it is examined, because
+//it ensures a maximum of N edges are ever placed in the queue,
+// rather than E edges.
+m_Visited[pE->To()] = visited;
+The Secret Life of Graphs | 225
+Graph Search Algorithms
+TLFeBOOK
+
+=== p.249 ===
+}
+}
+}
+//no path to target
+return false;
+}
+To clarify the algorithm for you, let’s go through the same example used
+previously. Figure 5.23 will refresh your memory.
+The BFS commences like the DFS. First a dummy edge [5 - 5] is created
+and pushed onto the queue. Then the source node is marked as visited. See
+Figure 5.24.
+226 |
+Chapter 5
+Graph Search Algorithms
+Figure 5.23. Find the shortest path from node 5 to node 3.
+Figure 5.24
+TLFeBOOK
+
+=== p.250 ===
+Next the algorithm makes a note of 5’s parent. As before, because the first
+edge to be considered is a dummy edge, node 5 is set to be the parent of
+itself. This edge is then removed from the front of the queue and all of
+node 5’s adjacent edges (the ones pointing to unvisited nodes) are added.
+See Figure 5.25.
+So far everything has looked very similar to the DFS, but this is where the
+algorithm starts to differ. Next, the edge [5 - 6] is removed from the queue.
+Node 5 is noted to be the parent of node 6. As both of node 6’s adjacent
+edges point to previously visited nodes, they are not added to the queue.
+See Figure 5.26.
+The Secret Life of Graphs | 227
+Graph Search Algorithms
+Figure 5.25
+Figure 5.26
+TLFeBOOK
+
+=== p.251 ===
+Next off the queue is edge [5 - 4]. Node 5 is noted to be node 4’s parent.
+Node 4 has three adjacent edges but only the edge [4 - 3] points to an
+unmarked node, so this is the only one that is put on the queue. See Figure
+5.27.
+Next is the edge [5 - 2]. Node 5 is noted to be node 2’s parent and the edge
+[2 - 1] placed on the queue. See Figure 5.28.
+The edge [4 - 3] is next. Node 4 is noted to be node 3’s parent. As node 3 is
+also the target node, it is at this point the algorithm exits. See Figure 5.29.
+228 |
+Chapter 5
+Graph Search Algorithms
+Figure 5.27
+Figure 5.28
+TLFeBOOK
+
+=== p.252 ===
+Using the m_Routes vector to work back through the parents from the target
+node to the source, we get the path 3 - 4 - 5. This is the path between the
+two containing the fewest edges… the best path.
+ TIP
+You can speed up the BFS (and many other graph search algorithms) by
+running two searches simultaneously, one started at the source node and the
+other at the target node, and stopping the search when they meet. This is called
+a bidirectional search.
+The BFS in Action
+Let’s fire up the PathFinder program again to see the BFS operating in the
+real world. First of all I think it will be useful for you to examine the sim-
+ple example shown in Screenshot 5.4. (If you are running the PathFinder
+program, load up the file no_obstacles_source_target_close.map, and click
+the BF button on the toolbar.)
+The Secret Life of Graphs | 229
+Graph Search Algorithms
+Figure 5.29
+Screenshot 5.4
+TLFeBOOK
+
+=== p.253 ===
+In this case there are no obstacles present. The source node is positioned
+close to the target node with only a few other nodes (tiles) separating them.
+Once again the thick line shows the path the BFS algorithm has found. The
+thin lines represent all the edges the algorithm has visited on its way to the
+target. This clearly demonstrates how the BFS fans out from the source
+node until the target node has been found. The visited edges form a square
+shape because the BFS, like the DFS, treats all edges as though they are of
+equal length. The path veers to the left and then to the right instead of
+directly toward the target node for the same reason. They both take the
+same number of steps but the path shape is entirely dependent on the order
+in which each node’s edges are explored.
+Screenshot 5.5 shows the BFS operation on the same map we saw ear-
+lier. The improvement in path length is clear, although this is to be
+expected as the plain DFS is not suited for shortest path searches. Once
+more, note how each and every edge up to the same depth away from the
+source node as the target has been visited.
+Unfortunately, because the BFS is so systematic in its exploration, it can
+prove unwieldy to use on anything other than small search spaces. If we
+denote the branching factor as b and the number of edges the target node is
+away from the source as d (the depth), then the number of nodes examined
+is given by equation 5.2.
+(5.2)
+If the graph to be explored is very large and has a high branching factor,
+then the BFS will hog a lot of memory and perform poorly. Even worse, if
+the state space has a branching factor so high it prohibits the creation of a
+230 |
+Chapter 5
+Graph Search Algorithms
+Screenshot 5.5
+2
+3
+1
+d
+b
+b
+b
+b
+
+
+
+
+
+
+TLFeBOOK
+
+=== p.254 ===
+complete graph prior to the search, requiring the BFS to expand the nodes
+as it explores, a search could take literally years to terminate. In their book
+Artificial Intelligence: A Modern Approach, Russell and Norvig give an
+example of a puzzle with a branching factor of 10; assuming that it takes
+one millisecond to expand each node, the BFS will take 3,500 years to
+reach a depth of 14! Computers have become much faster beasts since the
+first edition of that book was published, but even so you would still be an
+old man in the amount of time the BFS takes to get to this depth.
+Cost-Based Graph Searches
+For many problem domains, the related graph will have a cost (sometimes
+referred to as a weight) associated with traversing an edge. For instance,
+navigation graphs usually have edges with a cost proportional to the dis-
+tance between the nodes they connect. To find the shortest paths through
+the graph these costs must be taken into account. It’s simply not enough —
+as we did previously with the BFS — to find the path containing the fewest
+number of edges because, with an associated cost, it can be much cheaper
+to travel down many short edges than two long ones. See Figure 5.30.
+Although it’s possible to use the BFS or DFS to exhaustively search
+through all the routes to a target node, adding up the costs of each path as it
+goes and then selecting the lowest cost path, it’s obviously a very ineffi-
+cient solution. Fortunately there are much better methods at our disposal.
+Edge Relaxation
+The search algorithms discussed in the remainder of this chapter are based
+on a technique called edge relaxation. As an algorithm proceeds it gathers
+information about the best path found so far (BPSF) from the source node
+to any of the other nodes en route to the target. This information is updated
+The Secret Life of Graphs | 231
+Graph Search Algorithms
+Figure 5.30. The path 1 - 5 - 4 - 3 is shorter than the path 1 - 2 - 3 even though it
+contains more edges.
+TLFeBOOK
+
+=== p.255 ===
+as new edges are examined. If a newly examined edge infers that the path
+to a node may be made shorter by using it in place of the existing best path,
+then that edge is added and the path is updated accordingly.
+This relaxation process, as with all graph operations, is much easier to
+understand by observing a diagram. Take a look at Figure 5.31. With the
+graph shown in A, the best path from 1 to 4 via 3 is not improved by exam-
+ining the edge [5 - 4]. Therefore no relaxation is necessary. With graph B,
+however, the edge [5 - 4] can be utilized to create a shorter path to 4; as a
+result the BPSF must be updated accordingly by changing node 4’s parent
+from 3 to 5 (giving the path 1 - 2 - 5 - 4).
+This process is called edge relaxation because it mimics the way a piece of
+elastic stretched along the edges of the BPSF would relax (become less
+taut) when an edge is found that facilitates a shorter path.
+Each algorithm keeps a std::vector of floats (indexed by node) repre-
+senting the best total cost to each node found by the algorithm so far. Given
+the general case shown in Figure 5.32, pseudocode to relax a path would
+look something like this:
+if (TotalCostToThisNode[t] > TotalCostToThisNode[n] + EdgeCost(n-to-t))
+{
+TotalCostToThisNode[t] = TotalCostToThisNode[n] + EdgeCost(n-to-t));
+Parent(t) = n;
+}
+232 |
+Chapter 5
+Graph Search Algorithms
+Figure 5.31
+TLFeBOOK
+
+=== p.256 ===
+Shortest Path Trees
+Given a graph, G, and a source node, the shortest path tree (SPT) is the
+sub-tree of G that represents the shortest path from any node on the SPT to
+the source node. Again, a picture is worth a thousand words, so take a look
+at Figure 5.33. It shows an SPT with its root positioned at node 1.
+The following algorithms find the shortest paths in weighted graphs by
+“growing” a shortest path tree outward from the source node.
+Dijkstra’s Algorithm
+Professor Edsger Wybe Dijkstra has provided computer science with many
+valuable contributions, but one of the most famous is his algorithm for
+finding shortest paths in weighted graphs.
+The Secret Life of Graphs | 233
+Graph Search Algorithms
+Figure 5.32
+Figure 5.33. The shortest path tree for node 1 is shown on the left by the thick edges
+and represented again on the right by a directed tree. To find the shortest path from
+any node in the graph to node 1, all you have to do is trace the route backward
+through the SPT from the node in question. For example, tracing the path from node 3
+to node 1 gives the path 1 - 6 - 4 - 3.
+TLFeBOOK
+
+=== p.257 ===
+Dijkstra’s algorithm builds a shortest path tree one edge at a time by first
+adding the source node to the SPT and then by adding the edge that gives
+the shortest path from the source to a node not already on the SPT. This
+process results in an SPT containing the shortest path from every node in
+the graph to the source node. If the algorithm is supplied with a target
+node, the process will terminate as soon as it is found. At the point the
+algorithm terminates, the SPT it has generated will contain the shortest
+path to the source node from the target node, and from every node visited
+during the search.
+ HISTORICAL NOTE
+Dijkstra is also famous for having designed and coded
+the Algol 60 compiler and for fervently denouncing the use of the goto state-
+ment in programming. I am also rather fond of his saying that “the question of
+whether computers can think is like the question of whether submarines can
+swim.” Regrettably, Dijkstra died in 2002 of cancer.
+Let’s step through an example using the same graph you saw in Figure 5.33
+but in this instance the source node will be node 5.
+First, node 5 is added to the SPT and the edges leaving it are placed on
+the search frontier. See Figure 5.34.
+The algorithm then examines the destination nodes of the edges on the
+frontier — 6 and 2 — and adds the one closest to the source (node 2 at dis-
+tance 1.9) to the SPT. Next, any edges leaving node 2 are added to the
+frontier. See Figure 5.35.
+234 |
+Chapter 5
+Graph Search Algorithms
+Figure 5.34. Node 5 is added to the SPT. Edges on the search frontier are highlighted.
+TLFeBOOK
+
+=== p.258 ===
+Again the algorithm examines the destination nodes of the edges on the
+frontier. The cost to get to node 3 from the source is 5.0 and the cost to get
+to node 6 is 3.0. Node 6 is therefore the next node to be added to the SPT,
+and all the edges leaving it are added to the frontier. See Figure 5.36.
+The process is repeated once more. As the cost to node 4 is less than the
+cost to node 3, this is added to the SPT. This time, however, the only edge
+from node 4 leads to node 3 — a node that is already the destination node
+of an edge on the frontier. This is where edge relaxation comes into play.
+Examining both the possible paths to 3, the algorithm sees that path 5 - 2 -
+3 has a cost of 5.0 and path 5 - 6 - 4 - 3 a higher cost of 7.8. Therefore, the
+edge [2 - 3] remains on the SPT and the edge [4 - 3] is removed from fur-
+ther consideration. See Figure 5.37.
+The Secret Life of Graphs | 235
+Graph Search Algorithms
+Figure 5.35. Thick black edges represent those on the SPT.
+Figure 5.36
+TLFeBOOK
+
+=== p.259 ===
+Finally node 3 is added to the SPT. See Figure 5.38. Notice how the edge
+[3 - 5] has not been added to the frontier. This is because node 5 is already
+on the SPT and does not require further consideration. Additionally, notice
+how node 1 has not been added to the SPT. Since there are only edges lead-
+ing away from node 1 it is effectively isolated from the other nodes in the
+graph.
+Implementing Dijkstra’s Algorithm
+The implementation of Dijkstra’s shortest path algorithm can be gnarly to
+understand at first and I confess I’ve not been looking forward to writing
+this part of the chapter because I reckon it’s not going to be any easier to
+explain! I think we both need to take a deep breath before we move on:
+breathe in… hold it… three, two, one… and out.
+236 |
+Chapter 5
+Graph Search Algorithms
+Figure 5.37
+Figure 5.38
+TLFeBOOK
+
+=== p.260 ===
+That’s much better. Okay, let me begin by showing you the class decla-
+ration. The comments within the code provide explanations of each of the
+member variables, most of which should by now sound familiar.
+template <class graph_type >
+class Graph_SearchDijkstra
+{
+private:
+//create typedefs for the node and edge types used by the graph
+typedef typename graph_type::EdgeType Edge;
+typedef typename graph_type::NodeType Node;
+private:
+const graph_type &
+m_Graph;
+//this vector contains the edges that comprise the shortest path tree -
+//a directed sub-tree of the graph that encapsulates the best paths from
+//every node on the SPT to the source node.
+std::vector<const Edge*>
+m_ShortestPathTree;
+//this is indexed into by node index and holds the total cost of the best
+//path found so far to the given node. For example, m_CostToThisNode[5]
+//will hold the total cost of all the edges that comprise the best path
+//to node 5 found so far in the search (if node 5 is present and has
+//been visited of course).
+std::vector<double>
+m_CostToThisNode;
+//this is an indexed (by node) vector of "parent" edges leading to nodes
+//connected to the SPT but that have not been added to the SPT yet.
+std::vector<const Edge*> m_SearchFrontier;
+int
+m_iSource;
+int
+m_iTarget;
+void Search();
+public:
+Graph_SearchDijkstra(const graph_type& graph,
+int
+source,
+int
+target = -1):m_Graph(graph),
+m_ShortestPathTree(graph.NumNodes()),
+m_SearchFrontier(graph.NumNodes()),
+m_CostToThisNode(graph.NumNodes()),
+m_iSource(source),
+m_iTarget(target)
+{
+Search();
+}
+//returns the vector of edges defining the SPT. If a target is given
+//in the constructor, then this will be the SPT comprising all the nodes
+//examined before the target is found, else it will contain all the nodes
+The Secret Life of Graphs | 237
+Graph Search Algorithms
+TLFeBOOK
+
+=== p.261 ===
+//in the graph.
+std::vector<const Edge*> GetAllPaths()const;
+//returns a vector of node indexes comprising the shortest path
+//from the source to the target. It calculates the path by working
+//backward through the SPT from the target node.
+std::list<int>
+GetPathToTarget()const;
+//returns the total cost to the target
+double
+GetCostToTarget()const;
+};
+This search algorithm is implemented using an indexed priority queue. A
+priority queue, or PQ for short, is a queue that keeps its elements sorted in
+order of priority (no surprises there then). This type of data structure can be
+utilized to store the destination nodes of the edges on the search frontier, in
+order of increasing distance (cost) from the source node. This method guar-
+antees that the node at the front of the PQ will be the node not already on
+the SPT that is closest to the source node. Am I making sense so far? If not,
+please berate me under your breath before reading this paragraph again.
+A PQ must be able to maintain the elements stored within it in sorted
+order. This implies each graph node must have an additional member vari-
+able to store the costs accumulated to that node, in order that the  or 
+operators may be overloaded to give the correct behavior. Although using
+an additional member variable is certainly a valid solution, I’d rather not
+have to change the existing graph node, and besides, this can be problem-
+atic when multiple searches are run simultaneously, since each individual
+search will be utilizing the same data record. This can be overcome by cre-
+ating copies of the nodes, but then precious memory and speed is forfeited.
+The alternative is to use an indexed priority queue (iPQ for short). This
+type of PQ indexes into a vector of keys. In this example, the keys are the
+accumulated costs for each node stored in the vector m_CostToThisNode. A
+node is added to the queue by inserting its index. Similarly, when a node is
+retrieved from the iPQ, it is its index that is returned and not the node itself
+(or a pointer to the node). This index can then be used to access the node
+and its data via m_Graph::GetNode.
+It’s time to show you some source code. Make sure you take your time
+and understand every line of this algorithm; it will pay dividends for you in
+the long run. I have made copious comments within the source to aid your
+understanding but, if you are a mere mortal, I doubt the comments alone
+will be enough for it to “click” on first reading. (If after a few readings you
+still find yourself having difficulty with the algorithm, I strongly recom-
+mend you step through the code on a sheet of paper using a simple
+example.)
+template <class graph_type>
+void Graph_SearchDijkstra<graph_type>::Search()
+238 |
+Chapter 5
+Graph Search Algorithms
+TLFeBOOK
+
+=== p.262 ===
+{
+//create an indexed priority queue that sorts smallest to largest
+//(front to back). Note that the maximum number of elements the iPQ
+//may contain is NumNodes(). This is because no node can be represented
+// on the queue more than once.
+IndexedPriorityQLow<double> pq(m_CostToThisNode, m_Graph.NumNodes());
+//put the source node on the queue
+pq.insert(m_iSource);
+//while the queue is not empty
+while(!pq.empty())
+{
+//get the lowest cost node from the queue. Don't forget, the return value
+//is a *node index*, not the node itself. This node is the node not already
+//on the SPT that is the closest to the source node
+int NextClosestNode = pq.Pop();
+//move this edge from the search frontier to the shortest path tree
+m_ShortestPathTree[NextClosestNode] = m_SearchFrontier[NextClosestNode];
+//if the target has been found exit
+if (NextClosestNode == m_iTarget) return;
+//now to relax the edges. For each edge connected to the next closest node
+graph_type::ConstEdgeIterator ConstEdgeItr(m_Graph, NextClosestNode);
+for (const Edge* pE=ConstEdgeItr.begin();
+!ConstEdgeItr.end();
+pE=ConstEdgeItr.next())
+{
+//the total cost to the node this edge points to is the cost to the
+//current node plus the cost of the edge connecting them.
+double NewCost = m_CostToThisNode[NextClosestNode] + pE->Cost();
+//if this edge has never been on the frontier make a note of the cost
+//to reach the node it points to, then add the edge to the frontier
+//and the destination node to the PQ.
+if (m_SearchFrontier[pE->To()] == 0)
+{
+m_CostToThisNode[pE->To()] = NewCost;
+pq.insert(pE->To());
+m_SearchFrontier[pE->To()] = pE;
+}
+//else test to see if the cost to reach the destination node via the
+//current node is cheaper than the cheapest cost found so far. If
+//this path is cheaper we assign the new cost to the destination
+//node, update its entry in the PQ to reflect the change, and add the
+//edge to the frontier
+else if ( (NewCost < m_CostToThisNode[pE->To()]) &&
+(m_ShortestPathTree[pE->To()] == 0) )
+{
+m_CostToThisNode[pE->To()] = NewCost;
+The Secret Life of Graphs | 239
+Graph Search Algorithms
+TLFeBOOK
+
+=== p.263 ===
+//because the cost is less than it was previously, the PQ must be
+//resorted to account for this.
+pq.ChangePriority(pE->To());
+m_SearchFrontier[pE->To()] = pE;
+}
+}
+}
+}
+ TIP
+The indexed priority queue implementation utilizes a two-way heap to store
+the elements. For sparse graphs, if every edge examined produces an improve-
+ment in cost (requiring that IndexedPriorityQLow::ChangePriority is
+called), the algorithm gives a worst-case running time of Elog2N, although in
+practice the running time will be significantly lower.
+It’s possible to gain further speed improvements by using a d-way heap
+where d is a function of the graph density. This time the worst-case running time
+will be ElogdN.
+When all’s said and done, Dijkstra’s shortest path algorithm is a pretty
+good performer and is guaranteed to find the shortest path between two
+nodes if one exists.
+Dijkstra’s Algorithm in Action
+Let’s start up the PathFinder program once more and check out how
+Dijkstra’s algorithm performs on the examples we saw earlier. Screenshot
+5.6 illustrates the algorithm operating on the simple problem.
+The result is similar to breadth first search, although now the tree compris-
+ing the examined edges is circular in appearance. This is due to Dijkstra’s
+algorithm working with the actual costs of the edges, and so this time
+240 |
+Chapter 5
+Graph Search Algorithms
+Screenshot 5.6
+TLFeBOOK
+
+=== p.264 ===
+diagonal edges cost more to traverse than horizontal or vertical ones. With
+this in mind you can see how the algorithm has searched a similar distance
+in every direction before reaching the target.
+Screenshot 5.7 shows Dijkstra’s algorithm operating on the more com-
+plex map.
+Like the BFS, Dijkstra’s algorithm examines an awful lot of edges.
+Wouldn’t it be great if the algorithm could be given hints as it progresses to
+nudge the search along in the correct direction? Well, luckily for us, this is
+possible. Ladies and gentlemen, please put your hands together in a round
+of applause and welcome A*!
+Dijkstra with a Twist: A*
+Dijkstra’s algorithm searches by minimizing the cost of the path so far. It
+can be improved significantly by taking into account, when putting nodes
+on the frontier, an estimate of the cost to the target from each node under
+consideration. This estimate is usually referred to as a heuristic, and the
+name given to the algorithm that uses this method of heuristically directed
+search is A* (pronounced ay-star). And jolly good it is too!
+If the heuristic used by the algorithm gives the lower bound on the
+actual cost (underestimates the cost) from any node to the target, then A* is
+guaranteed to give optimal paths. For graphs that contain spatial informa-
+tion, such as navigation graphs, there are several heuristic functions you
+can use, the most straightforward being the straight-line distance between
+the nodes in question. This is sometimes referred to as the Euclidean
+distance.
+The Secret Life of Graphs | 241
+Graph Search Algorithms
+Screenshot 5.7
+TLFeBOOK

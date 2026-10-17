@@ -1,0 +1,2803 @@
+
+=== p.222 ===
+Measurement issues
+195
+7.4.2
+Full dependence: Simple equating
+In principle, the comparability problem is easy to solve if all sources would
+collect the same data. In practice, setting up and maintaining a centralized,
+harmonized data collection is easier said than done. Moreover, even where
+such eﬀorts are successful, comparability is certainly not guaranteed (Harkness
+et al., 2002). Many factors contribute to the incomparability of data, but we
+will not go into details here.
+In the remainder, we take an example of two bureaus that each collect
+health data on its own population. The bureaus use survey items that are
+similar, but not the same. The survey used by bureau A contains an item for
+measuring walking disability (item A):
+Are you able to walk outdoors on ﬂat ground?
+0: Without any diﬃculty
+1: With some diﬃculty
+2: With much diﬃculty
+3: Unable to do
+The frequencies observed in sample A are 242, 43, 15 and 0. There are six
+missing values. Bureau A produces a yearly report containing an estimate of
+the mean of the distribution of population A on item A. Assuming MCAR,
+a simple random sample and equal inter-category distances, we ﬁnd ˆθAA =
+(242 ∗0 + 43 ∗1 + 15 ∗2)/300 = 0.243, the disability estimate for population
+A using the method of bureau A.
+The survey of bureau B contains item B:
+Can you, fully independently, walk outdoors (if necessary, with a
+cane)?
+0: Yes, no diﬃculty
+1: Yes, with some diﬃculty
+2: Yes, with much diﬃculty
+3: No, only with help from others
+The frequencies observed in sample B are 145, 110, 29 and 8. There were
+no missing values reported by bureau B. Bureau B publishes the proportion
+of cases in category 0 as a yearly health measure. Assuming a simple ran-
+dom sample, P(YB = 0) is estimated by ˆθBB = 145/292 = 0.497, the health
+estimate for population B using the method of bureau B.
+Note that ˆθAA and ˆθBB are diﬀerent statistics calculated on diﬀerent sam-
+ples, and hence cannot be compared. On the surface, the problem is trivial
+and can be solved by just equating the four categories. After that is done, and
+we can apply the methods of bureau A or B, and compare the results. Such
+recoding to “make data comparable” is widely practiced.
+
+=== p.223 ===
+196
+Flexible Imputation of Missing Data
+Let us calculate the result using simple equating. To estimate walking
+disability in population B using the method of bureau A we obtain ˆθBA =
+(145∗0+110∗1+29∗2+8∗3)/292 = 0.658. Remember that the mean disability
+estimate for population A was equal to 0.243, so population B appears to
+have substantially more walking disability. The diﬀerence equals ˆθBA −ˆθAA =
+0.658 −0.243 = 0.414 on a scale from 0 to 3.
+Likewise, we may estimate bureau’s B health measure θAB in population
+A as ˆθAB = 242/300 = 0.807. Thus, over 80% of population A scores in
+category 0. This is substantially more than in population B, which was ˆθBB =
+145/292 = 0.497.
+So by equating categories both bureaus conclude that the healthier popu-
+lation is A, and by a fairly large margin. As we will see, this result is however
+highly dependent on assumptions that may not be realistic for these data.
+7.4.3
+Independence: Imputation without a bridge study
+Let YA be the item of bureau A, and let YB be the item of bureau B.
+The comparability problem can be seen as a missing data problem, where YA
+is missing for population B, and where YB is missing for population A. This
+formulation suggest that we can use imputation to solve the problem, and
+calculate ˆθAB and ˆθBA from the imputed data.
+Let’s see what happens if we put mice() to work to solve the problem. We
+ﬁrst create the dataset:
+> fA <- c(242, 43, 15, 0, 6)
+> fB <- c(145, 110, 29, 8)
+> YA <- rep(ordered(c(0:3, NA)), fA)
+> YB <- rep(ordered(c(0:3)), fB)
+> Y <- rbind(data.frame(YA, YB = ordered(NA)), data.frame(YB,
+YA = ordered(NA)))
+The data Y is a data frame with 604 rows and 2 columns: YA and YB. The
+missing data pattern is
+> md.pattern(Y)
+YA
+YB
+292
+0
+1
+1
+300
+1
+0
+1
+6
+0
+0
+2
+298 306 604
+The missing data pattern is unconnected (cf. Section 4.1.1), with no observa-
+tions linking YA to YB. There are six records that contain no data at all.
+For this problem, we monitor the behavior of a rank-order correlation,
+Kendall’s τ, between YA and YB. This is not a standard facility in mice(), but
+
+=== p.224 ===
+Measurement issues
+197
+we can easily write a small function micemill() that calculates Kendall’s τ
+after each iteration as follows.
+> micemill <- function(n) {
+for (i in 1:n) {
+imp <<- mice.mids(imp)
+cors <- with(imp, cor(as.numeric(YA),
+as.numeric(YB), method = "kendall"))
+tau <<- rbind(tau, ra(cors, s = TRUE))
+}
+}
+This function calls mice.mids() to perform just one iteration, calculates
+Kendall’s τ, and stores the result. Note that the function contains two double
+assignment operators. This allows the function to overwrite the current imp
+and tau object in the global environment. This is a dangerous operation, and
+not really an example of good programming in general. However, we may now
+write
+> tau <- NULL
+> imp <- mice(Y, max = 0, m = 10, seed = 32662)
+> micemill(10)
+This code executes 10 iterations of the MICE algorithm. Normally, 10
+iterations are enough, but—as we will see—that is not the case here. We can
+ask for 40 additional iterations by typing micemill(40) at the prompt. After
+any number of iterations, we may plot the trace lines of the MICE algorithm
+by
+> plotit <- function() matplot(x = 1:nrow(tau),
+y = tau, ylab = expression(paste("Kendall's ",
+tau)), xlab = "Iteration", type = "l",
+lwd = 1, lty = 1:10, col = "black")
+> plotit()
+Figure 7.7 contains the trace plot of 50 iterations. The traces start near
+zero, but then freely wander oﬀover a substantial range of the correlation. In
+principle, the traces could hit values close to +1 or −1, but that is an extremely
+unlikely event. The MICE algorithm obviously does not know where to go, and
+wanders pointlessly through parameter space. The reason that this occurs is
+that the data contain no information about the relation between YA and YB.
+Despite the absence of any information about the relation between YA and
+YB, we can calculate ˆθAB and ˆθBA without a problem from the imputed data.
+We ﬁnd ˆθAB = 0.500 (SD: 0.031), which is very close to ˆθBB (0.497), and
+far from the estimate under simple equating (0.807). Likewise, we ﬁnd ˆθBA =
+0.253 (SD: 0.034), very close to ˆθAA (0.243) and far from the estimate under
+
+=== p.225 ===
+198
+Flexible Imputation of Missing Data
+0
+10
+20
+30
+40
+50
+−0.4
+−0.2
+0.0
+0.2
+0.4
+0.6
+Iteration
+Kendall's τ
+Figure 7.7: The trace plot of Kendall’s τ for YA and YB using m = 10
+multiple imputations and 50 iterations. The data contain no cases that have
+observations on both YA and YB.
+equating (0.658). Thus, if we perform the analysis without any information
+that links the items, we consistently ﬁnd no diﬀerence between the estimates
+for populations A and B, despite the huge variation in Kendall’s τ.
+We have now two estimates of ˆθAB and ˆθBA. In particular, in Section 7.4.2
+we calculated ˆθBA = 0.658 and ˆθAB = 0.807, whereas in the present section
+the results are ˆθBA = 0.253 and ˆθAB = 0.500, respectively. Thus, both health
+measures are very dissimilar due to the assumptions made. The question is
+which method yields results that are closer to the truth.
+7.4.4
+Fully dependent or independent?
+Equating categories is equivalent to assuming that the pairs are 100%
+concordant. In that case Kendall’s τ is equal to 1. Figure 7.7 illustrates that
+it is extremely unlikely that τ = 1 will happen by chance. On the other hand,
+the two items look very similar, so Kendall’s τ could be high on that basis. In
+order to make progress, we need to look at the data, and estimate τ.
+Suppose that item YA and YA had both been administered to an external
+sample, called sample E. Table 7.8 contains the contingency table of YA and
+YB in sample E, taken from Van Buuren et al. (2005). Although there is a
+strong relation between YA and YB, the contingency table is far from diago-
+nal. For example, category 1 of YB has 110 observations, whereas category 1
+of YA contains only 68 persons. The table is also not symmetric, and suggests
+that YA is more diﬃcult than YB. In other words, a given score on YA corre-
+sponds to more walking disability compare to the same score on YB. Kendall’s
+
+=== p.226 ===
+Measurement issues
+199
+Table 7.8: Contingency table of responses on YA and YB in an external sample
+E (n = 292).
+YB
+YA
+0
+1
+2
+3
+Total
+0
+128
+45
+3
+2
+178
+1
+13
+45
+10
+0
+68
+2
+3
+20
+14
+5
+42
+3
+0
+0
+1
+1
+2
+NA
+1
+0
+1
+0
+2
+Total
+145
+110
+29
+8
+292
+τ is equal to 0.57, so about 57% of the pairs are concordant. This is far bet-
+ter than chance (0%), but also far worse than 100% concordance implied by
+simple equating. Thus even though the four response categories of YA and
+YB look similar, the information from sample E suggests that there are large
+and systematic diﬀerences in the way the items work. Given these data, the
+assumption of equal categories is in fact untenable. Likewise, the solution that
+assumes independence is also unlikely.
+The implication is that both estimates of θAB and θBA presented thus far
+are doubtful. At this stage, we cannot yet tell which of the estimates is the
+better one.
+7.4.5
+Imputation using a bridge study
+We will now rerun the imputation, but with sample E appended to the data
+from the sample for populations A and B. Sample E acts as a bridge study
+that connects the missing data patterns from samples A and B. The combined
+data are available in mice as the dataset walking. The missing data pattern
+is
+> md.pattern(walking)
+sex age src
+YA
+YB
+290
+1
+1
+1
+1
+1
+0
+294
+1
+1
+1
+0
+1
+1
+300
+1
+1
+1
+1
+0
+1
+6
+1
+1
+1
+0
+0
+2
+0
+0
+0 300 306 606
+Observe that YA and YB are now connected by 290 records from the bridge
+study on sample E. We assume that the data are missing at random. More
+speciﬁcally, the conditional distributions of YA and YB given the other item is
+equivalent across the three sources. Let S be an administrative variable taking
+on values A, B and E for the three sources. The assumptions are
+P(YA|YB, X, S = B)
+=
+P(YA|YB, X, S = E)
+(7.1)
+
+=== p.227 ===
+200
+Flexible Imputation of Missing Data
+P(YB|YA, X, S = A)
+=
+P(YB|YA, X, S = E)
+(7.2)
+where X contains any relevant covariates, like age and sex, and/or interaction
+terms. In other words, the way in which YA depends on YB and X is the same
+in sources B and E. Likewise, the way in which YB depends on YA and X
+is the same in sources A and E. The inclusion of such covariates allows for
+various forms of diﬀerential item functioning (Holland and Wainer, 1993).
+The two assumptions need critical evaluation. For example, if the respon-
+dents in source S = E answered the items in a diﬀerent language than the
+respondents in sources A or B, then the assumption may not be sensible un-
+less one has great faith in the translation. It is perhaps better then to search
+for a bridge study that is more comparable.
+Note that it is only required that the conditional distributions are identi-
+cal. The imputations remain valid when the samples have diﬀerent marginal
+distributions. For eﬃciency reasons and stability, it is generally advisable to
+have match samples with similar distribution, but it is not a requirement.
+The design is known as the common-item nonequivalent groups design (Kolen
+and Brennan, 1995) or the non-equivalent group anchor test (NEAT) design
+(Dorans, 2007).
+Multiple imputation on the dataset walking is straightforward.
+> tau <- NULL
+> imp <- mice(walking, max = 0, m = 10, seed = 92786)
+> pred <- imp$pred
+> pred[, c("src", "age", "sex")] <- 0
+> imp <- mice(walking, max = 0, m = 10, seed = 92786,
+pred = pred)
+> micemill(20)
+> plotit()
+The behavior of the trace plot is very diﬀerent now (cf. Figure 7.8). Af-
+ter the ﬁrst few iterations, the trace lines consistently move around a value
+of approximately 0.53, with a fairly small range. Thus, after ﬁve iterations,
+the conditional distributions deﬁned by sample E have percolated into the
+imputations for item A (in sample B) and item B (in sample A).
+The behavior of the samplers is dependent on the relative size of the bridge
+study. In these data, the bridge study is about one third of the total data. If
+the bridge study is small relative to the other two data sources, the sampler
+may be slow to converge. As a rule of the thumb, the bridge study should be
+at least 10% of the total sample size. Also, carefully monitor convergence of
+the most critical linkages using association measures.
+Note that we can also monitor the behavior of ˆθAB and ˆθBA. In order to
+calculate ˆθAB after each iteration we add two statements to the micemill()
+function:
+> props <- with(imp, mean(YB[src == "A"] == "0"))
+> thetaAB <<- rbind(thetaAB, ra(props, s = TRUE))
+
+=== p.228 ===
+Measurement issues
+201
+5
+10
+15
+20
+0.40
+0.45
+0.50
+0.55
+0.60
+Iteration
+Kendall's τ
+Figure 7.8: The trace plot of Kendall’s τ for YA and YB using m = 10 multiple
+imputations and 20 iterations. The data are linked by the bridge study.
+The results are assembled in the variable thetaAB in the working directory.
+This variable should be initialized as thetaAB <- NULL before milling.
+It is possible that the relation between YA and YB depends on covariates,
+like age and sex. If so, including covariates into the imputation model allows
+for diﬀerential item functioning across the covariates. It is perfectly possible
+to change the imputation model between iterations. For example, after the
+ﬁrst 20 iterations (where we impute YA from YB and vice versa) we add age
+and sex as covariates, and do another 20 iterations. This goes as follows:
+> tau <- NULL
+> thetaAB <- NULL
+> imp <- mice(walking, max = 0, m = 10, seed = 99786)
+> oldpred <- pred <- imp$pred
+> pred[, c("src", "age", "sex")] <- 0
+> imp <- mice(walking, max = 0, m = 10, seed = 99786,
+pred = pred)
+> micemill(20)
+> pred <- oldpred
+> pred[, c("src")] <- 0
+> imp <- mice(walking, max = 0, m = 10, pred = pred)
+> micemill(20)
+
+=== p.229 ===
+202
+Flexible Imputation of Missing Data
+0
+10
+20
+30
+40
+0.45
+0.50
+0.55
+0.60
+0.65
+Iteration
+θ^
+AB
+θ^
+BB
+Without covariates
+With covariates
+Figure 7.9: Trace plot of ˆθAB (proportion of sample A that scores in category
+0 of item B) after multiple imputation (m = 10), without covariates (itera-
+tion 1–20), and with covariates age and sex as part of the imputation model
+(iterations 21–40).
+7.4.6
+Interpretation
+Figure 7.9 plots the traces of MICE algorithm, where we calculated θAB,
+the proportion of sample A in category 0 of item B. Without covariates, the
+proportion is approximately 0.58. Under equating, this proportion was found
+to be equal to 0.807 (cf. Section 7.4.2). The diﬀerence between the old (0.807)
+and the new (0.580) estimate is dramatic. After adding age and sex to the
+imputation model, θAB drops further to about 0.510, close to θBB, the estimate
+for population B (0.497).
+Table 7.9 summarizes the estimates from the four analyses. Large diﬀer-
+ences are found between population A and B when we simply assume that
+the four categories of both items are identical (simple equating). In this case,
+population A appears much healthier by both measures. In constrast, if we
+assume independence between YA and YB, all diﬀerences vanish, so now it ap-
+pears that the populations A and B are equally healthy. The solutions based
+on multiple imputation strike a balance between these extremes. Population
+A is considerably healthier than B on the item mean statistic (0.243 versus
+0.451). However, the diﬀerence is much smaller on the proportion in category
+0, especially after taking age and sex into account. The solutions based on
+multiple imputation are preferable over the ﬁrst two because they have taken
+the relation between items A and B into account.
+Which of the four estimates is “best?” The method of choice is multiple
+imputation including the covariates. This method not only accounts for the
+
+=== p.230 ===
+Measurement issues
+203
+Table 7.9: Disability and health estimates for populations A and B under
+four assumptions. ˆθAA and ˆθBA are the item means on item A for samples A
+and B, respectively. ˆθAB and ˆθBB are the proportions of cases into category 0
+of item B for samples A and B, respectively. MI-multiple imputation.
+Assumption
+ˆθAA
+ˆθBA
+ˆθAB
+ˆθBB
+Simple equating
+0.243
+0.658
+0.807
+0.497
+Independence
+0.243
+0.253
+0.500
+0.497
+MI (no covariate)
+0.243
+0.450
+0.580
+0.497
+MI (covariate)
+0.243
+0.451
+0.510
+0.497
+relation between YA and YB, but also incorporates the eﬀects of age and sex.
+Consequently, the method provides estimates with the lowest bias in θAB and
+θBA.
+7.4.7
+Conclusion
+Incomparability of data is a key problem in many ﬁelds. It is natural for
+scientists to adapt, reﬁne and tweak measurement procedures in the hope of
+obtaining better data. Frequent changes, however, will hamper comparisons.
+Equating categories is widely practiced to “make the data comparable.”
+It is often not realized that recoding and equating data amplify diﬀerences.
+The degree of exaggeration is inversely related to Kendall’s τ. For the item
+mean statistic, the diﬀerence in mean walking disability after equating is about
+twice the size of that under multiple imputation. Also, the estimate of 0.807
+after simple equating is a gross overestimate. Overstated diﬀerences between
+populations may spur inappropriate interventions, sometimes with substan-
+tial ﬁnancial consequences. Unless backed up by appropriate data, equating
+categories is not a solution.
+The section used multiple imputation as a natural and attractive alterna-
+tive. The ﬁrst major application of multiple imputation addressed issues of
+comparability (Clogg et al., 1991). The advantage is that bureau A can inter-
+pret the information of bureau B using the scale of bureau A, and vice versa.
+The method provides possible contingency tables of items A and B that could
+have been observed if both had been measured.
+Dorans (2007) describes techniques for creating valid equating tables. Such
+tables convert the score of instrument A into that of instrument B, and vice
+versa. The requirements for constructing such tables are extremely high: the
+measured constructs should be equal, the reliability should be equal, the con-
+version of B to A should be the inverse of that from B to A (symmetry),
+it should not matter whether A or B is measured and the table should be
+independent of the population. Holland (2007) presents a logical sequence of
+linking methods that progressively moves toward higher forms of equating.
+Multiple imputation in general fails on the symmetry requirement, as it pro-
+
+=== p.231 ===
+204
+Flexible Imputation of Missing Data
+duces m scores on B for one score of A, and thus cannot be invertible. The
+method as presented here can be seen as a ﬁrst step toward obtaining formal
+equating of test items. It can be improved by correcting for the reliabilities of
+both items. This is an area of future research.
+For simplicity, the statistical analyses used only one bridge item. In general,
+better strategies are possible. It is wise to include as many bridge items as
+there are. Also, linking and equating at the sub-scale and scale levels could
+be done (Dorans, 2007). The double-coded data could also comprise a series
+of vignettes (Salomon et al., 2004). The use of such strategies in combination
+with multiple imputation has yet to be explored.
+7.5
+Exercises
+1. Contingency table. Adapt the micemill() function for the walking data
+so that it prints out the contingency table of YA and YB of the ﬁrst
+imputation at each iteration. How many statements do you need?
+2. Pool τ. Find out what the variance of Kendall’s τ is, and construct its
+95% conﬁdence intervals under multiple imputation. Use the auxiliary
+function pool.scalar() for pooling.
+3. Covariates. Calculate the correlation between age and the items A and
+B under two imputation models: one without covariates, and one with
+covariates. Which of the correlations is higher? Which solution do you
+prefer? Why?
+4. Heterogeneity. Kendall’s τ in the source E is 0.57 (cf. Section 7.4.4).
+The average of the sampler is slightly lower (Figure 7.8). Adapt the
+micemill() function to calculate the τ-values separately for the three
+sources. Which population has the lowest τ-values?
+5. Sample size. Repeat the previous exercise, but with the samples for A
+and B taken 10 times as large. Does the sample size have an eﬀect on
+convergence? If so, can you come up with an explanation? (Hint: Think
+of how τ is calculated.)
+6. True values. For sample B, we do actually have the data on Item A
+from sample E. Calculate the “true” value θBA, and compare it with the
+simulated values. How do these values compare? Should these values be
+the same? If they are diﬀerent, what could be the explanations? How
+could you reorganize the walking data so that no iteration is needed?
+
+=== p.232 ===
+Chapter 8
+Selection issues
+Chapter 7 concentrated on problems with the columns of the data matrix.
+Chapter 8 changes the perspective to the rows. An important consequence of
+nonresponse and missing data is that the remaining sample may not be rep-
+resentative anymore. Multiple imputation of entire blocks of variables (Sec-
+tion 8.1) can be useful to adjust for selective loss of cases in panel and cohort
+studies. Section 8.2 takes this idea a step further by appended and imput-
+ing new synthetic records to the data. This can also work for cross-sectional
+studies.
+8.1
+Correcting for selective drop-out
+Panel attrition is a problem that plagues all studies in which the same
+people are followed over time. People who leave the study are called drop-
+outs. The persons who drop out may be systematically diﬀerent from those
+who remain, thus providing an opportunity for bias. This section assumes that
+the drop-out mechanism is MAR and that the parameters of the complete-data
+model and the response mechanism are distinct (cf. Section 2.2.5). Techniques
+for nonignorable drop-outs are described by Little (1995), Diggle et al. (2002),
+Daniels and Hogan (2008) and Wu (2010).
+8.1.1
+POPS study: 19 years follow-up
+The Project on Preterm and Small for Gestational Age Infants (POPS) is
+an ongoing collaborative study in the Netherlands on the long-term eﬀect of
+prematurity and dysmaturity on medical, psychological and social outcomes.
+The cohort was started in 1983 and enrolled 1338 infants with a gestational
+age below 32 weeks or with a birth weight of below 1500 grams (Verloove-
+Vanhorick et al., 1986). Of this cohort, 312 infants died in the ﬁrst 28 days,
+and another 67 children died between the ages of 28 days and 19 years, leaving
+959 survivors at the age of 19 years. Intermediate outcome measures from
+earlier follow-ups were available for 89% of the survivors at age 14 (n = 854),
+77% at age 10 (n = 712), 84% at age 9(n = 813), 96% at age 5 (n = 927) and
+97% at age 2(n = 946).
+205
+
+=== p.233 ===
+206
+Flexible Imputation of Missing Data
+Table 8.1: Count (percentage) of various factors for three response groups.
+Source: Hille et al. (2005).
+All
+Full
+Postal
+Non-
+responders
+responders
+responders
+responders
+n
+959
+596
+109
+254
+Sex
+Boy
+497
+(51.8)
+269
+(45.1)
+60
+(55.0)
+168
+(66.1)
+Girl
+462
+(48.2)
+327
+(54.9)
+49
+(45.0)
+86
+(33.9)
+Origin
+Dutch
+812
+(84.7)
+524
+(87.9)
+96
+(88.1)
+192
+(75.6)
+Non-Dutch
+147
+(15.3)
+72
+(12.1)
+13
+(11.9)
+62
+(24.4)
+Maternal education
+Low
+437
+(49.9)
+247
+(43.0)
+55
+(52.9)
+135
+(68.2)
+Medium
+299
+(34.1)
+221
+(38.5)
+31
+(29.8)
+47
+(23.7)
+High
+140
+(16.0)
+106
+(18.5)
+18
+(17.3)
+16
+(8.1)
+Social economic level
+Low
+398
+(42.2)
+210
+(35.5)
+48
+(44.4)
+140
+(58.8)
+Medium
+290
+(30.9)
+193
+(32.6)
+31
+(28.7)
+66
+(27.7)
+High
+250
+(26.7)
+189
+(31.9)
+29
+(26.9)
+32
+(13.4)
+Handicap status at age 14 years
+Normal
+480
+(50.8)
+308
+(51.7)
+42
+(38.5)
+130
+(54.2)
+Impairment
+247
+(26.1)
+166
+(27.9)
+36
+(33.0)
+45
+(18.8)
+Mild
+153
+(16.2)
+101
+(16.9)
+16
+(14.7)
+36
+(15.0)
+Severe
+65
+(6.9)
+21
+(3.5)
+15
+(13.8)
+29
+(12.1)
+To study the eﬀect of drop-out, Hille et al. (2005) divided the 959 survivors
+into three response groups:
+1. Full responders were examined at an outpatient clinic and completed
+the questionnaires (n = 596);
+2. Postal responders only completed the mailed questionnaires (n = 109);
+3. Non-responders did not respond to any of the mailed requests or tele-
+phone calls, or could not be traced (n = 254).
+8.1.2
+Characterization of the drop-out
+Of the 254 non-responders, 38 children (15%) did not comply because they
+were “physically or mentally unable to participate in the assessment.” About
+half of the children (132, 52%) refused to participate. No reason for drop-out
+was known for 84 children (33%).
+Table 8.1 lists some of the major diﬀerences between the three response
+groups. Compared to the postal and non-responders, the full response group
+consists of more girls, contains more Dutch children, has higher educational
+
+=== p.234 ===
+Selection issues
+207
+and social economic levels and has fewer handicaps. Clearly, the responders
+form a highly selective subgroup in the total cohort.
+Diﬀerential drop-out from the less healthy children leads to an obvious
+underestimate of disease prevalence. For example, the incidence of handicaps
+would be severely underestimated if based on data from the full responders
+only. In addition, selective drop-out could bias regression parameters in pre-
+dictive models if the reason for drop-out is related to the outcome of interest.
+This may happen, for example, if we try to predict handicaps at the age of
+19 years from the full responders only. Thus, statistical parameters may be
+diﬃcult to interpret in the presence of selective drop-out.
+8.1.3
+Imputation model
+The primary interest of the investigators focused on 14 diﬀerent outcomes
+at 19 years: cognition, hearing, vision, neuromotor functioning, ADHD, respi-
+ratory symptoms, height, BMI, health status (Health Utilities Index Mark 3),
+perceived health (London Handicap Scale), coping, self-eﬃcacy, educational
+attainment and occupational activities. Since it is ineﬃcient to create a multi-
+ply imputed dataset for each outcome separately, the goal is to construct one
+set of imputed data that is used for all analyses.
+For each outcome, the investigator created a list of potentially relevant pre-
+dictors according to the predictor selection strategy set forth in Section 5.3.2.
+In total, this resulted in a set of 85 unique variables. Only 4 of these were
+completely observed for all 959 children. Moreover, the information provided
+by the investigators was coded (in Microsoft Excel) as a 85 × 85 predictor
+matrix that is used to deﬁne the imputation model.
+Figure 8.1 shows a miniature version of the predictor matrix. The dark cell
+indicates that the column variable is used to impute the row variable. Note
+the four complete variables with rows containing only zeroes. There are three
+blocks of variables. The ﬁrst nine variables (Set 1: geslacht–sga) are potential
+confounders that should be controlled for in all analyses. The second set of
+variables (Set 2: grad.t–sch910r) are variables measured at intermediate
+time points that appear in speciﬁc models. The third set of variables (Set 3:
+iq–occrec) are the incomplete outcomes of primary interest collected at the
+age of 19 years. The imputation model is deﬁned such that:
+1. All variables in Set 1 are used as predictors to impute Set 1, to preserve
+relations between them;
+2. All variables in Set 1 are used as predictors to impute Set 3, because all
+variables in Set 1 appear in the complete-data models of Set 3;
+3. All variables in Set 3 are used as predictors to impute Set 3, to preserve
+the relation between the variables measured at age 19;
+4. Selected variables in Set 2 that appear in complete-data models are used
+as predictors to impute speciﬁc variables in Set 3;
+
+=== p.235 ===
+208
+Flexible Imputation of Missing Data
+geslacht
+ras
+opltot
+sch14jr
+dish5r
+mag
+zwd
+gebgew
+sga
+grad.t
+grad.u
+so5
+p12
+p13
+dos
+oq
+spra14
+cogn14
+grad.a
+p8
+hoor14
+grad.v
+p5
+p6
+visus14
+neuro5j
+grad.n
+p10
+p11
+mobi14
+hand14
+cp.ipr
+bpd
+grad.r
+attentpr
+kalverbr
+mbd
+lengtemo
+lengteva
+l5.sd
+l10.sd
+l14.sd
+b5.sd
+b10.sd
+b14.sd
+emo14
+pijn14
+totsas
+totprob2
+ha.sv
+ha.sa
+ha.sp
+ha.fy
+ha.ro
+ha.ged
+ha.vr
+ha.gz
+var1663
+sch910r
+iq
+min.avlr
+a10u
+e.tot
+a10b
+adhd
+l19.sd
+b19.sd
+m3kpvisi
+m3kphear
+m3kpspra
+m3kpemot
+m3kppijn
+m3kpambu
+m3kpdext
+m3kpcogn
+vr1
+vr2
+vr3
+vr4
+vr5
+vr6
+coping
+seffz
+opl19rec
+occrec
+geslacht
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+ras
+1 0 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+opltot
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+sch14jr
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+dish5r
+1 1 1 1 0 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+mag
+1 1 1 1 1 0 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+zwd
+1 1 1 1 1 1 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+gebgew
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+sga
+1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+grad.t
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+grad.u
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+so5
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0
+p12
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+p13
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+dos
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+oq
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+spra14
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+cogn14
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0
+grad.a
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+p8
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+hoor14
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+grad.v
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+p5
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+p6
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+visus14
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+neuro5j
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0
+grad.n
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0
+p10
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0
+p11
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0
+mobi14
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 1 0 0 1 1 1 1 1 1 0 0 0 0
+hand14
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 1 0 1 1 1 1 1 1 0 0 0 0
+cp.ipr
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+bpd
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+grad.r
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+attentpr
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+kalverbr
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+mbd
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+lengtemo 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+lengteva
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+l5.sd
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+l10.sd
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+l14.sd
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+b5.sd
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+b10.sd
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+b14.sd
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+emo14
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+pijn14
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0
+totsas
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0
+totprob2
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0
+ha.sv
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0
+ha.sa
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0
+ha.sp
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0
+ha.fy
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0
+ha.ro
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0
+ha.ged
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0
+ha.vr
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0
+ha.gz
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0
+var1663
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0
+sch910r
+1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0
+iq
+1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+min.avlr
+1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+a10u
+1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+e.tot
+1 1 1 1 1 1 1 1 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+a10b
+1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+adhd
+1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+l19.sd
+1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+b19.sd
+1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+m3kpvisi
+1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+m3kphear 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+m3kpspra 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+m3kpemo 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+m3kppijn 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1
+m3kpamb 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1
+m3kpdext 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1
+m3kpcogn1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1
+vr1
+1 1 1 1 1 1 1 1 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1
+vr2
+1 1 1 1 1 1 1 1 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1
+vr3
+1 1 1 1 1 1 1 1 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1
+vr4
+1 1 1 1 1 1 1 1 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1
+vr5
+1 1 1 1 1 1 1 1 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1
+vr6
+1 1 1 1 1 1 1 1 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1 1
+coping
+1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1
+seffz
+1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1 1 1 1 1 1 1 1 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1
+opl19rec
+1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1
+occrec
+1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0
+Figure 8.1: The 85 × 85 predictor matrix used in the POPS study. The gray
+parts signal the column variables that are used to impute the row variable.
+5. Selected variables in Set 3 are“mirrored”to impute incomplete variables
+in Set 2, so as to maintain consistency between Set 2 and Set 3 variables;
+6. The variable geslacht (sex) is included in all imputation models.
+This setup of the predictor matrix avoids ﬁtting unwieldy imputation models,
+while maintaining the relations of scientiﬁc interest.
+8.1.4
+A degenerate solution
+The actual imputations can be produced by
+> imp1 <- mice(data, pred = pred, maxit = 20, seed = 51121)
+
+=== p.236 ===
+Selection issues
+209
+Iteration
+1.2 1.4 1.6 1.8 2.0
+mean
+a10u
+0.2
+0.3
+0.4
+0.5
+sd
+a10u
+1.2
+1.4
+1.6
+1.8
+mean
+a10b
+0.25
+0.35
+0.45
+sd
+a10b
+1.2
+1.4
+1.6
+1.8
+5
+10
+15
+20
+mean
+adhd
+0.35 0.40 0.45 0.50
+5
+10
+15
+20
+sd
+adhd
+Figure 8.2: Trace lines of the MICE algorithm for three binary variables
+illustrating problematic convergence.
+The number of iterations is set to 20 because the traces lines from MICE
+algorithm show strong initial trends and slow mixing. Figure 8.2 plots the trace
+lines of three binary variables a10u (visual disability), a10b (asthma, chronic
+bronchitis and CARA) and adhd (Attention deﬁcit hyperactivity disorder).
+This ﬁgure is produced by
+> plot(imp1, c("a10u", "a10b", "adhd"), col = mdc(5),
+lty = 1:5)
+The behavior of these trace lines looks suspect. The lines connect the means
+(left side) of the synthetic values, and all converge to an asymptotic value
+around 1.9. Since the categories are coded as 1=no problem and 2=problem,
+a value of 1.9 actually implies that 90% of the nonresponders have a prob-
+
+=== p.237 ===
+210
+Flexible Imputation of Missing Data
+Imputation number
+60
+80
+100 120 140
+0
+1
+2
+3
+4
+5
+iq
+0
+20
+40
+60
+0
+1
+2
+3
+4
+5
+e_tot
+−6
+−4
+−2
+0
+2
+0
+1
+2
+3
+4
+5
+l19_sd
+−6
+−4
+−2
+0
+2
+0
+1
+2
+3
+4
+5
+b19_sd
+10
+20
+30
+40
+50
+60
+0
+1
+2
+3
+4
+5
+coping
+−3
+−2
+−1
+0
+1
+0
+1
+2
+3
+4
+5
+seffz
+Figure 8.3: Distributions (observed and imputed values) of six outcome vari-
+ables at 19 years in the POPS study.
+lem. The prevalence in the full responders is equal to 1.5%, 8.0% and 4.7%,
+respectively. Although the nonresponse group is expected to have more health
+problems, 90% is clearly beyond any reasonable value. What we see here is a
+degenerate solution.
+8.1.5
+A better solution
+The source of the problem is that all variables in Set 3 are used as predictors
+to impute Set 3. The MICE algorithm tends to move the imputations into a
+part of the parameter space where information is extremely sparse. A simple
+way to alleviate the problem is to remove the dependencies from Set 3. This
+can be done by adapting the predictor matrix as follows:
+
+=== p.238 ===
+Selection issues
+211
+Table 8.2: Estimated percentage (95% CI) of three health problems at 19
+years in the POPS study, uncorrected and corrected for selective drop-out.
+nobs
+Full responders
+n
+All children
+Severe visual handicap
+690
+1.4
+(0.5–2.3)
+959
+4.7
+(1.0–10.9)
+Asthma, bronchitis, CARA
+690
+8.0
+(5.9–10.0)
+959
+9.2
+(6.9–11.2)
+ADHD
+666
+4.7
+(3.1–6.3)
+959
+5.7
+(3.8–10.8)
+> pred2 <- pred
+> pred2[61:86, 61:86] <- 0
+> imp2 <- mice(data, pred = pred2, maxit = 20, seed = 51121)
+These statements produce imputations with marginal distributions much
+closer to the observed data. Also, the trace lines now show normal behav-
+ior (not shown). Convergence occurs rapidly in about 5–10 iterations.
+Figure 8.3 is produced by
+> bwplot(imp2, iq + e_tot + l19_sd + b19_sd + coping +
+seffz ~ .imp, layout = c(2, 3))
+The ﬁgure displays the distributions of six numeric outcomes at 19 years.
+Both observed and imputed data are plotted by means of box-and-whisker
+plots. Observe that there are systematic diﬀerences for some outcomes. The
+nonrespondents have lower IQ scores (iq), are slightly shorter (l19sd) and
+have slightly lower self-eﬃcacy scores (seffz).
+8.1.6
+Results
+Table 8.2 provides estimates of the percentage of three health problems,
+both uncorrected and corrected for selective drop-out. As expected, all es-
+timates are adjusted upward. Note that the prevalence of visual problems
+tripled to 4.7% after correction. While this increase is substantial, it is well
+within the range of odds ratios of 2.6 and 4.4 reported by Hille et al. (2005).
+The adjustment shows that prevalence estimates in the whole group can be
+substantially higher than in the group of full responders. Hille et al. (2007)
+provide additional and more detailed results.
+8.1.7
+Conclusion
+Many studies are plagued by selective drop-out. Multiple imputation pro-
+vides an intuitive way to adjust for drop-out, thus enabling estimation of
+statistics relative to the entire cohort rather than the subgroup. The method
+assumes MAR. The formulation of the imputation model requires some care.
+Section 8.1.3 outlines a simple strategy to specify the predictor matrix to ﬁt
+an imputation model for multiple uses. This methodology is easily adapted to
+other studies.
+
+=== p.239 ===
+212
+Flexible Imputation of Missing Data
+Section 8.1.4 illustrates that multiple imputation is not without poten-
+tial danger. The imputations produced by the initial model were far oﬀ. This
+underlines the importance of diagnostic evaluation of the imputed data. Sec-
+tion 8.1.5 described a solution for this problem. A disadvantage of this solution
+is that it preserves the relations between the variables in Set 3 only insofar as
+they are related through their common predictors. These relations may thus
+be attenuated. Alternatives to counter this problem (e.g., by specifying a tri-
+angular pattern in the predictor matrix) were not successful, as it appeared
+that the results were highly dependent on the sequence of the variables in the
+model. This is clearly an area that requires further investigation.
+8.2
+Correcting for nonresponse
+This section describes how multiple imputation can be used to “make a
+sample representative.” Weighting to known population totals is widely used
+to correct for nonresponse (Bethlehem, 2002; S¨arndal and Lundstr¨om, 2005).
+Imputation is an alternative to weighting. Imputation provides ﬁne-grained
+control over the correction process. Provided that the imputation method is
+conﬁdence proper, estimation of the correct standard errors can be done using
+Rubin’s rules. Note however that this is not without controversy: Marker et al.
+(2002, p. 332) criticize multiple imputation as “diﬃcult to apply,”“to require
+massive amounts of computation,” and question its performance for clustered
+datasets and unplanned analyses. Weighting and multiple imputation can also
+be combined, as was done in the NHANES III imputation project (Khare et al.,
+1993; Schafer et al., 1996).
+This section demonstrates an application in the situation where the nonre-
+sponse is assumed to depend on known covariates, and where the distribution
+of covariates in the population is known. The sample is augmented by a set of
+artiﬁcial records, the outcomes in this set are multiply imputed and the whole
+set is analyzed. Though the application assumes random sampling, it should
+not be diﬃcult to extend the basic ideas to more complex sampling designs.
+8.2.1
+Fifth Dutch Growth Study
+The Fifth Dutch Growth Study is a cross-sectional nationwide study of
+height, weight and other anthropometric measurements among children 0–21
+years living in the Netherlands (Sch¨onbeck et al., 2011). The goal of the study
+is to provide updated growth charts that are representative for healthy chil-
+dren. The study is an update of similar studies performed in the Netherlands
+in 1955, 1965, 1980 and 1997. A strong secular trend in height has been ob-
+served over the last 150 years, making the Dutch population the tallest in the
+world (Fredriks et al., 2000a). The growth studies yield essential information
+
+=== p.240 ===
+Selection issues
+213
+needed to calibrate the growth charts for monitoring childhood growth and
+development. One of the parameters of interest is ﬁnal height, the mean height
+of the population when fully grown around the age of 20 years.
+The survey took place between May 2008 and October 2009. The sam-
+ple was stratiﬁed into ﬁve regions: North (Groningen, Friesland, Drenthe),
+East (Overijssel, Gelderland, Flevoland), West (Noord-Holland, Zuid-Holland,
+Utrecht), South (Zeeland, Noord-Brabant, Limburg) and the four major cities
+(Amsterdam, Rotterdam, The Hague, Utrecht City). The way in which the
+children were sampled depended on age. Up to 8 years of age, measurements
+were performed during regular periodical health examinations. Children older
+than 9 years were sampled from the population register, and received a per-
+sonal invitation from the local health care provider.
+The total population was stratiﬁed into three ethnic subpopulations. Here
+we consider only the subpopulation of Dutch descent. This group consists of
+all children whose biological parents are born in the Netherlands. Children
+with growth-related diseases were excluded. The planned sample size for the
+Dutch subpopulation was equal to 14782.
+8.2.2
+Nonresponse
+During data collection, it quickly became evident that the response in
+children older than 15 years was extremely poor, and sometimes fell even below
+20%. Though substantial nonresponse was caused by lack of perceived interest
+by the children, we could not rule out the possibility of selective nonresponse.
+For example, overweight children may have been less inclined to participate.
+The data collection method was changed in November 2008 so that all children
+with a school class were measured. Once a class was selected, nonresponse of
+the pupils was very generally small. In addition, children were measured by
+special teams at two high schools, two universities and a youth festival. The
+sample was supplemented with data from two studies from Amsterdam and
+Zwolle.
+8.2.3
+Comparison to known population totals
+The realized sample size was n = 10030 children aged 0–21 years (4829
+boys, 5201 girls). The nonresponse and the changes in the design may have
+biased the sample. If the sample is to be representative for the Netherlands,
+then the distribution of measured covariates like age, sex, region or educational
+level should conform to known population totals. Such population totals are
+based on administrative sources and are available in STATLINE, the online
+publication system of Statistics Netherlands.
+Table 8.3 compares the proportion of children within ﬁve geographical
+regions in the Netherlands per January 1, 2010, with the proportions in the
+sample. Geography is known to be related to height, with the 20-year-olds
+in the North being about 3 cm taller in the North (Fredriks et al., 2000a).
+
+=== p.241 ===
+214
+Flexible Imputation of Missing Data
+Table 8.3: Distribution of the population and the sample over ﬁve geograph-
+ical regions by age. Numbers are column percentages. Source: Fifth Dutch
+Growth Study (Sch¨onbeck et al., 2011).
+Region
+0–9 Years
+10–13 Years
+14–21 Years
+Population
+Sample
+Population
+Sample
+Population
+Sample
+North
+12
+7
+12
+11
+12
+4
+East
+24
+28
+24
+11
+24
+55
+South
+23
+27
+24
+31
+25
+21
+West
+21
+26
+20
+26
+20
+15
+City
+20
+12
+19
+22
+19
+4
+Table 8.4: Number of observed and imputed children in the sample by ge-
+ographical regions and age. Source: Fifth Dutch Growth Study (Sch¨onbeck
+et al., 2011).
+Region
+0–9 Years
+10–13 Years
+14–21 Years
+nobs
+nimp
+nobs
+nimp
+nobs
+nimp
+North
+389
+400
+200
+75
+143
+200
+East
+1654
+0
+207
+300
+667
+0
+South
+1591
+0
+573
+0
+767
+0
+West
+1530
+0
+476
+0
+572
+0
+City
+696
+600
+401
+0
+164
+400
+Total
+5860
+1000
+1857
+375
+2313
+600
+There are three age groups. In the youngest children, the population and
+sample proportions are reasonably close in the East, South and West, but
+there are too few children from the North and the major cities. For children
+aged 10–13 years, there are too few children from the North and East. In the
+oldest children, the sample underrepresents the North and the major cities,
+and overrepresents the East.
+8.2.4
+Augmenting the sample
+The idea is to augment the sample in such a way that it will be nationally
+representative, followed by multiple imputation of the outcomes of interest.
+Table 8.4 lists the number of the measured children. The table also reports
+the number of children needed to bring the sample close to the population
+distribution.
+In total 1975 records are appended to the 10030 records of children who
+were measured. The appended data contain three complete covariates: region,
+sex and age in years. For example, for the combination (North, 0-9 years)
+nimp = 400 new records are created as follows. All 400 records have the region
+category North. The ﬁrst 200 records are boys and the last 200 records are
+girls. Age is drawn uniformly from the range 0–9 years. The outcomes of
+
+=== p.242 ===
+Selection issues
+215
+interest, like height and weight, are set to missing. Similar blocks of records
+are created for the other ﬁve categories of interest, resulting in a total of 1975
+new records with complete covariates and missing outcomes.
+The following R code creates a dataset of 1975 records, with four complete
+covariates (id, reg, sex, age) and four missing outcomes (hgt, wgt, hgt.z,
+wgt.z). The outcomes hgt.z and wgt.z are standard deviation scores (SDS),
+or Z-scores, derived from hgt and wgt, respectively, standardized for age and
+sex relative to the Dutch references (Fredriks et al., 2000a).
+> nimp <- c(400, 600, 75, 300, 200, 400)
+> regcat <- c("North", "City", "North", "East",
+"North", "City")
+> reg <- rep(regcat, nimp)
+> nimp2 <- floor(rep(nimp, each = 2)/2)
+> nimp2[5:6] <- c(38, 37)
+> sex <- rep(rep(c("boy", "girl"), 6), nimp2)
+> minage <- rep(c(0, 0, 10, 10, 14, 14), nimp)
+> maxage <- rep(c(10, 10, 14, 14, 21, 21), nimp)
+> set.seed(42444)
+> age <- runif(length(minage), minage, maxage)
+> id <- 600001:601975
+> pad <- data.frame(id, reg, age, sex, hgt = NA,
+wgt = NA, hgt.z = NA, wgt.z = NA)
+> data2 <- rbind(data, pad)
+8.2.5
+Imputation model
+Regional diﬀerences in height are not constant across age, and tend to be
+more pronounced in older children. Figure 8.4 displays mean height standard
+deviation scores by age and region. Children from the North are generally
+the tallest, while those from the South are shortest, but the diﬀerence varies
+somewhat with age. Children from the major cities are short at early ages,
+but relatively tall in the oldest age groups. Imputation should preserve these
+features in the data, so we need to include at least the age by region interaction
+into the imputation model. In addition, we incorporate the interaction between
+SDS and age, so that the relation between height and weight could diﬀer across
+age. In R, we create interaction by the model.matrix() function as follows:
+> na.opt <- options(na.action = na.pass)
+> int <- model.matrix(~I(age - 10) * hgt.z + I(age -
+10) * wgt.z + age * reg, data = data2)[, -(1:9)]
+> options(na.opt)
+> data3 <- cbind(data2, int)
+Since model.frame() uses listwise deletion, we need to temporarily change
+the option na.action=na.pass. The interactions involving missing data in
+
+=== p.243 ===
+216
+Flexible Imputation of Missing Data
+Age (years)
+Height (SDS)
+−0.4
+−0.2
+0.0
+0.2
+0.4
+0.6
+0
+5
+10
+15
+20
+North
+East
+South
+West
+City
+Figure 8.4: Height SDS by age and region of Dutch children. Source: Fifth
+Dutch Growth Study (n = 10030).
+hgt.z or wgt.z will thus be set to NA rather than being removed. The se-
+lection operator [,-(1:9)] deletes the main eﬀects. Height SDS and weight
+SDS are imputed by normal imputation. Absolute values in centimeters (cm)
+and kilograms (kg) are calculated after imputation from the imputed SDS.
+The setup of the imputation model uses passive imputation to update the
+interaction terms.
+> ini <- mice(data3, maxit = 0)
+> meth <- ini$meth
+> meth["hgt"] <- ""
+> meth["wgt"] <- ""
+> meth["hgt.z"] <- "norm"
+> meth["wgt.z"] <- "norm"
+> meth["I(age - 10):hgt.z"] <- "~I(I(age-10)*hgt.z)"
+> meth["I(age - 10):wgt.z"] <- "~I(I(age-10)*wgt.z)"
+> pred <- ini$pred
+> pred[, c("hgt", "wgt")] <- 0
+> pred["hgt.z", c("id", "I(age - 10):hgt.z")] <- 0
+> pred["wgt.z", c("id", "I(age - 10):wgt.z")] <- 0
+> vis <- ini$vis[c(3, 5, 4, 6)]
+> imp <- mice(data3, meth = meth, pred = pred, vis = vis,
+m = 10, maxit = 20, seed = 28107)
+The SDS is approximately normally distributed with a mean of zero and a
+standard deviation of 1. We may thus use the linear normal model rather than
+
+=== p.244 ===
+Selection issues
+217
+Age (years)
+Height (SDS)
+−0.4
+−0.2
+0.0
+0.2
+0.4
+0.6
+0
+5
+10
+15
+20
+North
+0
+5
+10
+15
+20
+City
+Figure 8.5: Mean height SDS per year for region North (left) and region
+City (right), for the original data (n = 10030) and 10 augmented datasets
+that correct for the nonresponse (n = 12005).
+predictive mean matching. With this sample size, the linear model is much
+faster.
+Figure 8.5 displays mean height SDS per year for regions North and City
+in the original and augmented data. The 10 imputed datasets show patterns
+in mean height SDS similar to those in the observed data. Because of the lower
+sample size, the means for region North are more variable than City. Observe
+also that the rising pattern in City is reproduced in the imputed data. No
+imputations were generated for the ages 10–13 years, which explains that the
+means of the imputed and observed data coincide. The imputations tend to
+smooth out sharp peaks at higher ages due to the low number of data points.
+8.2.6
+Inﬂuence of nonresponse on ﬁnal height
+Figure 8.6 displays the mean of ﬁtted height distribution of the original
+and the 10 imputed datasets. Since children from the shorter population in
+the South are overrepresented, the estimates of ﬁnal height from the sample
+(183.6 cm for boys, 170.6 cm for girls) are biased downward. The estimates
+calculated from the imputed data vary from 183.6 to 184.1 cm (boys) and
+170.6 to 171.1 cm (girls). Thus, correcting for the nonresponse leads to ﬁnal
+height estimates that are about 2 mm higher.
+
+=== p.245 ===
+218
+Flexible Imputation of Missing Data
+Age (years)
+Height (cm)
+178
+180
+182
+184
+16
+17
+18
+19
+20
+21
+Boys
+165
+167
+169
+171
+16
+17
+18
+19
+20
+21
+Girls
+Figure 8.6: Final height estimates in Dutch boys and girls from the original
+sample (n = 10030) and 10 augmented samples (n = 12005) that correct for
+the nonresponse.
+8.2.7
+Discussion
+The application as described here only imputes height and weight in Dutch
+children. It is straightforward to extend the method to impute additional
+outcomes, like waist or hip circumference.
+The method can only correct for covariates whose distributions are known
+in both the sample and population. It does not work if nonresponse depends
+on factors for which we have no population distribution. However, if we have
+possession of nonresponse forms for a representative sample, we may use any
+covariates common to the responders and nonresponders to correct for the
+nonresponse using a similar methodology. The correction will be more suc-
+cessful if these covariates are related to the reasons for the nonresponse.
+There are no accepted methods yet to calculate the number of extra records
+needed. Here we used 1975 new records to augment the existing 10030 records,
+about 16% of the total. This number of artiﬁcial records brought the covari-
+ate distribution in the augmented sample close to the population distribution
+without the need to discard any of the existing records. When the imbalance
+grows, we may need a higher percentage of augmentation. The estimates will
+then be based on a larger fraction of missing information, and may thus be-
+come unstable. Alternatively, we could sacriﬁce some of the existing records
+by taking a random subsample of strata that are overrepresented. It is not
+yet known whether this leads to more eﬃcient estimates. More work is needed
+to validate the method and to compare it to traditional approaches based on
+weighting.
+
+=== p.246 ===
+Selection issues
+219
+8.3
+Exercises
+1. 90th centile. Repeat the analysis in Section 8.2.6 for ﬁnal height. Study
+the eﬀect of omitting the interaction eﬀect from the imputation model.
+Are the eﬀects on the 90th centile the same as for the mean?
+2. How many records? Section 8.2.4 describes an application in which in-
+complete records are appended to create a representative sample. De-
+velop a general strategy to determine the number of records needed to
+append.
+
+=== p.247 ===
+This page intentionally left blank
+This page intentionally left blank
+
+=== p.248 ===
+Chapter 9
+Longitudinal data
+9.1
+Long and wide format
+Longitudinal data can be coded into “long” and “wide” formats. A wide
+dataset will have one record for each individual. The observations made at
+diﬀerent time points are coded as diﬀerent columns. In the wide format every
+measure that varies in time occupies a set of columns. In the long format there
+will be multiple records for each individual. Some variables that do not vary
+in time are identical in each record, whereas other variables vary across the
+records. The long format also needs a “time” variable that records the time
+in each record, and an “id” variable that groups the records from the same
+person.
+A simple example of the wide format is
+id age Y1 Y2
+1
+14 28 22
+2
+12 34 16
+3
+...
+In the long format, this dataset looks like
+id age
+Y
+1
+14 28
+1
+14 22
+2
+12 34
+2
+12 16
+3
+...
+Note that the concepts of long and wide are general, and also apply to
+cross-sectional data. For example, we have seen the long format before in
+Section 6.1.1, where it referred to stacked imputed data that was produced by
+the complete() function. The basic idea is the same.
+Both formats have their advantages. If the data are collected on the same
+time points, the wide format has no redundancy or repetition. Elementary
+statistical computations like calculating means, change scores, age-to-age cor-
+relations between time points, or the t-test are easy to do in this format. The
+221
+
+=== p.249 ===
+222
+Flexible Imputation of Missing Data
+long format is better at handling irregular and missed visits. Also, the long
+format has an explicit time variable available that can be used for analysis.
+Graphs and statistical analyses are easier in the long format.
+Applied researchers often collect, store and analyze their data in the wide
+format. Classic ANOVA and MANOVA techniques for repeated measures and
+structural equation models for longitudinal data assume the wide format.
+Modern multilevel techniques and statistical graphs, however, work only from
+the long format. The distinction between the two formats is a ﬁrst stumbling
+block for those new to longitudinal analysis.
+Singer and Willett (2003) advise the data storing in both formats. The wide
+and the long formats can be converted into each other by a database operation.
+R and Stata have reshape() functions. In SPSS the wide-to-long conversion
+is done by the VARSTOCASES commands, and the long-to-wide conversion by
+CASESTOVARS. Both are available from the Data Restructure... menu. SAS
+uses PROC TRANSPOSE for this purpose.
+Multiple imputation of longitudinal data is conveniently done when data
+are in the wide format. Apart from the fact that the columns are ordered in
+time, there is nothing special about the imputation problem. We may thus ap-
+ply the techniques from the earlier chapters to longitudinal data. Section 9.2
+discusses an imputation technique in the wide format in a clinical trial applica-
+tion with the goal of performing a statistical analysis according to the intention
+to treat (ITT) principle. The longitudinal character of the data helped specify
+the imputation model.
+The wide-to-long conversion can usually be done without a problem. The
+long-to-wide conversion can be diﬃcult. If individuals are seen at diﬀerent
+times, direct conversion is impractical. The number of columns in the wide
+format becomes overly large, and each column contains many missing values.
+An ad hoc solution is to create homogeneous time groups, which then become
+the new columns in the wide format. Such regrouping will lead to loss of
+precision of the time variable. For some studies this need not be a problem,
+but for others it will.
+A more general approach is to impute data in the long format, which
+requires some form of multilevel imputation. Section 9.3 discusses multiple
+imputation in the long format. The application deﬁnes a common time raster
+for all persons. Multiple imputations are drawn for each raster point. The
+resulting imputed datasets can be converted to, and analyzed in, the wide
+format if desired. This approach is a more principled way to deal with the
+information loss problem discussed previously. The procedure aligns times to
+a common raster, hence the name time raster imputation (cf. Section 9.3).
+
+=== p.250 ===
+Longitudinal data
+223
+9.2
+SE Fireworks Disaster Study
+On May 13, 2000, a catastrophic ﬁreworks explosion occurred at SE Fire-
+works in Enschede, the Netherlands. The explosion killed 23 people and injured
+about 950. Around 500 houses were destroyed, leaving 1,250 people homeless.
+Ten thousand residents were evacuated.
+The disaster marked the starting point of a major operation to recover
+from the consequences of the explosion. Over the years, the neighborhood has
+been redesigned and rebuilt. Right after the disaster, the evacuees were relo-
+cated to improvised housing. Those in need received urgent medical care. A
+considerable number of residents showed signed of post-traumatic stress disor-
+der (PTSD). This disorder is associated with ﬂashback memories, avoidance of
+behaviors, places, or people that might lead to distressing memories, sleeping
+disorders and emotional numbing. When these symptoms persist and disrupt
+normal daily functioning, professional treatment is indicated.
+Amidst the turmoil in the aftermath, Mediant, the disaster health after-
+care center, embedded a randomized controlled trial comparing two treatments
+for anxiety-related disorders: Eye Movement Desensitization and Reprocessing
+(EMDR) (Shapiro, 2001) and cognitive behavioral therapy (CBT) (Stallard,
+2006). CBT is the standard therapy. The data collection started within one
+year of the explosion, and lasted until the year 2004 (De Roos et al., 2011). The
+study included n = 52 children 4–18 years, as well as their parents. Children
+were randomized to EMDR or CBT by a ﬂip of the coin. Each group contained
+26 children.
+The children received up to four individual sessions over a 4–8 week
+period, along with up to four parent sessions. Blind assessment took
+place pre-treatment (T1) and post-treatment (T2) and at 3 months follow-
+up (T3). The primary outcomes were the UCLA PTSD Reaction Index
+(PTSD-RI)(Steinberg et al., 2004), the Child Report of Post-traumatic
+Symptoms (CROPS) and the Parent Report of Post-traumatic Symptoms
+(PROPS)(Greenwald and Rubin, 1999). Treatment was stopped if children
+were asymptomatic according to participant and parent verbal report (both
+conditions), or if there was no remaining distress associated with the trauma
+memory, as indicated by a self-reported Subjective Units of Disturbance Scale
+(SUDS) of 0 (EMDR condition only).
+The objective of the study was to answer the following questions:
+• Is one of these treatments more eﬀective in reducing PTSD symptoms
+at T2 and T3?
+• Does the number of sessions needed to produce the therapeutic eﬀect
+diﬀer between the treatments?
+
+=== p.251 ===
+224
+Flexible Imputation of Missing Data
+Table 9.1: SE Fireworks Disaster data. The UCLA PTSD Reaction Index of
+52 subjects, children and parents, randomized to EMDR or CBT.
+id trt pp Y c
+1
+Y c
+2
+Y c
+3
+Y p
+1
+Y p
+2
+Y p
+3
+id trt pp Y c
+1
+Y c
+2
+Y c
+3
+Y p
+1
+Y p
+2
+Y p
+3
+1 E
+Y
+–
+–
+–
+36
+35
+38 32 E
+N
+28
+17
+8
+40
+42
+33
+2 C
+N
+45
+–
+–
+–
+–
+– 33 E
+N
+–
+–
+–
+38
+22
+25
+3 E
+N
+–
+–
+–
+13
+19
+13 34 E
+N
+–
+–
+–
+17
+–
+–
+4 C
+Y
+–
+–
+–
+33
+27
+20 35 E
+Y
+50
+20
+–
+19
+1
+5
+5 E
+Y
+26
+6
+4
+27
+16
+11 37 C
+N
+30
+–
+26
+59
+–
+28
+6 C
+Y
+8
+1
+2
+32
+15
+13 38 C
+Y
+–
+–
+–
+35
+24
+27
+7 C
+Y
+41
+26
+31
+–
+39
+39 39 E
+N
+–
+–
+–
+–
+–
+–
+8 C
+N
+–
+–
+–
+24
+13
+35 40 E
+Y
+25
+5
+2
+42
+13
+11
+10 C
+Y
+35
+27
+14
+48
+23
+– 41 E
+Y
+36
+11
+9
+30
+2
+1
+12 C
+Y
+28
+15
+13
+45
+33
+36 43 E
+N
+17
+–
+–
+–
+–
+–
+13 E
+Y
+–
+–
+–
+26
+17
+14 44 E
+N
+27
+–
+–
+40
+–
+–
+14 C
+Y
+33
+8
+9
+37
+7
+3 45 C
+Y
+31
+12
+29
+34
+28
+29
+15 E
+Y
+43
+–
+7
+25
+27
+1 46 C
+Y
+–
+–
+–
+44
+35
+25
+16 C
+Y
+50
+8
+35
+39
+21
+34 47 C
+Y
+–
+–
+–
+30
+18
+14
+17 C
+Y
+31
+21
+10
+32
+21
+19 48 E
+Y
+25
+18
+–
+18
+17
+2
+18 E
+Y
+30
+17
+16
+47
+28
+34 49 C
+N
+24
+23
+16
+44
+29
+34
+19 E
+Y
+29
+6
+5
+20
+14
+11 50 E
+Y
+31
+13
+9
+34
+18
+13
+20 E
+Y
+47
+14
+22
+44
+21
+25 51 C
+Y
+–
+–
+–
+52
+13
+13
+21 C
+Y
+39
+12
+12
+39
+5
+19 52 C
+Y
+30
+35
+28
+–
+44
+50
+23 C
+Y
+14
+12
+5
+29
+9
+4 53 C
+Y
+19
+33
+21
+36
+21
+21
+24 E
+N
+27
+–
+–
+–
+–
+– 54 C
+N
+43
+–
+–
+48
+–
+–
+25 E
+Y
+6
+10
+5
+25
+16
+16 55 E
+Y
+64
+42
+35
+44
+31
+16
+28 C
+Y
+–
+2
+6
+36
+17
+23 56 C
+Y
+–
+–
+–
+37
+6
+9
+29 E
+Y
+23
+23
+28
+23
+25
+13 57 C
+Y
+31
+12
+–
+32
+26
+–
+30 E
+Y
+–
+–
+–
+20
+23
+12 58 E
+Y
+–
+–
+–
+49
+28
+25
+31 C
+N
+15
+24
+26
+33
+36
+38 59 E
+Y
+39
+7
+–
+39
+7
+–
+9.2.1
+Intention to treat
+Table 9.1 contains the outcome data of all subjects. The columns labeled
+Y c
+t contain the child data, and the columns labeled Y p
+t
+contain the parent
+data at time t = (1, 2, 3). Children under the age of 6 years did not ﬁll in the
+child form, so their scores are missing.
+Of the 52 initial participants 14 children (8 EMDR, 6 CBT) did not follow
+the protocol. The majority (11) of this group did not receive the therapy, but
+still provided outcome measurements. The three others received therapy, but
+failed to provide outcome measures. The combined group is labeled as “drop-
+out,” where the other group is called the “completers” or “per-protocol” group.
+The missing data patterns for both groups can be obtained as:
+> yvars <- c("yc1", "yc2", "yc3", "yp1", "yp2",
+"yp3")
+> md.pattern(fdd[fdd$pp == "Y", yvars])
+
+=== p.252 ===
+Longitudinal data
+225
+yp2 yp1 yp3 yc1 yc2 yc3
+19
+1
+1
+1
+1
+1
+1
+0
+1
+1
+1
+1
+0
+1
+1
+1
+1
+1
+1
+1
+1
+0
+1
+1
+2
+1
+1
+1
+1
+1
+0
+1
+2
+1
+0
+1
+1
+1
+1
+1
+1
+1
+1
+0
+1
+1
+1
+1
+2
+1
+1
+0
+1
+1
+0
+2
+10
+1
+1
+1
+0
+0
+0
+3
+0
+2
+3
+11
+11
+14 41
+> md.pattern(fdd[fdd$pp == "N", yvars])
+yp1 yc1 yp3 yp2 yc3 yc2
+3
+1
+1
+1
+1
+1
+1
+0
+1
+1
+1
+1
+0
+1
+0
+2
+3
+1
+0
+1
+1
+0
+0
+3
+2
+1
+1
+0
+0
+0
+0
+4
+1
+1
+0
+0
+0
+0
+0
+5
+3
+0
+1
+0
+0
+0
+0
+5
+1
+0
+0
+0
+0
+0
+0
+6
+4
+5
+7
+8
+10
+11 45
+The main reason given for dropping out was that the parents were overbur-
+dened (8). Other reasons for dropping out were: refusing to talk (1), language
+problems (1) and a new trauma rising to the forefront (2). One adolescent
+refused treatment from a therapist not belonging to his own culture (1). One
+child showed spontaneous recovery before treatment started (1).
+Comparison between the 14 drop-outs and the 38 completers regarding
+presentation at time of initial assessment yielded no signiﬁcant diﬀerences in
+any of the demographic characteristics or number of traumatic experiences.
+On the symptom scales, only the mean score of the PROPS was marginally
+signiﬁcantly higher for the drop-out group than for the treatment completers
+(t = 2.09, df = 48, p = .04).
+Though these preliminary analyses are comforting, the best way to analyze
+the data is to the compare participants in the groups to which they were
+randomized, regardless of whether they received or adhered to the allocated
+intervention. Formal statistical testing requires random assignment to groups.
+The ITT principle is widely recommended as the preferred approach to the
+analysis of clinical trials. DeMets et al. (2007) and White et al. (2011a) provide
+a balanced discussions of pros and cons the ITT principle.
+9.2.2
+Imputation model
+The major problem of the ITT principle is that some of the data that
+are needed are missing. Multiple imputation is a natural way to solve this
+problem, and thus to enable ITT analyses.
+
+=== p.253 ===
+226
+Flexible Imputation of Missing Data
+A diﬃculty in setting up the imputation model in the Firework Disaster
+Data is the large number of outcome variables relative to the number of cases.
+Even though the analysis of the data in Table 9.1 is already challenging, the
+real dataset is more complex than this. There are six additional outcome vari-
+ables (e.g., the Child Behavior Checklist, or CBCL), each measured over time
+and similarly structured as in Table 9.1. In addition, some of the outcome mea-
+sures are to be analyzed on both the subscale level and the total score level. For
+example, the PTSD-RI has three subscales (intrusiveness/numbing/avoidance,
+fear/anxiety, and disturbances in sleep and concentration and two additional
+summary measures (Full PTSD and Partial PTSD). All in all, there were 65
+variables in data to be analyzed. Of these, 49 variables were incomplete. The
+total number of cases was 52, so in order to avoid grossly overdetermined mod-
+els, the predictors of the imputation model should be selected very carefully.
+A ﬁrst strategy for predictor reduction was to preserve all deterministic re-
+lations columns in the incomplete data. This was done by passive imputation.
+For example, let Y p
+a,1, Y p
+b,1 and Y p
+c,1 represent the scores on three subscales of
+the PTSD parent form administered at T1. Each of these is imputed individ-
+ually. The total variable Y p
+1 is then imputed by mice in a deterministic way
+as the sum score.
+A second strategy to reduce the number of predictors was to leave out
+other outcomes, measured at other time points. To illustrate this, a subset of
+the predictor matrix for imputing Y p
+a,1, Y p
+b,1 and Y p
+c,1 is:
+> vars <- c("ypa1", "ypb1", "ypc1", "ypa2", "ypb2",
+"ypc2", "ypa3", "ypb3", "ypc3")
+> pred[vars[1:3], vars]
+ypa1 ypb1 ypc1 ypa2 ypb2 ypc2 ypa3 ypb3 ypc3
+ypa1
+0
+1
+1
+1
+0
+0
+1
+0
+0
+ypb1
+1
+0
+1
+0
+1
+0
+0
+1
+0
+ypc1
+1
+1
+0
+0
+0
+1
+0
+0
+1
+The conditional distribution P(Y p
+a,1|Y p
+b,1, Y p
+c,1, Y p
+a,2, Y p
+a,3) leaves out the
+cross-lagged predictors Y p
+b,2, Y p
+c,2, Y p
+b,3 and Y p
+c,3. The assumption is the cross-
+lagged predictors are represented by through their non-cross-lagged predictors.
+Applying this idea consistently throughout the entire 65 × 65 predictor ma-
+trix brings vast reductions of the number of predictors. The largest number
+of predictors for any incomplete variable was 23, which still leaves degrees of
+freedom for residual variation.
+Specifying a 65 × 65 predictor matrix by syntax in R is tedious and prone
+to error. I copied the variable names to Microsoft Excel, deﬁned a square
+matrix of small cells containing zeroes, and used the menu option Conditional
+formatting... to deﬁne a cell color if the cell contains a “1.” The option
+Freeze Panes was helpful for keeping variable names visible at all times.
+After ﬁlling in the matrix with the appropriate patterns of ones, I exported it
+to R to be used as argument to the mice() function. Excel is convenient for
+setting up large, patterned imputation models.
+
+=== p.254 ===
+Longitudinal data
+227
+The imputations were generated as
+> dry <- mice(fdd, maxit = 0)
+> method <- dry$method
+> method["yc1"] <- "~I(yca1 + ycb1 + ycc1)"
+> method["yc2"] <- "~I(yca2 + ycb2 + ycc2)"
+> method["yc3"] <- "~I(yca3 + ycb3 + ycc3)"
+> method["yp1"] <- "~I(ypa1 + ypb1 + ypc1)"
+> method["yp2"] <- "~I(ypa2 + ypb2 + ypc2)"
+> method["yp3"] <- "~I(ypa3 + ypb3 + ypc3)"
+> imp <- mice(fdd, pred = pred, meth = method, maxit = 20,
+seed = 54434)
+9.2.3
+Inspecting imputations
+For plotting purposes we need to convert the imputed data into long form.
+In R this can be done as follows:
+> lowi <- complete(imp, "long", inc = TRUE)
+> lowi <- data.frame(lowi, cbcl2 = NA, cbin2 = NA,
+cbex2 = NA)
+> lolo <- reshape(lowi, idvar = "id", varying = 11:ncol(lowi),
+direction = "long", new.row.names = 1:(nrow(lowi) *
+3), sep = "")
+> lolo <- lolo[order(lolo$.imp, lolo$id, lolo$time),
+]
+> row.names(lolo) <- 1:nrow(lolo)
+This code executes two wide-to-long transformations in succession. The data
+are imputed in wide format. The call to complete() writes the m+1 imputed
+stacked datasets to lowi, which stands for “long-wide.” The data.frame()
+statement appends three columns to the data with missing CBCL-scores, since
+the CBCL was not administered at time point 2. The reshape() statement
+interprets everything from column 11 onward as time-varying variables. As
+long as the variables are labeled consistently, reshape() will be smart enough
+to identify groups of columns that belong together, and stack them in the
+double-long format lolo. Finally, the result is sorted such that the original
+data with lolo$.imp==0 are stored as the ﬁrst block.
+Figure 9.1 plots the proﬁles from 13 subjects with a missing score on Y p
+1 , Y p
+2
+or Y p
+3 in Table 9.1. Some proﬁles are partially imputed. Examples are subjects
+7 (missing T1) and 37 (missing T2). Other proﬁles are missing entirely, and
+are thus completely imputed. Examples are subjects 2 and 43. Similar plots
+can be made for other outcomes. In general, the imputed proﬁles look similar
+to the completely observed proﬁles (not shown).
+
+=== p.255 ===
+228
+Flexible Imputation of Missing Data
+Time
+UCLA−RI Parent Score
+0
+10
+20
+30
+40
+50
+60
+2
+T1
+T2
+T3
+7
+10
+T1
+T2
+T3
+24
+34
+37
+39
+0
+10
+20
+30
+40
+50
+60
+43
+0
+10
+20
+30
+40
+50
+60
+44
+52
+54
+57
+T1
+T2
+T3
+0
+10
+20
+30
+40
+50
+60
+59
+Time
+UCLA−RI Parent Score
+0
+10
+20
+30
+40
+50
+60
+2
+T1
+T2
+T3
+7
+10
+T1
+T2
+T3
+24
+34
+37
+39
+0
+10
+20
+30
+40
+50
+60
+43
+0
+10
+20
+30
+40
+50
+60
+44
+52
+54
+57
+T1
+T2
+T3
+0
+10
+20
+30
+40
+50
+60
+59
+Figure 9.1: Plot of the multiply imputed data of the 13 subjects with one or
+more missing values on PTSD-RI Parent form.
+9.2.4
+Complete data analysis
+In the absence of missing data, we would have liked to perform a classical
+repeated measures MANOVA as in Potthoﬀand Roy (1964). This method
+construct derived variables that represent time as polynomial contrasts that
+can be tested. An appealing feature of the method is that the covariances
+among the repeated measures can take any form.
+Let yikt denote the measurement of individual i (i = 1, . . . , nk) in group
+k (CBT or EMDR) at time point t (t = 1, . . . , nt). In the the SE Firework
+Disaster Study data, we have nk = 26 and nt = 3. All subjects have been
+measures at the same time points. The model represents the time trend in
+
+=== p.256 ===
+Longitudinal data
+229
+each group by a linear and quadratic trend as
+yikt = βk0 + tβk1 + t2βk2 + eikt
+(9.1)
+where the subject residual ei has an arbitrary covariance 3 × 3 matrix Σ that
+is common to both groups. This model has six β parameters, three for each
+treatment group. To answer the ﬁrst research question, we would be interested
+in testing the null hypotheses β11 = β21 and β12 = β22, i.e., whether the linear
+and quadratic trends are diﬀerent between the treatment groups.
+Potthoﬀand Roy (1964) showed how this model can be transformed into
+the usual MANOVA model and be ﬁtted by standard software. Suppose that
+the repeated measures are collected in variables Y1, Y2 and Y3. In SPSS we can
+use the GLM command to test for the hypothesis of linear and quadratic time
+trends, and for the hypothesis that these trends are diﬀerent between CBT
+and EMDR groups. Though application of the method is straightforward for
+complete data, it cannot be used directly for the SE Fireworks Disaster data,
+because of the missing data.
+The mids object created by mice() can be exported as a multiply imputed
+dataset to SPSS by means of the mids2spss() function. If the data came origi-
+nally from SPSS it is also possible to merge the imputed data with the original
+data by means of the UPDATE command. SPSS will recognize an imported mul-
+tiply imputed dataset, and execute the analysis m times in parallel. It can
+also provide the pooled statistics. Note that pooling requires a license to the
+Missing Values module.
+Unfortunately, in SPSS 18.0 pooling is not implemented for GLM. As a solu-
+tion, I stored the results by means of the OMS command in SPSS and shipped
+the output back to R for further analysis. I then applied a yet unpublished
+procedure for pooling F-tests to the datasets stored by the OMS command. In
+this way, pooling procedures that are not built into SPSS can be done with
+mice.
+Of course, I could have saved myself the trouble of exporting the imputed
+data to SPSS and performed all analyses in R. That would, however, lock out
+the investigator from her own data. With the new pooling facilities investi-
+gators can now do their own data analysis on multiply imputed data. Some
+re-exporting is therefore worthwhile.
+An alternative could have been to create the multiply imputed datasets
+within SPSS. This option was not possible for these data because the MULTIPLE
+IMPUTATION command in SPSS does not support predictor selection and pas-
+sive imputation. With a bit of conversion between software packages, it is
+possible to have best of both worlds.
+9.2.5
+Results from the complete data analysis
+Figures 9.2 and 9.3 show the development of the mean level of PTSD
+complaint according to the PTSD-RI. All curves display a strong downward
+trend between start of treatment (T1) and end of treatment (T2), which is
+
+=== p.257 ===
+230
+Flexible Imputation of Missing Data
+Time
+UCLA−RI Parent Score
+15
+20
+25
+30
+35
+40
+T1
+T2
+T3
+EMDR
+T1
+T2
+T3
+CBT
+Figure 9.2: Mean levels of PTSD-RI Parent Form for the completely observed
+proﬁles (blue) and all proﬁles (black) in the EMDR and CBT groups.
+presumably caused by the EMDR and CBT therapies. The shape between
+end of treatment (T2) and follow-up (T3) diﬀers somewhat for the group,
+suggesting that EMDR has better long-term eﬀects, but this diﬀerence was
+not statistically signiﬁcant. Also note that the complete case analysis and the
+analysis based on ITT are in close agreement with each other here.
+We will not go into details here to answer the second research question as
+stated on p. 223. It is of interest to note that EMDR needed fewer sessions to
+achieve its eﬀect. The original publication (De Roos et al., 2011) contains the
+details.
+9.3
+Time raster imputation
+Longitudinal analysis has become virtually synonymous with mixed ef-
+fects modeling. Following the inﬂuential work of Laird and Ware (1982) and
+Jennrich and Schluchter (1986), this approach characterizes individual growth
+trajectories by a small number of random parameters. The diﬀerences between
+individuals are expressed in terms of these parameters.
+In some applications, it is natural to consider change scores. Change scores
+are however rather awkward within the context of mixed eﬀects models. This
+section introduces time raster imputation, a new method to generate impu-
+tations on a regular time raster from irregularly spaced longitudinal data.
+
+=== p.258 ===
+Longitudinal data
+231
+Time
+UCLA−RI Child Score
+15
+20
+25
+30
+T1
+T2
+T3
+EMDR
+T1
+T2
+T3
+CBT
+Figure 9.3: Mean levels of PTSD-RI Child Form for the completely observed
+proﬁles (blue) and all proﬁles (black) in the EMDR and CBT groups.
+The imputed data can then be used to calculate change scores or age-to-age
+correlations, or apply quantitative techniques designed for repeated measures.
+9.3.1
+Change score
+Let Y1 and Y2 represent repeated measurements of the same object at
+times T1 and T2 where T1 < T2. The diﬀerence ∆= Y2 −Y1 is the most
+direct measure of change over time. Willett (1989, p. 588) characterized the
+change score as an “intuitive, unbiased, and computationally-simple measure
+of individual growth.”
+One would expect that modern books on longitudinal data would take the
+change score as their starting point. That is not the case. The change score is
+fully absent from most current books on longitudinal analysis. For example,
+there is no entry “change score” in the index of Verbeke and Molenberghs
+(2000), Diggle et al. (2002), Walls and Schafer (2006) or Fitzmaurice et al.
+(2009). Singer and Willett (2003, p. 10) do discuss the change score, but they
+quickly dismiss it on the basis that a study with only two time points cannot
+reveal the shape of a person’s growth trajectory.
+The change score, once the centerpiece of longitudinal analysis, has disap-
+peared from the methodological literature. I ﬁnd this is somewhat unfortunate
+as the parameters in the mixed eﬀects model are more diﬃcult to interpret
+than the change score. Moreover, classic statistical techniques, like the paired
+t-test or split-plot ANOVA, are built on the change score. There is a gap be-

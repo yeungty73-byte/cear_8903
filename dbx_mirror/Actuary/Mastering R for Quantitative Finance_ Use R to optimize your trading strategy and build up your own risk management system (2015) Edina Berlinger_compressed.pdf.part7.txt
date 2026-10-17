@@ -1,0 +1,846 @@
+
+=== p.343 ===
+Systemic Risks
+[ 324 ]
+In this section, we will show a simple method to identify systemic importance  
+of a financial institution. To make it as simple as possible, we have to make  
+some assumptions:
+•	
+We will investigate the effect of idiosyncratic defaults. After the default,  
+all the contagious effects go through the network abruptly.
+•	
+Since all the effects go through abruptly, there won't be any adjustment 
+procedure by banks.
+•	
+LGD is constant for all the banks. There are models that take into account  
+the fact that the LGD can change from bank to bank (for example, Eisenberg 
+and Noe, 2001), but this would make our model too complicated.
+•	
+We don't take into account the length of the legal procedure after the default. 
+In practice, it should be considered in the LGD.
+As we mentioned in the data section, we will need three datasets. First, we need 
+the matrix that contains the exposures of the banks to each other on the interbank 
+deposit market. Since these transactions are not collateralized, the potential losses are 
+the biggest on this market. Second, we need the size of the capital buffers for each 
+bank. The possibility of contagious effects can be significantly mitigated by a high 
+capital buffer. For this reason, it is always important to check what can be considered 
+as a capital buffer. Our opinion is that only the capital that exceeds the regulatory 
+minimum should be taken into account in this exercise to be as prudent as possible. 
+Third, we need the size of each bank. To evaluate the effect of one bank's default, we 
+need the size of infected banks. In our example, we use the balance sheet total, but 
+other measures can be used as well. The chosen measure has to proxy the effects on the 
+real economy (for example, it can be the size of the corporate loan portfolio or the stock 
+of deposits and so on).
+The simulation
+As a first step, we randomly choose a bank (any of them, since we will do this for 
+every bank), and we assume that it is defaulted after an idiosyncratic shock. The 
+matrix contains all the information about the banks that were lending to this one. Wij 
+is the size of the loan that was borrowed by bank j from bank i. L is the LGD, that is, 
+the size of the loss proportional to the exposure. When the following inequality stays, 
+that is, the loss of bank i from the default of bank j exceeds the capital buffer of bank 
+i, bank i has to be considered as defaulted.
+>
+ij
+i
+E L
+C
+www.it-ebooks.info
+
+=== p.344 ===
+Chapter 13
+[ 325 ]
+As a result, we get all those partner banks of bank j, which defaulted after the 
+collapse of bank j. We make the first step in case of the partner banks of all the newly 
+defaulted banks. We continue this simulation until we reach an equilibrium situation 
+where there are no new defaults. 
+We make this simulation for every bank, that is, we try to find out which banks 
+will default after their collapse due to contagious effects. Finally, we aggregate the 
+balance sheet total of the defaulted banks in each case. Our final result will then be a 
+list that contains the potential effect of the default of each bank based on the market 
+share of the affected banks.
+Implementation in R
+In this section, we will show how to implement this simulation technique in R.  
+We will present the whole code as before. Some parts of the code were also used  
+in the core-periphery distinction as well, so we won't give a detailed explanation  
+for them.
+In the first few rows, we set some basic information. There are two rows where 
+explanation is needed. First, we set the value of the LGD. As we will see later,  
+it is important to make our examinations by using different LGDs since our 
+simulation is sensitive on the level of the LGD. The value can be anything from  
+0 to 1. Second, those algorithms that plot the network use a random number 
+generator. The Set.seed command sets the initial value of the random number 
+generator to ensure that we get graphs with the same outlook.
+LGD = 0.65
+set.seed(3052343)
+library(igraph)
+In the next part of the code, we load the data, which will be used in the model, 
+namely the matrix of the network (mtx.csv), the vector of the capital buffer  
+(puf.csv), and the vector of the bank's size (sizes.csv). 
+adj_mtx <-  read.table("mtx.csv", header = T, sep = ";")
+node_w <-   read.table("puf.csv", header = T, sep = ";")
+node_s <- read.table("sizes.csv", header = T, sep = ";")
+adj_mtx <- as.matrix(adj_mtx)
+adj_mtx[is.na(adj_mtx)] <- 0
+www.it-ebooks.info
+
+=== p.345 ===
+Systemic Risks
+[ 326 ]
+During the simulation, the adjacency matrix is not enough, contrary to the  
+core-periphery distinction. We need the weighted matrix G.
+G <- graph.adjacency((adj_mtx ), weighted = TRUE)
+The next step is technical rather than essential, but it helps to avoid any mistakes 
+later. V is the set of the graph's nodes. We put together all the relevant information 
+about each node, that is, in which step it has defaulted (non-defaulted banks get 0), 
+the capital buffer, and the size.
+V(G)$default <- 0
+V(G)$capital <- as.numeric(as.character(node_w[,2]))
+V(G)$size <- as.numeric(as.character(node_s[,2]))
+Then, we can easily plot the network. We have used this command to create Figure 
+13.2. Of course, it is not essential for the simulation.
+plot(G, layout = layout.kamada.kawai(G), edge.arrow.size=0.3,  
+  vertex.size = 10, vertex.label.cex = .75)
+As we mentioned, our goal is to get a list of banks and the effect of their collapse on 
+the banking system. However, it is also worth seeing the process of the contagion in 
+every case. For this reason, we use a function that can generate a chart about it. The 
+sim function has four attributes: G is the weighted graph, the starting node that is 
+the first defaulted bank, the LGD, and finally a variable to switch the plotting of the 
+graph on or off. The last two attributes have a default value, but of course, we can 
+give them a different value during each run. We also set different colors for each 
+node depending on in which step it has defaulted. 
+sim <- function(G, starting_node, l = 0.85, drawimage = TRUE){
+node_color <- function(n,m) c(rgb(0,0.7,0),rainbow(m))[n+1]
+We create a variable that helps us know whether the contagion has stopped or not. 
+We also create a list that contains the defaulted banks. The jth component of the list 
+contains all the banks collapsed in the jth step.
+stop_ <- FALSE
+j <- 1
+default <- list(starting_node)
+The next part is the essence of the whole code. We start a while loop and check 
+whether the contagion goes on or not. Initially, it goes on for sure. We set the default 
+attribute to j for those banks that collapse in the jth step. 
+www.it-ebooks.info
+
+=== p.346 ===
+Chapter 13
+[ 327 ]
+Then, in a for loop, we take all the banks that have connections with bank i, and 
+deduct exposure*LGD from their capital. The banks that default after this will be on 
+the default list. Then, we start again with the exposure to the newly defaulted banks 
+and continue with it until there won't be any new defaults.
+while(!stop_){
+V(G)$default[default[[j]]] <- j
+j <- j + 1; stop_ <- TRUE
+for( i in default[[j-1]]){V(G)$capital <- V(G)$capital - l*G[,i]}
+default[[j]] = setdiff((1:33)[V(G)$capital < 0], unlist(default));
+if( length( default[[j]] ) > 0) stop_ <- FALSE
+}
+When drawimage is equal to T in the sim function, the code will plot the network. 
+The color of each node depends on the time of default, as we mentioned before. 
+Banks that defaulted later get a lighter color, and those that have not defaulted  
+get a green color.
+if(drawimage) plot(G, layout = layout.kamada.kawai(G),  
+  edge.arrow.size=0.3, vertex.size = 12.5,  
+    vertex.color = node_color(V(G)$default, 4*length(default)),  
+      vertex.label.cex = .75)
+Then, we count the proportion of the collapsed banks that are contained in the 
+default list. 
+sum(V(G)$size[unlist(default)])/sum(V(G)$size)}
+Using the function sapply, we can run the same function for every component  
+of a vector and collect the results in a list.
+result <- sapply(1:33, function(j) sim(G,j,LGD, FALSE))
+Finally, we make a barplot that contains the result of every bank in the system.  
+This chart makes it possible to decide about systemic importance.
+dev.new(width=15,height=10)
+v <- barplot(result, names.arg = V(G)$name, cex.names = 0.5,  
+  ylim = c(0,1.1))
+text(v, result, labels = paste(100*round(result, 2), "%", sep = ""),  
+  pos = 3, cex = 0.65)
+www.it-ebooks.info
+
+=== p.347 ===
+Systemic Risks
+[ 328 ]
+Results
+Our main question during this exercise was: which banks were the systemically 
+important financial institutions. After running the code we have shown in the last 
+subchapter we get an exact answer on our question. The chart pops up after the run 
+summarizes the main results of the simulation. The horizontal axis has the codes of 
+the banks, while the vertical axis has the proportion of the banking system affected 
+by the idiosyncratic shock. For example, in figure 13.6., 76 percent at X3 means that 
+if bank number 3 defaults due to an idiosyncratic shock, 76 percent of the whole 
+banking system will default as a result of contagion. It is a matter of decision to 
+set a level above which a bank has to be considered as systemically important. In 
+this example, it is easy to distinguish between institutions that have to be taken as 
+SIFIs and those that have minor relevance for the system. According to Figure 13.6., 
+10 banks (with codes 3, 7, 12, 13, 15, 18, 19, 21, 24, and 28) can be considered as 
+systemically important. 
+Figure 13.6: Proportion of the banking system based on the balance sheet total affected by the  
+idiosyncratic shock LGD = 0.65
+www.it-ebooks.info
+
+=== p.348 ===
+Chapter 13
+[ 329 ]
+It is important to mention that the result is dependent on the LGD parameter, 
+which has to be set in the code. In this first run, the LGD was set to 65 percent, but 
+it can differ significantly in different cases. For example, if the LGD is 90 percent, 
+the result will be much worse. Five more banks (their codes are 2, 8, 11, 16, and 20) 
+will also have a significantly negative effect on the banking system in the case of 
+an idiosyncratic shock. However, with a much lower LGD, the result will also be 
+milder. For example, if the LGD level is set to 30 percent bank number 13 will have 
+the biggest effect on the banking system. However, by comparing this to the former 
+examples, this effect will be very limited. 36 percent of the banking system will 
+default in this case. Using the 30 percent LGD level, only 4 banks will have more 
+than 10 percent effect on the system (Figure 13.7).
+Figure 13.7.: Proportion of the banking system based on balance sheet total affected by the  
+idiosyncratic shock LGD = 0.3
+www.it-ebooks.info
+
+=== p.349 ===
+Systemic Risks
+[ 330 ]
+This R code is also able to show us the process of contagion. By running the sim 
+function, it is possible to find out which banks are affected directly by the default 
+of an examined bank and which banks are affected in the second or third or later 
+step of the simulation. For example, if we want to know what happens when bank 
+15 defaults, we write in the R console the following command: sim(G, 13, 0.65), 
+where G is the matrix, 13 is the ordinal number of bank number 15, and 65 percent 
+is the LGD. As a result, we get figure 13.8. We sign the bank that launches the 
+contagion with a red color. Orange is the color of those institutions that are affected 
+directly by the idiosyncratic shock of bank number 15. Then, when the color is 
+lighter, the bank is affected later. Finally, banks with green nodes are the survivors. 
+LGD was set at 65 percent in this example. It can be seen that the collapse of bank 
+number 15 will result directly the default of five other banks (with codes 8, 18, 20, 21, 
+and 36). Then, with the default of these banks, many more will also lose their capital. 
+At the end, more than 80 percent of the banking system will be in default.
+Figure 13.8: The contagion process after the default of bank number 15
+www.it-ebooks.info
+
+=== p.350 ===
+Chapter 13
+[ 331 ]
+It has to be emphasized that with this simulation method, not only were the 
+interbank exposures taken into account but also the size of the main partners 
+and the capital buffer of them. In this case, systemic importance can be a result of 
+undercapitalized partners. Or on the contrary, it is possible that a bank with many 
+partners and borrowed money won't have any negative effect on the market since 
+its direct partners have a high enough capital buffer. Bank number 20 is a good 
+example of this. In the core-periphery decomposition, it is definitely in the core. 
+However, when we run the sim function with a 65 percent LGD, the result will be 
+very different. Figure 13.9 presents that none of the other banks will default after its 
+idiosyncratic shock.
+Figure 13.9: Contagion process after the default of bank number 20
+www.it-ebooks.info
+
+=== p.351 ===
+Systemic Risks
+[ 332 ]
+Possible interpretations and suggestions
+The main difficulty of the examination of systemic importance is always its huge 
+data need. From this point of view, core-periphery decomposition is an easier 
+method because we only need the exposure of the banks on the interbank market. 
+Although in many cases this may also result in some difficulty since direct linkages 
+between banks are often unknown. However, in the literature, we can find some 
+good solutions to fill these gaps, for example, the minimum density approach by 
+Anand et al. (2014). Alternatively, there are some other suggestions on how to create  
+a network from market data (for example, Billio et al., 2013).
+Due to the differences between the two methods, the results can be confusing. 
+We will give you some ideas on how to interpret the results. The core-periphery 
+decomposition focuses only on one market. It implies that being in the core means 
+that the bank is important on this market. The importance for the whole banking 
+system then depends on the importance of this market. Without this information,  
+we might only say that the core banks are important for the operation of the market.
+On the contrary, the simulation method strictly focuses on the banking system's 
+stability. As a result, we get those banks that may trigger a severe crisis. However, 
+it doesn't mean that other banks won't have a crucial effect on the operation of the 
+interbank market. A bank that has well-capitalized partners may freeze the market 
+without jeopardizing the stability of the whole banking system. On the longer horizon, 
+the lack of a well-functioning market will result in ineffective liquidity management.
+Summary
+Systemic importance of financial institutions is a crucial information for supervisory 
+authorities and central banks since maintaining the stability of the financial system 
+is their responsibility. However, this information is important for investors as well 
+because it helps to diversify their exposure towards the financial sector. 
+In this chapter, we have shown two of the several different methods that can help  
+in the identification of systemically important financial institutions. These two 
+methods are based on the tools of network theory. The first was focusing only on 
+the position of each institution in a financial network. So it doesn't take into account 
+the structure of the balance sheet at each institutions. The second was a simulation 
+method that took into account some important data on the bank's capital position as 
+well. The results of these two methods should be taken into account subsequently to 
+get a clear picture.
+www.it-ebooks.info
+
+=== p.352 ===
+Chapter 13
+[ 333 ]
+References
+•	
+Anand, Kartik, Ben Craig and Goetz von Peter (2014): Filling in the blanks: 
+network structure and interbank contagion, Discussion Paper Deutsche 
+Bundesbank, No. 02/2014
+•	
+Berlinger, E., M. Michaletzky and M. Szenes (2011): A fedezetlen bankközi 
+forintpiac hálózati dinamikájának vizsgálata a likviditási válság előtt és után 
+(Network dynamics of unsecured interbank HUF markets before and after 
+the liquidity crisis). Közgazdasági Szemle, Vol LVIII. No. 3
+•	
+Billio, Monica, Mila Getmansky, Dale Gray, Andrew W. Lo, Robert C. 
+Merton and Loriana Pelizzon: Sovereign, Bank, and Insurance Credit 
+Spreads: Connectedness and System Networks, Mimeo, 2013
+•	
+BIS (2011): Global systemically important banks: assessment methodology 
+and the additional loss absorbency requirement, Rules text November 2011
+•	
+Borgatti, Stephen, and Martin Everett (1999): Models of core/periphery 
+structures, Social Networks 21
+•	
+Bron, Coen and Kerbosch, Joep (1973): Algorithm 457: finding all cliques of 
+an undirected graph, Communications of the ACM volume 16 (9): 575–577
+•	
+Craig, Ben and Goetz von Peter (2010): Interbank tiering and money center 
+banks – BIS Working Papers No 322, October 2010
+•	
+Daróczi, Gergely, Michael Puhle, Edina Berlinger, Péter Csóka, Daniel 
+Havran, Márton Michaletzky, Zsolt Tulassay, Kata Váradi, Agnes 
+Vidovics-Dancs (2013): Introduction to R for Quantitative Finance, Packt 
+Publishing (November 22, 2013)
+•	
+Eisenberg, L., Noe, T.H. (2001): Systemic risk in financial systems. 
+Management Science 47 (2), 236–249
+•	
+FSB, IMF, BIS (2009): Guidance to Assess Systemic Importance of Financial 
+Institutions, Markets, and Instrument: Initial Considerations – Background 
+Paper, Report to the G-20 Finance Ministers and Central Bank Governors, 
+October 2009
+•	
+Furfine, C.H. (2003): Interbank exposures: quantifying the risk of contagion. 
+Journal of Money, Credit, and Banking 35 (1), 111–128
+•	
+Iazzetta, I. and M. Manna, (2009): The topology of the interbank market: 
+developments in Italy since 1990, Banca d'Italia Working Papers No. 711, 
+May 2009
+www.it-ebooks.info
+
+=== p.353 ===
+www.it-ebooks.info
+
+=== p.354 ===
+Index
+A
+absolute transaction costs
+optimal hedging  194-196
+analytical VaR  294, 295
+application, in R  106-109
+APT
+about  39-41
+assumptions  40
+estimating, with principal component 
+analysis  46-48
+Fama-French three-factor model  42
+implementing  42
+AR(1) model
+estimating  69, 70
+forecasting  69, 70
+Arbitrage pricing theory. See  APT
+Asian options  139
+asset and liability management (ALM)  257
+ATM (at-the-money)  179
+B
+backtesting  217-221
+Basel Accords
+Basel I  286
+Basel II  287
+Basel III  290, 291
+principles  286
+Basel Committee on Banking Supervision 
+(BCBS)  285
+Basel I  286
+Basel II
+about  287
+minimum capital requirements  287-289
+objectives  287
+supervisory review  289
+transparency  290
+Basel III  290, 291
+Basel Regulatory Framework
+URL  286
+Basic Indicator Approach (BIA)  288
+big data
+loading  89, 90
+big data analysis, in R  83
+big data linear regression analysis
+about  89
+big data, loading  89, 90
+linear regression model, fitting on  
+large datasets  90
+big matrices
+loading  84, 85
+binary options  144
+bitcoin prices
+forecasting  245-247
+strategy, evaluating  249
+Black model
+about  116-119
+cap, pricing with  119-121
+Black-Scholes-Merton (BSM) model  177
+Black-Scholes surface  138
+C
+call quanto
+pricing formula, used for  110-113
+pricing, in R  113
+www.it-ebooks.info
+
+=== p.355 ===
+[ 336 ]
+candle patterns, key reversal  237-239
+cap
+pricing, with Black model  119-121
+capital asset pricing model (CAPM)  39
+cash-flow
+generator functions  262-265
+preparing  265, 266
+charts, bitcoin
+plotting  230-233
+URL  231
+classification rules
+setting  215, 216
+cointegration  8-12
+connections
+revealing  207
+contingency risk  258
+core-periphery decomposition
+about  319, 320
+implementation, in R  321, 322
+results  322
+Cox-Ingersoll-Ross model  128-131
+credit default swap (CDS)  306
+credit risk  305-310
+currency options  96-99
+D
+data
+about  64, 65
+collecting  203-206
+loading  66, 67
+obtaining, from open sources  78-82
+data preparation
+about  258, 259
+cash-flow, generator functions  262-265
+cash-flow, preparing  265, 266
+data source, calling  260-262
+data selection  43-45
+dataset
+using  317-319
+data source
+calling  260-262
+data warehouse (DWH)  259
+delta hedge performance
+comparing  185-189
+derivatives
+delta hedge performance,  
+comparing  185-189
+dynamic delta hedge  179-184
+hedging  177, 178
+market risk  178
+static delta hedge  179
+double-knock-in (DKI)  140
+double-knock-out (DKO)  140
+double-no-touch option
+defining  161-168
+pricing  148-159
+pricing, alternate way  160
+double-one-touch (DOT)  168
+dynamic delta hedge  179-184
+dynamic hedging  138
+E
+EGARCH model  31, 32
+EMA  234
+Enterprise Risk Management (ERM)  257
+exchange options
+about  99
+application, in R  106-109
+Margrabe formula  102-105
+two-dimensional Wiener processes  100-102
+exotic options
+about  137-145
+embedded, in structured products  168-173
+Expected Shortfall (ES)  299
+Exponential GARCH model. See  EGARCH 
+model
+exposure at default (EAD)  288
+External Credit Assessment Institutions 
+(ECAI)  287
+extract, transform, and load (ETL)  259
+F
+Fama-French model
+estimating  48-54
+Fama-French three-factor model  42
+Federal Reserve Economic Data (FRED)  80
+feed-forward neural networks (FFNN)  244
+fundamental analysis  201-203
+www.it-ebooks.info
+
+=== p.356 ===
+[ 337 ]
+fundamental equity strategy
+building  203
+funding liquidity risk  258
+funds transfer pricing (FTP)  258
+FX derivatives
+about  93
+futures  93
+options  93
+swaps  93
+FX rates  93-95
+G
+GARCH modeling, with rugarch package
+about  28
+EGARCH model  31, 32
+Standard GARCH model  28-31
+TGARCH model  33
+general pricing approach  137, 138
+geometric Brownian motion (GBM)  180
+GLM (general linear model)  50
+Greeks
+about  145-147
+delta  145
+gamma  145
+rho  146
+theta  146
+vega  146
+gross incomes (GI)  288
+H
+hedge optimization  192-194
+high frequency trading (HFT)  230
+historical VaR  296
+I
+identification problem  13
+implementation, in R
+about  63
+AR(1) model, estimating  69, 70
+AR(1) model, forecasting  69, 70
+data  64, 65
+data, loading  66, 67
+results, interpreting  72, 73
+seasonal component  67-69
+SETAR model, estimating  70-72
+SETAR model, forecasting  70-72
+industry specific investment  221-225
+intensity of trading  60, 61
+interest rate derivatives  115
+interest rate models
+parameter, estimating of  132, 133
+interest rate risk measurement
+managing  267-270
+Internal Ratings-Based (IRB)  288
+Internal Revenue Service (IRS)  89
+International Capital Adequacy  
+Assessment Process (ICAAP)  289
+investment strategy
+about  250-253
+evaluating  254
+investment targets
+separating  209-215
+K
+k-means clustering, on big data
+about  84
+analysis  85-88
+big matrices, loading  84, 85
+KMV model  308
+knock-in (KI)  140
+knock-in-knock-out (KIKO)  140
+knock-out (KO)  140
+L
+large datasets
+linear regression model, fitting on  90
+linear regression model
+fitting, on large datasets  90
+lines of business (LoB)  289
+liquidity coverage ratio (LCR)  291
+liquidity risk
+contingency risk  258
+funding liquidity risk  258
+measurement, managing  271-273
+structural liquidity risk  258
+logoptimal portfolios  249, 250
+lookback options  145
+loss given default (LGD)  288
+www.it-ebooks.info
+
+=== p.357 ===
+[ 338 ]
+M
+Margrabe formula  102-105
+market efficiency  228
+market risk  299-305
+market risk, of derivatives  178
+market value of equity (MVoE)  257
+maturity (M)  288
+minimum capital requirements  287-289
+modeling, in R
+about  43
+APT, estimating with principal  
+component analysis  46-48
+data selection  43-45
+Fama-French model, estimating  48-54
+model, of deposit interest rate  
+development  273-278
+money management  241, 242
+Monte-Carlo simulation  297-299
+multiple variables
+including  208, 209
+multivariate time series analysis
+about  8
+cointegration  8-12
+VAR  12-14
+VAR and VECM, cointegrated  19-22
+N
+net interest income (NII)  257
+net stable funding ratio (NSFR)  291
+neural networks (NN)  243-245
+non-maturity deposits (NMD)
+modeling  273
+model, of deposit interest rate  
+development  273-278
+static replication, of non-maturity  
+deposits  278-282
+O
+open sources
+data, obtaining from  78-82
+operational risk
+about  311, 312
+high impact with high probability  311
+high impact with low probability  311
+low impact with high probability  311
+low impact with low probability  311
+P
+pair trading  11
+parameter
+estimating, of interest rate models  132, 133
+position, TA
+managing  240, 241
+pricing formula
+for call quanto  110-112
+principal component analysis
+APT, estimating with  46-48
+Q
+quanto options
+about  109
+call quanto, pricing in R  113
+pricing formula, for call quanto  110-112
+R
+recovery rate (RR)  306
+relative strength indicator (RSI)  234
+relative transaction costs
+optimal hedging  196, 197
+results
+interpreting  72, 73, 332
+risk categories
+about  299
+credit risk  305-310
+market risk  299-305
+operational risk  311, 312
+risk measures
+about  292-294
+analytical VaR  294, 295
+historical VaR  296
+monotonicity  293
+Monte-Carlo simulation  297, 298
+positive homogeneity  293
+sub-additivity  293
+translation invariance  294
+risk-weighted assets (RWA)  286
+RSI  234, 235
+www.it-ebooks.info
+
+=== p.358 ===
+[ 339 ]
+S
+seasonal component  67-69
+SETAR model
+estimating  70-72
+forecasting  71, 72
+signals
+evaluating  240, 241
+simple moving average (SMA)  234
+simulation method
+about  324
+implementation, in R  325-327
+results  328-330
+simulation  324, 325
+simulations, in R  138, 139
+SMA  234
+SMFI5 package
+using  134
+Standard GARCH model  28-31
+Standardized Approach (STA)  289
+static delta hedge  179
+static replication, of non-maturity  
+deposits  279-282
+statistical arbitrage  11
+stochastic volatility (SV) models  27
+stocks  230
+structural liquidity risk  258
+structured products
+exotic options, embedded in  168-173
+supervisory review  289
+systemic risk, in nutshell  315-317
+T
+TA
+about  228
+rules  229
+toolkit  229
+TA, tools
+about  229
+built-in indicators  234
+candle patterns  229, 237-239
+chart patterns  229
+charts, plotting  230-233
+EMA  234
+indicators  230
+MACD  236
+markets  230
+position, managing  240, 241
+price channels  229
+RSI  234, 235
+signals, evaluating  240, 241
+SMA  234
+support-resistance  229
+TGARCH model  33
+transaction costs
+hedge optimization  192-194
+hedging  190, 191
+optimal hedging, of absolute transaction 
+costs  194-196
+optimal hedging, of relative transaction 
+costs  196, 197
+two-dimensional Wiener processes  100-102
+U
+universally consistent  250
+V
+VAR model
+about  12-14
+and VECM, cointegrated  19-22
+implementing  15-18
+Vasicek model  122-128
+VECM
+and VAR, cointegrated  19-22
+volatility modeling
+about  23-27
+forecasting  34, 35
+GARCH modeling, with rugarch  
+package  28
+simulation  34, 35
+volatility modeling, empirical observations
+leverage effect  23
+non-normality of asset returns  23
+volatility clustering  23
+volume  59, 60
+volume forecasting model  61-63
+volume weighted average price (VWAP)  60
+W
+within cluster sum of squares (WCSS)  85
+www.it-ebooks.info
+
+=== p.359 ===
+www.it-ebooks.info
+
+=== p.360 ===
+Thank you for buying  
+Mastering R for Quantitative Finance
+About Packt Publishing
+Packt, pronounced 'packed', published its first book, Mastering phpMyAdmin for Effective 
+MySQL Management, in April 2004, and subsequently continued to specialize in publishing 
+highly focused books on specific technologies and solutions.
+Our books and publications share the experiences of your fellow IT professionals in adapting 
+and customizing today's systems, applications, and frameworks. Our solution-based books 
+give you the knowledge and power to customize the software and technologies you're using 
+to get the job done. Packt books are more specific and less general than the IT books you have 
+seen in the past. Our unique business model allows us to bring you more focused information, 
+giving you more of what you need to know, and less of what you don't.
+Packt is a modern yet unique publishing company that focuses on producing quality,  
+cutting-edge books for communities of developers, administrators, and newbies alike.  
+For more information, please visit our website at www.packtpub.com.
+Writing for Packt
+We welcome all inquiries from people who are interested in authoring. Book proposals should 
+be sent to author@packtpub.com. If your book idea is still at an early stage and you would 
+like to discuss it first before writing a formal book proposal, then please contact us; one of our 
+commissioning editors will get in touch with you. 
+We're not just looking for published authors; if you have strong technical skills but no writing 
+experience, our experienced editors can help you develop a writing career, or simply get some 
+additional reward for your expertise.
+www.it-ebooks.info
+
+=== p.361 ===
+Introduction to R for  
+Quantitative Finance
+ISBN: 978-1-78328-093-3            Paperback: 164 pages
+Solve a diverse range of problems with R, one of the 
+most powerful tools for quantitative finance
+1.	
+Use time series analysis to model and  
+forecast house prices.
+2.	
+Estimate the term structure of interest rates 
+using prices of government bonds.
+3.	
+Detect systemically important financial 
+institutions by employing financial  
+network analysis.
+R Object-oriented Programming
+ISBN: 978-1-78398-668-2            Paperback: 190 pages
+A practical guide to help you learn and understand 
+the programming techniques necessary to exploit the 
+full power of R
+1.	
+Learn and understand the programming 
+techniques necessary to solve specific problems 
+and speed up development processes for 
+statistical models and applications.
+2.	
+Explore the fundamentals of building objects 
+and how they program individual aspects of 
+larger data designs.
+3.	
+Step-by-step guide to understand how OOP 
+can be applied to application and data models 
+within R.
+Please check www.PacktPub.com for information on our titles
+www.it-ebooks.info
+
+=== p.362 ===
+Learning Data Mining with R
+ISBN: 978-1-78398-210-3             Paperback: 314 pages
+Develop key skills and techniques within R  
+to confidently create and customize data  
+mining algorithms
+1.	
+Develop a sound strategy for solving  
+predictive modeling problems using the  
+most popular data mining algorithms.
+2.	
+Gain understanding of the major methods  
+of predictive modeling.
+3.	
+Packed with practical advice and tips to  
+help you get to grips with data mining.
+Advanced Quantitative Finance 
+with C++
+ISBN: 978-1-78216-722-8            Paperback: 124 pages
+Create and implement mathematical models in C++ 
+using Quatitative Finance
+1.	
+Describes the key mathematical models used 
+for price equity, currency, interest rates, and 
+credit derivatives.
+2.	
+The complex models are explained  
+step-by-step along with a flow chart  
+of every implementation.
+3.	
+Illustrates each asset class with fully solved 
+C++ examples, both basic and advanced,  
+that support and complement the text.
+Please check www.PacktPub.com for information on our titles
+www.it-ebooks.info

@@ -1,0 +1,1545 @@
+
+=== p.75 ===
+58
+3 large-scale machine learning using dryadlinq
+Inial Centers
+Vectors
+Compute local nearest center
+Group on center
+Compute nearest center
+Group on center
+Compute new centers
+Merge new centers
+Iter 2 
+Iter 1
+350B
+100GB
+24KB
+350B
+100GB
+24KB
+350B
+Figure 3.7 Dryad job execution plan generated for two iterations of the k-means algorithm
+on ten dimensional vectors, with k = 10. The vector data is split into three partitions. The
+boxes with dotted lines show the amount of data exchanged between stages for a 100GB set
+of vectors.
+way.) Such a strategy would severely overload the machine computing the centroid for
+the large group. However, the DryadLINQ optimizer uses a robust eager aggregation
+algorithm to implement this particular computation (Yu, Gunda, and Isard, 2009).
+By inspecting the code for the centroid computation, DryadLINQ can infer that the
+computation of the average is associative and commutative. DryadLINQ thus generates
+a job execution plan that uses two-level aggregation (similar to the plan shown at the
+bottom of Figure 3.5): each machine builds local groups with the local data and only
+sends the aggregated information about these groups to the next stage; the next stage
+computes the actual centroid. DryadLINQ can often determine automatically whether
+a computation is associative and commutative; when this is unfeasible, the user can
+employ the C# annotation mechanism to tag functions. For example, we tagged the
+vector addition operation with the [Associative] attribute for this optimization to
+work in our case (not shown). Figure 3.7 shows the execution plan that is generated for
+this program.
+The key selection function for the GroupBy operation uses the centroids from
+the previous iteration, by employing the nested pattern from Figure 3.6. DryadLINQ
+produces a plan that updates the centroids once and broadcasts the results once to
+each part, where they are reused. This optimization also allows us to chain multiple
+iterations of k-means together, without interrupting the computation on the cluster.
+This reduces the overhead for launching jobs on the cluster and allows DryadLINQ to
+optimize execution across iteration boundaries.
+
+=== p.76 ===
+3.3 running linq on a cluster with dryadlinq
+59
+Measurements
+For our measurements, we use a collection of random vectors with 10 dimensions each
+whose total size is 100GB. According to the execution plan shown in Figure 3.7, each
+vertex computes k pre-aggregated cluster centroids, each of the length of 10 doubles
+(one per dimension), which are then exchanged, aggregated, and rebroadcast to each of
+the vertices in the following iteration, independently of the number (or distribution) of
+vectors on each machine. The main bottleneck in data-parallel computations tends to be
+the data exchange, where the shared network fabric must support many point-to-point
+data transfers. The local operations are limited by the speed of reading data from the
+local disks and do only modest processing. Therefore, we present measurements just
+for the amount of data exchanged across the network. Figure 3.7 shows the amount of
+data read by each stage; the output of the ﬁrst stage is only 24KB (we have used 31
+partitions in this execution). The majority of the time is spent in the ﬁrst stage of each
+iteration (computing local centers).
+3.3.5 Decision Tree Induction in DryadLINQ
+For our next DryadLINQ example, we consider the problem of computing a decision
+tree. We use a binary decision tree to classify records with the following structure:
+class Record
+{
+bool label;
+// class the record belongs to
+bool[] attributes; // attributes to classify on
+}
+A decision tree is a tree of attribute choices, terminating in leaves with class labels
+on them. The tree is used to classify records by starting from the root, examining a
+speciﬁed attribute at each internal node, proceeding down the branch indicated by the
+attribute’s value, and continuing recursively until a leaf (and class label) is reached.
+We represent a decision tree with a dictionary that maps tree node indices (integer
+values) to attribute indices in the attribute array: given a node index node in the tree,
+tree[node] is an index in the attributes array, indicating which attribute is tested
+by the node.
+// compute index of node in (partial) tree reached by a record
+int TreeWalk(Record record, Dictionary<int, int> tree)
+{
+var node = 0;
+while (tree.ContainsKey(node))
+node = 2 * node + (record.attributes[tree[node]] ? 1 : 2);
+return node;
+}
+The most common algorithm to induce a decision tree starts from an empty tree and
+a set of labeled data records. The algorithm repeatedly extends the tree by grouping
+
+=== p.77 ===
+60
+3 large-scale machine learning using dryadlinq
+records by their current location under the partial tree, and for each such group deter-
+mining the attribute resulting in the greatest reduction in conditional entropy (of the
+class label given the attribute value). For example, we might write:
+records.GroupBy(record => TreeWalk(record, tree))
+.Select(group => FindBestAttribute(group));
+Although this approach makes perfect sense in a single-computer setting, in the
+data-parallel setting it has the defect that all of the input records must be reshufﬂed in
+each iteration. Moreover, some machines can be overloaded when many records map
+to a single node in the tree (e.g., during the ﬁrst few levels of the tree) – the data skew
+issue discussed in Section 3.3.4.
+Instead, we consider an alternate “bottom-up” algorithm with a highly parallel
+execution plan. We use (but do not show here) a function CondEntropy computing the
+conditional entropy of a list of lists of counts.
+IEnumerable<Pair<int, int>>
+DecisionTreeLayer(IQueryable<Record> data,
+Dictionary <int, int> tree)
+{
+// emit a quadruple for each attribute,
+var a = data.SelectMany(x => x.attrs.Select((y, i) => new
+{
+prefix = TreeWalk(x, tree),
+label = x.record.label,
+index = i,
+value = y
+}));
+// count distinct quadruples
+var b = a.GroupBy(x => x)
+.Select(g => new { g.Key, count = g.Count() });
+// compute conditional entropy for each attribute in each prefix
+var c = b.GroupBy(x => new { x.Key.prefix, x.Key.index })
+.Select(x => new
+{
+x.Key.prefix,
+x.Key.index,
+entropy = CondEntropy(x.GroupBy(x => x.value))
+});
+// group by prefix, return min-entropy attribute
+return c.GroupBy(x => x.prefix)
+.Select(g => g.OrderByDescending(y => y.entropy).First())
+.Select(x => new Pair<int, int>(x.prefix, x.index));
+}
+
+=== p.78 ===
+3.3 running linq on a cluster with dryadlinq
+61
+The computation proceeds in four steps:
+1. The ﬁrst step replaces each record with a collection of quadruples, one for each of
+the record’s attributes. The quadruple contains the record’s location in the current tree,
+the record’s class label, the index of the corresponding attribute, and the attribute’s
+value.
+2. The second step aggregates all identical quadruples, counting the number of occurrences
+of each and performing the most signiﬁcant data reduction in the computation.
+3. The third step groups the counts from the second step, using the pair (tree preﬁx, attribute
+index) as the key, and then computes the entropy of these groups (which is the conditional
+entropy of this attribute).
+4. Finally, the fourth step performs another grouping on the set identiﬁer, selecting the
+attribute with the lowest conditional entropy (by using the OrderBy LINQ operator to
+sort the attributes and using the First LINQ operator to choose the one with minimum
+entropy). The result of this computation is list of set identiﬁers and optimal attribute
+index for each. This list can be used to attach a new layer of nodes to the decision
+tree.
+The code presented computes a new level in the decision tree. To compute a full
+tree, we would write:
+var records = PartitionedTable.Get<Record>(datafile);
+var tree = new Dictionary<int, int>();
+for (int i = 0; i < maxTreeDepth; i++)
+foreach (var result in DecisionTreeLayer(records, tree))
+tree.Add(result.Key, result.Value);
+Each iteration through the loop invokes a query returning the list of attribute indices
+that are best for each of the leaves in the tree that we aim to extend. In principle, we
+could unroll the loop to a single DryadLINQ computation as we did with the k-means
+computation, using an IQueryable<Pair<int,int>> as the data structure for our tree,
+and simply feeding the result of one layer in as the tree for the next; however, we do
+not do this here. Instead, the tree variable is updated on the client computer (the
+one that produces the job to submit to the cluster), and retransmitted to the cluster by
+DryadLINQ with each iteration.
+The plan generated for the decision tree layer is shown in Figure 3.8. One can view
+this plan as a sequence of MapReduce computations; in the resulting plan each “reduce”
+stage is fused with the following “map” stage. This plan also fundamentally beneﬁts
+from DryadLINQ’s eager aggregation; before any data exchange happens, each part is
+reduced to a collection of counts, no more than the |sets| × |labels| × |attributes| ×
+|values|. The number of records plays no role in the size of the aggregates. As the
+tree becomes deeper, the number of sets will increase, and there may come a point
+where it is more efﬁcient to reshufﬂe the records rather than their resulting aggregates.
+However, the number of aggregates never exceeds the number of quadruples, which
+never exceeds the number of attributes present in the records.
+
+=== p.79 ===
+62
+3 large-scale machine learning using dryadlinq
+records
+a
+b
+c
+d
+Tree layer
+12GB
+500KB
+12KB
+3KB
+16B
+Figure 3.8 Dryad job execution plan generated for computing one layer of the decision tree,
+assuming that the records data is split into three partitions. The dotted lines show the amount
+of data that is crossing between layers when computing the second level of the tree for a 12GB
+input set.
+Measurements
+As for the k-means algorithm, the volume of data transferred across the network by
+the decision tree induction code is largely independent of the volume of training data.
+Each group results in a number of aggregates bounded by the structure of the problem,
+rather than the number or distribution of records. We might see fewer aggregates if
+the records are concentrated properly (e.g., clustered by label, so that each part only
+produces half of the possible aggregates), but the performance on random data is a
+good worst-case evaluation.
+We have used a 12GB input dataset for these measurements. Figure 3.8 shows the
+amount of data that crosses between computation stages; the second stage reads only
+0.5MB, because of the local aggregation performed by DryadLINQ. The amount of
+data written by the last stage doubles for each successive tree layer computation.
+3.3.6 Example: Singular Value Decomposition
+The Singular Value Decomposition (SVD) lies at the heart of several large-scale data
+analyses: principal components analysis, collaborative ﬁltering, image segmentation,
+and latent semantic indexing, among many others. The SVD of a n × m matrix A is a
+decomposition A = UV T such thatU andV are both orthonormal (UTU = V TV = I)
+and  is a diagonal matrix with non-negative entries.
+Orthogonal Iteration is a common approach to computing the U and V matrices, in
+which candidatesU andV are repeatedly updated to AV and ATU, respectively, followed
+by re-orthonormalization of their columns. In fact, only one of the two iterates need
+be retained (we will keep V) because the other can be recomputed with one step.
+The process converges in the limit to the true factors, and convergence after any ﬁxed
+
+=== p.80 ===
+3.3 running linq on a cluster with dryadlinq
+63
+number of iterations can be quite good; the error is exponentially small in the number
+of iterations, where the base of the exponent depends on the conditioning of the matrix.
+We will represent a matrix as a collection of Entry objects, commonly reserved for
+sparse matrices but not overly inefﬁcient for dense matrices.
+struct Entry
+{
+int row, col;
+double val;
+}
+Based on this representation, we can write several standard linear algebra operations
+using LINQ operations:
+// aggregates matrix entries with the same coordinates into a
+// single value
+IQueryable<Entry> Canonicalize(IQueryable<Entry> a)
+{
+return a.GroupBy(x => new { x.row, x.col }, x => x.val)
+.Select(g => new Entry(g.Key.row, g.Key.col, g.Sum()));
+}
+// multiplies matrices. best if one is pre-partitioned by join key
+IQueryable<Entry> Multiply(IQueryable<Entry> a, IQueryable<Entry> b)
+{
+return Canonicalize(a.Join(b,
+x => x.col,
+y => y.row,
+(x, y) => new Entry(x.row, y.col, x.val * y.val)));
+}
+IQueryable<Entry> Add(IQueryable<Entry> a, IQueryable<Entry> b)
+{
+return Canonicalize(a.Concat(b));
+}
+IQueryable<Entry> Transpose(IQueryable<Entry> a)
+{
+return a.Select(x => new Entry(x.col, x.row, x.val));
+}
+Multiply produces a substantial amount of intermediate data, but DryadLINQ’s
+eager aggregation signiﬁcantly reduces this volume before the data is exchanged across
+the network.
+These operations are sufﬁcient for us to repeatedly compute ATAV, but they do
+not let us orthonormalize the columns of V. However, the k × k matrix V TV is quite
+small and contains enough information to produce (via Cholesky decomposition) a
+
+=== p.81 ===
+64
+3 large-scale machine learning using dryadlinq
+k × k matrix LV so that VLV is orthonormal. We use DryadLINQ to compute V TV and
+return this value to the client computer where we compute LV and introduce it into the
+computation.
+The orthogonal iteration algorithm then looks like:
+// Cholesky decomposition done on the local computer (not shown)
+PartitionedTable<Entry> Cholesky(IQueryable<Entry> vtv);
+// materialize a and a^T partitioned on columns
+var a = a.HashPartition(x => x.col).ToPartitionedTable("a");
+var at = Transpose(a).HashPartition(x => x.col)
+.ToPartitionedTable<Entry>("at");
+// run 100 orthogonal iteration steps
+for (int iteration=0; iteration < 100; iteration++)
+{
+v = Multiply(at, Multiply(a, v));
+// Perform Cholesky decomposition once every five iterations
+if (iteration % 5 == 0)
+{
+v = v.ToPartitionedTable("svd-" + iteration.ToString());
+v = Multiply(v, Cholesky(Multiply(Transpose(v), v)));
+}
+}
+Although it can also be written as a LINQ program, the body of the Cholesky
+function is not shown; it is executed on the client computer. On each loop iteration,
+DryadLINQ creates a query that “wraps around” the for loop, computing essentially
+AT × A × (V × LV ). The orthonormalization step is required only for numerical sta-
+bility and is executed only once every ﬁve iterations. A new DryadLINQ job is created
+and dispatched to the cluster once for every ﬁve iterations of the loop. Figure 3.9 shows
+the shape of the DryadLINQ job execution plan generated for this program.
+Each loop iteration involves a Join of V with A, and with AT. We use the
+HashPartition DryadLINQ-speciﬁc operator (an extension to basic LINQ) to give a
+hint to the system to pre-partition A using its columns as keys; as a consequence, the
+join against the rows of V does not move any of A’s entries across the network; only
+entries corresponding toV, usually much smaller, are moved. Likewise, we keep a copy
+of AT partitioned by its columns. Although keeping multiple copies of A may seem
+wasteful, the cost is paid in terms of cheap disk storage rather than a scarce resource
+such as memory.
+Measurements
+As we have noted, to extract optimum performance from the SVD algorithm, it is
+important to pre-partition the matrix data by row and column, avoiding full data
+
+=== p.82 ===
+3.4 lessons learned
+65
+A
+AT
+Cholesky
+V
+Reparon
+Merge
+Join
+Sum, Reparon
+Merge
+Join
+Sum, Reparon
+Merge
+Join
+Sum
+V x Cholesky
+A x V
+AT x A x V
+35MB
+96B
+20GB
+20GB
+71MB
+36MB
+2GB
+1GB
+74MB
+Plan in box is repeated 5 mes
+Figure 3.9 Partial Dryad job execution plan generated for the SVD computation, assuming that
+the matrices V and A are split into three partitions. The portion of the plan in the dotted box
+is repeated four more times. The dotted lines show the volume of data between computation
+stages for a 20GB A matrix.
+exchanges in each iteration. As such, matrix structure can play a large role in the
+performance of the algorithm: matrices with block structure, partitioned accordingly,
+result in substantially fewer aggregates than matrices partitioned randomly. We evaluate
+our SVD algorithm on a random sparse matrix; we used a matrix A of 20GB. Figure 3.9
+shows the volume of data that is crossing between stages; because A is rectangular,
+multiplication with A or AT generates a different amount of intermediate data. Without
+the local aggregation feature of DryadLINQ, the result of a Join would be 72GB; the
+actual data exchanged in our implementation is 2GB. The ﬁnal multiplication result is
+even smaller, at 74MB.
+3.4 Lessons Learned
+We have applied DryadLINQ to a large variety of data mining and machine learn-
+ing problems, including decision trees, neural networks, linear regression, expectation
+maximization, probabilistic latent semantic indexing, probabilistic index maps, graphi-
+cal models, and principal component analysis. We summarize here some of the lessons
+we have learned in this process.
+3.4.1 Strengths
+The main strength of DryadLINQ is the very powerful high-level language that inte-
+grates into a single source program both single-computer and cluster-level execution.
+
+=== p.83 ===
+66
+3 large-scale machine learning using dryadlinq
+The seamless transition between the two environments allows one to build easily
+very complex applications using just Visual Studio as a tool for development and
+debugging.
+When necessary, interoperation with other languages (and in particular with native
+code) is easily achieved using the standard .NET mechanisms for invoking unmanaged
+code. We sometimes have to rely on native code either for speed or for legacy reasons.
+When writing very large programs, the richness of the datatypes manipulated by
+DryadLINQ and the strong typing of the language are particularly helpful. The strong
+typing enables DryadLINQ to automatically generate all the code for serializing the
+data moved between computers. For some projects the amount of serialization code
+can dwarf the actual analysis.
+Because the output of DryadLINQ is also LINQ code, but running on individual
+partitions, we have been able to make use of other existing LINQ providers, such as
+PLINQ, which parallelizes the application across multiple cores, using effectively all
+the computers in the cluster.
+3.4.2 Weaknesses
+Although DryadLINQ is a great tool to program clusters, there is also a price to pay
+for the convenience that it provides. We discuss here several weaknesses that we have
+identiﬁed.
+Efﬁciency: Managed code (C#) is not always as efﬁcient as native code (C++); in
+particular, arithmetic and string operations can be up to twice as fast in native code.
+Debugging: Debugging problems that occur when processing large data sets is not
+always easy. DryadLINQ provides some good tools for debugging, but the experience
+of debugging a cluster program remains more painful than debugging a single-computer
+program.
+Transparency: Finally, although DryadLINQ does provide a high-level language to
+write cluster applications, one cannot just hide behind the language abstraction and
+hope to get efﬁcient code. In most cases one needs to have some understanding of the
+operation of the compiler and particularly of the job execution plans generated (this
+is why we have shown the job execution plans for all our examples); this knowledge
+enables one to avoid egregious mistakes and to choose the queries that exhibit the best
+performance.
+3.4.3 A Real Application
+As an industrial-strength application of DryadLINQ, we have implemented (in collab-
+oration with other researchers) several machine learning projects for Microsoft’s Xbox
+Project Kinect. The goal of Kinect is to provide a natural interface to the Xbox gaming
+console by tracking the users’ bodies and voices in real time; this transforms the user’s
+body itself into a game controller. The visual input device for the Kinect system is a
+combination video + depth camera (measuring the color and distance to each pixel in
+the image), operating in real time at video frame rate. The output of the Kinect system,
+available to the application developers, is the 3D position of the body joints (a skeleton)
+of the players in the camera’s ﬁeld of view. The mapping between the input and output
+
+=== p.84 ===
+references
+67
+is computed by a collection of classiﬁers that operate in real time and aim to use as
+little as possible of the Xbox CPU.
+One of these classiﬁers (Shotton et al., 2011) was trained from a massive dataset
+using supervised learning; the ground truth data used for the learning process is obtained
+from a motion capture device, similar to the ones used at movie studios for digitizing
+the movements of actors. The training is essentially performed on millions of pairs of
+video frames annotated with the correct joint positions.
+Although the core algorithms are essentially simple, the actual implementation re-
+quires substantial tuning to perform efﬁciently, because of the immense amount of
+training data. For example, we cannot afford to explicitly materialize all the features
+used for training; instead, the features are represented implicitly and computed on de-
+mand. The data structures manipulated are multidimensional and sparse; a substantial
+amount of code deals with manipulating efﬁciently the distributed sparse representa-
+tions; moreover, as the sparsity of the data structures changes dynamically during the
+training process (some dimensions become progressively denser), the underlying data
+representation is also changed dynamically.
+The implementation of these algorithms has stretched the capabilities of DryadLINQ
+and uncovered several performance limitations that have in the meantime been ﬁxed.
+For example, some of the objects represented become very large (several giga-
+bytes/object). There is a tension between obtaining good utilization for all cores (using
+PLINQ) and having enough RAM to keep all the required state in memory. This re-
+quired us to change the algorithms performing data buffering and to override PLINQ’s
+partitioning decisions.
+To implement this application we have made use of several DryadLINQ features
+that we have not presented in this document, which allow us to tune the partitioning
+of the data and to control the granularity of state and the shape of the query plan. We
+make important use of .NET libraries, for example, to parse the video/image input
+format. We have also implemented (with very little effort) workﬂows of multiple jobs
+and checkpointing of workﬂows, which allows us to restart the computation pipelines
+mid-way.
+Overall, DryadLINQ has been an invaluable tool for the Kinect training project;
+it allowed us to quickly prototype the algorithms and to execute them at scale on an
+essentially unreliable medium (at this scale, failures become frequent enough to make
+a simple-minded solution completely impractical).
+3.4.4 Availability
+Dryad, DryadLINQ, and the machine learning code from this chapter is available for
+download from the DryadLINQ project page: http://research.microsoft.com/dryadlinq/.
+A commercial implementation of DryadLINQ called LINQ to HPC is at this time
+available in Beta 2 at http://msdn.microsoft.com/en-us/library/hh378101.aspx.
+References
+Dean, J., and Ghemawat, S. 2004 (Dec.). MapReduce: Simpliﬁed Data Processing on Large
+Clusters. Pages 137–150 of: Proceedings of the 6th Symposium on Operating Systems Design
+and Implementation (OSDI).
+
+=== p.85 ===
+68
+3 large-scale machine learning using dryadlinq
+Duffy, J. 2007 (January). A Query Language for Data Parallel Programming. In: Proceedings of the
+2007 Workshop on Declarative Aspects of Multicore Programming.
+Google. 2010 (Accessed 27 August). Protocol Buffers. http://code.google.com/apis/protocolbuffers/.
+Isard, M., Budiu, M., Yu, Y., Birrell, A., and Fetterly, D. 2007 (March). Dryad: Distributed Data-
+Parallel Programs from Sequential Building Blocks. Pages 59–72 of: Proceedings of European
+Conference on Computer Systems (EuroSys).
+Microsoft. 2010 (Accessed 27 August). The LINQ Project. http://msdn.microsoft.com/netframework/
+future/linq/.
+Shotton, J., Fitzgibbon, A., Cook, M., Sharp, T., Finocchio, M., Moore, R., Kipman, A., and Blake,
+A., Real-Time Human Pose Recognition in Parts from a Single Depth Image, In Computer Vision
+and Pattern Recognition (CVPR), 2011.
+Yu, Y., Isard, M., Fetterly, D., Budiu, M., Erlingsson, ´U., Gunda, P. K., and Currey, J. 2008 (December
+8–10). DryadLINQ: A System for General-Purpose Distributed Data-Parallel Computing Using a
+High-Level Language. In: Proceedings of the 8th Symposium on Operating Systems Design and
+Implementation (OSDI).
+Yu, Y., Gunda, P. K., and Isard, M. 2009. Distributed Aggregation for Data-Parallel Computing:
+Interfaces and Implementations. Pages 247–260 of: SOSP ’09: Proceedings of the ACM SIGOPS
+22nd Symposium on Operating Systems Principles. New York: ACM.
+
+=== p.86 ===
+CHAPTER 4
+IBM Parallel Machine Learning
+Toolbox
+Edwin Pednault, Elad Yom-Tov, and Amol Ghoting
+In many ways, the objective of the IBM Parallel Machine Learning Toolbox (PML)
+is similar to that of Google’s MapReduce programming model (Dean and Ghemawat,
+2004) and the open source Hadoop system,1 which is to provide Application Program-
+ming Interfaces (APIs) that enable programmers who have no prior experience in paral-
+lel and distributed systems to nevertheless implement parallel algorithms with relative
+ease. Like MapReduce and Hadoop, PML supports associative-commutative computa-
+tions as its primary parallelization mechanism. Unlike MapReduce and Hadoop, PML
+fundamentally assumes that learning algorithms can be iterative in nature, requiring
+multiple passes over data. It also extends the associative-commutative computational
+model in various aspects, the most important of which are:
+1. The ability to maintain the state of each worker node between iterations, making it
+possible, for example, to partition and distribute data structures across workers
+2. Efﬁcient distribution of data, including the ability for each worker to read a subset of
+the data, to sample the data, or to scan the entire dataset
+3. Access to both sparse and dense datasets
+4. Parallel merge operations using tree structures for efﬁcient collection of worker results
+on very large clusters
+In order to make these extensions to the computational model and still address ease
+of use, PML provides an object-oriented API in which algorithms are objects that
+implement a predeﬁned set of interface methods. The PML infrastructure then uses
+these interface methods to distribute algorithm objects and their computations across
+multiple compute nodes. An object-oriented approach is employed to simplify the task
+of writing code to maintain, update, and distribute complex data structures in parallel
+environments.
+Several parallel machine learning and data mining algorithms have already been
+implemented in PML, including Support Vector Machine (SVM) classiﬁers, linear
+1 http://hadoop.apache.org.
+69
+
+=== p.87 ===
+70
+4 ibm parallel machine learning toolbox
+regression, transform regression, nearest neighbors classiﬁers, decision tree classiﬁers,
+k-means, fuzzy k-means, kernel k-means, principal component analysis (PCA), kernel
+PCA, and frequent pattern mining. Four of these algorithms are presented in this chapter
+to illustrate how algorithms are implemented using the PML API. A ﬁfth algorithm,
+transform regression, is the subject of Chapter 9.
+4.1 Data-Parallel Associative-Commutative Computation
+Although the PML API supports an extended computational model, the key interface
+methods from the point of view of parallelization are still the ones that implement
+associative-commutative computations over data. The semantics of these key methods
+are inspired by the algebra of associative-commutative computation: namely, commu-
+tative monoids. A commutative monoid is an algebraic structure M = ⟨M, ⊙, e⟩with
+a binary operator ⊙over domain M and an identity element e such that
+∀x, y ∈M ∃z ∈M z = x ⊙y
+(4.1)
+∀x, y, z ∈M x ⊙(y ⊙z) = (x ⊙y) ⊙z
+(4.2)
+∀x, y ∈M x ⊙y = y ⊙x
+(4.3)
+∀x ∈M x ⊙e = x.
+(4.4)
+The associative and commutative properties of the commutative monoid operator
+⊙(Equations 4.2 and 4.3, respectively) enable a sequence of computations to be
+arbitrarily reordered and parallelized. For example, to compute m1 ⊙· · · ⊙mk, the
+elements m1, . . . , mk of M can be partitioned across several processors, each processor
+can independently perform local operations on its partition, and these intermediate
+results can then be combined into a ﬁnal overall computation. The computations would
+thus be carried out as
+(m1 ⊙· · · ⊙mk1) ⊙(mk1+1 ⊙· · · ⊙mk2) ⊙· · · ⊙(mkp−1+1 ⊙· · · ⊙mkp).
+To parallelize associative-commutative computations over a collection of data
+records d1, . . . , dk, a function u is introduced to map data records to correspond-
+ing elements of M so that the computation to be performed is then given by
+u(d1) ⊙· · · ⊙u(dk). The calculation can then be carried out in parallel as
+
+u(d1) ⊙· · · ⊙u(dk1)
+
+⊙· · · ⊙
+
+u(dkp−1+1) ⊙· · · ⊙u(dkp)
+
+.
+For example, suppose we want to parallelize the centroid updating computation in the
+k-means algorithm. For a set of centroids C = {c1, . . . , cn}, the computation involves
+assigning each input data vector to the closest centroid, and for each centroid averaging
+the data vectors that are assigned to it. In this case, data structures are needed to
+accumulate the appropriate sums for the computation. The domain of the corresponding
+commutative monoid could therefore consist of tuples ⟨a1, . . . , an, k1, . . . , kn⟩, where
+ai is a vector that equals the sum of the data vectors assigned to centroid i, and ki
+is a scalar that equals the number of data vectors assigned to centroid i. The identity
+element would then be
+e = ⟨0, . . . , 0, 0, . . . , 0⟩.
+(4.5)
+
+=== p.88 ===
+4.2 api and control layer
+71
+The mapping function u would perform the nearest-neighbor assignment of data records
+to centroids and would be given by
+u(d) = ⟨0, . . . , d j, . . . , 0, 0, . . . , 1, . . . , 0⟩,
+(4.6)
+where
+j = arg min
+i
+∥ci −d∥.
+(4.7)
+The commutative monoid operator ⊙would be responsible for calculating the sums
+and would be given by
+x ⊙y = ⟨a1 + b1, . . . , an + bn, k1 + l1, . . . , kn + ln⟩,
+(4.8)
+where x = ⟨a1, . . . , an, k1, . . . , kn⟩and y = ⟨b1, . . . , bn, l1, . . . , ln⟩. Updated centroids
+would be calculated from the results of the commutative-monoid operations using the
+equation
+ci = ai
+ki
+,
+1 ≤i ≤n.
+(4.9)
+As the k-means example illustrates, even relatively simple computations can involve
+data structures of some form. In this case, a simple tuple of vectors and scalars sufﬁces.
+Many learning algorithms, on the other hand, require more sophisticated data structures,
+decision trees being a classic example. The complexity of data structures can sometimes
+present a challenge when parallelizing such algorithms. One of the beneﬁts of the
+object-oriented approach that will now be introduced is that it enables the usual object-
+oriented programming practice of decomposing complex data structures and algorithms
+into component abstract data types and operations on them to likewise be applied to
+develop parallel learning algorithms.
+4.2 API and Control Layer
+To create an object-oriented API from the concept of commutative monoids, the el-
+ements of M can be viewed as objects in an object-oriented programming language.
+This approach is adopted in PML by deﬁning a base class, MLalgorithm, that all
+learning algorithms must inherit, and by deﬁning interface methods for this base class
+that algorithms must then implement.
+Although interface methods to implement commutative monoid computations are
+necessary for parallelization and are therefore included in the API, they are not sufﬁcient
+in and of themselves. For example, even in the simple case of the k-means algorithm,
+mechanisms are needed to pick an initial set of centroids (e.g., randomly), and to
+iteratively update centroids using Equation 4.9 based on the results of the commutative
+monoid computations deﬁned by Equations 4.5–4.8. Additional methods are therefore
+introduced to provide a looping mechanism for iterative algorithms and to manage the
+distribution and collection of objects across compute nodes. Further API extensions
+are introduced in the next section to extend the computational model beyond pure
+associative-commutative computations over data.
+
+=== p.89 ===
+72
+4 ibm parallel machine learning toolbox
+Time
+Master node
+Worker nodes
+readObject and 
+mergeResults
+from child workers
+init
+1
+2
+3
+beginDataScan
+serialize
+4
+readObject
+processRecord
+5
+processRecord
+serialize
+6
+7
+readObject and 
+mergeResults
+from child workers
+8
+endDataScan
+9
+10
+Repeat steps 2–9 until beginDataScan returns false 
+Figure 4.1 Interface methods for the MLalgorithm base class and the sequence in which they
+are called in the PML control ﬂow.
+Figure 4.1 illustrates the principal API methods for the MLalgorithm base class and
+the sequence in which they are called by the PML control layer. As illustrated, there
+are 10 basic steps in the PML control ﬂow. These steps and the API methods that are
+invoked at each step are discussed in detail next. The API methods that are presented
+are an abstraction of those that appear in the actual implementation of PML in order to
+suppress details that are not relevant to the main concepts behind the design.
+Step 1: On the master node, invoke the init method of the master algorithm
+object. The init method serves two purposes. One is to initialize the internal
+state of an algorithm object so that the object behaves as an identity element
+in a commutative monoid (i.e., x.init() = e). The other purpose is to provide
+a mechanism for passing conﬁguration information into an algorithm, which in
+PML is speciﬁed via an XML document that is an input argument to the init
+method. For example, in the case of k-means clustering, the desired number of
+clusters k would be provided as conﬁguration input to the k-means init method.
+Another conﬁguration input might be a termination threshold ϵ on the minimum
+change in the location of a cluster centroid that must be observed in order for the
+algorithm to continue iterating over data.
+
+=== p.90 ===
+4.2 api and control layer
+73
+Step 2: On the master node, invoke the beginDataScan method of the master al-
+gorithm object and terminate if false is returned. The beginDataScan method
+is used to set up a while-loop for iterating over input data. If a value of true is
+returned, the PML control layer performs a learning iteration deﬁned by steps 3–9
+in Figure 4.1; otherwise, learning terminates. To implement k-means, for exam-
+ple, one might ﬁrst perform an initial iteration to randomly select k data records
+as centroids, with subsequent iterations recalculating the centroid locations until
+no centroid changes location by more than a termination threshold ϵ. The imple-
+mentation of the beginDataScan method would then return true for the ﬁrst
+two data iterations and would continue to return true for subsequent iterations
+as long as at least one centroid changes location by more than ϵ.
+Step 3: On the master node, invoke the serialize method of the master algorithm
+object and broadcast the resulting output to the worker nodes. The serialize
+method outputs a byte-oriented representation (i.e., a serialization) of an algo-
+rithm object to an output stream so that the representation can be transmitted
+to other compute nodes. It is invoked on the master node at step 3 in order to
+communicate the state of the master algorithm object to each of the worker nodes.
+It is also invoked on worker nodes at step 7 to communicate the updated states of
+the worker objects back to the master node. An input argument to the serialize
+method indicates the direction of communication, which can affect the choice of
+information to include in the serialization. In particular, the information commu-
+nicated from master to worker nodes must completely deﬁne the computation to
+be performed by the workers. For example, in the case of k-means, this would
+include the number and current locations of the centroids in order to assign data
+records to centroids. On the other hand, only updated information needs to be
+communicated back from worker nodes to the master. For example, in the case
+of k-means, this would include the updated accumulators for summing the data
+records assigned to each centroid, but it need not include the centroids themselves
+because the centroid locations are held constant during each data assignment
+iteration.
+Step 4: On each worker node, receive the serialized object sent from the master
+node in Step 3 and reconstruct it using the readObject method. The standard
+approach used by the PML control layer to reconstruct (i.e., deserialize) an object
+is to ﬁrst examine its serialized representation to identify the object’s class type
+and to default-construct a new object of that type. The readObject method of the
+newly constructed object is then invoked with the remainder of the serialization
+passed as an argument in order to initialize the object’s internal variables. As
+discussed later, a slightly modiﬁed deserialization approach is employed at step 4
+for algorithms that require persistent-state workers. In the case of the k-means
+example, there is no need for worker nodes to maintain their states between
+iterations, so the standard deserialization approach would be employed.
+Step 5: On the master node and on each worker node, perform all local commutative
+monoid operations by reading the data partition assigned to that compute node
+and by invoking the processRecord method on each data record in the partition.
+In PML, the master node acts as a worker node to perform computations on data.
+The processRecord method takes individual data records d as input and updates
+
+=== p.91 ===
+74
+4 ibm parallel machine learning toolbox
+the state of an algorithm object accordingly. In terms of commutative monoids,
+the effect of the method is given by
+x.processRecord(d) = x ⊙u(d).
+For example, in the second phase of the k-means algorithm wherein new centroid
+locations are calculated, the effect of the processRecord method would be
+deﬁned by Equations 4.6–4.8 and would be given by
+set a j = a j + d,
+set kj = k j + 1,
+where
+j = arg min
+i
+∥ci −d∥.
+Thus, at the end of step 5, the k-means algorithm objects on each compute node
+will contain the results of assigning each data record in that node’s data partition
+to the closest centroid, and summing these data records based on their assigned
+centroids.
+In the case of the ﬁrst phase of the k-means algorithm, k data records need to
+be randomly selected as initial centroids. An efﬁcient associative-commutative
+computation to perform the sampling can be obtained by making the following
+observations. One way to randomly select k data records would be to assign a
+pseudorandom number to each data record, sort the data records by their pseudo-
+random numbers, and select the top (or bottom) k records in the resulting list. One
+way to accomplish the sorting and selection would be to push the data records
+onto a priority queue using their pseudorandom numbers as priorities and to then
+pop k data records from the queue. Because we are interested only in the ﬁnal k
+data records, an efﬁcient algorithm can be obtained by modifying the logic of the
+priority queue to discard all data records that are guaranteed not to be included
+in the ﬁnal k records. To make the computation associative-commutative, all we
+then need to do is use pseudorandom hash codes calculated from the data records
+as priorities instead of generating (noncommutative) sequences of pseudoran-
+dom numbers. The k-means processRecord method could thus implement the
+following logic for the random centroid selection phase:
+Set p = pseudorandom hash code computed from data record d
+If priority queue size < k
+then push d onto priority queue with priority p
+else if p < highest priority in queue
+then pop highest priority and push d onto queue with priority p.
+Thus, at the end of step 5, the k-means algorithm objects on the compute nodes
+would each contain a priority queue with k data records randomly selected from
+their associated data partitions (assuming at least k data records exist in each data
+partition).
+Step 6: Parallelize the merging of results obtained in step 5 by performing the follow-
+ing: on each worker node, if it has not been assigned any child nodes, continue to
+step 7; otherwise, receive serialized algorithm objects sent from the child workers
+
+=== p.92 ===
+4.2 api and control layer
+75
+when they execute step 7, reconstruct those objects using the readObject method
+and incorporate the results using the mergeResults method. The purpose of
+step 6 is to achieve scalable merging of results for large numbers of worker
+nodes (e.g., the largest Blue Gene supercomputer installations contain more than
+100,000 nodes). To achieve scalability, worker nodes are organized into a forest
+of trees. Workers with child nodes wait for serialized result objects to be sent
+from their child nodes. They then deserialize and use these child objects to update
+their own algorithm objects via the mergeResults method. The mergeResults
+method implements the commutative monoid operator ⊙so that the effect of the
+method is given by
+x.mergeResults(y) = x ⊙y.
+Only after updating their own states based on the information passed to them by
+their child nodes do these worker nodes provide their parent nodes with updated
+serializations of their own algorithm objects. Nodes without children simply move
+on to step 7 to provide parent nodes with serializations of their results obtained in
+step 5. In this manner, a parallel mergeResults operation over n worker nodes
+requires only O(log n) time.
+For example, during the second phase of the k-means algorithm in which new
+centroid locations are calculated, the effect of the mergeResults method would
+be given by Equation 4.8. Thus, at the end of step 6, the k-means algorithm objects
+at the root node of each merge tree would contain the results of the new-centroid
+calculations across the union of the data partitions for all worker nodes in that
+merge tree.
+During the ﬁrst phase of the k-means algorithm in which k data records are randomly
+selected as initial centroids, the effect of the mergeResults method would be to
+combine priority queues while discarding data records that are guaranteed not to
+be included in the ﬁnal k records. The implementation of the mergeResults(y)
+method would thus execute the following logic during the random selection phase:
+For each data record d with priority p in the priority queue of y do:
+If priority queue size < k
+then push d onto priority queue with priority p
+else if p < highest priority in queue
+then pop highest priority and push d on queue with priority p.
+At the end of step 6, the k-means algorithm objects at the root node of each merge
+tree would each contain a priority queue with k data records randomly selected
+from the union of the data partitions across all worker nodes in that merge tree
+(assuming at least k data records exist in the union of data partitions).
+Step 7: On each worker node, invoke the serialize method of the worker algorithm
+object and send the resulting output to either the parent of the worker node in the
+corresponding merge tree if the worker is not a root node, or to the master node if
+the worker is a root node. The effect of step 7 is to communicate the intermediate
+and ﬁnal results of the parallel merge process of step 6 to the appropriate compute
+nodes.
+
+=== p.93 ===
+76
+4 ibm parallel machine learning toolbox
+Step 8: On the master node, receive serialized algorithm objects sent from the
+root worker nodes in the merge trees when they execute step 7, reconstruct those
+objects using the readObject method, and incorporate the results into the master
+algorithm object using the mergeResults method. This step has the same effect
+as step 6, except that it is performed on the master node. At the end of step 8,
+the master algorithm object will hold the aggregate results from all of the worker
+nodes. In the case of the k-means example, in the ﬁrst phase of the algorithm,
+the master object would contain a priority queue with k data records randomly
+selected from the complete input data (assuming at least k data records exist in
+the input data). In the second phase, the master object would contain the results
+of the new-centroid calculations on the entire input data.
+Step 9: On the master node, invoke the endDataScan method of the master object.
+The purpose of this method is to perform post-data-scan processing and to set up
+for the next data iteration. In the case of the k-means example, in the ﬁrst phase
+of the algorithm, the k randomly selected data records would become the current
+centroids and the processing phase would transition to the second phase. In the
+second phase, the locations of the centroids would be updated using Equation 4.9.
+Step 10: Go to step 2. Steps 2–9 are repeated until the beginDataScan method
+returns false.
+4.3 API Extensions for Distributed-State Algorithms
+The interface methods and control ﬂow presented in the previous section are sufﬁcient
+to parallelize learning algorithms that perform associative-commutative computations
+on data. However, we have found it useful to further extend this framework to enable
+a broader class of algorithms to be efﬁciently parallelized.
+The extensions presented in this section enable distributed-state algorithms to be
+parallelized in PML. An example would be algorithms that require kernel matrices to
+be calculated from data and to then be held in main memory for further operations.
+For large data, such matrices might be too large to ﬁt in the main memory of a single
+processor, but for large clusters they could potentially ﬁt in aggregate main memory by
+physically partitioning matrices across processors in a cluster. Another example would
+be graph mining algorithms for cases in which the graphs would have to be partitioned
+across processors in order to ﬁt in aggregate main memory.
+To support distributed-state computations, the computational framework introduced
+in the previous section must be extended in two respects. The ﬁrst is that provisions
+must be made to allow distributed data structures to be persisted in main memory
+across worker nodes from one data iteration to the next; otherwise, efﬁcient parallel
+computation would not be possible. Because, by design, such data structures would be
+contained within algorithm objects, the algorithm objects themselves would have to be
+persisted. Second, a mechanism is needed to share data across compute nodes in order
+to build and update distributed data structures.
+To enable workers to persist their algorithm objects, an additional interface method,
+requiresPersistentWorkers, is introduced to the algorithm base class. If re-
+quiresPersistentWorkers returns true, the algorithm object is indicating that its
+
+=== p.94 ===
+4.4 control layer implementation and optimizations
+77
+workers should be persisted. In addition, a modiﬁcation is made to the deserializa-
+tion logic at step 4 in Figure 4.1. If a worker node is already holding an algorithm
+object of the type deﬁned in the serialization sent by the master, and if the requires-
+PersistentWorkers method of the existing worker object returns true, then the
+readObject method is called directly to update object’s internal variables based on
+the serialization without default-constructing a new object. In this manner, worker
+objects can remain persistent from one iteration to the next and receive updated state
+information from the master node.
+With persistent worker objects, communications from master to workers can be
+greatly economized because master objects would only need to send updated state
+information to worker objects without redundantly sending information they already
+share. As previously discussed, an input argument to the serialize method indicates
+the direction of communication. In fact, this input is an enumeration type with possible
+values InitWorkers, ReturnResults, and UpdateWorkers, indicating not only the
+direction but the Purpose of the communication as well. Accordingly, if the Purpose
+argument to the serialize method is UpdateWorkers, then this is an indication to
+the serialize method to include only updated information in the serialization that is
+produced. The decision of whether to set the Purpose argument to InitWorkers or
+UpdateWorkers is made at step 3 in Figure 4.1. If the requiresPersistentWorkers
+method on the master object returns true, the Purpose argument will be given a value
+of UpdateWorkers on the second and subsequent data scans to indicate that only
+update information need be serialized. Otherwise, the Purpose argument will be given
+a value of InitWorkers. At step 7, the Purpose argument to the serialize method
+is always ReturnResults.
+To enable data to be shared across compute nodes, an additional API method, get-
+DataRequirements, is introduced to the MLalgorithm base class that allows algo-
+rithm objects to request not only input data associated with their own compute nodes, but
+also input data associated with other compute nodes. In the current version of PML, the
+getDataRequirements method can return either WorkerPartition, AllData, Oth-
+erPartitions, or NoData to request data from the object’s own compute node, from
+all compute nodes, from all but their own nodes, and from no nodes, respectively. This
+method is invoked on the master and worker nodes at the start of each data scan at
+step 5 in Figure 4.1. The PML infrastructure then marshals the input data accordingly.
+Examples of algorithms that exploit PML’s ability to manage persistent worker
+objects and to share training data across compute nodes are presented in the following
+sections.
+4.4 Control Layer Implementation and Optimizations
+The PML control layer is implemented using MPI (message passing interface). Speciﬁ-
+cally, it uses an implementation of MPI known as the MPICH2 message-passing library
+for parallel programming, which is widely supported on several parallel platforms,
+ranging from shared-memory platforms (SMPs) to LAN-based clusters. It is especially
+suited to distributed-memory high-performance computing (HPC) platforms such as
+the IBM Blue Gene family.
+
+=== p.95 ===
+78
+4 ibm parallel machine learning toolbox
+MPI is a language-independent parallel programming interface. MPI’s goals are high
+performance, scalability, and portability, and it remains the dominant model for high-
+performance computing on distributed memory systems. Most MPI implementations
+consist of a speciﬁc set of routines directly callable from C, C++, and from any
+language capable of interfacing with such libraries. The interface deﬁnes primitives
+for processes to perform point-to-point communication, collective communication, and
+collective ﬁle access.
+Point-to-point communication, a common form of communication in parallel pro-
+grams, involves two speciﬁc processes. A popular example is MPI_Send, which allows
+one speciﬁed process to send a message to a second speciﬁed process. These rou-
+tines are particularly useful in patterned or irregular communication – for example, a
+master–slave architecture in which the master sends a new task to a slave whenever the
+previous task is completed.
+Collective communication involves communication among all processes in a group
+that must be deﬁned in a program. A popular example is the MPI_Bcast call that takes
+data from one node and broadcasts it to all processes in the group. A reverse operation
+is the MPI_Reduce call, which takes data from all processes in a group, performs an
+aggregation operation (such as a summation), and returns the result on one node. Other
+operations perform more sophisticated tasks, such as the MPI_Alltoall call, which
+rearranges n items of data from each process such that the nth node gets the nth item
+of data from each. MPI’s collective ﬁle access routines provide an interface by which
+a group of processes can access a ﬁle at the same time, while minimizing the effects of
+contention.
+The
+PML
+framework
+incorporates
+several
+performance
+optimizations
+for
+distributed-memory HPC platforms. The approach uses the MPI_Bcast operation to
+distribute the object to all the worker nodes. The optimized process for aggregating
+objects in parallel using the merge-tree based approach was presented earlier and is
+implemented using multiple point-to-point operations, because we cannot perform
+user-deﬁned aggregations using MPI’s reduction routines. In addition, the control
+layer incorporates several optimizations to improve I/O efﬁciency. Conceptually, the
+input data ﬁle is partitioned across the processing nodes such that each node receives
+roughly the same number of records, and during each data scan, the records in each
+partition are scanned and pushed to the algorithm objects. In practice, for improved
+I/O efﬁciency, the input data is transferred from the physical ﬁle in large blocks to
+in-memory ﬁle buffers on the nodes. MPI’s collective ﬁle I/O primitives are used to
+ensure efﬁcient and contention-free reading of a ﬁle. All record accesses in this block
+are then handled in memory, omitting repeated disk accesses. Furthermore, when a
+cluster has a large number of nodes, collective memory is often sufﬁcient to store the
+entire data, obviating the need for subsequent disk accesses in following iterations
+of an algorithm. For algorithms where the nodes need to see more than their par-
+tition of the data (for which getDataRequirements returns OtherPartitions or
+AllData), when possible, the control layer maintains the data in collective memory,
+and the nodes access the data from remote memory to improve I/O efﬁciency. When
+the data does not ﬁt in collective main memory, MPI’s collective I/O primitives are
+used to read a block once and then efﬁciently distribute this block to all nodes using the
+network.
+
+=== p.96 ===
+4.5 parallel kernel k-means
+79
+4.5 Parallel Kernel k-Means
+Kernel-based algorithms deﬁne a (possibly) nonlinear transformation that maps data
+from their original space to high dimensional (and possibly inﬁnite) space. This map-
+ping is performed so that data can be more easily separable. In recent years, kernel-
+based variants of known learning methods have been shown to perform better using
+data transformed to this new space (Sch¨olkopf and Smola, 2002).
+In most cases, kernel-based algorithms do not explicitly compute the transformation
+of the data to the new (kernel) space. Instead, they rely on the fact that in many
+learning algorithms, only dot products between data points are used. Using appropriate
+choices for kernel functions, the dot product of data points in kernel space is equivalent
+to computing the kernel function of the dot product in the original space. This is
+sometimes known as the kernel trick (Sch¨olkopf and Smola, 2002). Popular choices
+for kernel functions are:
+1. Polynomial: K(xi, xj) = (xi · xj + 1)d
+2. Radial basis function (RBF): K(xi, xj) = exp
+
+−g
+xi −xj
+2
+3. Hyperbolic tangent: K(xi, xj) = tanh(axi · xj + b)
+Computing all pairs of dot products (the kernel matrix) is problematic for several
+reasons. Even for a modest number of data points (e.g., 100,000), this requires com-
+puting 1010 pairs and storing this number of data points on disk. This problem can be
+alleviated by computing and storing the matrix in a parallel or distributed environment,
+where each worker node is responsible for a subset of the data points. However, it is
+still costly to compute all pairs, and storage is prohibitively large beyond relatively
+modest data sizes.
+In the following, we discuss the implementation of a kernel k-means algorithm
+that makes use of the parallel environment of PML, in conjunction with a sampling
+procedure. Together, these methods make it possible to compute the clustering of
+relatively large data on a modest computational environment.
+First, we present the modiﬁcation of the well-known k-means algorithm to the
+kernel k-means variant. Following the notation of Zhang and Rudnicky (2002), given
+N vectors x1, x2, . . . , xN, the kernel k-means algorithm attempts to partition these
+vectors into k clusters, C1, . . . ,Ck. It can be shown (Zhang and Rudnicky, 2002)
+that the modiﬁcation of the k-means algorithm to the kernel k-means variant requires
+transforming the basic algorithm to its variant as shown in Algorithm 11. As this
+pseudo-code shows, it is necessary to compute the full kernel matrix for the algorithm
+to proceed (line 3).
+Computing the kernel matrix in a parallel environment can be efﬁciently performed
+through two scans of the data: First, each worker reads into memory a nonoverlapping
+subset of the data containing N/Nw vectors, where Nw is the number of worker nodes.
+This partition is maintained in memory for the second scan of the data, where each
+worker receives all vectors in the dataset. For each of these vectors, it computes the
+kernel value of the vector with every other vector in memory, thus forming a line of
+the complete kernel matrix. At the end of this process, the complete kernel matrix is
+
+=== p.97 ===
+80
+4 ibm parallel machine learning toolbox
+Algorithm 11: The Kernel k-means Algorithm
+1: Assign each of the N points to a random cluster, forming clusters C1, . . . ,Ck
+2: Repeat
+3:
+For each cluster Cl compute |Cl| and
+g(Cl) =
+1
+|Cl|2
+
+xj∈Cl
+
+xi∈Cl
+K(xi, x j)
+4:
+Assign each data point xi to the closest centroid l that satisﬁes:
+f (xi,Cl) + g(Cl) < f (xi,Cj) + g(Cj)∀j̸ = l
+where f (xi,Cl) = −2
+|Cl|
+
+xj∈Cl K(xi, x j)
+5: Until convergence
+stored in memory, such that each worker node holds a slice of the kernel matrix, and
+together the workers hold the entire kernel matrix in memory.
+However, as noted previously, even for moderately large datasets, computing and
+storing the kernel matrix is prohibitively expensive in both space and computational
+power. Therefore, in our implementation, we refrain from computing the full kernel
+matrix. Because both values needed for computing the assignment of a data point,
+g(Cl) and f (xi,Cl), compare data points to all other data points in a cluster, we sample
+the data in the second iteration and compute the necessary values. This means that the
+full kernel matrix is never computed and therefore is not stored in memory.
+The complete ﬂow of the algorithm is shown in Figure 4.2. Referring to this ﬁgure,
+the master ﬁrst initializes the algorithm (step 1) by randomly assigning each data point
+to a cluster. Then, each worker node reads a nonoverlapping subset of the data into
+memory (step 2). At the end of this iteration, the entire dataset is held in memory,
+distributed among the workers. The cluster similarities g(Cl) and f (xi,Cl) are then
+initialized so that each worker maintains an estimate of g(Cl) and a matrix f (xi,Cl)
+for every data point it holds in memory and every cluster (step 3). The main parts of
+the algorithm are steps 4 and 5. These steps are executed with the workers receiving a
+random sample of the entire data, at a predetermined rate (e.g., 10% of the data). For
+each data point received, the worker updates its local estimate of g(Cl) and computes
+f (xi,Cl) for each data point in its memory, with every cluster. For example, if a data
+point currently assigned to cluster l is received at the worker, g(Cl) will be updated
+using the new data point and all the data points in memory that are currently assigned
+to cluster l. A similar procedure will be carried out for f (xi,Cl). Once the data has been
+sampled, cluster assignments will be recomputed (step 5), and any reassignment will
+be communicated to the other workers via the master (step 6). The algorithm continues
+until the reassignment rate drops below a threshold.
+4.6 Parallel Decision Tree
+Decision trees are a simple yet effective classiﬁcation technique. One of their main
+advantages is that they provide human-readable rules of classiﬁcation. Decision trees
+
+=== p.98 ===
+4.6 parallel decision tree
+81
+Initialize:
+Assign each data
+point to a random
+cluster
+l
+l
+l
+l
+Figure 4.2 Implementation of Kernel k-means in PML.
+have several drawbacks, especially when trained on large data, where the need to sort
+all numerical attributes becomes costly in terms of both running time and memory
+storage. The sorting is applied in the computation of the impurity gains. The attribute
+and point for which the gain is maximal constitute the node’s decision rule. Various
+techniques for handling large data were proposed in the literature, taking one of two
+main approaches:
+1. Performing pre-sorting of the data: This approach is used in SLIQ (Mehta, Agrawal, and
+Rissanen, 1996) and its successors SPRINT (Shafer, Agrawal, and Mehta, 1996) and
+ScalParC (Joshi, Karypis, and Kumar, 1998)
+2. Replacing sorting by approximate representations of the data such as sampling and
+histogram building, which is used in BOAT (Gehrke et al., 1999), CLOUDS (AlSabti,
+Ranka, and Singh, 1998), and SPIES (Jin and Agrawal, 2003).
+Although pre-sorting techniques are more accurate, they cannot accommodate very
+large datasets or inﬁnite streaming data.
+There are four main modes of data access in parallel decision tree algorithms. In
+horizontal parallelism, data is partitioned such that different workers see different
+examples. Vertical parallelism works by having different processors address different
+attributes. Task parallelism involves distribution of the tree nodes among the processors.
+
+=== p.99 ===
+82
+4 ibm parallel machine learning toolbox
+Figure 4.3 Implementation of decision tree learning in PML.
+Finally, hybrid parallelism combines horizontal or vertical parallelism in the ﬁrst stages
+of tree construction with task parallelism toward the end.
+Like their serial counterparts, parallel decision trees overcome the sorting obstacle
+needed for deciding on the best splitting criterion by applying pre-sorting, distributed
+sorting, or approximations. In PML, decision trees are implemented using an approxi-
+mation algorithm (For a more detailed description as well as experimental results, see
+Ben-Haim and Yom-Tov, 2010). The algorithm builds decision trees in a breadth-ﬁrst
+mode, using horizontal parallelism. At the core of the algorithm is an online algorithm
+for building histograms from streaming data at the processors. These histograms are
+then used for making decisions on new tree nodes at the master processor.
+Initially, the tree consists of only one node (see Figure 4.3). The tree is grown
+iteratively, such that in each iteration a new level of nodes is appended to the tree, that
+is, the tree’s depth is incremented by 1. Using PML, each processor observes 1/Nw of
+the data but has a view of the complete classiﬁcation tree built so far, which is sent at
+the beginning of each iteration from the master. Each example arriving at a worker is
+classiﬁed to a leaf node, where a histogram for each class is built. Once the data scan is
+complete, the histograms are merged and sent to the master, which makes the splitting
+decision for each terminal node of the tree and builds a new level to the tree where
+needed. This means that the master makes the splitting decisions based on histograms
+that were built from the entire data. If the node is already pure enough, the splitting is
+stopped and the node is assigned a label and a conﬁdence level, both determined by the
+number of examples from each class that reached it. This building procedure is efﬁcient
+in that it does not require holding the entire data in memory (only the histograms, which
+are ﬁxed in their size, are kept in memory), and is provably as accurate as a single-node
+algorithm.
+Figure 4.4 illustrates the speedups of the algorithm’s multicore implementation over
+its sequential, single-core version. For this experiment, we utilized an 8-core Power5
+PC with 16Gb RAM running Linux. The speedups were obtained on 100,000-instance
+subsets of two datasets used in the Pascal competition (Sonnenburg et al., 2008): the
+
+=== p.100 ===
+4.7 parallel frequent pattern mining
+83
+1
+2
+3
+4
+5
+6
+7
+8
+0.5
+1
+1.5
+2
+2.5
+3
+3.5
+4
+4.5
+Number of processors
+Speedup
+Face detection
+OCR
+Figure 4.4 Speedup of the parallel decision tree algorithm for two datasets with 100,000 points
+each.
+900-dimensional Face Detection dataset and the 1156-dimensional OCR dataset. As
+we can see on the plot, nearly optimal speedups are achieved on both datasets – as the
+number of cores goes from 1 to 4. However, the slope slightly decreases by the 8-core
+mark, most certainly due to the increasing communication cost.
+4.7 Parallel Frequent Pattern Mining
+Frequent pattern mining, also known as frequent itemset mining, is used to ﬁnd groups
+of items (or values) that co-occur frequently in a transactional dataset. The frequent
+pattern mining problem was ﬁrst formulated by Agrawal, Imielinski, and Swami (1993)
+for association rule mining. Brieﬂy, the problem description is as follows. Let I =
+{i1, i2, .., in} be a set of n items, and let D = {T1, T2, .., Tm} be a set of m transactions,
+where each transaction Ti is a subset of I. An itemset i ⊆I of size k is known as a k-
+itemset. The support (also known as frequency) of i is  m
+j=1(1 : i ⊆Tj), or informally
+speaking, the number of transactions in D that have i as a subset. The frequent pattern
+mining problem is to ﬁnd all i ∈D that have support greater than a user-supplied
+minimum value. Frequent pattern mining plays an important role in a range of data
+mining tasks. Examples include mining associations (Agrawal et al., 1993), correlations
+(Brin, Motwani, and Silverstein, 1997), causality (Silverstein et al., 1998), sequential
+patterns (Agrawal and Srikant, 1995), episodes (Mannila, Toivonen, and Verkamo,
+1997), partial periodicity (Han, Dong, and Yin, 1999), and emerging patterns (Dong
+and Li, 1999).
+Agrawal and Srikant (1994) presented Apriori, the ﬁrst efﬁcient algorithm to solve
+the frequent pattern mining problem. Apriori traverses the itemset search space in
+breadth-ﬁrst order. Its efﬁciency stems from its use of the anti-monotone property: if
+a size k-itemset is not frequent, then any size (k + 1)-itemset containing it will not be
+
+=== p.101 ===
+84
+4 ibm parallel machine learning toolbox
+frequent. The algorithm ﬁrst ﬁnds all frequent 1-items in the dataset. It then iteratively
+ﬁnds all frequent k-itemsets by ﬁrst generating a set of candidate k-itemsets using
+the frequent (k −1)-itemsets, then ﬁnding the frequency of all candidate k-itemsets,
+and ﬁnally pruning away the infrequent candidates. The frequencies for all candidate
+k-itemsets are obtained using one scan the dataset. For example, let A, B, C, and D
+be individual items (1-itemsets) that are frequent in a transaction database. Then, in
+the ﬁrst iteration, AB, AC, AD, BC, BD, and CD are the candidate 2-itemsets. After
+counting, if 2-itemsets AB, AC, and AD were found to be frequent, then ABC, ABD,
+and ACD are the candidates in the second iteration. This process continues until we
+have no more candidates.
+A number of other algorithms for frequent pattern mining exist today. Zaki et al.
+(1995) proposed Eclat and several other algorithms that use equivalence classes to par-
+tition the problem into independent subtasks. The Apriori algorithm stores the dataset
+in the horizontal format, that is, the dataset is represented as a list of transactions,
+where each transaction points to one or more items. Unlike Apriori, Eclat employs the
+vertical data format, in which the dataset is represented as a list of items, where each
+item points to all the transactions that contain this item (also known as a transaction-id
+list). The use of the vertical data format allows for fast support counting by set inter-
+section. For example, the support count for itemset AB can be obtained by intersecting
+the transaction-id-lists for A and B.
+Because of its efﬁciency, robustness, and guaranteed main memory footprint, the
+Apriori algorithm is widely used in frequent pattern implementations including those
+in commercial products such as IBM’s InfoSphere Warehouse. Furthermore, Apriori
+is better suited to leverage data parallelism – Eclat is better suited to leverage task
+parallelism and requires a signiﬁcantly larger main memory budget. Because of the
+aforementioned advantages, we considered Apriori for the parallelization of frequent
+pattern mining inside PML. There have been several research efforts on the paral-
+lelization of the Apriori algorithm. We mention only the most relevant work here.
+Agrawal and Shafer (1996) presented several Apriori-based parallel formulations for
+frequent pattern mining. They considered shared-nothing architectures. Count Dis-
+tribution (CD) parallelizes the frequent itemset discovery process by replicating the
+candidate generation phase on all processors and parallelizing the counting process.
+Each iteration is followed by a global reduction operation to assimilate counts. Data
+Distribution (DD) partitions both the candidates and the data among the processors.
+However, this approach requires communication of locally stored transactions between
+processors, which is an expensive operation. We employed a hybrid strategy to most
+effectively utilize PML. Before presenting our parallel algorithm, we present a slightly
+modiﬁed Apriori algorithm. Its pseudo-code is given in Algorithm 12. This algorithm
+is very similar to the original Apriori algorithm except for the fact that it maintains the
+input dataset in the vertical format and ﬁnds the frequency of a candidate k-itemset by
+performing a join operation on the transaction-id lists of each individual item in the
+particular itemset.
+We now discuss the parallel implementation of Algorithm 12 that makes use of the
+PML infrastructure. The control ﬂow for the parallel implementation is provided in
+Figure 4.5. The algorithm is implemented as a class that extends the MLalgorithm
+interface and is parallelized as follows. First, the master initializes the object so that
+the getDataRequirements method returns WorkerPartition. The system then
+
+=== p.102 ===
+4.7 parallel frequent pattern mining
+85
+Algorithm 12: The Apriori Algorithm
+1: Find frequent 1-items (F1) using a scan of the dataset
+2: Remove infrequent items from the dataset and transform the dataset into its
+vertical format
+3: k = 2
+4: Repeat
+5:
+Generate all candidate k-itemsets (Ck) using frequent itemsets of size k −1
+(that is, Fk−1)
+6:
+Find support counts for each itemset i ∈Ck by intersecting transaction-id-lists
+for all items in i
+7:
+Prune away infrequent itemsets from Ck to get Fk
+8:
+k = k + 1
+9: Until Ck is empty
+serializes this object and distributes it to all the worker nodes. Next, each worker
+node creates an instance of this object and delivers to it a portion of the transactional
+dataset (through the processRecord method) containing approximately 1/Nw of all
+transactions, where Nw is the number of worker nodes. Each object then transforms a
+Figure 4.5 Implementation of Frequent Pattern Mining in PML.
+
+=== p.103 ===
+86
+4 ibm parallel machine learning toolbox
+partition of the dataset into its equivalent vertical representation and maintains it in main
+memory. The worker nodes are required to maintain this transformed data in memory
+across all iterations by having the requiresPersistentWorkers method return true.
+If this data cannot be maintained in memory because of its size, it can be written
+to and read off the ﬁle system during each iteration. Next, using the mergeResults
+method, all copies of the object are aggregated so as to accumulate counts for all
+1-itemsets. The aggregated object is then delivered to the master. At the master, the
+object then prunes away infrequent 1-itemsets in the endDataScan method. In the next
+iteration, the master sends a copy of the object containing all frequent 1-itemsets to
+the worker nodes. As candidate generation does not require a scan of the dataset, the
+getDataRequirements method returns NoData. At the worker node, the object then
+performs candidate generation for a group of itemsets with a certain preﬁx. This set of
+candidates is then aggregated using the mergeResults method and delivered to the
+master to realize the set of candidate 2-itemsets. In the following iteration, the master
+delivers all candidates to the worker nodes. At each worker node, a copy of the object
+ﬁnds frequency counts for all candidates in its local partition. These counts are then
+aggregated using the mergeResults method and the master receives an object with
+counts for all candidate 2-itemsets. The master then prunes away infrequent 2-itemsets
+in the endDataScan method and delivers the frequent 2-itemsets to the worker nodes
+in the following iteration for candidate generation. This process continues until we
+have no more candidates.
+The main beneﬁts of the presented parallelization scheme are as follows. First,
+the approach is memory efﬁcient and does not create intermediate data other than
+the candidate itemsets. Second, the approach is highly scalable as it parallelizes
+both the frequency counting and the candidate generation phases.
+4.8 Summary
+This chapter presented the IBM Parallel Machine Learning (PML) toolbox, which
+makes it possible to apply machine learning and data mining algorithms to large
+datasets in reasonable computational time. PML is tuned for efﬁciently providing
+necessary services for machine learning algorithms on a parallel platform. The most
+important of these services are:
+1. The ability to maintain the state of each worker node, making it possible, for example,
+to hold a kernel matrix distributed among workers
+2. Efﬁcient distribution of data, including the ability for each worker to read a subset of
+the data, to sample the data, or to scan the entire dataset
+3. Access to both sparse and dense datasets
+4. Using a tree structure for efﬁcient collection of worker models even when a large number
+of these are at work
+PML is the result of several years of research that spanned a series of projects. The
+ﬁrst two projects (Apte et al., 1999; Natarajan and Pednault, 2001; Apte et al., 2001;
+Natarajan and Pednault, 2002; Apte et al., 2002) established the basic structure of
+the API. The third project, aimed at productizing the transform regression algorithm,
+
+=== p.104 ===
+references
+87
+(Pednault, 2006; Dorneich et al., 2006) enabled the parallelization aspects of the API
+design to be reﬁned, resulting in the design presented in Section 4.2. The transform
+regression algorithm is the subject of Chapter 9. The extensions to the API described
+in Section 4.3 were introduced as part of the PML project itself. The control layer was
+rewritten to use MPI for parallel communications in order to support persistent-state
+workers and efﬁcient distribution of data, as well as to enable algorithms to run on
+the IBM Blue Gene line of supercomputers, on Linux clusters, and on other HPC
+platforms.
+PML currently supports several state-of-the-art algorithms, as well as an API that
+enables programmers to utilize the services of PML for their algorithms by imple-
+menting several basic functions. These functions are then compiled and linked to PML
+for efﬁcient execution. PML is freely available for download at www.alphaworks.ibm
+.com/tech/pml.
+References
+Agrawal, R., and Shafer, J. 1996. Parallel Mining of Association Rules. IEEE Transactions on
+Knowledge and Data Engineering.
+Agrawal, R., and Srikant, R. 1994. Fast Algorithms for Mining Association Rules. In: Proceedings
+of the International Conference on Very Large Data Bases (VLDB).
+Agrawal, R., and Srikant, R. 1995. Mining Sequential Patterns. In: Proceedings of the International
+Conference on Data Engineering (ICDE).
+Agrawal, R., Imielinski, T., and Swami, A. 1993. Mining Association Rules between Sets of Items
+in Large Databases. In: Proceedings of the International Conference on Management of Data
+(SIGMOD).
+AlSabti, K., Ranka, S., and Singh, V. 1998 (August). CLOUDS: Classiﬁcation for Large or Out-of-
+Core Datasets. In: Conference on Knowledge Discovery and Data Mining.
+Apte, C., Grossman, E., Pednault, E., Rosen, B., Tipu, F., and White, B. 1999. Probabilistic Estimation
+Based Data Mining for Discovering Insurance Risks. IEEE Intelligent Systems, 14(6), 49–58.
+Apte, C., Bibelnieks, E., Natarajan, R., Pednault, E., Tipu, F., Campbell, D., and Nelson, B. 2001.
+Segmentation-Based Modeling for Advanced Targeted Marketing. Pages 408–413 of: Proceedings
+of the Seventh ACM SIGKDD International Conference on Knowledge Discovery and Data Mining.
+New York: ACM.
+Apte, C., Natarajan, R., Pednault, E. P. D., and Tipu, F. 2002. A Probabilistic Estimation Framework
+for Predictive Modeling Analytics. IBM Systems Journal, 41(3), 438–448.
+Ben-Haim, Y., and Yom-Tov, E. 2010. A Streaming Parallel Decision Tree Algorithm. Journal of
+Machine Learning Research, 11, 789–812.
+Brin, S., Motwani, R., and Silverstein, C. 1997. Beyond Market Basket: Generalizing Association
+Rules to Correlations. In: Proceedings of the International Conference on Management of Data
+(SIGMOD).
+Dean, J., and Ghemawat, S. 2004. MapReduce: Simpliﬁed Data Processing on Large Clusters. In:
+Proceedings of the Symposium on Operating System Design and Implementation.
+Dong, G., and Li, J. 1999. Efﬁcient Mining of Emerging Patterns: Discovering Trends and Differ-
+ences. In: Proceedings of the International Conference on Knowledge Discovery and Data Mining
+(SIGKDD).
+Dorneich, A., Natarajan, R., Pednault, E., and Tipu, F. 2006. Embedded Predictive Modeling in
+a Parallel Relational Database.
+Pages 569–574 of: SAC ’06: Proceedings of the 2006 ACM
+Symposium on Applied Computing. New York: ACM.
+
+=== p.105 ===
+88
+4 ibm parallel machine learning toolbox
+Gehrke, J., Ganti, V., Ramakrishnan, R., and Loh, W.-Y. 1999 (June). BOAT – Optimistic Decision
+Tree Construction. Pages 169–180 of: ACM SIGMOD International Conference on Management
+of Data.
+Han, J., Dong, G., and Yin, Y. 1999. Efﬁcient Mining of Partial Periodic Patterns in Time Series
+Database. In: Proceedings of the International Conference on Data Engineering (ICDE).
+Jin, R., and Agrawal, G. 2003 (May). Communication and Memory Efﬁcient Parallel Decision Tree
+Construction. In: The 3rd SIAM International Conference on Data Mining.
+Joshi, M. V., Karypis, G., and Kumar, V. 1998 (March). ScalParC: A New Scalable and Efﬁcient Paral-
+lel Classiﬁcation Algorithm for Mining Large Datasets. Pages 573–579 of: The 12th International
+Parallel Processing Symposium.
+Mannila, H., Toivonen, H., and Verkamo, A. 1997. Discovery of Frequent Episodes in Event Se-
+quences. Data Mining and Knowledge Discovery.
+Mehta, M., Agrawal, R., and Rissanen, J. 1996. SLIQ: A Fast Scalable Classiﬁer for Data Mining.
+Pages 18–32 of: The 5th International Conference on Extending Database Technology.
+Natarajan, R., and Pednault, E. 2001. Using Simulated Pseudo Data to Speed Up Statistical Predictive
+Modeling from Massive Data Sets. In: First SIAM International Conference on Data Mining.
+Natarajan, R., and Pednault, E. 2002. Segmented Regression Estimators for Massive Data Sets. In:
+Second SIAM International Conference on Data Mining.
+Pednault, E. P. D. 2006. Transform Regression and the Kolmogorov Superposition Theorem. In:
+Proceedings of the Sixth SIAM International Conference on Data Mining.
+Sch¨olkopf, B., and Smola, A. J. 2002. Leaning with Kernels: Support Vector Machines, Regulariza-
+tion, Optimization, and Beyond. Cambridge, MA: MIT Press.
+Shafer, J., Agrawal, R., and Mehta, M. 1996. SPRINT: A Scalable Parallel Classiﬁer for Data Mining.
+Pages 544–555 of: The 22nd International Conference on Very Large Databases.
+Silverstein, C., Brin, S., Motwani, R., and Ullman, J. 1998. Scalable Techniques for Mining Causal
+Structures. In: Proceedings of the International Conference on Very Large Data Bases (VLDB).
+Sonnenburg, S., Franc, V., Yom-Tov, E., and Sebag, M. 2008. Pascal Large Scale Learning Challenge.
+Zaki, M., Parthasarathy, S., Ogihara, M., and Li, W. 1995. New Algorithms for Fast Discovery of
+Association Rules. In: Proceedings of the International Conference on Knowledge Discovery and
+Data Mining (SIGKDD).
+Zhang, R., and Rudnicky, A. I. 2002. A Large Scale Clustering Scheme for Kernel k-Means. Page
+40289 of: Proceedings of the 16th International Conference on Pattern Recognition (ICPR’02)
+Volume 4. Washington, DC: IEEE Computer Society.
+
+=== p.106 ===
+CHAPTER 5
+Uniformly Fine-Grained
+Data-Parallel Computing for
+Machine Learning Algorithms
+Meichun Hsu, Ren Wu, and Bin Zhang
+The graphics processing unit (GPU) of modern computers has evolved into a powerful,
+general-purpose, massively parallel numerical (co-)processor. The numerical computa-
+tion in a number of machine learning algorithms ﬁts well on the GPU. To help identify
+such algorithms, we present uniformly ﬁne-grained data-parallel computing and illus-
+trate it on two machine learning algorithms, clustering and regression clustering, on
+a GPU and central processing unit (CPU) mixed computing architecture. We discuss
+the key issues involved in a successful design of the algorithms, data structures, and
+computation partitioning between a CPU and a GPU. Performance gains on a CPU
+and GPU mixed architecture are compared with the performance of the regression
+clustering algorithm implemented completely on a CPU. Signiﬁcant speedups are re-
+ported. A GPU and CPU mixed architecture also achieves better cost-performance and
+energy-performance ratios.
+The computing power of the CPU has increased dramatically in the past few decades,
+supported by both miniaturization and increasing clock frequencies. More and more
+electronic gates were packed onto the same area of a silicon die as miniaturization
+continued. Hardware-supported parallel computing, pipelining for example, further
+increased the computing power of CPUs. Frequency increases speeded up CPUs even
+more directly. However, the long-predicted physical limit of the miniaturization process
+was ﬁnally hit a few years ago such that increasing the frequency was no longer
+feasible due to the accompanied nonlinear increase in power consumption, even though
+miniaturization still continues. This situation forced the industry to go in the direction
+of packing multiple CPU cores onto the same silicon die without increasing the clock
+frequency. Parallel computing emerged from an optional computational architecture for
+supercomputing into a mainstream choice for general computing now and in the future.
+As a result of this fundamental change in the computing architecture, algorithm design,
+data structure design, and programming strategies are all facing new challenges. This
+chapter presents a general design principle for a subclass of problems that can be solved
+by uniformly ﬁne-grained data-parallel algorithms, which are deﬁned in Section 5.2.
+This subclass of problems ﬁts particularly well on GPUs.
+89
+
+=== p.107 ===
+90
+5 uniformly ﬁne-grained data-parallel computing
+1000
+GPU
+CPU
+750
+500
+GFLOPS/second
+250
+0
+0
+2003
+2004
+2005
+2006
+2007
+2008
+2009
+Figure 5.1 The performance increase of a GPU and a CPU. For more details, see the NVIDIA
+programming guide.
+GPUs employed multicore parallel computing long before CPUs did, because of
+the nature of graphics computations. Some efforts were made to use GPU’s special
+architecture for more general-purpose numerical computing; however, such efforts
+achieved mixed results, and the code written for the graphics interface to the GPU
+was often unintuitive to scientists. It was very difﬁcult to program general-purpose
+numerical algorithms on a GPU because of its specialized architecture for graphics
+processing – numerical computations had to be shaped into “graphics operations”
+before they could be programmed through the graphics programming interface. In the
+past few years, however, the GPU has developed rapidly from a special GPU into a
+General-Purpose uniform multicore computing device (called GP-GPU), which has
+made the mapping of general-purpose numerical computing tasks onto the new GPU
+architecture much easier. An augmented C-language interface, NVIDIA’s CUDA, is
+also available now for programming GPUs. These advances have made general-purpose
+computing on a GPU practical for generally-skilled programmers without knowledge
+of the graphics programming interface. The beneﬁts of using a GP-GPU for numerical
+processing over CPU multicores are signiﬁcant savings on both the hardware cost and
+power consumption per GFLOPS.1
+Measured by the number of FLOPS, GPU performance has shown a signiﬁcantly
+faster increase in the past few years (Figure 5.1) than that of CPUs. With hundreds
+of lightweight multiple-data and multiple-thread (MDMT) processors, the GPU offers
+much more computational power for general-purpose computing at both lower capital
+equipment cost and lower power consumption. A typical NVIDIA GPU sells for a
+few hundred dollars. When fully loaded, it uses about 300 W of power and can solve
+numerical problems about 40 or more times faster than a CPU (at 50 W) can.
+This chapter explores a general design principle for GPU-based computing that we
+call uniformly ﬁne-grained data-parallel computing. We illustrate this design principle
+by applying it to the design of two machine learning algorithms – clustering and
+regression clustering – on a GPU and CPU mixed computing architecture and present
+1 GFLOPS stands for Giga FLOating-point operations Per Second.
+
+=== p.108 ===
+5.1 overview of a gp-gpu
+91
+CPU
+ALU
+ALU
+ALU
+ALU
+ALU
+ALU
+control
+cache
+ALU
+ALU
+ALU
+ALU
+control
+cache
+control
+cache
+GPU
+Cache memory
+Main memory (DRAM)
+Main memory (DRAM)
+Main memory (DRAM)
+ALU
+Control
+ALU
+ALU
+ALU
+Figure 5.2 Comparing a GPU with a CPU. Each row on the right ﬁgure is a multiprocessor
+sharing the same program logic and the same cache memory.
+performance comparisons. We believe that the design principle is applicable to many
+other classes of algorithms.
+5.1 Overview of a GP-GPU
+A GPU consists of a two-level hierarchical architecture: multiple multiprocessors,
+each of which has multiple lightweight data-parallel cores (Figure 5.2). The cores
+within the same multiprocessor share a small bank (16K to 32K) of low access-latency
+shared memory (cache). The cores in different multiprocessors communicate through
+the GPU’s global memory, which has a much longer access latency (hundreds of clock
+cycles) than the shared memory has. The execution threads are organized in blocks
+(Figure 5.3); the threads within the same block are always executed on the same
+multiprocessor throughout their lifetime. Multiple blocks of threads can be loaded to
+the same multiprocessor and executed in a multiplexed fashion to hide the memory
+access latencies.
+Each multiprocessor has a number of arithmetic logic units (ALUs). All ALUs in
+the same multiprocessor execute the same line of code synchronously. For example,
+the following if-else statement is allowed in the code:
+If A is true then
+Do task 1;
+Else
+Do task 2;
+When A is true for a subset of processors in a multiprocessor, this subset of processors
+will execute the task 1 code; the remaining processors still have to go through the same
+clock cycles without doing any real work. When the else part of the statement is
+reached, the processors with condition A being false will execute the task 2 code, while
+the remaining processors will simply wait through the clock cycles. This example
+suggests that carefully designing the code to minimize the number of steps that have to
+be included into a conditional execution block is important to achieve higher utilization
+of the processors.

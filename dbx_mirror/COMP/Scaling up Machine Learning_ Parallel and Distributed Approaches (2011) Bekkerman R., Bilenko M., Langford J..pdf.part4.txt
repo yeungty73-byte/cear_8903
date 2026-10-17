@@ -1,0 +1,2575 @@
+
+=== p.109 ===
+92
+5 uniformly ﬁne-grained data-parallel computing
+(0,0)
+(1,0)
+(0,1)
+(1,1)
+(K,0)
+(K,1)
+(0,L)
+(1,L)
+(K,L)
+A block of parallel threads
+0,0
+0,M
+N-1,0
+N-1,M-1
+A grid of blocks (N×M)
+…
+…
+Figure 5.3 Computing threads are organized into blocks.
+Computing threads on a GPU are organized into thread blocks with up to three-
+dimensional indices (thread IDs). Many thread blocks are organized into a thread grid
+(with block IDs), which is the unit of launch for execution (Figure 5.3). Enough thread
+blocks are necessary to keep all the multiprocessors busy. NVIDIA offers a CUDA
+Occupancy Calculator spreadsheet (NVIDIA, 2008) to help choose the right number
+of threads in a thread block and the right number of thread blocks. Threads are linked
+to data for data-parallel computing by mapping the block IDs and thread IDs to data
+indices.
+The augmented C-programming interface from NVIDIA, CUDA, changed the path
+of programming a GPU for general-purpose computing. It made GPU programming ac-
+cessible to C programmers without knowledge of the graphics programming interface.
+CUDA provides a set of function calls to help the programmer allocate GPU mem-
+ory, copy data between CPU memory and GPU memory, organize parallel computing
+threads, and start execution of the threads on the GPU. In the same C program, CUDA
+allows the programmer to specify if a C function is to be executed on the CPU, GPU, or
+both. Even before CUDA, the graphics programming interface OpenGL (Wright et al.,
+2010) was a programming tool for GPU. If numerical computing is also associated
+with computer graphics, OpenGL is still an important tool to master. OpenCL (Open
+Computing Language; KhronosGroup, 2010) was initially developed by Apple Inc. It is
+now a new cross-vendor standard for heterogeneous computing that runs on the CUDA
+architecture. Using OpenCL, developers can harness the massive parallel computing
+power of NVIDIA GPU’s to create compelling computing applications.
+Details on GPU architecture and the CUDA programming interface, which are not
+the focus of this chapter, can be found in the cited CUDA manuals. In this chapter, our
+focus is on how to design a machine learning algorithm for a GPU.
+
+=== p.110 ===
+5.2 uniformly ﬁne-grained data-parallel computing on a gpu
+93
+5.2 Uniformly Fine-Grained Data-Parallel
+Computing on a GPU
+Not all algorithms ﬁt well on a GPU. We present a subclass of algorithms, which
+can be described as uniformly ﬁne-grained data-parallel algorithms, that allow high-
+performance implementations on a GPU.
+5.2.1 Data-Parallel Computing
+Data parallelism is a very common parallel computing paradigm. Let X = {d j}J−1
+j=0
+be a partition of a dataset to which the computation procedure proc is applied in
+parallel. J computing threads T = {tj}J−1
+j=0 are allocated, and data parallelism can be
+expressed as threadj : proc(dj), which represents the jth computing thread executing
+the procedure proc on d j. In this form, nothing is shared among different threads.
+Therefore, they can all go in parallel without blocking one another. Since some com-
+puting architectures, such as NVIDIA’s GPUs, support broadcasting – synchronized
+reading by many threads from the same location of memory – shared parameters
+are allowed without concerns of losing performance, which can be expressed as
+thread j : p(shared read only parameters, dj).
+As an alternative, such parameters can also be embedded in the code as “constants”
+that all processors in the GPU can read concurrently without blocking. It is important
+to point out that different threads in this data-parallel computing structure share no
+variables that have write permissions. We call this property Share No Write Variables
+(SNWV).
+Example 1: We look at a very simple summation task over N numbers: S = N−1
+i=0 xi.
+It can be broken down into two steps, with the ﬁrst step completely data parallel, using
+J auxiliary variables. We partition the dataset into J segments, assuming that J divides
+N (otherwise padding the data sequence with some zeros at the end), and perform the
+following two steps:
+Step 1: Summation over each partition Sj = ( j+1)M−1
+i= jM
+xi, where M = N/J is the
+number of data values in the partition d j = {xi}( j+1)M−1
+jM
+, is done by a separate
+computing thread. Different threads share no written variables. This step is data
+parallel, satisfying SNWV.
+Step 2: The outputs from all computing threads in step 1 are summed S = J−1
+j=0 Sj
+to calculate the total summation.
+The method in this extremely simple example is very general. We can follow the
+concept of sufﬁcient statistics to create data-parallel computing segments satisfying
+SNWV for a general statistical estimator. The concept implies that, for the purpose of
+calculating an estimator, once the sufﬁcient statistics is known, no further information
+from the sample data itself is needed. We ﬁrst break the whole dataset into partitions,
+X1, X2, . . . , XL, and then calculate a set of sufﬁcient statistics for S on each partition:
+σ1,1, . . . , σ1,m on X1,
+σ2,1, . . . , σ2,m on X2,
+. . .
+σL,1, . . . , σL,m on XL.
+
+=== p.111 ===
+94
+5 uniformly ﬁne-grained data-parallel computing
+Figure 5.4 Distributed computing by communicating sufﬁcient statistics.
+All these sufﬁcient statistics are collected to calculate S. No more information
+from each partition of data is needed other than the sufﬁcient statistics. The diagram
+in Figure 5.4 shows the basic idea. However, this idea can be used either iteratively
+(Figure 5.5a), such as in k-means clustering, or recursively, forming a tree of computing
+tasks. Associated with this tree of computing tasks is a hierarchical partitioning of the
+dataset down to smaller and smaller sizes (Figure 5.5b). Obviously, iteration and
+recursion can be combined together.
+Using the idea shown in Figure 5.5a, a number of clustering algorithms, including
+k-means, EM, and k-harmonic means, were implemented as distributed computing on
+remotely distributed datasets (Zhang, Hsu, and Forman, 2000). The authors show that
+the larger the dataset at each distributed location is, the more practical and economical
+it is to do distributed computing, because the cost of communicating the sufﬁcient
+statistics per scan of the data remains a constant, independent of the number of data
+samples in the datasets.
+In this chapter, following the same principle, we identify data-parallel segments of k-
+means and regression k-means for their implementation on GPUs. The same principle
+of communicating sufﬁcient statistics is used by MapReduce. MapReduce has two
+phases of computation: the Map phase maps a computation to a distributed dataset
+on many computers and collects the computed results (sufﬁcient statistics) from all
+processes, which are then “Reduced” to the ﬁnal result.
+…
+S
+(a)
+(b)
+S
+p(S,*)
+D1
+D2
+DL
+p(S,*)
+p(S,*)
+(σ1,1…σ1,m)
+(σ1,1…σ1,m)
+(ζ1,1,1…ζ1,1,q)  …  (ζ1,L2,1…ζ1,L2,q) (ζL1,1,1…ζL1,1,q)  …  (ζL1,L2,1…ζL1,L2,q)
+(σ2,1…σ2,m)
+(σL,1…σL,m)
+(σL1,1…σL1,m)
+Figure 5.5 The principle of distributed computing through communicating sufﬁcient statistics
+can be applied either iteratively (a) or recursively (b).
+
+=== p.112 ===
+5.2 uniformly ﬁne-grained data-parallel computing on a gpu
+95
+The recursive subdivision of data-parallel computing shown in Figure 5.5(b) is
+particularly important to the layout of computing tasks on a GPU because both GPU
+hardware and software platforms engage in multilevel integration.
+At the hardware level:
+r A GPU consists of a number of identical multiprocessors. They communicate only
+through the global memory they share.
+r Each multiprocessor consists of a number of ALUs that share the same control unit and
+cache. Registers, cache, and shared memory among the ALUs in the multiprocessor are
+all from the same physical memory on the GPU chip.
+At the software level:
+r A block of threads, called a thread block, is executed on a multiprocessor. It typically has
+several times more execution threads than the number of ALUs in the multiprocessor.
+These threads are executed in warps in a time-sharing fashion.
+r Multiple thread blocks can be assigned to the same multiprocessor (time sharing).
+r All these thread blocks are organized into a grid as a unit of launch for execution.
+At both hardware and software levels, we see a hierarchical subdivision down to
+the individual computing cores and individual computing threads. Figure 5.5(b) is a
+natural way to subdivide computing tasks for this architecture.
+5.2.2 Uniformly Fine-Grained Data-Parallel Design
+The highest utilization of the processors in a multiprocessor is achieved when all pro-
+cessors execute the same instruction. When different processors in a multiprocessor
+have to execute different branches of a conditional statement, some processors will
+be idling and utilization of the multiprocessor drops. A coalesced and well-aligned
+memory access pattern in a program running on a GPU is crucial for achieving high
+utilization of memory bandwidth. Multiprocessing is used to trade off the latency of ac-
+cess to global memory on the GPU board. Scattered writes to memory hurt performance
+on GPUs most and should be avoided. This condition limits the variety of algorithms
+that can run well on GPUs. In this section, we characterize the programs well suited
+for GPUs as uniformly ﬁne-grained data-parallel algorithms. “Uniformity” refers to
+both the uniformity of executions that are truly data parallel with fewer branchings
+executed on the same multiprocessor and the uniformity of data partitioning over the
+array of processors. “Fine granularity” implies that parallelization is implemented at
+the lowest level. Instructions are executed on the multiprocessors at the same time
+while individual data access requests are made to the memory, so that each single
+memory access can keep all the processors busy. This will hide the memory access
+latency better. Having long, separated data access phases and computation phases is,
+in general, not a good design. It is better to streamline (“mingle”) the computation into
+the data access so that the two run in parallel. To achieve this, ﬁne-grained data-parallel
+computation is favored over coarse-grained separation of data access and computation
+phases.
+
+=== p.113 ===
+96
+5 uniformly ﬁne-grained data-parallel computing
+Many computations on dense matrices and vectors are the best ﬁt on GPUs, due to
+the natural uniformly ﬁne-grained data parallelism in the algorithms on matrices and
+vectors. Before programming an algorithm on a GPU, discovering uniformly ﬁne-
+grained data parallelism in the algorithm is very important for writing code with
+coalesced memory access patterns. This step often involves rewriting the existing algo-
+rithm so as to expose its ﬁne-grained data-parallel structure to improve the performance
+of its implementation on a GPU.
+On NVIDIA’s GPUs, coalesced memory access signiﬁcantly improves the perfor-
+mance of a program. A multiprocessor can read from up to B contiguous bytes (where
+B is currently 128) that are well-aligned with global memory blocks in one memory ac-
+cess cycle. Fine-grained data items help pack a compact contiguous memory block for
+coalesced access, which keeps the utilization of both memory bandwidth and processor
+cycles high. We use the same simple example to demonstrate this.
+Uniformly ﬁne-grained data parallelism means that the size of each data partition dj
+in X is the same (uniform), the tasks to be performed on them are the same, and each
+task can access the data partition needed for its computation in as few memory access
+cycles as possible. Uniformity of the size of d j helps (but does not guarantee to) design
+a common procedure proc for all threads so that their execution is truly synchronized
+without wasting cycles.
+Example 2: We reexamine the same aggregation task in Example 1: S = N−1
+i=0 xi. Sup-
+pose that we wish to design a uniformly ﬁne-grained data-parallel program to perform
+this aggregation task. When the data is loaded into memory in its indexed ordering,
+as in Example 1, the cache lines of 128 bytes are ﬁlled by the byte streams from each
+d j = {xi}( j+1)M−1
+jM
+, which are not ﬁne-grained. In this example, we choose the partitions
+at the individual data value level d j = {x j} to satisfy the uniformly ﬁne-grained require-
+ment. Let thread procm be a simple cumulation on data xj, procm(xj) : sm+ = xj. When
+the parallel threads concurrently make a data request, a 128-byte cache line is shared
+among a number of parallel threads. For example, if x1, x2, . . . , x8 are loaded in one
+cache line, the data requests from the parallel threads proc1, proc2, . . . , proc8 are all
+satisﬁed. Each thread loads only the smallest amount of data to be consumed imme-
+diately. Each cache line’s load is completely consumed by the computing in the next
+step without risking any part of cache line’s content to be overwritten before being
+used:
+at time t1: proc1(x1), proc2(x2), . . . , procM(xM),
+at time t1+δ: proc1(xM+1), proc2(xM+2), . . . , procM(x2M),
+at time t1+ jδ: proc1(xjM+1), proc2(xjM+2), . . . , procM(x( j+1)M)
+where j = 0, . . . , N/J; δ is the amount of time to ﬁnish one line of work above. The
+advantage of such ﬁne-grained data-parallel structure is to have coalesced memory
+access on the data items x1, x2, . . . , xM, and so on. Again, this example is very simple,
+but the ﬁne-grained data-parallel idea demonstrated here goes beyond this simple
+example.
+In Section 5.3, we use the k-means clustering algorithm to demonstrate the idea of
+uniformly ﬁne-grained data-parallel computing with SNWVs.
+
+=== p.114 ===
+5.3 the k-means clustering algorithm
+97
+5.3 The k-Means Clustering Algorithm
+The k-means algorithm is one of the most popular clustering algorithms. Let X =
+{xi|i = 1, . . . , N} be a dataset. We aim to ﬁnd k clusters in the dataset by initializing
+k centroids {m j|j = 1, . . . , k} of the clusters (randomly, for example) and iteratively
+reﬁning the location of these centroids to ﬁnd the clusters in a dataset. k is chosen by
+the practitioner.
+The k-means Algorithm
+Step 1: Initialize all centroids (randomly or based on some heuristic)
+Step 2: Associate each data point with the nearest centroid. This step partitions the
+dataset into k disjoint subsets (Voronoi Partition)
+Step 3: Calculate the centroids to maximize the objective function k
+j=1
+
+x∈S j ||x −m j||2, which is the total squared distance from each data point
+to the nearest centroid
+Repeat steps 2 and 3 until there are no more changes in the membership of the data
+points (proven to converge in a ﬁnite number of steps)
+This algorithm guarantees convergence to only a local optimum of the objective
+function:
+ObjKM(X, M) =
+k
+
+j=1
+
+x∈S j
+||x −m j||2,
+(5.1)
+where Sj ⊂X is the subset of x that are closer to m j than to all other centroids.
+The quality of the converged results, measured by the objective function in Equation
+5.1, could be far from its global optimum. Several researchers have explored alternative
+initializations to achieve the convergence to a better local optimum (Pena, Lozano, and
+Larranaga, 1999; Bradley and Fayyad, 1998).
+The time complexity per iteration for k-means is linear in the size of the dataset N,
+the number of clusters k, and the dimensionality of data X. The number of iterations it
+takes to converge is uaually insensitive to N.
+5.3.1 Uniformly Fine-Grained Data Parallelism in k-means
+A dataset is partitioned into blocks with the number of data points matching the thread
+block size, which is chosen on the basis of the recommendations from the NVIDIA’s
+occupancy calculator. Different data blocks are treated as “distributed datasets,” as
+shown in Figure 5.4. The “sufﬁcient statistics” collected by each thread block on
+the partitioned datasets are further aggregated by the next segment of the program
+running either on the GPU or on the CPU, which corresponds to the calculation of S in
+Figure 5.4, the global cluster centroids in this case.
+First, we need to look at the k-means algorithm as an SNWV parallel algorithm.
+More details can also be found in Zhang et al. (2000). In step 2 of the k-means
+algorithm, data’s cluster membership is calculated from the data point’s distances to
+
+=== p.115 ===
+98
+5 uniformly ﬁne-grained data-parallel computing
+Popular input data sequencing
+Dimension d
+N data points of dimension d
+N data points of dimension d
+Dimension d
+Data sequencing in GPU memory
+for fine-grain data parallel computation
+Figure 5.6 Data is arranged in GPU global memory so that when all threads in a thread
+block work on their assigned data value synchronously, these values are tightly packed into a
+continuous chunk of global memory, and even better if properly aligned with the 128-block
+boundaries. The small size (ﬁne-grained) of the data item assigned to each thread in one
+synchronous computing step is good for coalesced memory access.
+the centroids, and each data point goes with the centroid it is closest to. This step is
+data parallel and can be performed in an SNWV fashion. Each thread is responsible for
+evaluating the distances from a single data point to all the centroids, keeping track of
+the minimum distance and the corresponding centroid, and assigning the membership
+of the data points. The centroids are loaded to all the multiprocessors as read-only
+variables and shared by all the processors. The most expensive part of k-means is
+membership assignment. We made the membership assignment computation parallel
+on the GPU. The membership vector calculated on the GPU is transferred to the CPU
+in each iteration for the CPU to update the centroids.
+Fine-grained data-parallel computation is achieved by arranging the data values of
+all threads in a thread block to work in a synchronized fashion close to each other
+(Figure 5.6). Input datasets are naturally given as rows of data; each row is one (multi-
+dimensional) data point. The input data should also be arranged in such a way that
+the data points that are accessed by all threads in a block in the same clock cycle are
+consecutive in memory.
+Algorithm 12 shows the pseudocode for each thread to calculate the membership
+of the data points. This pseudocode is called in each iteration of k-means. Collectively
+over all threads, the output is the membership vector, which is transferred to the CPU’s
+memory at the end of this pseudocode after all threads are done (and synchronized).
+As shown in Figure 5.3, computing threads are organized hierarchically in grids and
+blocks.
+We use the following notations in Algorithm 12:
+gridDim – the total number of blocks in a grid
+blockIdx – the index of a block inside its grid
+blockDim – the total number of threads in a block
+threadIdx – the index of a thread in its block
+FLT MAX – the maximum value of a ﬂoating point (hardware property)
+i – data index
+j – cluster index
+dim – dimension index
+cidx – the index of the closest centroid found so far
+
+=== p.116 ===
+5.4 the k-means regression clustering algorithm
+99
+Algorithm 12: Assign Cluster Membership to Data Points
+Input: Floating-point storage data[.][.] for the transposed data array
+Input: Floating-point storage centroids[.][.] for the centroids
+Input: Integer storage membership[.] for the calculated membership of data points
+Input: Integer parameters data size, num dims, num clusters
+thread id ←blockDim ∗blockIdx + threadIdx
+total number of threads TN ←blockDim ∗gridDim
+For i = thread id to data size −1 with step size TN do
+min distance ←FLT MAX
+cidx ←0
+For j = 0 to num clusters −1 do
+distance ←0
+For dim = 0 to num dims −1 do
+distance ←distance+ (data[dim][i] −centroids[j][dim])
+If dist < min distance then
+min distance ←distance
+cidx ←j
+membership[i] ←cidx
+Synchronize Threads
+5.4 The k-Means Regression Clustering Algorithm
+Regression clustering (RC) is a combination of clustering and regression. Clustering
+is an unsupervised learning method, while regression is a supervised learning method,
+which aims to ﬁt all the training data with only single function. In contrast, RC allows
+multiple regression functions, each ﬁtting part of the data. Regression clustering is
+performed in two steps: clustering and regression. Once clustering labels are assigned
+to the data points in the clustering step, a regression function is ﬁt to the data in each
+cluster, in a supervised learning fashion. Each regression function is a cluster “centroid,”
+representing all the data points that are best approximated by this function rather than
+other regression functions. Compared with the centroid-based k-means clustering, the
+centroids in k-means are replaced by more complex data models, regression functions,
+in RC. This gives an intuitive example of a more general concept of model-based
+clustering algorithms, which may use even more complex data models as the centroids
+of data clusters. In this chapter, however, we limit our scope to one particular model-
+based clustering – regression clustering.
+RC has been studied under a number of different names, such as clusterwise linear
+regression by Spath (1981, 1982, 1985) and DeSarbo and Corn (1988), cluster linear
+regression by Hennig (1997), regression clustering by Zhang (2003), and others.
+Given a training dataset Z = {< xi, yi >∈Rn × R|i = 1, . . . , N}, a family of func-
+tions  = { f}, and a loss function e() >= 0, regression solves the following
+
+=== p.117 ===
+100
+5 uniformly ﬁne-grained data-parallel computing
+1.4
+1.2
+1
+0.8
+0.6
+0.4
+0.2
+0
+−0.2
+0
+0.2
+0.4
+(a)
+(b)
+0.6
+0.8
+1
+1.4
+1.2
+1
+0.8
+0.6
+0.4
+0.2
+0
+−0.2
+0
+0.2
+0.4
+0.6
+0.8
+1
+Figure 5.7 (a) A single function is regressed on all training data, which is a mixture of three
+different distributions. (b) Three regression functions, each regressed on a subset found by RC.
+The residue errors are much smaller.
+minimization problem (Montgomery, Peck, and Vining, 2001):
+f opt = arg min
+f∈
+N
+
+i=1
+e( f (xi), yi)
+(5.2)
+Commonly,  = {m
+l=1 βlh(x, al)|βl ∈R, al ∈Rn} is a linear expansion of simple
+parametric functions h such as polynomials of degree up to m, Fourier series of bounded
+frequency, and neural networks. Usually, e( f (x), y) = || f (x) −y||p, with p = 1, 2
+most widely used (Friedman, Hastie, and Tibshirani, 1998).
+Regression in Equation 5.2 is not effective when the dataset contains a mixture
+of very different response characteristics, as shown in Figure 5.7a, it is much better
+to ﬁnd the partitions in the data and learn a separate function on each partition, as
+shown in Figure 5.7b. This is the idea of RC. Regression provides a model for the
+clusters, whereas clustering partitions the data to achieve best ﬁts of the models. The
+linkage between the two algorithms is a common objective function shared between
+the regression and the clustering.
+RC algorithms can be viewed as replacing the k centroids in centroid-based clustering
+algorithms by a set of “data models” – in particular, a set of regression functions
+M = { f1, . . . , fk} ⊂. The objective function is similar to the k-means objective
+function, but the distance from a data point to a center is replaced by the residue
+regression error, such as e( f (x), y) = || f (x) −y||2,
+d((x, y), M) = min
+f∈M(e( f (x), y))
+(5.3)
+RC-k-means has the following steps:
+Step 1: Initialize the regression functions.
+Step 2: Associate each data point (x, y) with the regression function that provides
+the best approximation arg minj{e( f j(x), y)| j = 1, . . . , k}. This step partitions
+the dataset into k partitions.
+Step 3: Recalculate the regression function on each data partition that maximizes
+the objective function (see Equation 5.2).
+Step 4: Repeat steps 2 and 3 until no more data points change their membership.
+
+=== p.118 ===
+5.4 the k-means regression clustering algorithm
+101
+Comparing these steps with the steps of k-means, the only differences are that zero-
+dimensional centroids are replaced by regression functions and that the distance from
+a data point to a centroid is replaced by the residue error of a pair (x, y) approximated
+by a regression function.
+5.4.1 Fine-Grained Data-Parallel Structures in k-means RC
+on a GPU
+Like k-means clustering, k-means RC also has two phases in each iteration – member-
+ship calculation and calculating the new center-functions. The membership calculation
+step is performed similarly to the k-means: all k functions are loaded to the constant
+memory of all multiprocessors used as “parameters” to the common code executed by
+all threads. Each thread is responsible for calculating the cluster membership of one
+data point. The second step, calculating the new center-functions, is more complicated.
+In the regression step, let us assume that we are doing a simple multivariate linear
+regression, with regression function y = cT
+j x, on the data in the jth cluster. The data
+points in each cluster are used to update the center-function they are associated with
+by a mean squared error (MSE) regression for the best ﬁt to the data in the cluster. We
+take the jth cluster as an example here. Assuming that L j data points are assigned into
+the jth cluster, we list the Lj data points in the jth cluster as follows:
+Aj =
+⎡
+⎢⎢⎣
+xi1
+xi2
+. . .
+xiLj
+⎤
+⎥⎥⎦, bj =
+⎡
+⎢⎢⎣
+yi1
+yi2
+. . .
+yiLj
+⎤
+⎥⎥⎦,
+(5.4)
+where the data vectors in the jth cluster are listed as rows in matrix Aj and the
+corresponding y-values are listed in vector b j. The coefﬁcients of the new center-
+function of the jth cluster are calculated as (see Allison, 1999, for a derivation)
+c j = (AT
+j Aj)−1AT
+j bj
+(5.5)
+When there are a large number of data points in the cluster, the computation of c j
+is expensive. We carry out this computation in parallel on a GPU. To see the ﬁne-
+grained data-parallel structure, we rewrite the matrix multiplication and the vector
+multiplication in Equation 5.5 as summations over the data points, respectively:
+AT
+j Aj =
+Lj
+
+l=1
+xT
+il ∗xil
+(5.6)
+AT
+j bj =
+Lj
+
+l=1
+xT
+il ∗b j
+(5.7)
+Equations 5.6 and 5.7 show the data-parallel structure of the computing tasks, and the
+work can be naturally partitioned by breaking up the long summation over 1 to Lj into
+many short summations. Following the distributed computing scheme in Figure 5.4,
+these summations are done in two phases over partitions of the data. This scheme
+helps break the work into many independent segments. The data in the jth cluster is
+
+=== p.119 ===
+102
+5 uniformly ﬁne-grained data-parallel computing
+segmented into many equally sized chunks so that each chunk of data is assigned to
+one block of threads running on a multiprocessor. Within one thread block, which is
+run on a single multiprocessor with shared memory (cache), ﬁne-grained computation
+is applied to the calculation of xT
+il ∗xil and xT
+il ∗b j, after xil and bj have been loaded
+into the shared memory.
+5.5 Implementations and Performance Comparisons
+In this section, we present our experimental results and performance comparisons. In
+order to compare the performance of a GPU implementation with that of a CPU-only
+implementation, we ﬁrst must come up with a competitive CPU-only implementation.
+Since MineBench (Pisharath, 2005) has been used in a few related previous works
+(Che, 2007, 2008), we have used it as our baseline for performance comparison so as to
+align with previously published results. We also implemented our own CPU version of
+the k-means algorithm for more accurate comparisons (details in Section 5.5.1). Two
+machines used in our experiments are both HP XW8400 workstations with dual quad
+core Intel Xeon 5345 running at 2.33GHz, each equipped with an NVIDIA GeForce
+GTX 280, with 1GB onboard device memory; one machine has 4GB of memory running
+Windows XP, and the other has 20GB of memory running Windows XP x64. The
+GPU code was developed in CUDA using Microsoft Visual C++ 2005 environment/
+editor.
+Since our primary interest is in the performance acceleration ratios by GPUs, not
+the algorithm itself, we used randomly generated datasets. The maximum number of
+iterations is limited to 50 for all experiments, because for our purpose of speedup
+comparison, it is sufﬁcient to measure the cost per iteration. The timing reported
+is the total wall clock time for all iterations, including the time for calculation and
+communication between the CPU and the GPU, but without the time for initializing
+the datasets. Both CPU and GPU versions result in identical centroids under iden-
+tical initialization conditions. This conﬁrms the algorithmic correctness of our GPU
+implementation.
+5.5.1 CPU-Only Implementation of k-means
+MineBench is a popular high-performance multi-threaded data-mining package, which
+includes k-means as one of its benchmark algorithms. It has been used in a few previous
+works as the baseline reference.
+While focusing on exploring potential speedup achievable by a GPU over a CPU,
+we also bear in mind that the CPU has a lot of performance potential. Careful algorithm
+and data structure designs, various optimization techniques, the use of a CPU’s SSE
+(Streaming SIMD Extensions) vector capabilities, and so on can usually help create
+a CPU implementation that outperforms a non-optimized version by a considerable
+margin.
+Since we are interested in the performance difference betweenn the CPU-only ver-
+sion and the GPU-accelerated version, we have developed our own highly optimized
+k-means package on the CPU as well, trying to push the performance on the CPU
+
+=== p.120 ===
+5.5 implementations and performance comparisons
+103
+Table 5.1. Performance comparison between MineBench and our optimized CPU
+implementation. N – number of data points; D – dimensionality; k – number of clusters;
+M – number of iterations run.
+Dataset
+MineBench time(s)
+Optimized time(s)
+Speedups (×)
+N
+D
+k
+M
+1c
+4c
+8c
+1c
+4c
+8c
+1c
+4c
+8c
+2M
+2
+100
+50
+154
+39
+19
+36
+10
+5
+4.2
+4.0
+3.8
+2M
+2
+400
+50
+563
+142
+71
+118
+30
+16
+4.8
+4.7
+4.6
+2M
+8
+100
+50
+314
+79
+40
+99
+26
+13
+3.2
+3.1
+3.0
+2M
+8
+400
+50
+1214
+304
+152
+354
+89
+45
+3.4
+3.4
+3.4
+4M
+2
+100
+50
+308
+78
+39
+73
+20
+10
+4.2
+4.0
+3.7
+4M
+2
+400
+50
+1128
+283
+142
+236
+60
+30
+4.8
+4.7
+4.7
+4M
+8
+100
+50
+629
+159
+80
+197
+51
+27
+3.2
+3.1
+3.0
+4M
+8
+400
+50
+2429
+609
+304
+709
+179
+91
+3.4
+3.4
+3.3
+as much as possible. Our own optimized CPU code for k-means runs several times
+faster than MineBench. It provides a better CPU performance benchmark to judge
+more accurately the value of GPU accelerators. Table 5.1 shows the comparison be-
+tween MineBench and our optimized CPU version, using 1 core, 4 cores, and 8 cores,
+respectively. It is shown that our optimized CPU implementation achieved about 3.8×
+speedup over the MineBench implementation.
+5.5.2 GPU-Accelerated k-means Algorithm
+There are a few published works that have used GPUs for clustering, and in particular
+for the k-means clustering. A team at the University of Virginia, led by Professor
+Skadron, was one of the best to build an efﬁcient GPU-based k-means implementation
+(Che, 2007, 2008). In their earlier work, an 8× speedup was achieved on a G80 GPU
+versus MineBench running on a single-core Pentium 4. Subsequently, they ﬁne-tuned
+their code and achieved much better performance. Their latest version showed about
+72× speedup on a GTX 260 GPU over a single-threaded CPU version on a Pentium 4
+running MineBench, and about 35× speedup over a four-thread CPU version running
+MineBench on a dual-core, hyper-threaded CPU.
+In our previous papers (Wu, Zhang, and Hsu, 2009a,b), we report that our version
+is about 2–4× faster than that reported in Che (2007). For datasets smaller than the
+GPU’s onboard memory, our results are shown in Table 5.2. In this table, “HPL CPU”
+refers to our optimized CPU-only implementations, whereas “HPL GPU” refers to
+our GPU-accelerated version. The speedup ratio of the GPU over CPU increases as
+the number of dimensions (D) and the number of clusters (k) increase, and for the
+set of parameters being experimented, we achieved an average of 190× speedup over
+MineBench running on a single core, and 49× speedup over our own optimized CPU
+implementations running on a single core.
+Note that so far none of the published works has tackled the problem of clustering
+very large datasets that are too large to ﬁt the GPU’s onboard memory, which is usually
+a few gigabytes. For datasets larger than the size of the GPU’s onboard memory, a
+streaming method can be used. Two (or more) data streams from the CPU to the GPU
+
+=== p.121 ===
+104
+5 uniformly ﬁne-grained data-parallel computing
+Table 5.2. Speedups compared with the CPU versions running on 1 CPU
+core (HPLC and HPLG are our own CPU and GPU implementations).
+Dataset
+Time (s)
+Speedups (×)
+N
+D
+k
+M
+MineBench
+HPLC
+HPLG
+MineBench
+HPLC
+2M
+2
+100
+50
+154
+36
+1.45
+106
+25
+2M
+2
+400
+50
+563
+118
+2.16
+261
+55
+2M
+8
+100
+50
+314
+99
+2.48
+127
+40
+2M
+8
+400
+50
+1214
+354
+4.53
+268
+78
+4M
+2
+100
+50
+308
+73
+2.88
+107
+25
+4M
+2
+400
+50
+1128
+236
+4.36
+259
+54
+4M
+8
+100
+50
+629
+197
+4.95
+127
+40
+4M
+8
+400
+50
+2429
+709
+9.03
+269
+79
+can be deployed so that, while the GPU’s processors are working on one batch of data
+transferred by a stream, another stream can work in parallel transferring another batch
+of data from the CPU to the GPU.
+5.5.3 GPU-Accelerated k-means RC Algorithm
+We are not aware of previously published results on the GPU-accelerated k-means
+regression clustering algorithm, so the comparison here is strictly between our own
+implementations. Since both k-means clustering algorithm and k-means RC algorithm
+have a similar structure and our CPU-only versions share most implementation opti-
+mizations as well, we can assume that our CPU version performs reasonably well.
+Table 5.3 shows the performance comparison. The GPU-accelerated version offers
+more than 100× performance over the CPU-only version running on a single core. It
+is clear that the GPU-accelerated version scales even better with larger datasets and
+larger number of clusters.
+5.5.4 Issues Involved in Working with Real-World Data
+One of the authors has applied both k-means and k-means RC to real-world data (Zhang,
+2003, 2005). As long as the input data is in a dense matrix format, the most important
+Table 5.3. Performance of k-means RC algorithm.
+Dataset
+Time (s)
+N
+D
+k
+M
+CPU
+GPU
+Speedups (×)
+262144
+4
+100
+50
+59.4
+0.95
+62.5
+262144
+4
+200
+50
+112
+1.19
+94
+262144
+4
+400
+50
+216
+1.67
+129
+524288
+4
+100
+50
+120
+1.80
+66.5
+524288
+4
+200
+50
+224
+2.22
+101
+524288
+4
+400
+50
+433
+3.00
+144
+1048576
+4
+100
+50
+243
+3.50
+69.5
+1048576
+4
+200
+50
+456
+4.23
+108
+1048576
+4
+400
+50
+874
+5.66
+154
+
+=== p.122 ===
+references
+105
+step is to discover the ﬁne-grained data-parallel structure in the algorithm, which may
+require redesigning the algorithm to expose such parallelism and may also involve
+reorganizing the data in GPU memory for ﬁne-grained coalesced memory access.
+More utilities that make GPU programming easier are coming on the market. A
+utility software named Jacket (AccelerEyes, 2010) is a plug-on to MATLAB so that
+some matrix operations can be migrated to the GPU for higher performance. Users
+still write their program in a MATLAB programming environment. Only some matrix
+data structures can be processed on the GPU through the extensions to the MATLAB
+programming language deﬁned in Jacket. The matrix operators deﬁned in MATLAB
+are overloaded to cover the computations on the GPU. When using Jacket, the matrix
+orientations (rows and columns) need to be carefully chosen in a way that supports the
+ﬁne-grained data-parallel computations.
+Many GPU-related issues are not covered in this chapter. Complications arise when
+input data is in a sparse matrix format, which is often the case in text-mining appli-
+cations. When data is in a sparse matrix format, its uniformity is lost. Different data
+points may have different non-zero attributes and may also have a different number
+of non-zero attributes. Data-processing commands are often conditional to an attribute
+being non-zero. Branching (if-else) statements are frequently used. This chapter does
+not cover such cases. Some work on applying a GPU to the computation on sparse
+matrices was published by Bell and Garland (2008).
+5.6 Conclusions
+Even though a number of parallel computing architectures are available, GP-GPU has
+advanced rapidly and has been applied to a variety of scientiﬁc computing algorithms.
+In this chapter, we provided an abstract paradigm and a general principle for design-
+ing high-performance parallel implementations of computing tasks on a GP-GPU. We
+illustrated this uniformly ﬁne-grained data-parallel computing paradigm with efﬁcient
+implementations of two classes of machine learning algorithms on a GP-GPU and com-
+pared their performance against CPU-based implementations. We have, through these
+examples, shown that the GP-GPU offers a ﬂexible, general-purpose computing archi-
+tecture that allows high-performance implementations of a fairly rich set of numerical
+scientiﬁc computing algorithms. Although the GPU provides signiﬁcant speedups for
+intensive numerical computing at relatively low hardware cost and energy cost, the
+CPU is still the processor for executing the general logic of a program. It is not always
+clear at the beginning what should be put on the GPU and what should be put on the
+CPU. It may take some experimentation to ﬁnd the best cut of the computing tasks
+between these two architectures.
+References
+AccelerEyes. 2010. Jacket GPU Software for Matlab. www.accelereyes.com.
+Allison, P. D. 1999. Multiple Regression: A Primer. Thousand Oaks, CA: SAGE.
+Bell, N., and Garland, M. 2008. Efﬁcient Sparse Matrix-Vector Multiplication on CUDA. http://www
+.nvidia.com/object/nvidia research pub 001.html.
+
+=== p.123 ===
+106
+5 uniformly ﬁne-grained data-parallel computing
+Bradley, P., and Fayyad, U. M. 1998. Reﬁning Initial Points for KM Clustering. Technical Report
+MSR-TR-98-36.
+Che, S. 2007. A Performance Study of General Purpose Application on Graphics Processors. Work-
+shop on GPGPU, Boston.
+Che, S. 2008. A Performance Study of General-Purpose Application on Graphics Processors Using
+CUDA. Journal of Parallel and Distributed Computing.
+DeSarbo, W. S., and Corn, L. W. 1988. A Maximum Likelihood Methodology for Cluterwise Linear
+Regression. Journal of Classiﬁcation.
+Friedman, J., Hastie, T., and Tibshirani, R. 1998. Additive Logistic Regression: A Statistical View of
+Boosting. Technical Report, Department of Statistics, Sequoia Hall, Stanford Univerity.
+Hennig, C. 1997. Datenanalyse mit Modellen Fur Cluster Linear Regression. Dissertation, Institut
+Fur Mathmatsche Stochastik, Universitat Hamburg.
+KhronosGroup. 2010. OpenCL – The Open Standard for Parallel Programming of Heterogeneous
+Systems. http://www.khronos.org/opencl/.
+Montgomery, D. C., Peck, E. A., and Vining, G. G. 2001. Introduction to Linear Regression Analysis,
+3rd Edition. New York: Wiley.
+NVIDIA. 2008. CUDA Occupancy Calculator. http://news.developer.nvidia.com/2007/03/
+cudaoccupancy.html.
+Pena, J., Lozano, J., and Larranaga, P. 1999. An Empirical Comparison of Four Initialization Methods
+for the K-means Algorithm. Pattern Recognition Letters.
+Pisharath, J. 2005. NU-MineBench 2.0. Technical Report CUCIS-2005-08-01, Northwestern Univer-
+sity.
+Spath, H. 1981. Correction to Algorithm 39: Clusterwise Linear Regression. Computing.
+Spath, H. 1982. Algorithm 48: A Fast Algorithm for Clusterwise Linear Regression. Computing.
+Spath, H. 1985. Cluster Dissection and Analysis. New York: Wiley.
+Wright, R. S., Haemel, N., Sellers, G., and Lipchak, B. 2010. OpenGL SuperBible: Comprehensive
+Tutorial and Reference. Edwards Brothers.
+Wu, R., Zhang, B., and Hsu, M. 2009a. Clustering Billions of Data Points Using GPUs. ACM
+UCHPC09: Second Workshop on UnConventional High Performance Computing.
+Wu, R., Zhang, B., and Hsu, M. 2009b. GPU-Accelerated Large Scale Analytics. HP Labs Technical
+Report, HPL-2009-38. http://www.hpl.hp.com/techreports/2009/ HPL-2009-38.html.
+Zhang, B. 2003. Regression clustering. ICDM.
+Zhang, B. 2005. Center-based Clustering and Regression Clustering. Encyclopedia of Data Ware-
+housing and Mining.
+Zhang, B., Hsu, M., and Forman, G. 2000. Accurate Recasting of Parameter Estimation Algorithms
+Using Sufﬁcient Statistics for Efﬁcient Parallel Speed-up: Demonstrated for Center-based Data
+Clustering Algorithms. Pages 243–254 of: Proceedings of PAKDD.
+
+=== p.124 ===
+PART TWO
+Supervised and
+Unsupervised Learning
+Algorithms
+
+=== p.125 ===
+
+=== p.126 ===
+CHAPTER 6
+PSVM: Parallel Support Vector
+Machines with Incomplete
+Cholesky Factorization
+Edward Y. Chang, Hongjie Bai, Kaihua Zhu,
+Hao Wang, Jian Li, and Zhihuan Qiu
+Support Vector Machines (SVMs) suffer from a widely recognized scalability problem
+in both memory use and computational time. To improve scalability, we have developed
+a parallel SVM algorithm (PSVM), which reduces memory use through performing
+a row-based, approximate matrix factorization and that loads only essential data to
+each machine to perform parallel computation. Let n denote the number of training
+instances, p the reduced matrix dimension after factorization (p is signiﬁcantly smaller
+than n), and m the number of machines. PSVM reduces the memory use from O(n2) to
+O(np/m) and improves computation time from O(n3) to O(np2/m). Empirical studies
+on up to 500 computers show PSVM to be effective. Open source code of PSVM was
+made available in Chang et al. (2007).
+Support Vector Machines are a core machine learning technology that enjoy strong
+theoretical foundations and excellent empirical successes in many pattern recognition
+applications such as isolated handwritten digit recognition (Cortes and Vapnik, 1995),
+text categorization (Joachims, 1999), and information retrieval (Tong and Chang, 2001).
+In most of these cases, SVMs’ generalization performance (i.e., accuracy in classify-
+ing previously unseen instances) either matches or is signiﬁcantly better than that of
+competing methods. In this chapter, we discuss SVMs in a binary classiﬁcation set-
+ting. Given a set of training data X = {(xi, yi)|xi ∈Rd}n
+i=1, where xi is an observation
+vector, yi ∈{−1, 1} is the class label of xi, and n is the size of X, SVMs aim to
+search a hyperplane that maximizes the margin between the two classes of data in X
+(Figure 6.1a).
+This problem can be formulated as the following quadratic optimization problem:
+min
+w,b
+P(w) = 1
+2∥w∥2
+(6.1)
+s.t.
+yi(wTxi + b) ≥1,
+where w is a weighting vector and b is a threshold. The decision function of SVMs is
+f (x) = wTx + b, where w and b are attained by solving P in Equation 6.1. However,
+in most cases, such a hyperplane may not exist because the data instances of the two
+109
+
+=== p.127 ===
+110
+6 parallel support vector machines
+x2
+x1
+wx + b = 1
+wx + b = 0
+wx + b = −1
+2
+IIwII
+(a) Linearly Separable SVMs
+x2
+x1
+wx + b = 1
+wx + b = 0
+wx + b = −1
+2
+IIwII
+(b) Nonlinearly Separable SVMs
+Figure 6.1 SVMs: Finding the maximum-margin hyperplane.
+classes are not linearly separable. Cortes and Vapnik (1995) suggested a modiﬁed
+maximum margin idea that allows for mislabeled examples (Figure 6.1b). It introduces
+slack variables ξi to measure the misclassiﬁcation error, and the quadratic optimization
+formulation becomes
+min
+w,b,ξ
+P(w, ξ) = 1
+2∥w∥2 + C
+n
+
+i=1
+ξi
+(6.2)
+s.t.
+yi(wTxi + b) ≥1 −ξi,
+ξi > 0,
+where C is a regularization hyperparameter. In general it may be desirable to use
+different C values for different data instances. For simplicity, however, we assume that
+C is a positive scalar. The solution thus must achieve an optimal trade-off between
+increasing the margin and reducing training errors.
+This maximum-margin hyperplane algorithm trains a linear classiﬁer. Boser, Guyon,
+and Vapnik (1992) proposed to train nonlinear classiﬁers by applying the kernel
+trick (Aizerman, Braverman, and Rozonoer, 1964) to the data instances: each data
+point is mapped to a high-dimensional feature space called the Reproducing Kernel
+Hilbert Space through a basis function φ(·). The mapping can be nonlinear so that the
+training output is a linear hyperplane in the projected high-dimensional space, which
+may be nonlinear in the original space. The formulation thus becomes
+min
+w,b,ξ
+P(w, ξ) = 1
+2∥w∥2 + C
+n
+
+i=1
+ξi
+(6.3)
+s.t.
+yi(wTφ(xi) + b) ≥1 −ξi,
+ξi > 0.
+The optimization problem in Equation 6.3 is called the primal formulation of 2-norm
+SVMs with L1 loss. It is difﬁcult to solve P directly, partly because the explicit mapping
+via φ(·) can make the problem intractable and partly because the mapping function φ(·)
+is often unknown or very difﬁcult to deﬁne given a large number of data instances. The
+work of Courant and Hilbert (1953) introduced the method of Lagrangian multipliers
+to transform the primal formulation into the dual one:
+min
+α
+D(α) = 1
+2αTQα −αT1
+(6.4)
+s.t.
+0 ≤α ≤C, yTα = 0,
+
+=== p.128 ===
+6 parallel support vector machines
+111
+where Q, which is usually called the kernel matrix or Hessian matrix, is deﬁned
+as [Q]ij = yiyjφT (xi)φ(xj), and α ∈Rn is the Lagrangian multiplier variable (or dual
+variable). The weighting vector w is related with α in w = n
+i=1 αiφ(xi). In the solution,
+those points for which αi > 0 are called support vectors, and they lie on one of the
+two hyperplanes parallel to the decision boundary. The support vectors lie closest to
+the decision boundary and are the most critical instances of the training set. Even if
+all other training instances were to be removed and training were repeated, the same
+separating hyperplane would be produced by the training algorithm.
+The dual formulation D(α) requires an inner product of φ(xi) and φ(x j). SVMs
+utilize the kernel trick by specifying a kernel function to deﬁne the inner product
+K(xi, xj) = φT (xi)φ(xj). This kernel trick eliminates the need to project instances
+φ(xi) and φ(xj) explicitly to a feature space, typically very high in dimensionality.
+Instead, the kernel function is performed in the d-dimensional input space. We thus can
+rewrite [Q]ij as yiyjK(xi, xj). There are several common choices for K(xi, xj) such as
+r Polynomial: K(xi, xj) = (xT
+i xj + 1)d; and
+r Radial Basis: K(xi, xj) = exp(−γ ||xi −xj||2).
+The best kernel to be employed is dataset dependent. The selection of a kernel and the
+setting of its parameters require to go through a cross-validation process (Devijver and
+Kittler, 1982).
+The dual problem D(α) is a convex quadratic programming (QP) problem with linear
+constraints, which can be solved via several approaches. Two widely adopted solutions
+are Interior Point Method (IPM) (Mehrotra, 1992) and Sequential Minimal Optimiza-
+tion (SMO) (Platt, 1998). For the IPM-based approach, the most effective solver is
+the primal-dual IPM (Mehrotra, 1992), which directly solves QP of Equation 6.4 and
+its dual form. The computational cost is O(n3), and the memory usage is O(n2). For
+the SMO-based approach, the solver decomposes the problem into a series of smaller
+tasks. The decomposition splits the data points into an inactive set and an active set. For
+each iteration, it chooses an active set and optimizes the problem by working on that
+set. This successfully reduces the memory use and the computational cost. However,
+the training speed of SMO on large datasets is still slow. For example, on a Pentium
+2.8GHz machine with 8G RAM, the fastest algorithm is SVMLight (Joachims, 1998)
+with a ﬁnely tuned working-set size, which takes about 6 days to complete training on
+a 1-million binary-class dataset.
+To further make large-scale dataset training practical and fast, parallelization on
+distributed computers is necessary. Although SMO-based algorithms are the preferred
+choice on a single computer, they are difﬁcult to parallelize. During the training,
+although each iteration takes very little time, the fact that the kth iteration depends on
+the output of the (k −1)th iteration makes parallelization hard. In addition, the number
+of iterations it takes for the solver to converge is typically very large. In contrast,
+the IPM-based solver is more costly per iteration but takes many fewer iterations to
+converge. If the computation of each iteration can be effectively parallelized, the total
+computation time of IPM can beat SMO.
+In this chapter, we propose a parallel SVM algorithm (PSVM) to reduce memory
+use and to parallelize both data loading and computation to trim the copious part
+of IPM. Given n training instances, each with d dimensions, PSVM ﬁrst loads the
+
+=== p.129 ===
+112
+6 parallel support vector machines
+training data in a round-robin fashion onto m machines. The memory requirement per
+machine is O(nd/m). Next, PSVM performs a parallel row-based Incomplete Cholesky
+Factorization (ICF) on the loaded data that tries to approximate the kernel matrix
+Q ∈Rn×n by H ∈Rn×p, where Q ≈HHT. Parameter p is the column dimension of the
+factorized matrix. (Typically, p can be set to be about √n without noticeably degrading
+training accuracy.) Row-based means that at the end of parallel ICF, each machine
+stores only some rows of the factorized matrix, which takes up space of O (np/m).
+PSVM reduces memory use of IPM from O(n2) to O(np/m), where p/m is much
+smaller than n. PSVM then performs parallel IPM to solve the quadratic optimization
+problem in Equation 6.4. The computation time is improved to O (np2/m), from O(n3)
+of solving IPM directly and from about O(n2) of a decomposition-based algorithm,
+e.g., SVMLight (Joachims, 1998), LIBSVM (Chang and Lin, 2001), and SMO (Platt,
+1998).
+PSVM is a practical, parallel approximate implementation to speed up SVM training
+on today’s distributed computing infrastructures for dealing with Web-scale problems.
+What we do not claim is as follows: (1) We make no claim that PSVM is the sole
+solution to speed up SVMs. Algorithmic approaches such as Lee and Mangasarian
+(2001); Tsang, Kwok, and Cheung (2005); Joachims (2006); and Chu et al. (2006) can
+be more effective when memory is not a constraint or kernels are not used. (2) We do
+not claim that the algorithmic approach is the only avenue to speed up SVM training.
+Data-processing approaches such as Graf et al. (2005) can divide a serial algorithm
+(e.g., LIBSVM) into subtasks on subsets of training data to achieve good speedup.
+(Data-processing and algorithmic approaches complement each other and can be used
+together to handle large-scale training.)
+6.1 Interior Point Method with Incomplete
+Cholesky Factorization
+The Interior Point Method (IPM) is one of the state-of-the-art algorithms to solve
+convex optimization problems with inequality constraints, and the primal-dual IPM is
+one of the most efﬁcient IPM methods. Whereas the detailed derivation could be found
+in Boyd (2004) or Mehrotra (1992), this section brieﬂy reviews primal-dual IPM.
+First, we take Equation 6.4 as a primal problem (it is the dual form of SVMs;
+however, it is treated as primal optimization problem here), and its dual form can be
+written as
+max
+ν,λ,ξ
+D′(α, λ) = −1
+2αTQα −C
+n
+
+i=1
+λi
+(6.5)
+s.t.
+−Qα −νy + ξ −λ = −1
+ξ ≥0, λ ≥0,
+where λ, ξ and ν are the dual variables in SVMs for constraints α ≤C, α ≥0 and
+yTα = 0, respectively.
+The basic idea of the primal-dual IPM is to optimize variables α, λ, ξ, and ν
+concurrently. The algorithm applies Newton’s method on each variable iteratively to
+
+=== p.130 ===
+6.1 interior point method
+113
+gradually reach the optimal solution. The basic ﬂow is depicted in Algorithm 13, where
+μ is a tuning parameter and the surrogate gap
+ˆη = C
+n
+
+i=1
+λi −αTλ + αTξ
+(6.6)
+is used to compute t and check convergence. We omit the discussion on how to compute
+s here, as all the details could be found in Boyd (2004).
+Algorithm 13: Interior Point Method
+α = 0, ν = 0, λ ≥0, ξ ≥0
+Repeat
+Determine t = 2nμ/ ˆη
+Compute △α, △λ, △ξ, and △ν according to Equation (6.7)
+Determine step length s > 0 through backtracking line search and update
+α = α + s△α, λ = λ + s△λ, ξ = ξ + s△ξ, ν = ν + s△ν
+Until α is primal feasible and λ, ξ, ν is dual feasible and the surrogate gap ˆη is
+smaller than a threshold
+Newton update, the core step of IPM, could be written as solving the following
+equation:
+⎛
+⎜⎜⎜⎝
+Qnn
+Inn
+−Inn
+yn
+−diag(λ)nn
+diag(C −α)nn
+0nn
+0n
+diag(ξ)nn
+0nn
+diag(α)nn
+0n
+yT
+0T
+n
+0T
+n
+0
+⎞
+⎟⎟⎟⎠
+⎛
+⎜⎜⎝
+△α
+△λ
+△ξ
+△ν
+⎞
+⎟⎟⎠
+(6.7)
+= −
+⎛
+⎜⎜⎝
+Qα −1n + νy + λ −ξ
+vec(λi(C −αi) −1
+t )
+vec(ξiαi −1
+t )
+yTα
+⎞
+⎟⎟⎠,
+where diag(v) means generating an n × n square diagonal matrix whose diagonal
+element in the ith row is vi; vec(αi) means generating a vector with the ith component
+as αi; Inn is an identity matrix.
+IPM boils down to solving the following equations in the Newton step iteratively:
+△λ = −λ + vec
+
+1
+t(C −αi)
+
++ diag
+
+λi
+C −αi
+
+△α
+(6.8)
+△ξ = −ξ + vec
+ 1
+tαi
+
+−diag
+ ξi
+αi
+
+△α
+(6.9)
+△ν = yT−1z + yTα
+yT−1y
+(6.10)
+D = diag
+ ξi
+αi
++
+λi
+C −αi
+
+(6.11)
+△α = −1(z −y△ν),
+(6.12)
+
+=== p.131 ===
+114
+6 parallel support vector machines
+where  and z depend only on [α, λ, ξ, ν] from the last iteration as follows:
+ = Q + diag
+ ξi
+αi
++
+λi
+C −αi
+
+(6.13)
+z = −Qα + 1n −νy + 1
+t vec
+ 1
+αi
+−
+1
+C −αi
+
+.
+(6.14)
+The computation bottleneck is on matrix inverse, which takes place on  for solving
+△ν in Equation 6.10 and △α in Equation 6.12. We mainly focus on this part because the
+other computations are trivial. Obviously, when the dataset size is large, it is virtually
+infeasible to compute inversion of an n × n matrix because of resource and time
+constraints. It is beneﬁcial to employ matrix factorization to factorize Q. As Q is positive
+semi-deﬁnite, there always exists an exact Cholesky factor: a lower-triangular matrix
+G such that G ∈Rn∗n and Q = GGT. If we truncate G to H (H ∈Rn∗p and p ≪n) by
+keeping only the most important p columns (i.e., minimizing trace(Q −HHT )), this
+will become Incomplete Cholesky Factorization and Q ≈HHT. In other words, H is
+somehow “close” to Q’s exact Cholesky factor G.
+If we factorize Q this way and D is an identity matrix, according to SMW (the
+Sherman-Morrison-Woodbury formula) (Golub and Loan, 1996), we can write −1 as
+−1 = (D + Q)−1 ≈(D + HHT )−1
+= D−1 −D−1H(I + HTD−1H)−1HTD−1,
+where (I + HTD−1H) is a p × p matrix. As p is usually small, it is practically feasible
+to compute it. In the following section, we introduce the parallelization of the key steps
+of IPM to further speed it up.
+6.2 PSVM Algorithm
+The key steps of PSVM are parallel ICF (PICF) and parallel IPM (PIPM). Traditional
+column-based ICF (Fine and Scheinberg, 2001; Bach and Jordan, 2005) can reduce
+computational cost, but the initial memory requirement is O (np), and hence not
+practical for very large datasets. PSVM devises parallel row-based ICF (PICF) as
+its initial step, which loads training instances onto parallel machines and performs
+factorization simultaneously on these machines. Once PICF has loaded n training data
+on m machines and reduced the size of the kernel matrix through factorization, the
+rows of H are distributed across machines and IPM can be solved on parallel machines
+simultaneously. We present PICF ﬁrst, and then describe how IPM takes advantage of
+PICF.
+6.2.1 Parallel ICF
+ICF can approximate Q (Q ∈Rn×n) by a smaller matrix H (H ∈Rn×p, p ≪n), i.e., Q ≈
+HHT. ICF, together with the SMW, can greatly reduce the computational complexity
+in solving an n × n linear system. The work of Fine and Scheinberg (2001) provides a
+theoretical analysis of how ICF inﬂuences the optimization problem in Equation 6.4.
+
+=== p.132 ===
+6.2 psvm algorithm
+115
+They proved that the error of the optimal objective value introduced by ICF is bounded
+by C2lϵ/2, where C is the hyper-parameter of SVM, l is the number of support vectors,
+and ϵ is the bound of ICF approximation (i.e., trace(Q −HHT ) < ϵ). Though ICF
+can introduce numeric error into the solution to an optimization problem, the goal of
+SVMs (or in general, a supervised learning task) is to minimize generalization error,
+not numeric error. Experimental results in Section 6.3 show that when p is set to √n,
+the degradation in generalization accuracy can be negligible.
+Our row-based parallel ICF (PICF) works as follows: Let vector v be the diagonal
+of Q, and suppose the pivots (the largest diagonal values) are {i1, i2, . . . , ik}. The kth
+iteration of ICF computes three equations:
+H(ik, k) =
+
+v(ik),
+(6.15)
+H(Jk, k) = (Q(Jk, ik) −
+k−1
+
+j=1
+H(Jk, j)H(ik, j))/H(ik, k),
+(6.16)
+v(Jk) = v(Jk) −H(Jk, k)2,
+(6.17)
+where Jk denotes the complement of {i1, i2, . . . , ik} (i.e., suppose {i1, i2, . . . , i5} =
+{2, 5, 4, 3, 1}, then J1 = {5, 4, 3, 1} and J2 = {4, 3, 1}). H(ik, k) is the element that lies
+in the ikth row and the kth column, and H(Jk, k) are the elements whose row index ∈Jk
+and whose column index is k. The algorithm iterates until the approximation of Q by
+HkHT
+k (measured by trace(Q −HkHT
+k )) (Hk is the ﬁrst k columns of H) is satisfactory,
+or the predeﬁned maximum iterations (or say, the desired rank of the ICF matrix) p is
+reached.
+As suggested by Golub and Loan (1996), a parallelized ICF algorithm can be
+obtained by constraining the parallelized Cholesky factorization algorithm to iterate at
+most p times. However, in Golub’s algorithm, matrix H is distributed by columns in
+a round-robin way on m machines (hence we call it column-based parallelized ICF).
+Such a column-based approach is optimal for the single-machine setting, but cannot
+gain full beneﬁt from parallelization for two major reasons:
+1. Large memory requirement. All training data is needed for each machine to calculate
+Q(Jk, ik). Therefore, each machine must be able to store a local copy of the training
+data.
+2. Limited parallelizable computation. Only the inner product calculation
+k−1
+
+j=1
+H(Jk, j)H(ik, j)
+in Equation 6.16 can be parallelized. The calculation of pivot selection, the summation
+of local inner product result, column calculation in Equation 6.16, and the vector update
+in Equation 6.17 must be performed on one single machine.
+To remedy these shortcomings of the column-based approach, we propose a row-
+based approach to parallelize ICF, which we summarize in Algorithm 14. Our row-
+based approach starts by initializing variables and loading training data onto m machines
+in a round-robin fashion (steps 1 to 5). The algorithm then performs the ICF main loop
+
+=== p.133 ===
+116
+6 parallel support vector machines
+Algorithm 14: Row-Based PICF
+Input: n training instances; p: rank of ICF matrix H; m: number of machines
+Output: H distributed on m machines
+Variables:
+v: fraction of the diagonal vector of Q that resides in local machine
+k: iteration number
+xi: the ith training instance
+M: machine index set, M = {0, 1, . . . , m −1}
+Ic: row-index set on machine c (c ∈M), Ic = {c, c + m, c + 2m, . . .}
+1: For i = 0 to n −1 do
+2:
+Load xi into machine i%m
+3: k ←0; H ←0; v ←the fraction of the diagonal vector of Q that resides in local
+machine. (v(i)(i ∈Im) can be obtained from xi)
+4: Initialize master to be machine 0
+5: while k < p do
+6:
+Each machine c ∈M selects its local pivot value, which is the largest element
+in v:
+lpvk,c = max
+i∈Ic v(i),
+and records the local pivot index, the row index corresponds to lpvk,c:
+lpik,c = arg max
+i∈Ic v(i)
+7:
+Gather lpvk,c’s and lpik,c’s (c ∈M) to master
+8:
+The master selects the largest local pivot value as global pivot value gpvk and
+records in ik, row index corresponding to the global pivot value
+gpvk = max
+c∈M lpvk,c.
+9:
+The master broadcasts gpvk and ik
+10:
+Change master to machine ik%m
+11:
+Calculate H(ik, k) according to Equation 6.15 on master
+12:
+The master broadcasts the pivot instance xik and the pivot row H(ik, :). (Only
+the ﬁrst k + 1 values of the pivot row need to be broadcast, because the
+remainder are zeros)
+13:
+Each machine c ∈M calculates its part of the kth column of H according to
+Equation 6.16
+14:
+Each machine c ∈M updates v according to Equation 6.17
+15:
+k ←k + 1
+until the termination criteria are satisﬁed (e.g., the rank of matrix H reaches p). In the
+main loop, PICF performs ﬁve tasks in each iteration k:
+1. Distributedly ﬁnd a pivot, which is the largest value in the diagonal v of matrix Q (steps
+7 to 10). Notice that PICF computes only needed elements in Q from training data, and
+it does not store Q.
+
+=== p.134 ===
+6.2 psvm algorithm
+117
+2. Set the machine where the pivot resides as the master (step 11).
+3. On the master, PICF calculates H(ik, k) according to (Eq.6.15) (step 12).
+4. The master then broadcasts the pivot instance xik and the pivot row H(ik, :) (step 13).
+5. Distributedly compute Eqs.(6.16) and (6.17) (steps 14 and 15).
+At the end of the algorithm, H is stored distributedly on m machines, ready for
+parallel IPM (presented in the next subsection). PICF enjoys three advantages: parallel
+memory use (O(np/m)), parallel computation (O(p2n/m)), and low communication
+overhead (O(p2 log(m))). On memory use, for instance, on a 1-million data set, storing
+1M × 1M × 4B Q requires 4000GB storage. On 20 machines and setting p = √n,
+PICF can reduce the storage per machine to 200MB. On the communication overhead,
+its fraction of the entire computation time shrinks as the problem size grows. We verify
+this in the experimental section. This pattern permits a larger problem to be solved on
+more machines to take advantage of parallel memory use and computation.
+Example
+We use a simple example to explain how PICF works. Suppose we have three machines
+(or processors) and eight data instances. PICF ﬁrst loads the data in a round-robin
+fashion on the three machines (numbered as #0, #1, and #2).
+processor
+data
+row index
+label id : value [id : value · · · ]
+#0
+−1 1:0.943578 2:0.397088
+0
+#1
+−1 1:0.397835 2:0.097548
+1
+#2
+1 1:0.821040 2:0.197176
+2
+#0
+1 1:0.592864 2:0.452824
+3
+#1
+1 1:0.743459 2:0.605765
+4
+#2
+−1 1:0.406734 2:0.687923
+5
+#0
+−1 1:0.398752 2:0.820476
+6
+#1
+−1 1:0.592647 2:0.224432
+7
+Suppose the Laplacian kernel is used:
+K(xi, xj) = e−γ ||xi−x j||,
+(6.18)
+and we set γ = 1.000. The ﬁrst ﬁve columns of Qij = yiyjK(xi, xj) is
+Q =
+⎛
+⎜⎜⎜⎜⎜⎜⎜⎜⎜⎜⎝
+1.000000
+0.429436
+−0.724372
+−0.666010
+−0.664450
+0.429436
+1.000000
+−0.592839
+−0.576774
+−0.425776
+−0.724372
+−0.592839
+1.000000
+0.616422
+0.614977
+−0.666010
+−0.576774
+0.616422
+1.000000
+0.738203
+−0.664450
+−0.425776
+0.614977
+0.738203
+1.000000
+0.437063
+0.549210
+−0.404520
+−0.656240
+−0.657781
+0.379761
+0.484884
+−0.351485
+−0.570202
+−0.571542
+0.592392
+0.724919
+−0.774414
+−0.795640
+−0.587344
+⎞
+⎟⎟⎟⎟⎟⎟⎟⎟⎟⎟⎠
+8 × 5
+Note that the kernel matrix does not reside in memory; it is computed on demand
+according to Equation 6.18.
+
+=== p.135 ===
+118
+6 parallel support vector machines
+Iteration k = 0; PICF initializes v, whose elements are all 1 at the start. The elements
+of v are stored on the same machines as their corresponding xi.
+processor
+local diagonal vector v
+row index
+#0
+v =
+⎛
+⎝
+1.000000
+1.000000
+1.000000
+⎞
+⎠
+0
+3
+6
+processor
+local diagonal vector v
+row index
+#1
+v =
+⎛
+⎝
+1.000000
+1.000000
+1.000000
+⎞
+⎠
+1
+4
+7
+processor
+local diagonal vector v
+row index
+#2
+v =
+1.000000
+1.000000
+
+2
+5
+PICF next chooses the pivot. Each machine ﬁnds the maximum pivot and its index,
+and then broadcasts to the rest of the machines. Each machine then ﬁnds the largest
+value, and its corresponding index is the index of the global pivot. PICF sets the
+machine where the pivot resides as the master machine. In the ﬁrst iteration, since all
+elements of v are one, the master can be set to machine #0. The global pivot value is
+1, and its index 0.
+Once the global pivot has been identiﬁed, PICF follows Equation 6.15 to compute
+H(i0, 0) = H(0, 0) = √v(i0) =
+√
+1 = 1. The master broadcasts the pivot instance and
+the ﬁrst k + 1 value (in iteration k = 0, the master broadcasts only one value) of the
+pivot row of H (the i0th row of H). That is, the master broadcasts pivot instance
+x0 = −1 1 : 0.943578 2 : 0.397088 and 1.
+Next, each machine can compute rows of the ﬁrst column of H according to Equa-
+tion 6.16. Take H(4, 0) as an example, which is located at machine #1. Q(4, 0) can be
+computed by the Laplacian kernel function using the broadcast pivot instance x0 and
+x4 on machine #1:
+Q(4, 0) = y4y0K(x4, x0) = y4y0exp(−γ ||x4 −x0||) = −0.664450.
+H(0, 0) can be obtained from the pivot row of H, which has been broadcast in the
+previous step. We thus get
+H(4, 0) = (Q(4, 0) −
+−1
+
+j=0
+H(4, j)H(0, j))/H(0, 0) = Q(4, 0)/H(0, 0) = −0.664450.
+Similarly, the other elements of the ﬁrst column of H can be calculated on their
+machines. The result on machine #0 is as follows:
+H0 =
+⎛
+⎝
+1.000000
+0.000000
+0.000000
+0.000000
+0.000000
+0.000000
+0.000000
+0.000000
+0.000000
+0.000000
+0.000000
+0.000000
+⎞
+⎠
+↓
+⎛
+⎝
+1.000000
+0.000000
+0.000000
+0.000000
+−0.666010
+0.000000
+0.000000
+0.000000
+0.379761
+0.000000
+0.000000
+0.000000
+⎞
+⎠
+
+=== p.136 ===
+6.2 psvm algorithm
+119
+The ﬁnal step of the ﬁrst iteration updates v distributedly according to Equation
+6.17.
+v =
+⎛
+⎝
+v(0) −H(0, 0)2
+v(3) −H(3, 0)2
+v(6) −H(6, 0)2
+⎞
+⎠=
+⎛
+⎝
+1.000000 −1.0000002
+1.000000 −(−0.666010)2
+1.000000 −0.3797612
+⎞
+⎠=
+⎛
+⎝
+0.000000
+0.556430
+0.855782
+⎞
+⎠
+Iteration k = 1: PICF again obtains local pivot values (the largest element of v on
+each machine, and their indexes.
+#0
+localPivotValue1,0 = 0.855782
+localPivotIndex1,0 = 6
+#1
+localPivotValue1,1 = 0.815585
+localPivotIndex1,1 = 3
+#2
+localPivotValue1,2 = 0.808976
+localPivotIndex1,2 = 5
+After the foregoing information has been broadcast and received, the global pivot
+value is identiﬁed as 0.855782, and the global pivot index i1 = 6. The id of the
+master machine is 6%3 = 0. Next, PICF calculates H(i1, 1) on the master according
+to Equation 6.15:
+H(6, 1) =
+
+v(i6) =
+√
+0.855782 = 0.925085.
+PICF then broadcasts the pivot instance x6, and the ﬁrst k + 1 elements on the pivot
+row of H, which are 0.379761 and 0.925085. Each machine then computes the second
+column of H according to Equation 6.16. The result on machine #0 is as follows:
+H0 =
+⎛
+⎝
+1.000000
+0.000000
+0.000000
+0.000000
+−0.666010
+0.000000
+0.000000
+0.000000
+0.379761
+0.000000
+0.000000
+0.000000
+⎞
+⎠
+↓
+⎛
+⎝
+1.000000
+0.000000
+0.000000
+0.000000
+−0.666010
+−0.342972
+0.000000
+0.000000
+0.379761
+0.925085
+0.000000
+0.000000
+⎞
+⎠
+In the ﬁnal step of the second iteration, PICF updates v distributedly according to
+Equation 6.17.
+v =
+⎛
+⎝
+v(0) −H(0, 1)2
+v(3) −H(3, 1)2
+v(6) −H(6, 1)2
+⎞
+⎠=
+⎛
+⎝
+0.000000 −0.0000002
+0.556430 −(−0.342972)2
+0.855782 −0.9250852
+⎞
+⎠=
+⎛
+⎝
+0.000000
+0.438801
+0.000000
+⎞
+⎠
+Iteration k = 3: We fast-forward to show the end result of the fourth and ﬁnal iteration
+of this example. The ICF matrix is obtained as follows:
+computer
+ICF matrix H
+row index
+#0
+1.000000
+0.000000
+0.000000
+0.000000
+0
+#1
+0.429436
+0.347862
+0.833413
+0.000000
+1
+#2
+−0.724372
+−0.082584
+−0.303618
+0.147541
+2
+#0
+−0.666010
+−0.342972
+−0.205731
+0.260080
+3
+#1
+−0.664450
+−0.345060
+−0.024483
+0.662451
+4
+#2
+0.437063
+0.759837
+0.116631
+−0.154472
+5
+#0
+0.379761
+0.925085
+0.000000
+0.000000
+6
+#1
+0.592392
+0.247443
+0.461294
+−0.146505
+7
+
+=== p.137 ===
+120
+6 parallel support vector machines
+6.2.2 Parallel IPM
+Solving IPM can be both memory and computation intensive. Equation 6.13 shows
+that  depends on Q, and we have shown that Q can be approximated through PICF
+by HHT. Therefore, the bottleneck of the Newton step can be sped up from O(n3) to
+O(p2n) and can be parallelized to O(p2n/m).
+Parallel Data Loading
+To minimize both storage and communication cost, PIPM stores data distributedly as
+follows:
+r Distribute matrix data. H is distributedly stored at the end of PICF.
+r Distribute n × 1 vector data. All n × 1 vectors are distributed in a round-robin fashion
+on m machines. These vectors are z, α, ξ, λ, z, α, ξ, and λ.
+r Replicate global scalar data. Every machine caches a copy of global data including ν,
+t, n, and ν. Whenever a scalar is changed, a broadcast is required to maintain global
+consistency.
+Parallel Computation of △ν
+Rather than walking through all equations, we describe how PIPM solves Equation 6.10,
+where −1 appears twice. An interesting observation is that parallelizing −1z (or
+−1y) is simpler than parallelizing −1. Let us explain how parallelizing −1z works,
+and parallelizing −1y can follow suit.
+According to SMW (the Sherman-Morrison-Woodbury formula) (Golub and Loan,
+1996), we can write −1z as
+−1z = (D + Q)−1z ≈(D + HHT )−1z
+= D−1z −D−1H(I + HTD−1H)−1HTD−1z
+= D−1z −D−1H(GGT )−1HTD−1z.
+−1z can be computed in seven steps:
+1. Compute D−1z. D can be derived from locally stored vectors, following Equation 6.11.
+D−1z is an n × 1 vector, and can be computed locally on each of the m machines.
+2. Compute t1 = HTD−1z. Every machine stores some rows of H and their corresponding
+part of D−1z. This step can be computed locally on each machine. The results are sent
+to the master (which can be a randomly picked machine for all PIPM iterations) to
+aggregate into t1 for the next step.
+3. Compute (GGT )−1t1. This step is completed on the master, because it has all the required
+data. G can be obtained from I + HTD−1H by Cholesky factorization. Computing
+t2 = (GGT )−1t1 is equivalent to solving the linear equation system t1 = (GGT )t2.
+PIPM ﬁrst solves t1 = Gy0, then y0 = GTt2. Once it has obtained y0, PIPM can solve
+GTt2 = y0 to obtain t2. The master then broadcasts t2 to all machines.
+4. Compute D−1Ht2. All machines have a copy of t2 and can compute D−1Ht2 locally to
+solve for −1z.
+5. Compute yT (−1z). We know that t3 = −1z. Because y and t3 are distributed across
+all m machines, we have to sum up the local results to obtain yT (−1z).
+
+=== p.138 ===
+6.3 experiments
+121
+6. Compute yT−1y similarly and yTα.
+7. Compute ν.
+6.2.3 Computing b and Writing Back
+When the IPM iteration stops, we have the value of α and hence the classiﬁcation
+function
+f (x) =
+Ns
+
+i=1
+αiyiK(si, x) + b.
+Here Ns is the number of support vectors and si are support vectors. In order to complete
+this classiﬁcation function, b must be computed. According to the SVM model, given
+a support vector s, we obtain one of the two results for f (s): f (s) = +1, if ys = +1,
+or f (s) = −1, if ys = −1.
+In practice, we can select M, say 1, 000, support vectors and compute the average
+of the bs:
+b = 1
+M
+M
+
+j=1
+
+ysj −
+Ns
+
+i=1
+αiyiK(si, sj)
+
+.
+Because the support vectors are distributed on m machines, PSVM collects them in
+parallel to compute b. For this purpose, we transform the preceding formula into the
+following:
+b = 1
+M
+M
+
+j=1
+ysj −1
+M
+Ns
+
+i=1
+αiyi
+M
+
+j=1
+K(si, sj).
+The M support vectors and their labels ys are ﬁrst broadcast to all machines. All m
+machines then compute their local results. Finally, the local results are summed up by
+a reduce operation. When b has been computed, the last task of PSVM is to store the
+model ﬁle for later classiﬁcation use.
+6.3 Experiments
+We conducted experiments on PSVM to evaluate its (1) class-prediction accuracy,
+(2) scalability on large datasets, and (3) overheads. The experiments were conducted on
+up to 500 machines at Google’s data center. Not all machines are identically conﬁgured;
+however, each machine is conﬁgured with a CPU faster than 2GHz and memory larger
+than 4GB.
+6.3.1 Class-Prediction Accuracy
+PSVM employs PICF to approximate an n × n kernel matrix Q with an n × p matrix
+H. This experiment aimed to evaluate how the choice of p affects class-prediction
+accuracy. We set p of PSVM to nt, where t ranges from 0.1 to 0.5 incremented by
+0.1, and compared its class-prediction accuracy with that achieved by LIBSVM. The
+
+=== p.139 ===
+122
+6 parallel support vector machines
+Table 6.1. Class-prediction accuracy with different p settings.
+Dataset
+Samples (train/test)
+LIBSVM
+p = n0.1
+p = n0.2
+p = n0.3
+p = n0.4
+p = n0.5
+svmguide1
+3,089/4,000
+0.9608
+0.6563
+0.9
+0.917
+0.9495
+0.9593
+mushrooms
+7,500/624
+1
+0.9904
+0.9920
+1
+1
+1
+news20
+18,000/1,996
+0.7835
+0.6949
+0.6949
+0.6969
+0.7806
+0.7811
+Image
+199,957/84,507
+0.849
+0.7293
+0.7210
+0.8041
+0.8121
+0.8258
+CoverType
+522,910/58,102
+0.9769
+0.9764
+0.9762
+0.9766
+0.9761
+0.9766
+RCV1
+781,265/23,149
+0.9575
+0.8527
+0.8586
+0.8616
+0.9065
+0.9264
+ﬁrst two columns of Table 6.1 enumerate the datasets1 and their sizes with which
+we experimented. We used a radial basis function kernel and selected the best C
+and γ for LIBSVM and PSVM, respectively. For CoverType and RCV1, we loosed
+the terminate condition (set -e 1, default 0.001) and used shrink heuristics (set -h
+1) to make LIBSVM terminate within several days. The table shows that when t is
+set to 0.5 (or p = √n), the class-prediction accuracy of PSVM approaches that of
+LIBSVM.
+We compared only with LIBSVM because it is arguably the best open-source
+SVM implementation in both accuracy and speed. Another possible candidate is CVM
+(Tsang, Kwok, and Cheung, 2005). Our experimental result on the CoverType dataset
+outperforms the result reported by CVM on the same dataset in both accuracy and
+speed. Moreover, CVM’s training time has been shown unpredictable by Loosli and
+Canu (2006), because the training time is sensitive to the selection of stop criteria and
+hyper-parameters.
+6.3.2 Scalability
+For scalability experiments, we used three large datasets. Table 6.2 reports the speedup
+of PSVM on up to m = 500 machines. Because when a dataset size is large, a sin-
+gle machine cannot store the factorized matrix H in its local memory, we cannot
+obtain the running time of PSVM on one machine. We thus used 10 machines as
+the baseline to measure the speedup of using more than 10 machines. To quan-
+tify speedup, we made an assumption that the speedup of using 10 machines is
+10, compared to using one machine. This assumption is reasonable for our experi-
+ments, because PSVM does enjoy linear speedup when the number of machines is up
+to 30.
+We trained PSVM three times for each dataset–m combination. The speedup reported
+in the table is the average of three runs with standard deviation provided in brackets.
+The observed variance in speedup was caused by the variance of machine loads, as all
+machines were shared with other tasks running on our data centers. We can observe in
+Table 6.2 that the larger the dataset is, the better the speedup is. Figures 6.2a, b, and c
+plot the speedup of Image, CoverType, and RCV1, respectively. All datasets enjoy
+1 The RCV1 dataset is obtained from http://jmlr.csail.mit.edu/papers/volume5/lewis04a/lyrl2004 rcv1v2
+README.htm. The image set is a binary-class image dataset consisting of 144 perceptual features. The
+others are obtained from www.csie.ntu.edu.tw/˜cjlin/libsvmtools/datasets/. We separated the datasets into train-
+ing/testing (see Table 6.1 for the splits) and performed cross validation.
+
+=== p.140 ===
+6.3 experiments
+123
+Table 6.2. Speedup (p is set to √n); LIBSVM training time is reported on the last row for
+reference.
+Image (200k)
+CoverType (500k)
+RCV1 (800k)
+Machines
+Time (s)
+Speedup
+Time (s)
+Speedup
+Time (s)
+Speedup
+10
+1,958
+(9)
+10∗
+16,818
+(442)
+10∗
+45,135
+(1373)
+10∗
+30
+572
+(8)
+34.2
+5,591
+(10)
+30.1
+12,289
+(98)
+36.7
+50
+473
+(14)
+41.4
+3,598
+(60)
+46.8
+7,695
+(92)
+58.7
+100
+330
+(47)
+59.4
+2,082
+(29)
+80.8
+4,992
+(34)
+90.4
+150
+274
+(40)
+71.4
+1,865
+(93)
+90.2
+3,313
+(59)
+136.3
+200
+294
+(41)
+66.7
+1,416
+(24)
+118.7
+3,163
+(69)
+142.7
+250
+397
+(78)
+49.4
+1,405
+(115)
+119.7
+2,719
+(203)
+166.0
+500
+814
+(123)
+24.1
+1,655
+(34)
+101.6
+2,671
+(193)
+169.0
+LIBSVM
+4,334
+NA
+NA
+28,149
+NA
+NA
+184,199
+NA
+NA
+0
+20
+40
+60
+80
+100
+120
+140
+0
+20
+40
+60
+80
+100 120 140
+Speedup 
+Number of machines 
+Linear 
+Average 
+Min 
+Max 
+0
+25
+50
+75
+100
+125
+150
+175
+200
+0
+25
+50
+75 100 125 150 175 200
+Speedup 
+Number of machines 
+Linear 
+Average 
+Min 
+Max 
+0
+50
+100
+150
+200
+250
+0
+50
+100
+150
+200
+250
+Speedup 
+Number of machines 
+Linear 
+Average 
+Min 
+Max 
+speedup
+(800k)
+RCV1
+(c)
+speedup
+(500k)
+Covertype
+(b)
+speedup
+(200k)
+Image
+(a)
+0
+20
+40
+60
+80
+100
+120
+140
+0
+20
+40
+60
+80
+100 120 140
+Speedup 
+Number of machines 
+Linear 
+Comp 
+Comp+Comm 
+Comp+Comm+Sync 
+0
+25
+50
+75
+100
+125
+150
+175
+200
+0
+25
+50
+75 100 125 150 175 200
+Speedup 
+Number of machines 
+Linear 
+Comp 
+Comp+Comm 
+Comp+Comm+Sync 
+0
+50
+100
+150
+200
+250
+0
+50
+100
+150
+200
+250
+Speedup 
+Number of machines 
+Linear 
+Comp 
+Comp+Comm 
+Comp+Comm+Sync 
+overhead
+(800k)
+RCV1
+(f)
+overhead
+(500k)
+Covertype
+(e)
+overhead
+(200k)
+Image
+(d)
+0%
+10%
+20%
+30%
+40%
+50%
+60%
+70%
+80%
+90%
+100%
+10
+30
+50
+100
+150
+Percentage 
+Number of machines 
+Sync 
+Comm 
+Comp 
+0%
+10%
+20%
+30%
+40%
+50%
+60%
+70%
+80%
+90%
+100%
+10
+30
+50
+100
+150
+200
+Percentage 
+Number of machines 
+Sync 
+Comm 
+Comp 
+0%
+10%
+20%
+30%
+40%
+50%
+60%
+70%
+80%
+90%
+100%
+10
+30
+50
+100 150 200 250
+Percentage 
+Number of machines 
+Sync 
+Comm 
+Comp 
+fraction
+(800k)
+RCV1
+(i)
+fraction
+(500k)
+Covertype
+(h)
+fraction
+(200k)
+Image
+(g)
+Figure 6.2 Speedup and Overheads of Three Datasets.
+
+=== p.141 ===
+124
+6 parallel support vector machines
+a linear speedup2 when the number of machines is moderate. For instance, PSVM
+achieves linear speedup on RCV1 when running on up to around 100 machines. PSVM
+scales well until around 250 machines. After that, adding more machines receives
+diminishing returns. This result led to our examination on the overheads of PSVM,
+presented next.
+6.3.3 Overheads
+PSVM cannot achieve linear speedup when the number of machines continues to
+increase beyond a data-size-dependent threshold. This is expected because of com-
+munication and synchronization overheads. Communication time is incurred when
+message passing takes place between machines. Synchronization overhead is incurred
+when the master machine waits for task completion on the slowest machine. (The
+master could wait forever if a child machine fails. We have implemented a check-point
+scheme to deal with this issue.)
+The running time consists of three parts: computation (Comp), communication
+(Comm), and synchronization (Sync). Figures 6.2d, e, and f show how Comm and
+Sync overheads inﬂuence the speedup curves. In the ﬁgures, we draw on the top the
+computation only line (Comp), which approaches the linear speedup line. Computation
+speedup can become sublinear when adding machines beyond a threshold. This is
+because of the computation bottleneck of the unparallelizable step 12 in Algorithm 14
+(whose computation time is O(p2)). When m is small, this bottleneck is insigniﬁcant in
+the total computation time. According to Amdahl’s law, however, even a small fraction
+of unparallelizable computation can cap speedup. Fortunately, the larger the dataset
+is, the smaller this unparallelizable fraction is, which is O(m/n). Therefore, more
+machines (larger m) can be employed for larger datasets (larger n) to gain speedup.
+When communication overhead or synchronization overhead is accounted for (the
+Comp + Comm line and the Comp + Comm + Sync line), the speedup deteriorates.
+Between the two overheads, the synchronization overhead does not affect speedup as
+much as the communication overhead does. Figures 6.2g, h, and i present the percent-
+age of Comp, Comm, and Sync in total running time. The synchronization overhead
+maintains about the same percentage when m increases, whereas the percentage of com-
+munication overhead grows with m. As mentioned in Section 6.2.1, the communication
+overhead is O(p2 log(m)), growing sub-linearly with m. But because the computation
+time per node decreases as m increases, the fraction of the communication overhead
+grows with m. Therefore, PSVM must select a proper m for a training task to maximize
+the beneﬁt of parallelization.
+The computation part is not completely linear; step 3 of △ν computation is performed
+only on the master. The computation complexity is O(p2). For CoverType dataset,
+this part takes about 150 seconds, whereas the total computation time is about 14,700
+2 We observed super-linear speedup when 30 machines were used for training Image and when up to 50 machines
+were used for RCV1. We believe that this super-linear speedup resulted from performance gain in the memory
+management system when the physical memory was not in contention with other processes running at the data
+center. This beneﬁt was canceled by other overheads (explained in Section 6.3.3) when more machines were
+employed.
+
+=== p.142 ===
+references
+125
+seconds for 10 machines and 890 seconds for 200 machines. The non-parallelizable part
+takes a larger percentage when more machines are utilized; therefore, the computation
+speedup curves lies under the linear curve.
+The communication overhead can be estimated by O(p2log(m)). The optimal num-
+ber of machines can be empirically determined as m ≈6 × 10−4n. The training time
+can be estimated as t(m) = K1np2/m + K2p2log(m), where K1 and K2 are constants,
+and can be estimated using experiment by the least square method. The minimum
+training time (or the optimal number of machines) can be achieved by t′(m) = 0, that
+is, m = K1n/K2 ≈6 × 10−4n.
+6.4 Conclusion
+In this chapter, we have shown how SVMs can be parallelized to achieve scalable
+performance. PSVM distributively loads training data on parallel machines, reducing
+memory requirement through approximate factorization on the kernel matrix. PSVM
+solves IPM in parallel by cleverly arranging computation order. Through empirical
+studies, we have shown that PSVM does not sacriﬁce class-prediction accuracy signiﬁ-
+cantly for scalability, and it scales well with training data size.
+PSVM was made publicly available through Apache open source (Chang et al.,
+2007) and had been downloaded more than 2000 times by March 2011.
+Acknowledgments
+This work is partially supported by the National Science Foundation under Grant
+Number IIS-0535085.
+References
+Aizerman, M. A., Braverman, E. M., and Rozonoer, L. I. 1964. Theoretical Foundations of the
+Potential Function Method in Pattern Recognition Learning. Automation and Remote Control, 25,
+821–837.
+Bach, F. R., and Jordan, M. I. 2005. Predictive Low-rank Decomposition for Kernel Methods. In:
+Proceedings of the 22nd International Conference on Machine Learning.
+Boser, B. E., Guyon, I. M., and Vapnik, V. N. 1992. A Training Algorithm for Optimal Margin Classi-
+ﬁers. Pages 144–152 of: COLT ’92: Proceedings of the Fifth Annual Workshop on Computational
+Learning Theory. New York: ACM.
+Boyd, S. 2004. Convex Optimization. New York: Cambridge University Press.
+Chang, C.-C., and Lin, C.-J. 2001. LIBSVM: A Library for Support Vector Machines. Software avai-
+lable at www.csie.ntu.edu.tw/˜cjlin/libsvm.
+Chang, E. Y., Zhu, K., Wang, H., Bai, H., Li, J., Qiu, Z., and Cui, H. 2007. Parallelizing Support
+Vector Machines on Distributed Computers. Advances in Neural Information Processing Systems
+(NIPS), open source http://code.google.com/p/psvm/.
+Chu, C.-T., Kim, S. K., Lin, Y.-A., Yu, Y., Bradski, G., Ng, A. Y., and Olukotun, K. 2006. Map
+Reduce for Machine Learning on Multicore. NIPS.
+Cortes, C., and Vapnik, V. 1995. Support-Vector Networks. Machine Learning, 20, 273–297.
+
+=== p.143 ===
+126
+6 parallel support vector machines
+Courant, R., and Hilbert, D. 1953. Method of Mathematical Physics. Vol. 1. New York: Interscience.
+Devijver, P. A., and Kittler, J. 1982. Pattern Recognition: A Statistical Approach. London: Prentice
+Hall.
+Fine, S., and Scheinberg, K. 2001. Efﬁcient SVM Training Using Low-rank Kernel Representations.
+Journal of Machine Learning Research, 2, 243–264.
+Golub, G. H., and Loan, C. F. V. 1996. Matrix Computations. Baltimore: Johns Hopkins University
+Press.
+Graf, H. P., Cosatto, E., Bottou, L., Durdanovic, I., and Vapnik, V. 2005. Parallel Support Vector
+Machines: The Cascade SVM. Pages 521–528 of: Advances in Neural Information Processing
+Systems 17.
+Joachims, T. 1998. Making Large-Scale SVM Learning Practical. Advances in Kernel Methods – Sup-
+port Vector Learning.
+Joachims, T. 1999. Transductive Inference for Text Classiﬁcation Using Support Vector Machines.
+International Conference on Machine Learning.
+Joachims, T. 2006. Training Linear SVMs in Linear Time. ACM KDD, 217–226.
+Lee, Y.-J., and Mangasarian, O. L. 2001, April. RSVM: Reduced Support Vector Machines. In: First
+SIAM International Conference on Data Mining.
+Loosli, G., and Canu, S. 2006, June. Comments on the Core Vector Machines: Fast SVM Training on
+Very Large Data Sets. Technical Report.
+Mehrotra, S. 1992. On the Implementation of a Primal-Dual Interior Point Method. SIAM J. Opti-
+mization, 2, 575–601.
+Platt, J. C. 1998. Sequential Minimal Optimization: A Fast Algorithm for Training Support Vector
+Machines. Technical Report. MSR-TR-98-14, Microsoft Research.
+Tong, S., and Chang, E. Y. 2001. Support Vector Machine Active Learning for Image Retrieval. Pages
+107–118 of: ACM International Conference on Multimedia.
+Tsang, I. W., Kwok, J. T., and Cheung, P.-M. 2005. Core Vector Machines: Fast SVM Training on
+Very Large Data Sets. Journal of Machine Learning Research, 6, 363–392.
+
+=== p.144 ===
+CHAPTER 7
+Massive SVM Parallelization
+Using Hardware Accelerators
+Igor Durdanovic, Eric Cosatto, Hans Peter Graf,
+Srihari Cadambi, Venkata Jakkula, Srimat Chakradhar,
+and Abhinandan Majumdar
+Support Vector Machines (SVMs) are some of the most widely used classiﬁcation
+and regression algorithms for data analysis, pattern recognition, or cognitive tasks.
+Yet learning problems that can be solved by SVMs are limited in size because of high
+computational cost and excessive storage requirements. Many variations of the original
+SVM algorithm were introduced that scale better to large problems. They change the
+SVM framework quite drastically, such as apply optimizations other than the maximum
+margin, or introduce different error metrics for the cost function. Such algorithms may
+work for some applications, but they do not have the robustness and universality that
+make SVMs so popular.
+The approach taken here is to maintain the SVM algorithm in its original form and
+scale it to large problems through parallelization. Computer performance cannot be
+improved anymore at the pace of the last few decades by increasing the clock frequen-
+cies. Today, signiﬁcant accelerations are achieved mostly through parallel architectures,
+and multicore processors are commonplace nowadays. Mapping the SVM algorithm
+to multicore processors with shared-memory architectures is straightforward, yet this
+approach does not scale to a large number of processors. Here we investigate paral-
+lelization concepts that scale to hundreds and thousands of cores where, for example,
+cache coherence can no longer be maintained.
+A number of SVM implementations on clusters or graphics processors (GPUs)
+have been proposed recently. A parallel optimization algorithm based on gradient
+projections has been demonstrated (see Zanghirati, and Zanni, 2003; Zanni, Seraﬁni,
+and Zanghirati, 2006) that uses a spectral gradient method for fast convergence while
+maintaining the Karush-Kuhn-Tucker (KKT) constraints. The Cascade SVM (Graf
+et al., 2005) has been proposed for breaking a large problem into smaller optimizations
+that can be solved in parallel. The Spread-Kernel algorithm introduces a split of the
+data and intermediate results that can be distributed over a large number of processors
+and has demonstrated good scaling to several hundred processors (Durdanovic et al.
+2007). Interior point (IP) algorithms are widely used for solving large QP problems, and
+parallelizations suited for solving SVMs have been proposed (D’Apuzzo and Marino,
+2003). GPUs have become popular for scientiﬁc computing nowadays, and SVM
+127
+
+=== p.145 ===
+128
+7 massive svm parallelization using hardware accelerators
+Figure 7.1 Classiﬁers.
+implementations on GPUs were demonstrated with very good performance (Catanzaro
+et al., 2008).
+We describe here several of the parallelization concepts that were developed for
+SVMs (Durdanovic, Cosatto, and Graf 2007) and demonstrate an implementation with
+a ﬁeld-programmable gate array (FPGA), where 128 cores operate in parallel. High
+performance is achieved with this architecture while maintaining power dissipation at a
+very low level. This makes it attractive for handheld and embedded applications where
+power dissipation is the main constraint. But power consumption is also becoming a
+major problem for server applications, and therefore this architecture looks attractive
+for data centers where large-scale data analysis is performed.
+7.1 Problem Formulation
+A classiﬁcation problem is deﬁned as ﬁnding a separating hyperplane w between two
+sets of points: X+ for which the “labeling” function is y(xi) = yi = +1 and X−for
+which y(xi) = yi = −1, where xi ∈Rd. A classiﬁer example (the task of geometrically
+separating two differently colored sets of vectors) is shown in Figure 7.1a.
+An SVM classiﬁer is deﬁned as the maximum margin classiﬁer between X+ and
+X−sets and is shown in Figure 7.1b. The term support vectors refers to the vectors

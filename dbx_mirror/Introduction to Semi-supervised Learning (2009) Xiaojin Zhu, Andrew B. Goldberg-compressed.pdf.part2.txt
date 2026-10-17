@@ -1,0 +1,2120 @@
+
+=== p.50 ===
+36
+CHAPTER 4. CO-TRAINING
+Because these latter instances are not covered by the two labeled instances in our training
+sample, a supervised learner will not be able to classify them correctly. It seems that a very large
+labeled training sample is necessary to cover all the variations in location or person expressions. Or
+is it?
+4.2
+CO-TRAINING
+It turns out that one does not need a large labeled training sample for this task. It is sufﬁcient to have
+a large unlabeled training sample, which is much easier to obtain. Let us say we have the following
+unlabeled instances:
+instance 3:
+. . . headquartered in (Kazakhstan) . . .
+instance 4:
+. . . ﬂew to (Kazakhstan) . . .
+instance 5:
+. . . (Mr. Smith), a partner at Steptoe & Johnson . . .
+It is illustrative to inspect the features of the labeled and unlabeled instances together:
+instance
+x(1)
+x(2)
+y
+1.
+Washington State
+headquartered in
+Location
+2.
+Mr. Washington
+vice president
+Person
+3.
+Kazakhstan
+headquartered in
+?
+4.
+Kazakhstan
+ﬂew to
+?
+5.
+Mr. Smith
+partner at
+?
+One may reason about the data in the following steps:
+1. From labeled instance 1, we learn that “headquartered in” is a context that seems to indicate
+y =Location.
+2. If this is true, we infer that “Kazakhstan” must be a Location since it appears with the same
+context “headquartered in” in instance 3.
+3. Since instance 4 is also about “Kazakhstan,” it follows that its context “ﬂew to” should indicate
+Location.
+4. At this point, we are able to classify “China” in “ﬂew to (China)” as a Location, even though
+neither “ﬂew to” nor “China” appeared in the labeled data!
+5. Similarly, by matching “Mr. *” in instances 2 and 5, we learn that “partner at” is a context for
+y =Person. This allows us to classify “(Robert Jordan), a partner at” as Person, too.
+This process bears a strong resemblance to the self-training algorithm in Section 2.5, where a
+classiﬁer uses its most conﬁdent predictions on unlabeled instances to teach itself.There is a critical
+difference, though: we implicitly used two classiﬁers in turn. They operate on different views of an
+instance: one is based on the named entity string itself (x(1)), and the other is based on the context
+
+=== p.51 ===
+4.3. THE ASSUMPTIONS OF CO-TRAINING
+37
+string (x(2)). The two classiﬁers teach each other. One can formalize this process into a Co-Training
+algorithm.
+Algorithm 4.1. Co-Training.
+Input: labeled data {(xi, yi)}l
+i=1, unlabeled data {xj}l+u
+j=l+1, a learning speed k.
+Each instance has two views xi = [x(1)
+i
+, x(2)
+i
+].
+1. Initially let the training sample be L1 = L2 = {(x1, y1), . . . , (xl, yl)}.
+2. Repeat until unlabeled data is used up:
+3.
+Train a view-1 classiﬁer f (1) from L1, and a view-2 classiﬁer f (2) from L2.
+4.
+Classify the remaining unlabeled data with f (1) and f (2) separately.
+5.
+Add f (1)’s top k most-conﬁdent predictions (x, f (1)(x)) to L2.
+Add f (2)’s top k most-conﬁdent predictions (x, f (2)(x)) to L1.
+Remove these from the unlabeled data.
+Note f (1) is a view-1 classiﬁer: although we give it the complete feature x, it only pays attention
+to the ﬁrst view x(1) and ignores the second view x(2). f (2) is the other way around. They each
+provide their most conﬁdent unlabeled-data predictions as the training data for the other view. In
+this process, the unlabeled data is eventually exhausted.
+Co-training is a wrapper method.That is to say,it does not matter what the learning algorithms
+are for the two classiﬁers f (1) and f (2). The only requirement is that the classiﬁers can assign a
+conﬁdence score to their predictions.The conﬁdence score is used to select which unlabeled instances
+to turn into additional training data for the other view. Being a wrapper method, Co-Training is
+widely applicable to many tasks.
+4.3
+THE ASSUMPTIONS OF CO-TRAINING
+Co-Training makes several assumptions.The most obvious one is the existence of two separate views
+x = [x(1), x(2)]. For a general task, the features may not naturally split into two views.To apply Co-
+Training in this case, one can randomly split the features into two artiﬁcial views. Assuming there
+are two views, the success of Co-Training depends on the following two assumptions:
+Remark 4.2. Co-Training Assumptions
+1. Each view alone is sufﬁcient to make good classiﬁcations, given enough labeled data.
+2. The two views are conditionally independent given the class label.
+The ﬁrst assumption is easy to understand. It not only requires that there are two views, but
+two good ones. The second assumption is subtle but strong. It states that
+P (x(1)|y, x(2))
+=
+P (x(1)|y)
+P (x(2)|y, x(1))
+=
+P (x(2)|y).
+(4.1)
+
+=== p.52 ===
+38
+CHAPTER 4. CO-TRAINING
+In other words, if we know the true label y, then knowing one view (e.g., x(2)) does not affect
+what we will observe for the other view (it will simply be P (x(1)|y)). To illustrate the second
+assumption, consider our named entity classiﬁcation task again. Let us collect all instances with true
+label y =Location. View 1 of these instances will be Location named entity strings, i.e., x(1) ∈
+{Washington State,Kazakhstan,China,. . .}.The frequency of observing these named entities,given
+y =Location, is described by P (x(1)|y).These named entities are associated with various contexts.
+Now let us select any particular context, say x(2) =“headquartered in,” and consider the instances
+with this context and y =Location. If conditional independence holds, in these instances we will
+again ﬁnd all those named entities {Washington State, Kazakhstan, China, . . .} with the same
+frequencies as indicated by P (x(1)|y). In other words, the context “headquartered in” does not favor
+any particular location.
+Why is the conditional independence assumption important for Co-Training? If the view-2
+classiﬁer f (2) decides that the context “headquartered in” indicates Location with high conﬁdence,
+Co-Training will add unlabeled instances with that context as view-1 training examples.These new
+training examples for f (1) will include all representative Location named entities x(1), thanks to
+the conditional independence assumption. If the assumption didn’t hold, the new examples could all
+be highly similar and thus be less informative for the view-1 classiﬁer. It can be shown that if the two
+assumptions hold, Co-Training can learn successfully from labeled and unlabeled data. However,
+it is actually difﬁcult to ﬁnd tasks in practice that completely satisfy the conditional independence
+assumption. After all, the context “Prime Minister of” practically rules out most locations except
+countries.When the conditional independence assumption is violated,Co-Training may not perform
+well.
+There are several variants of Co-Training. The original Co-Training algorithm picks the
+top k most conﬁdent unlabeled instances in each view, and augments them with predicted labels.
+In contrast, the so-called Co-EM algorithm is less categorical. Co-EM maintains a probabilistic
+model P (y|x(v); θ(v)) for views v = 1, 2.For each unlabeled instance x = [x(1), x(2)],view 1 virtually
+splits it into two copies with opposite labels and fractional weights: (x, y = 1) with weight P (y =
+1|x(1); θ(1)) and (x, y = −1) with weight 1 −P (y = 1|x(1); θ(1)). View 1 then adds all augmented
+unlabeled instances to L2. This is equivalent to the E-step in the EM algorithm. The same is true
+for view 2. Each view’s parameter θ(v) is then updated, which corresponds to the M-step, except
+that the expectations are from the other view. For certain tasks, Co-EM empirically performs better
+than Co-Training.
+4.4
+MULTIVIEW LEARNING∗
+The Co-Training algorithm is a means to an end: making the two classiﬁers f (1) and f (2) agree
+(i.e., predict the same label) on the unlabeled data. Such agreement is justiﬁed by learning theory,
+which is beyond the scope of this book, but the intuition is simple: there are not many candidate
+predictors that can agree on unlabeled data in two views, so the so-called hypothesis space is small.
+If a candidate predictor in this small hypothesis space also ﬁts the labeled data well, it is less likely
+
+=== p.53 ===
+4.4. MULTIVIEW LEARNING∗
+39
+to be overﬁtting, and can be expected to be a good predictor. In this section we discuss some other
+algorithms which explicitly enforce hypothesis agreement, without requiring explicit feature splits
+or the iterative mutual-teaching procedure. To understand these algorithms, we need to introduce
+the regularized risk minimization framework for machine learning.
+Recall that,in general,we can deﬁne a loss function to specify the cost of mistakes in prediction:
+Deﬁnition 4.3. Loss Function.
+Let x ∈X be an instance, y ∈Y its true label, and f (x) our
+prediction. A loss function c(x, y, f (x)) ∈[0, ∞) measures the amount of loss, or cost, of this
+prediction.
+For example, in regression we can deﬁne the squared loss c(x, y, f (x)) = (y −f (x))2. In
+classiﬁcation we can deﬁne the 0/1 loss as c(x, y, f (x)) = 1 if y̸ = f (x), and 0 otherwise. The
+loss function can be different for different types of misclassiﬁcation. In medical diagnosis we
+might use c(x, y = healthy, f (x) = diseased) = 1 and c(x, y = diseased, f (x) = healthy) = 100.
+The loss function can also depend on the instance x: The same amount of medical prediction error
+might incur a higher loss on an infant than on an adult.
+Deﬁnition 4.4. Empirical Risk.
+The empirical risk of f is the average loss incurred by f on a
+labeled training sample: ˆR(f ) = 1
+l
+l
+i=1 c(xi, yi, f (xi)).
+Applying the principle of empirical risk minimization (ERM)—ﬁnding the f that minimizes
+the empirical risk—may seem like a natural thing to do:
+f ERM = argmin
+f ∈F
+ˆR(f ),
+(4.2)
+where F is the set of all hypotheses we consider. For classiﬁcation with 0/1 loss, ERM amounts to
+minimize the training sample error.
+However, f ERM can overﬁt the particular training sample. As a consequence, f ERM is not
+necessarily the classiﬁer in F with the smallest true risk on future data. One remedy is to regularize
+the empirical risk by a regularizer (f ). The regularizer (f ) is a non-negative functional, i.e.,
+it takes a function f as input and outputs a non-negative real value. The value is such that if f is
+“smooth” or “simple” in some sense, (f ) will be close to zero; if f is too zigzagged (i.e., it overﬁts
+and attempts to pass through all labeled training instances), (f ) is large.
+Deﬁnition 4.5. Regularized Risk.
+The regularized risk is the weighted sum of the empirical risk
+andtheregularizer,withweightλ ≥0: ˆR(f ) + λ(f ).Theprincipleofregularizedriskminimization
+is to ﬁnd the f that minimizes the regularized risk:
+f ∗= argmin
+f ∈F
+ˆR(f ) + λ(f ).
+(4.3)
+
+=== p.54 ===
+40
+CHAPTER 4. CO-TRAINING
+The success of regularized risk minimization depends on the regularizer (f ). Different
+regularizers imply different assumptions of the task. For example, a commonly used regularizer
+for f (x) = w⊤x is (f ) = 1
+2∥w∥2. This particular regularizer penalizes the squared norm of the
+parameters w. It is helpful to view f as a point whose coordinates are determined by w in the
+parameter space. An equivalent form for the optimization problem in (4.3) is
+min
+f ∈F
+ˆR(f )
+subject to
+(f ) ≤s,
+where s is determined by λ. It becomes clear that the regularizer constrains the radius of the ball in
+the parameter space. Within the ball, the f that best ﬁts the training data is chosen. This controls
+the complexity of f , and prevents overﬁtting.
+Importantly, for semi-supervised learning, one can often deﬁne the regularizer (f ) using
+the unlabeled data. For example,
+(f ) = SL(f ) + λ′SSL(f ),
+(4.4)
+where SL(f ) is a supervised regularizer,and SSL(f ) is a semi-supervised regularizer that depends
+on the unlabeled data. When SSL(f ) indeed ﬁts the task, such regularization can produce a better
+f ∗than that produced by SL(f ) alone. We will next show how to deﬁne SSL(f ) to encourage
+agreement among multiple hypotheses, and discuss other forms of SSL(f ) in later chapters.
+We are now ready to introduce multiview learning. We assume the algorithm has access to
+k separate learners. It is possible, but not necessary, for each learner to use a subset of the features
+of an instance x. This is the generalization of Co-Training to k views, hence the name multiview.
+Alternatively, the learners might be of different types (e.g., decision tree, neural network, etc.) but
+take the same features of x as input. This is similar to the so-called ensemble method. In either
+case, the goal is for the k learners to produce hypotheses f ∗
+1 , . . . , f ∗
+k to minimize the following
+regularized risk:
+(f ∗
+1 , . . . , f ∗
+k )
+= argminf1,...,fk
+k
+
+v=1
+ l
+i=1
+c(xi, yi, fv(xi)) + λ1SL(fv)
+
++λ2
+k
+
+u,v=1
+l+u
+
+i=l+1
+c(xi, fu(xi), fv(xi)).
+(4.5)
+The intuition is for each hypothesis to not only minimize its own empirical risk, but also agree
+with all the other hypotheses. The ﬁrst part of the multiview regularized risk is simply the sum
+of individual (supervised) regularized risks. The second part deﬁnes a semi-supervised regularizer,
+which measures the disagreement of those k hypotheses on unlabeled instances:
+SSL(f1, . . . , fk) =
+k
+
+u,v=1
+l+u
+
+i=l+1
+c(xi, fu(xi), fv(xi)).
+(4.6)
+
+=== p.55 ===
+4.4. MULTIVIEW LEARNING∗
+41
+The pairwise disagreement is deﬁned as the loss on an unlabeled instance xi when pretending fu(xi)
+is the label and fv(xi) is the prediction. Such disagreement is to be minimized.The ﬁnal prediction
+for input x is the label least objected to by all the hypotheses:
+y(x) = argmin
+y∈Y
+k
+
+v=1
+c(x, y, f ∗
+v (x)).
+(4.7)
+Different c and SL lead to different instantiations of multiview learning.We give a concrete example
+below.
+Example 4.6. Two-View Linear Ridge Regression
+Let each instance have two views x =
+[x(1), x(2)]. Consider two linear regression functions f (1)(x) = w⊤x(1), f (2)(x) = v⊤x(2). Let the
+loss function be c(x, y, f (x)) = (y −f (x))2.Let the supervised regularizers be SL(f (1)) = ∥w∥2,
+SL(f (2)) = ∥v∥2. This particular form of regularization, i.e., penalizing the ℓ2 norm of the pa-
+rameter, is known as ridge regression. The regularized risk minimization problem is
+min
+w,v
+l
+i=1
+(yi −w⊤x(1)
+i
+)2 +
+l
+i=1
+(yi −v⊤x(2)
+i
+)2 + λ1∥w∥2 + λ1∥v∥2
++λ2
+l+u
+
+i=l+1
+(w⊤x(1)
+i
+−v⊤x(2)
+i
+)2.
+(4.8)
+The solution can be found by setting the gradient to zero and solving a system of linear equations.
+What is the assumption behind multiview learning? In a regularized risk framework, the
+assumption is encoded in the regularizer SSL (4.6) to be minimized. That is, multiple hypotheses
+f1, . . . , fk should agree with each other. However, agreement alone is not sufﬁcient. Consider the
+following counter-example: Replicate the feature k times to create k identical “views.” Also replicate
+the hypotheses f1 = . . . = fk. By deﬁnition they all agree, but this does not guarantee that they are
+any better than single-view learning (in fact the two are the same). The key insight is that the set of
+agreeing hypotheses need to additionally be a small subset of the hypothesis space F. In contrast,
+the duplicating hypotheses in the counter-example still occupy the whole hypothesis space F.
+Remark 4.7. Multiview Learning Assumption
+Multiview learning is effective, when a set of
+hypotheses f1, . . . , fk agree with each other. Furthermore, there are not many such agreeing sets,
+and the agreeing set happens to have a small empirical risk.
+This concludes our discussion of co-training and multiview learning techniques.These models
+use multiple views or classiﬁers, in conjunction with unlabeled data, in order to reduce the size of
+the hypothesis space. We also introduced the regularized risk minimization framework for machine
+learning, which will appear again in the next two chapters on graph-based methods and semi-
+supervised support vector machines.
+
+=== p.56 ===
+42
+CHAPTER 4. CO-TRAINING
+BIBLIOGRAPHICAL NOTES
+Co-Training was proposed by Blum and Mitchell [22, 129]. For simplicity, the algorithm presented
+here is slightly different from the original version. Further theoretical analysis of Co-Training can be
+found in [12,10,53].Co-training has been applied to many tasks.For examples,see [41] and [93] on
+named entity classiﬁcation in text processing.There are also many variants of co-training, including
+the Co-EM algorithm [134], single view [77, 38], single-view multiple-learner Democratic Co-
+learning algorithm [201], Tri-Training [206], Canonical Correlation Analysis [204] and relaxation
+of the conditional independence assumption [92].
+Multiview learning was proposed as early as in [56]. It has been applied to semi-supervised
+regression [25, 159], and the more challenging problem of classiﬁcation with structured outputs [24,
+26]. Some theoretical analysis on the value of agreement among multiple learners can be found
+in [65, 110, 154, 193].
+
+=== p.57 ===
+43
+C H A P T E R
+5
+Graph-Based Semi-Supervised
+Learning
+5.1
+UNLABELED DATA AS STEPPING STONES
+Alice was ﬂipping through the magazine “Sky and Earth,” in which each article is either about
+astronomy or travel. Speaking no English, she had to guess the topic of each article from its pic-
+tures. The ﬁrst story “Bright Asteroid” had a picture of a cratered asteroid—it was obviously about
+astronomy. The second story “Yellowstone Camping” had a picture of grizzly bears—she ﬁgured it
+must be a travel article.
+But no other articles had pictures. “What is the use of a magazine without pictures?” thought
+Alice. The third article was titled “Zodiac Light,” while the fourth “Airport Bike Rental.” Not
+knowing any words and without pictures, it seemed impossible to guess the topic of these articles.
+However,Alice is a resourceful person.She noticed the titles of other articles include“Asteroid
+and Comet,” “Comet Light Curve,” “Camping in Denali,” and “Denali Airport.” “I’ll assume that
+if two titles share a word, they are about the same topic,” she thought. And she started to doodle:
+Alice’s doodle. Articles sharing title words are connected.
+Then it became clear. “Aha! ‘Zodiac Light’ is about astronomy, and ‘Airport Bike Rental’ is about
+travel!” exclaimed Alice. And she was correct. Alice just performed graph-based semi-supervised
+learning without knowing it.
+5.2
+THE GRAPH
+Graph-based semi-supervised learning starts by constructing a graph from the training data. Given
+training data {(xi, yi)}l
+i=1, {xj}l+u
+j=l+1, the vertices are the labeled and unlabeled instances {(xi)}l
+i=1 ∪
+{xj}l+u
+j=l+1. Clearly, this is a large graph if u, the unlabeled data size, is big. Note that once the graph
+is built, learning will involve assigning y values to the vertices in the graph. This is made possible
+
+=== p.58 ===
+44
+CHAPTER 5. GRAPH-BASED SEMI-SUPERVISED LEARNING
+by edges that connect labeled vertices to unlabeled vertices. The graph edges are usually undirected.
+An edge between two vertices xi, xj represents the similarity of the two instances. Let wij be the
+edge weight. The idea is that if wij is large, then the two labels yi, yj are expected to be the same.
+Therefore, the graph edge weights are of great importance. People often specify the edge weights
+with one of the following heuristics:
+• Fully connected graph, where every pair of vertices xi, xj is connected by an edge. The edge
+weight decreases as the Euclidean distance ∥xi −xj∥increases. One popular weight function
+is
+wij = exp
+
+−∥xi −xj∥2
+2σ 2
+
+,
+(5.1)
+where σ is known as the bandwidth parameter and controls how quickly the weight decreases.
+This weight has the same form as a Gaussian function. It is also called a Gaussian kernel or
+a Radial Basis Function (RBF) kernel. The weight is 1 when xi = xj, and 0 when ∥xi −xj∥
+approaches inﬁnity.
+• kNN graph. Each vertex deﬁnes its k nearest neighbor vertices in Euclidean distance. Note
+if xi is among xj’s kNN, the reverse is not necessarily true: xj may not be among xi’s kNN.
+We connect xi, xj if one of them is among the other’s kNN. This means that a vertex may
+have more than k edges. If xi, xj are connected, the edge weight wij is either the constant 1,
+in which case the graph is said to be unweighted, or a function of the distance as in (5.1). If
+xi, xj are not connected, wij = 0. kNN graph automatically adapts to the density of instances
+in feature space: in a dense region, the kNN neighborhood radius will be small; in a sparse
+region, the radius will be large. Empirically, kNN graphs with small k tends to perform well.
+• ϵNN graph. We connect xi, xj if ∥xi −xj∥≤ϵ. The edges can either be unweighted or
+weighted. If xi, xj are not connected, wij = 0. ϵNN graphs are easier to construct than kNN
+graphs.
+These are very generic methods. Of course, better graphs can be constructed if one has knowledge
+of the problem domain, and can deﬁne better distance functions, connectivity, and edge weights.
+Figure 5.1 shows an example graph, where the edges are sparse. Let x1, x2 be the two labeled
+instances (vertices). Recall that the edges represent the “same label” assumption. For an unlabeled
+instance x3, its label y3 is assumed to be similar to its neighbors in the graph, which in turn are
+similar to the neighbor’s neighbors. Through this sequence of unlabeled data stepping stones, y3 is
+assumed to be more similar to y1 than to y2. This is signiﬁcant because x3 is in fact closer to x2 in
+Euclidean distance; without the graph, one would assume y3 is more similar to y2.
+Formally, this intuition corresponds to estimating a label function f on the graph so that
+it satisﬁes two things: (1) the prediction f (x) is close to the given label y on labeled vertices; 2)
+f should be smooth on the whole graph. This can be expressed in a regularization framework,
+where the former is encoded by the loss function, and the latter is encoded by a special graph-based
+
+=== p.59 ===
+5.3. MINCUT
+45
+x2
+x3
+x1
+Figure 5.1: A graph constructed from labeled instances x1, x2 and unlabeled instances. The label of
+unlabeled instance x3 will be affected more by the label of x1, which is closer in the graph, than by the
+label of x2, which is farther in the graph, even though x2 is closer in Euclidean distance.
+regularization.In the following sections,we introduce several different graph-based semi-supervised
+learning algorithms.They differ in the choice of the loss function and the regularizer. For simplicity,
+we will assume binary labels y ∈{−1, 1}.
+5.3
+MINCUT
+The ﬁrst graph-based semi-supervised learning algorithm we introduce is formulated as a graph cut
+problem. We treat the positive labeled instances as “source” vertices, as if some ﬂuid is ﬂowing out
+of them and through the edges. Similarly, the negative labeled instances are “sink” vertices, where
+the ﬂuid would disappear. The objective is to ﬁnd a minimum set of edges whose removal blocks all
+ﬂow from the sources to the sinks. This deﬁnes a “cut,” or a partition of the graph into two sets of
+vertices. The “cut size” is measured by the sum of the weights on the edges deﬁning the cut. Once
+the graph is split, the vertices connecting to the sources are labeled positive, and those to the sinks
+are labeled negative.
+Mathematically, we want to ﬁnd a function f (x) ∈{−1, 1} on the vertices, such that f (xi) =
+yi for labeled instances, and the cut size is minimized:
+
+i,j:f (xi)̸=f (xj)
+wij.
+(5.2)
+The above quantity is the cut size because if an edge wij is removed, it must be true that f (xi)̸ =
+f (xj).
+We will now cast Mincut as a regularized risk minimization problem, with an appropriate loss
+function and regularizer. On any labeled vertex xi, f (xi) is clamped at the given label: f (xi) = yi.
+This can be enforced by a loss function of the form
+c(x, y, f (x)) = ∞· (y −f (x))2,
+(5.3)
+
+=== p.60 ===
+46
+CHAPTER 5. GRAPH-BASED SEMI-SUPERVISED LEARNING
+where we deﬁne ∞· 0 = 0. This loss function is zero if f (xi) = yi, and inﬁnity otherwise. To
+minimize the regularized risk, f (xi) will then have to equal yi on labeled vertices. The regularizer
+corresponds to the cut size. Recall we require f (x) ∈{−1, 1} for all unlabeled vertices x. Therefore,
+the cut size can be re-written as
+(f ) =
+l+u
+
+i,j=1
+wij(f (xi) −f (xj))2/4,
+(5.4)
+Note the sum is now over all pairs of vertices. If xi and xj are not connected, then wij = 0 by
+deﬁnition; if the edge exists and is not cut,then f (xi) −f (xj) = 0.Thus,the cut size is well-deﬁned
+even when we sum over all vertex pairs. In (5.4) we could have equivalently used |f (xi) −f (xj)|/2,
+but the squared term is consistent with other approaches discussed later in this chapter.The Mincut
+regularized risk problem is then
+min
+f :f (x)∈{−1,1} ∞
+l
+i=1
+(yi −f (xi))2 +
+l+u
+
+i,j=1
+wij(f (xi) −f (xj))2,
+(5.5)
+where we scaled up both terms to remove the 1/4.This is an integer programming problem because
+f is constrained to produce discrete values -1 or 1. However, efﬁcient polynomial-time algorithms
+exist to solve the Mincut problem.It is clear that Mincut is a transductive learning algorithm,because
+the solution f is deﬁned only on the vertices, not on the ambient feature space.
+The formulation of Mincut has a curious “ﬂaw” in that there could be multiple equally good
+solutions. For example, Figure 5.2 shows a graph with the shape of a chain. There are two labeled
+vertices: a positive vertex on one end, and a negative vertex on the other end. The edges have the
+same weight. There are six Mincut solutions: removing any single edge separates the two labels,
+and the cut size is minimized. What is wrong with six solutions? The label of the middle vertex
+is positive in three of the solutions, and negative in the other three. This label variability exists for
+other unlabeled vertices to a lesser extent. Intuitively, it seems to reﬂect the conﬁdence of the labels.
+As we will see next, there are better ways to compute such conﬁdence.
++
+−
+Figure 5.2: On this unweighted chain graph with one labeled vertex on each end, any single-edge cut is
+an equally good solution for Mincut.
+
+=== p.61 ===
+5.4. HARMONIC FUNCTION
+47
+5.4
+HARMONIC FUNCTION
+The second graph-based semi-supervised learning algorithm we introduce is the harmonic function.
+In our context, a harmonic function is a function that has the same values as given labels on the
+labeled data, and satisﬁes the weighted average property on the unlabeled data:
+f (xi)
+=
+yi, i = 1 . . . l
+f (xj)
+=
+l+u
+k=1 wjkf (xk)
+l+u
+k=1 wjk
+, j = l + 1 . . . l + u.
+(5.6)
+In other words, the value assigned to each unlabeled vertex is the weighted average of its neighbors’
+values. The harmonic function is the solution to the same problem in (5.5), except that we relax f
+to produce real values:
+min
+f :f (x)∈R ∞
+l
+i=1
+(yi −f (xi))2 +
+l+u
+
+i,j=1
+wij(f (xi) −f (xj))2.
+(5.7)
+This is equivalent to the more natural problem
+min
+f :f (x)∈R
+l+u
+
+i,j=1
+wij(f (xi) −f (xj))2
+subject to
+f (xi) = yi for i = 1 . . . l.
+(5.8)
+The relaxation has a profound effect. Now there is a closed-form solution for f . The solution is
+unique (under mild conditions) and globally optimal. The drawback of the relaxation is that in the
+solution, f (x) is now a real value in [−1, 1] that does not directly correspond to a label. This can
+however be addressed by thresholding f (x) at zero to produce discrete label predictions (i.e., if
+f (x) >= 0, predict y = 1, and if f (x) < 0, predict y = −1).
+The harmonic function f has many interesting interpretations. For example, one can view the
+graph as an electric network.Each edge is a resistor with resistance 1/wij,or equivalently conductance
+wij. The labeled vertices are connected to a 1-volt battery, so that the positive vertices connect to
+the positive side, and the negative vertices connect to the ground. Then the voltage established at
+each node is the harmonic function,1 see Figure 5.3(a).
+The harmonic function f can also be interpreted by a random walk on the graph. Imagine a
+particle at vertex i. In the next time step, the particle will randomly move to another vertex j with
+probability proportional to wij:
+P (j|i) =
+wij
+
+k wik
+.
+(5.9)
+The random walk continues in this fashion until the particle reaches one of the labeled vertices.This
+is known as an absorbing random walk, where the labeled vertices are absorbing states. Then the
+1This, and the random walk interpretation below, is true when the labels y ∈{0, 1}. When the labels y ∈{−1, 1}, the voltages
+correspond to a shifted and scaled harmonic function.
+
+=== p.62 ===
+48
+CHAPTER 5. GRAPH-BASED SEMI-SUPERVISED LEARNING
+value of the harmonic function at vertex i, f (xi), is the probability that a particle starting at vertex
+i eventually reaches a positive labeled vertex (see Figure 5.3(b)).
++1 volt
+wij
+R  =
+ij
+1
+1
+0
+1
+0
+i
+(a) The electric network interpretation
+(b) The random walk interpretation
+Figure 5.3: The harmonic function can be interpreted as the voltages of an electric network, or the
+probability of reaching a positive vertex in an absorbing random walk on the graph.
+There is an iterative procedure to compute the harmonic function in (5.7).Initially,set f (xi) =
+yi for the labeled vertices i = 1 . . . l, and some arbitrary value for the unlabeled vertices. Iteratively
+update each unlabeled vertex’s f value with the weighted average of its neighbors:
+f (xi) ←
+l+u
+j=1 wijf (xj)
+l+u
+j=1 wij
+.
+(5.10)
+It can be shown that this iterative procedure is guaranteed to converge to the harmonic function,
+regardless of the initial values on the unlabeled vertices. This procedure is sometimes called label
+propagation, as it “propagates” labels from the labeled vertices (which are ﬁxed) gradually through
+the edges to all the unlabeled vertices.
+Finally,let us discuss the closed-form solution for the harmonic function.The solution is easier
+to present if we introduce some matrix notation.Let W be an (l + u) × (l + u) weight matrix,whose
+i, j-th element is the edge weight wij. Because the graph is undirected, W is a symmetric matrix.
+Its elements are non-negative. Let Dii = l+u
+j=1 wij be the weighted degree of vertex i, i.e., the
+sum of edge weights connected to i. Let D be the (l + u) × (l + u) diagonal matrix by placing
+Dii, i = 1 . . . l + u on the diagonal. The unnormalized graph Laplacian matrix L is deﬁned as
+L = D −W.
+(5.11)
+Let f = (f (x1), . . . , f (xl+u))⊤be the vector of f values on all vertices.The regularizer in (5.7) can
+be written as
+1
+2
+l+u
+
+i,j=1
+wij(f (xi) −f (xj))2 = f ⊤Lf.
+(5.12)
+
+=== p.63 ===
+5.4. HARMONIC FUNCTION
+49
+Recall L is an (l + u) × (l + u) matrix. Assuming the vertices are ordered so that the labeled ones
+are listed ﬁrst, we can partition the Laplacian matrix into four sub-matrices
+L =
+ Lll
+Llu
+Lul
+Luu
+
+,
+(5.13)
+partition f into (fl, fu), and let yl = (y1, . . . , yl)⊤.Then solving the constrained optimization prob-
+lem using Lagrange multipliers with matrix algebra, one can show that the harmonic solution is
+fl
+=
+yl
+fu
+=
+−Luu−1Lulyl.
+(5.14)
+Example 5.1. Harmonic Function on Chain Graph
+Consider the chain graph in Figure 5.2.
+With the natural left-to-right order of vertices, we have
+W =
+⎡
+⎢⎢⎢⎢⎢⎢⎢⎢⎢⎣
+0
+1
+0
+0
+0
+0
+0
+1
+0
+1
+0
+0
+0
+0
+0
+1
+0
+1
+0
+0
+0
+0
+0
+1
+0
+1
+0
+0
+0
+0
+0
+1
+0
+1
+0
+0
+0
+0
+0
+1
+0
+1
+0
+0
+0
+0
+0
+1
+0
+⎤
+⎥⎥⎥⎥⎥⎥⎥⎥⎥⎦
+D =
+⎡
+⎢⎢⎢⎢⎢⎢⎢⎢⎢⎣
+1
+0
+0
+0
+0
+0
+0
+0
+2
+0
+0
+0
+0
+0
+0
+0
+2
+0
+0
+0
+0
+0
+0
+0
+2
+0
+0
+0
+0
+0
+0
+0
+2
+0
+0
+0
+0
+0
+0
+0
+2
+0
+0
+0
+0
+0
+0
+0
+1
+⎤
+⎥⎥⎥⎥⎥⎥⎥⎥⎥⎦
+L =
+⎡
+⎢⎢⎢⎢⎢⎢⎢⎢⎢⎣
+1
+−1
+0
+0
+0
+0
+0
+−1
+2
+−1
+0
+0
+0
+0
+0
+−1
+2
+−1
+0
+0
+0
+0
+0
+−1
+2
+−1
+0
+0
+0
+0
+0
+−1
+2
+−1
+0
+0
+0
+0
+0
+−1
+2
+−1
+0
+0
+0
+0
+0
+−1
+1
+⎤
+⎥⎥⎥⎥⎥⎥⎥⎥⎥⎦
+(5.15)
+To apply (5.14), we need to permute the order of vertices to be (1, 7, 2, 3, 4, 5, 6) so that the labeled
+vertices come ﬁrst. Also note yl = (1, −1)⊤. This gives
+fu =
+2
+3, 1
+3, 0, −1
+3, −2
+3
+⊤
+,
+(5.16)
+for the unlabeled vertices from left to right. It can be thresholded at zero to produce binary labels.
+This solution ﬁts our intuition.The magnitude of the solution also coincides with label conﬁdence.
+
+=== p.64 ===
+50
+CHAPTER 5. GRAPH-BASED SEMI-SUPERVISED LEARNING
+5.5
+MANIFOLD REGULARIZATION∗
+Both Mincut and the harmonic function are transductive learning algorithms. They each learn a
+function f that is restricted to the labeled and unlabeled vertices in the graph. There is no direct
+way to predict the label on a test instance x∗not seen before, unless one includes x∗as a new vertex
+into the graph and repeats the computation. This is clearly undesirable if we want predictions on a
+large number of test instances. What we need is an inductive semi-supervised learning algorithm.
+In addition, both Mincut and harmonic function ﬁx f (x) = y for labeled instances. What if
+some of the labels are wrong? It is not uncommon for real datasets to have such label noise. We want
+f to be able to occasionally disagree with the given labels.
+Manifold regularization addresses these two issues. It is an inductive learning algorithm by
+deﬁning f in the whole feature space: f : X →R. f is regularized to be smooth with respect
+to the graph by the graph Laplacian as in (5.12). However, this regularizer alone only controls
+f, the value of f on the l + u training instances. To prevent f from being too wiggly (and thus
+having inferior generalization performance) outside the training samples, it is necessary to include a
+second regularization term, such as ∥f ∥2 =
+
+x∈X f (x)2dx. Putting them together, the regularizer
+for manifold regularization becomes
+(f ) = λ1∥f ∥2 + λ2f ⊤Lf,
+(5.17)
+where λ1, λ2 ≥0 control the relative strength of the two terms.To allow f to disagree with the given
+labels, we can simply use the loss function c(x, y, f (x)) = (y −f (x))2.This loss function does not
+greatly penalize small deviations. Other loss functions are possible, too, for example the hinge loss
+that we will introduce in Chapter 6. The complete manifold regularization problem is
+min
+f :X→R
+l
+i=1
+(yi −f (xi))2 + λ1∥f ∥2 + λ2f ⊤Lf.
+(5.18)
+The so-called representer theorem guarantees that the optimal f admits a ﬁnite (l + u, to be exact)
+dimensional representation. There exist efﬁcient algorithms to ﬁnd the optimal f .
+Beyond the unnormalized graph Laplacian matrix L, the normalized graph Laplacian matrix
+L is often used too:
+L = D−1/2LD−1/2 = I −D−1/2WD−1/2.
+(5.19)
+This results in a slightly different regularization term
+f ⊤Lf = 1
+2
+l+u
+
+i,j=1
+wij
+
+f (xi)
+√Dii
+−f (xj)
+Djj
+2
+.
+(5.20)
+Other variations like Lp or Lp, where p > 0, are possible too. They replace the matrix L in (5.18).
+These all encode the same overall label-smoothness assumption on the graph, but with varying
+subtleties. We discuss several properties of L below. Please see the references at the end of the
+chapter to learn more about the other variations.
+
+=== p.65 ===
+5.6. THE ASSUMPTION OF GRAPH-BASED METHODS∗
+51
+5.6
+THE ASSUMPTION OF GRAPH-BASED METHODS∗
+Remark 5.2. Graph-Based Semi-Supervised Learning Assumption
+The labels are “smooth”
+with respect to the graph, such that they vary slowly on the graph. That is, if two instances are
+connected by a strong edge, their labels tend to be the same.
+The notion of smoothness can be made precise by spectral graph theory. A vector φ is an
+eigenvector of a square matrix A, if
+Aφ = λφ,
+(5.21)
+where λ is the associated eigenvalue. If φ is an eigenvector, cφ is an eigenvector, too, for any c̸ = 0.
+But we will focus on eigenvectors of unit length ∥φ∥= 1. Spectral graph theory is concerned with
+the eigenvectors and eigenvalues of a graph, represented by its Laplacian matrix L or L. We will
+analyze the unnormalized Laplacian L, which has the following properties:
+• L has l + u eigenvalues (some may be the same) and corresponding eigenvectors {(λi, φi)}l+u
+i=1.
+These pairs are called the graph spectrum. The eigenvectors are orthogonal: φi⊤φj = 0 for
+i̸ = j.
+• The Laplacian matrix can be decomposed into a weighted sum of outer products:
+L =
+l+u
+
+i=1
+λiφiφi⊤.
+(5.22)
+• The eigenvalues are non-negative real numbers, and can be sorted as
+0 = λ1 ≤λ2 ≤. . . ≤λl+u.
+(5.23)
+In particular, the graph has k connected components if and only if λ1 = . . . = λk = 0. The
+corresponding eigenvectors are constant on individual connected components, and zero else-
+where, as the following example shows.
+Example 5.3. The Spectrum of a Disconnected Chain Graph
+Figure 5.4(a) shows a discon-
+nected, unweighted chain graph with 20 vertices. Its spectrum is shown in Figure 5.4(b). The stem
+plots are the corresponding eigenvectors φi. Note λ1 = λ2 = 0 since there are two connected com-
+ponents. The eigenvectors φ1, φ2 are piecewise constant, whose height is determined by length
+normalization. As the eigenvalues increase in magnitude, the corresponding eigenvectors become
+more and more rugged.
+Because the eigenvectors are orthogonal and have unit length, they form a basis in Rl+u.This
+means any f on the graph can be decomposed into
+f =
+l+u
+
+i=1
+aiφi,
+(5.24)
+
+=== p.66 ===
+52
+CHAPTER 5. GRAPH-BASED SEMI-SUPERVISED LEARNING
+(a) A disconnected, unweighted chain graph
+λ1=0.00
+λ2=0.00
+λ3=0.04
+λ4=0.17
+λ5=0.38
+λ6=0.38
+λ7=0.66
+λ8=1.00
+λ9=1.38
+λ10=1.38
+λ11=1.79
+λ12=2.21
+λ13=2.62
+λ14=2.62
+λ15=3.00
+λ16=3.34
+λ17=3.62
+λ18=3.62
+λ19=3.83
+λ20=3.96
+(b) The spectrum of the above graph (unnormalized Laplacian)
+Figure 5.4: The spectrum of a disconnected chain graph, showing two connected components, and the
+smooth to rough transition of the eigenvectors.
+
+=== p.67 ===
+5.6. THE ASSUMPTION OF GRAPH-BASED METHODS∗
+53
+where ai, i = 1 . . . l + u are real-valued coefﬁcients. It is possible to show that the graph regular-
+izer (5.12) can be written as
+f ⊤Lf =
+l+u
+
+i=1
+a2
+i λi.
+(5.25)
+If for each i, either ai or λi is close to zero, then f ⊤Lf will be small. Intuitively, this means the
+graph regularizer f ⊤Lf prefers an f that only uses smooth basis (those with a small λi). By “uses” we
+mean f’s corresponding coefﬁcients have large magnitude |ai|. In particular, f ⊤Lf is minimized and
+equals zero, if f is in the subspace spanned by φ1, . . . , φk for a graph with k connected components:
+f =
+k
+
+i=1
+aiφi, ai = 0 for i > k.
+(5.26)
+For a connected graph, only λ1 = 0, and φ1 = (1/√l + u, . . . , 1/√l + u). Any constant vector f
+thus has coefﬁcients a1̸ = 0, ai = 0 for i > 1, and is a minimizer of f ⊤Lf. Being a constant, it is
+certainly the most smooth function on the graph.
+Therefore, we see the connection between graph-based semi-supervised learning methods
+and the graph spectrum. This exposes a major weakness of this family of methods: the performance
+is sensitive to the graph structure and edge weights.
+Example 5.4. Harmonic Function with a Bad Graph
+To demonstrate the previous point, Fig-
+ure 5.5 presents a dataset comprised of two semi-circles (one per class) that intersect. This creates
+a problem for the types of graphs traditionally used in graph-based semi-supervised learning. Fig-
+ure 5.5(a) shows the symmetric 4-NN graph for this data. An ϵNN graph is similar. Note that, near
+the intersection of the two curves, many edges connect instances on one curve to instances on the
+other. This means that any algorithm that assumes label smoothness with respect to the graph is
+likely to make many mistakes in this region. Labels will propagate between the classes, which is
+clearly undesirable.
+We applied the harmonic function with only two labeled instances (large X and O) using the
+graph shown and weights as in (5.1). Figure 5.5(b) shows the predicted labels (small x’s and o’s) for
+the unlabeled instances. We observe that the predictions are very poor, as the O label propagates
+through most of the other class’s instances due to the between-class connections in the graph. Even a
+simple linear classiﬁer using only the labeled instances would be able to correctly predict the left half
+of the X curve (i.e., the decision boundary would be a diagonal line between the labeled instances).
+While graph-based semi-supervised learning can be a powerful method to incorporate unlabeled
+data, one must be careful to ensure that the graph encodes the correct label smoothness assumption.
+To handle this dataset properly and obtain all correct predictions,the graph would need to split
+the data into two disconnected components. One approach to building such a graph is to examine
+the local neighborhood around each instance and only connect instances whose neighborhoods have
+similar shapes: neighborhoods along the same curve would look similar with only a minor rotation,
+
+=== p.68 ===
+54
+CHAPTER 5. GRAPH-BASED SEMI-SUPERVISED LEARNING
+while neighborhoods across curves would be rotated 90 degrees. The resulting graph should avoid
+inter-class edges. Results using a similar approach for several datasets like the one seen here can be
+found in [75].
+(a) 4-NN graph
+(b) Harmonic function predictions
+Figure 5.5: Graph-based semi-supervised learning using a bad graph can lead to poor performance.
+This chapter introduced the notion of using a graph over labeled and unlabeled data to
+perform semi-supervised learning. We discussed several algorithms that share the intuition that the
+predictions should be smooth with respect to this graph. We introduced some notions from spectral
+graph theory to justify this approach,and illustrated what can go wrong if the graph is not constructed
+carefully. In the next chapter, we discuss semi-supervised support vector machines, which make a
+very different assumption about the space containing the data.
+BIBLIOGRAPHICAL NOTES
+The idea of the target function being smooth on the graph, or equivalently regularization by the
+graph, is very natural. Therefore, there are many related methods that exploit this idea, includ-
+ing Mincut [21] and randomized Mincut [20], Boltzmann machines [70, 209], graph random
+
+=== p.69 ===
+5.6. THE ASSUMPTION OF GRAPH-BASED METHODS∗
+55
+walk [8, 168], harmonic function [210], local and global consistency [198], manifold regulariza-
+tion [17, 158, 155], kernels from the graph Laplacian [35, 51, 95, 101, 163, 211], spectral graph
+transducer [90], local averaging [179, 187], density-based regularization [23, 36], alternating min-
+imization [181], boosting [39, 117], and the tree-based Bayes model [98]. The graph construction
+itself is important [11, 83, 82, 29, 167, 196]. Some theoretical analysis of graph-based learning can
+be found in [91, 178, 195], and applications in [73, 78, 111, 102, 136, 138, 139].
+Many of the graph-based semi-supervised learning algorithms have moderate to high com-
+putational complexity, often O(u2) or more. Fast computation to handle large amount of unlabeled
+data is an important problem.Efforts toward this end include [6,57,69,84,123,160,172,192,212].
+Alternatively,one can perform online semi-supervised learning [72] where the labeled and unlabeled
+instances arrive sequentially.They are processed and discarded immediately to keep the computation
+and storage requirement low.
+Manifoldregularization[17]formallyassumesthatthemarginaldistributionp(x)issupported
+onaRiemannianmanifold(seeChapter2in[107]forabriefintroduction).Thelabeledandunlabeled
+vertices, and hence the graph, are a random realization of the underlying manifold. For simplicity,
+we did not introduce this assumption during our discussion.
+There are several extensions to the simple undirected graph that encodes similarity between
+vertices. In certain applications like the Web, the edges naturally are directed [27, 118, 200]. Some
+graph edges might encode dissimilarities instead [76, 171]. Edges can also be deﬁned on more than
+two vertices to form hypergraphs [199].The dataset can consist of multiple manifolds [74,180,197].
+
+=== p.70 ===
+
+=== p.71 ===
+57
+C H A P T E R
+6
+Semi-Supervised Support Vector
+Machines
+The intuition behind Semi-Supervised Support Vector Machines (S3VMs) is very simple. Fig-
+ure 6.1(a) shows a completely labeled dataset. If we were to draw a straight line to separate the two
+classes, where should the line be? One reasonable place is right in the middle, such that its distance
+to the nearest positive or negative instance is maximized.This is the linear decision boundary found
+by Support Vector Machines (SVMs), and is shown in Figure 6.1(a). The ﬁgure also shows two
+dotted lines that go through the nearest positive and negative instances. The distance from the de-
+cision boundary to a dotted line is called the geometric margin. As mentioned above, this margin is
+maximized by SVMs.
+−
++
++
+−
++
+−
+−
++
++
+−
++
+−
+(a) SVM decision boundary
+(b) S3VM decision boundary
+Figure 6.1: (a) With only labeled data, the linear decision boundary that maximizes the distance to any
+labeled instance is shown in solid line. Its associated margin is shown in dashed lines. (b) With additional
+unlabeled data, under the assumption that the classes are well-separated, the decision boundary seeks a
+gap in unlabeled data.
+What if we have many additional unlabeled instances, distributed as in Figure 6.1(b)? The
+SVM decision boundary will cut through dense unlabeled data regions. This seems undesirable, if
+we assume that the two classes are well-separated. Instead, the best decision boundary now seems to
+be the one in Figure 6.1(b), which falls in to the gap between the unlabeled data.This new decision
+boundary still separates the two classes in the labeled data, though its margin is smaller than the
+SVM decision boundary (this can be easily veriﬁed by measuring the distance to the nearest labeled
+point). The new decision boundary is the one found by S3VMs, and is deﬁned by both labeled and
+unlabeled data. We will now make this intuition precise.
+
+=== p.72 ===
+58
+CHAPTER 6. SEMI-SUPERVISED SUPPORT VECTOR MACHINES
+6.1
+SUPPORT VECTOR MACHINES
+We ﬁrst discuss SVMs. Our discussion is intended to be just enough for the purpose of introducing
+S3VMs in the next section.For a complete exposition see any standard textbook,e.g., [49,149,176].
+For simplicity, we will assume that there are two classes: y ∈{−1, 1}. We will also assume that the
+decision boundary is linear in RD. Such a decision boundary is deﬁned by the set
+{x|w⊤x + b = 0},
+(6.1)
+where w ∈RD is the parameter vector that speciﬁes the orientation and scale of the decision bound-
+ary, and b ∈R is an offset parameter. For example, when w = (1, 1)⊤and b = −1, the decision
+boundary is shown as the blue line in Figure 6.2. The decision boundary is always perpendicular to
+the vector w. The value b determines the shift along w.
+1
+0.5
+0.5
+1
+0
+0.707
+w’x+b=0
+w=(1, 1)
+Figure 6.2: The linear decision boundary (the blue line) w⊤x + b = 0, where w = (1, 1)⊤(the red
+vector), and b = −1. The distance from point (0, 0) to this decision boundary is 1/
+√
+2 (the green line).
+Let f (x) = w⊤x + b. The decision boundary is thus deﬁned by f (x) = 0. We will predict
+the label of x by sign(f (x)). We are interested in the distance between an instance x to the decision
+boundary. The absolute value of this distance turns out to be |f (x)|/∥w∥. For example, the origin
+x = (0, 0)⊤has a distance 1/
+√
+2 ≈0.707 to the decision boundary, as shown by the green line in
+Figure 6.2.
+The decision boundary cuts the feature space into two halves,one half with f > 0 (the positive
+side), and the other half with f < 0 (the negative side). We deﬁne the signed distance of a labeled
+instance (x, y) to the decision boundary as
+yf (x)/∥w∥.
+(6.2)
+The signed distance is positive, if a positive instance is on the positive side, or a negative instance
+on the negative side. For now, we also assume that the training sample is linearly separable, meaning
+that there is at least one linear decision boundary that can separate all labeled instances so they are
+
+=== p.73 ===
+6.1. SUPPORT VECTOR MACHINES
+59
+on the correct side of the decision boundary. The signed geometric margin is the distance from the
+decision boundary to the closest labeled instance:
+l
+min
+i=1 yif (xi)/∥w∥.
+(6.3)
+If a decision boundary separates the labeled training sample, the geometric margin is positive. We
+want to ﬁnd the decision boundary that maximizes the geometric margin:
+max
+w,b
+l
+min
+i=1 yif (xi)/∥w∥.
+(6.4)
+This is difﬁcult to optimize directly, so we will rewrite it into an equivalent form. First, we notice
+that one can arbitrarily scale the parameters (w, b) →(cw, cb) in (6.4). To remove this nuisance
+degree of freedom, we require that the instances closest to the decision boundary satisfy
+l
+min
+i=1 yif (xi) = 1.
+(6.5)
+This implies that for all labeled instances i = 1 . . . l, we have the constraint
+yif (xi) = yi(w⊤xi + b) ≥1.
+(6.6)
+We can then rewrite (6.4) as a constrained optimization problem:
+max
+w,b
+1/∥w∥
+subject to
+yi(w⊤xi + b) ≥1, i = 1 . . . l.
+(6.7)
+In addition, maximizing 1/∥w∥is equivalent to minimizing ∥w∥2. This leads to the following
+quadratic program, which is easier to optimize:
+min
+w,b
+∥w∥2
+subject to
+yi(w⊤xi + b) ≥1, i = 1 . . . l.
+(6.8)
+So far, we have assumed that the training sample is linearly separable. This means the con-
+straints in (6.8) can all be satisﬁed by at least some parameters w, b. We now relax this assumption to
+allow any training sample, even linearly non-separable ones.When a training sample is linearly non-
+separable, at least one constraint in (6.8) cannot be satisﬁed by any parameters. This renders (6.8)
+infeasible. We have to relax the constraints by allowing yif (xi) < 1 on some instances. But we will
+penalize the amount by which we have to make this relaxation. This is done by introducing slack
+variables, i.e., the amount of relaxation for each instance, ξi ≥0, i = 1 . . . l into (6.8):
+min
+w,b,ξ
+l
+i=1
+ξi + λ∥w∥2
+subject to
+yi(w⊤xi + b) ≥1 −ξi, i = 1 . . . l
+ξi ≥0.
+(6.9)
+
+=== p.74 ===
+60
+CHAPTER 6. SEMI-SUPERVISED SUPPORT VECTOR MACHINES
+In the equation above, l
+i=1 ξi is the total amount of relaxation, and we would like to minimize a
+weighted sum of it and ∥w∥2. The weight λ balances the two objectives. This formulation thus still
+attempts to ﬁnd the maximum margin separation, but allows some training instances to be on the
+wrong side of the decision boundary. It is still a quadratic program.The optimization problem (6.9)
+is known as the primal form of a linear SVM.
+It is illustrative to cast (6.9) into a regularized risk minimization framework, as this is how
+we will extend it to S3VMs. Consider the following optimization problem:
+min
+ξ
+ξ
+subject to
+ξ ≥z
+ξ ≥0.
+(6.10)
+It is easy to verify that when z ≤0, the objective is 0; when z > 0, the objective is z. Therefore,
+solving problem (6.10) is equivalent to evaluating the function
+max(z, 0).
+(6.11)
+Noting in (6.9) the inequality constraints on ξi can be written as ξi ≥1 −yi(w⊤xi + b), we set
+zi = 1 −yi(w⊤xi + b) to turn (6.9) into the sum of the form (6.10).This in turn converts (6.9) into
+the following equivalent, but unconstrained, regularized risk minimization problem
+min
+w,b
+l
+i=1
+max(1 −yi(w⊤xi + b), 0) + λ∥w∥2,
+(6.12)
+where the ﬁrst term corresponds to the loss function
+c(x, y, f (x)) = max(1 −y(w⊤x + b), 0),
+(6.13)
+and the second term corresponds to the regularizer
+(f ) = ∥w∥2.
+(6.14)
+The particular loss function (6.13) is known as the hinge loss. We plot hinge loss as a function of
+yf (x) = y(w⊤x + b) in Figure 6.3(a). Recall that for well-separated training instances, we have
+yf (x) ≥1.Therefore, the hinge loss penalizes instances which are on the correct side of the decision
+boundary, but within the margin (0 ≤yf (x) < 1); it penalizes instances even more if they are on
+the wrong side of the decision boundary (yf (x) < 0). The shape of the loss function resembles a
+hinge, hence the name.
+We will not discuss the dual form of SVMs, nor the kernel trick that essentially maps the
+feature to a higher dimensional space to handle non-linear problems. These are crucial to the suc-
+cess of SVMs, but are not necessary to introduce S3VMs. However, we shall point out that it is
+straightforward to apply the kernel trick to S3VMs, too.
+
+=== p.75 ===
+6.2. SEMI-SUPERVISED SUPPORT VECTOR MACHINES∗
+61
+−5 −4 −3 −2 −1
+0
+1
+2
+3
+4
+5
+0
+1
+2
+3
+4
+5
+−5 −4 −3 −2 −1
+0
+1
+2
+3
+4
+5
+0
+1
+2
+3
+4
+5
+yf (x)
+f (x)
+(a) the hinge loss
+(b) the hat loss
+Figure 6.3: (a) The hinge loss c(x, y, f (x)) = max(1 −y(w⊤x + b), 0) as a function of yf (x). (b) The
+hat loss c(x, ˆy, f (x)) = max(1 −|w⊤x + b|, 0) as a function of f (x).
+6.2
+SEMI-SUPERVISED SUPPORT VECTOR MACHINES∗
+Semi-Supervised Support Vector Machines (S3VMs) were originally called Transductive Support
+Vector Machines (TSVMs), because its theory was developed to give performance bounds (theo-
+retical guarantees) on the given unlabeled sample. However, since the learned function f naturally
+applies to unseen test instances, it is more appropriate to call them S3VMs.
+Recall that in Figure 6.1(b), the intuition of S3VM is to place both labeled and unlabeled
+instances outside the margin. We have seen how this can be encouraged for the labeled instances
+using the hinge loss in Figure 6.3(a). But what about unlabeled instances? Without a label, we do
+not even know whether an unlabeled instance x is on the correct or the wrong side of the decision
+boundary.
+Here is one way to incorporate the unlabeled instance x into learning. Recall the label predic-
+tion on x is ˆy = sign(f (x)). If we treat this prediction as the putative label of x, then we can apply
+the hinge loss function on x:
+c(x, ˆy, f (x))
+=
+max(1 −ˆy(w⊤x + b), 0)
+=
+max(1 −sign(w⊤x + b)(w⊤x + b), 0)
+=
+max(1 −|w⊤x + b|, 0),
+(6.15)
+where we used the fact sign(z)z = |z|.This new loss function is distinct from the hinge loss in that it
+does not need the real label y, but is instead completely determined by f (x). The new loss function
+is plotted in Figure 6.3(b). Note the x-axis is now f (x) instead of yf (x). Due to its distinctive shape,
+this new loss function in (6.15) is called the hat loss.
+Because of the way we generate the putative label ˆy, an unlabeled instance x is always on
+the correct side of the decision boundary. Nonetheless, the hat loss still penalizes certain unlabeled
+
+=== p.76 ===
+62
+CHAPTER 6. SEMI-SUPERVISED SUPPORT VECTOR MACHINES
+instances. Speciﬁcally, it prefers f (x) ≥1 or f (x) ≤−1 (the “rim” of the hat). These are unlabeled
+instances outside the margin, far away from the decision boundary. On the other hand, it penalizes
+unlabeled instances with −1 < f (x) < 1, especially the ones with f (x) ≈0. These are unlabeled
+instances within the margin. Intuitively, they are the ones that f is uncertain about. We now in-
+corporate the hat loss on the unlabeled data {xj}l+u
+j=l+1 into the SVM objective (6.12) to form the
+S3VM objective:
+min
+w,b
+l
+i=1
+max(1 −yi(w⊤xi + b), 0) + λ1∥w∥2 + λ2
+l+u
+
+j=l+1
+max(1 −|w⊤xj + b|, 0).
+(6.16)
+The S3VM objective prefers unlabeled instances to be outside the margin. Equivalently, the decision
+boundary would want to be in a low density gap in the dataset, such that few unlabeled instances
+are close. Although we used the name “hat loss,” it is more natural to view (6.16) as regularized
+risk minimization with hinge loss on labeled instances, and a regularizer involving these hat-shaped
+functions:
+(f ) = λ1∥w∥2 + λ2
+l+u
+
+j=l+1
+max(1 −|w⊤xj + b|, 0).
+(6.17)
+There is one practical consideration. Empirically, it is sometimes observed that the solution
+to (6.16) is imbalanced. That is, the majority (or even all) of the unlabeled instances are predicted
+in only one of the classes. The reason for such behavior is not well-understood. To correct for the
+imbalance, one heuristic is to constrain the predicted class proportion on the unlabeled data, so that
+it is the same as the class proportion on the labeled data:
+1
+u
+l+u
+
+j=l+1
+ˆyj = 1
+l
+l
+i=1
+yi.
+(6.18)
+Since ˆyj = sign(f (xj)) is a discontinuous function, the constraint is difﬁcult to enforce. Instead, we
+relax it into a constraint involving continuous functions:
+1
+u
+l+u
+
+j=l+1
+f (xj) = 1
+l
+l
+i=1
+yi.
+(6.19)
+Therefore, the complete S3VM problem with class balance constraint is
+min
+w,b
+l
+i=1
+max(1 −yi(w⊤xi + b), 0) + λ1∥w∥2 + λ2
+l+u
+
+j=l+1
+max(1 −|w⊤xj + b|, 0)
+subject to
+1
+u
+l+u
+
+j=l+1
+w⊤xj + b = 1
+l
+l
+i=1
+yi.
+(6.20)
+
+=== p.77 ===
+6.3. ENTROPY REGULARIZATION∗
+63
+Finally, we point out a computational difﬁculty of S3VMs. The S3VM objective func-
+tion (6.16) is non-convex. A function g is convex, if for ∀z1, z2, ∀0 ≤λ ≤1,
+g(λz1 + (1 −λ)z2) ≤λg(z1) + (1 −λ)g(z2).
+(6.21)
+For example, the SVM objective (6.12) is a convex function of the parameters w, b. This can be
+veriﬁed by the convexity of the hinge loss, the squared norm, and the fact that the sum of convex
+functions is convex. Minimizing a convex function is relatively easy, as such a function has a well-
+deﬁned “bottom.” On the other hand, the hat loss function is non-convex, as demonstrated by z1 =
+−1, z2 = 1,and λ = 0.5.With the sum of a large number of hat functions,the S3VM objective (6.16)
+is non-convex with multiple local minima. A learning algorithm can get trapped in a sub-optimal
+local minimum, and not ﬁnd the global minimum solution. The research in S3VMs has focused on
+how to efﬁciently ﬁnd a near-optimum solution; some of this work is listed in the bibliographical
+notes.
+6.3
+ENTROPY REGULARIZATION∗
+SVMs and S3VMs are non-probabilistic models. That is, they are not designed to compute the
+label posterior probability p(y|x) when making classiﬁcation. In statistical machine learning, there
+are many probabilistic models which compute p(y|x) from labeled training data for classiﬁcation.
+Interestingly,there is a direct analogue of S3VM for these probabilistic models too,known as entropy
+regularization. To make our discussion concrete, we will ﬁrst introduce a particular probabilistic
+model: logistic regression, and then extend it to semi-supervised learning via entropy regularization.
+Logistic regression models the posterior probability p(y|x). Like SVMs, it uses a linear deci-
+sion function f (x) = w⊤x + b. Let the label y ∈{−1, 1}. Recall that if f (x) ≫0, x is deep within
+the positive side of the decision boundary, if f (x) ≪0, x is deep within the negative side, and
+f (x) = 0 means x is right on the decision boundary with maximum label uncertainty. Logistic
+regression models the posterior probability by
+p(y|x) = 1/ (1 + exp(−yf (x))) ,
+(6.22)
+which “squashes” f (x) ∈(−∞, ∞) down to p(y|x) ∈[0, 1]. The model parameters are w and b,
+like in SVMs. Given a labeled training sample {(xi, yi)}l
+i=1, the conditional log likelihood is deﬁned
+as
+l
+i=1
+log p(yi|xi, w, b).
+(6.23)
+If we further introduce a Gaussian distribution as the prior on w:
+w ∼N (0, I/(2λ))
+(6.24)
+
+=== p.78 ===
+64
+CHAPTER 6. SEMI-SUPERVISED SUPPORT VECTOR MACHINES
+where I is the diagonal matrix of the appropriate dimension, then logistic regression training is to
+maximize the posterior of the parameters:
+max
+w,b log p(w, b|{(xi, yi)}l
+i=1)
+=
+max
+w,b log p({(xi, yi)}l
+i=1|w, b) + log p(w)
+=
+max
+w,b
+l
+i=1
+log (1/ (1 + exp(−yif (xi)))) −λ∥w∥2.
+(6.25)
+The second line follows from Bayes rule, and ignoring the denominator that is constant with respect
+to the parameters. This is equivalent to the following regularized risk minimization problem:
+min
+w,b
+l
+i=1
+log (1 + exp(−yif (xi))) + λ∥w∥2,
+(6.26)
+with the so-called logistic loss
+c(x, y, f (x)) = log (1 + exp(−yf (x))) ,
+(6.27)
+and the usual regularizer (f ) = ∥w∥2. Figure 6.4(a) shows the logistic loss. Note its similarity to
+the hinge loss in Figure 6.3(a).
+−5 −4 −3 −2 −1
+0
+1
+2
+3
+4
+5
+0
+1
+2
+3
+4
+5
+−5 −4 −3 −2 −1
+0
+1
+2
+3
+4
+5
+0
+1
+2
+3
+4
+5
+yf (x)
+f (x)
+(a) the logistic loss
+(b) the entropy regularizer
+Figure 6.4: (a) The logistic loss c(x, y, f (x)) = log (1 + exp(−yf (x))) as a function of yf (x). (b) The
+entropy regularizer that encourages high-conﬁdence classiﬁcation on unlabeled data.
+Logistic regression does not use unlabeled data. We can include unlabeled data based on the
+following intuition: if the two classes are well-separated, then the classiﬁcation on any unlabeled
+instance should be conﬁdent: it either clearly belongs to the positive class, or to the negative class.
+Equivalently, the posterior probability p(y|x) should be either close to 1, or close to 0. One way
+
+=== p.79 ===
+6.4. THE ASSUMPTION OF S3VMS AND ENTROPY REGULARIZATION
+65
+to measure the conﬁdence is the entropy. For a Bernoulli random variable with probability p, the
+entropy is deﬁned as
+H(p) = −p log p −(1 −p) log(1 −p).
+(6.28)
+The entropy H reaches its minimum 0 when p = 0 or p = 1, i.e., when the outcome is most certain;
+H reaches its maximum 1 when p = 0.5, i.e., most uncertain. Given a unlabeled training sample
+{xj}l+u
+j=l+1, the entropy regularizer for logistic regression is deﬁned as
+(f ) =
+l+u
+
+j=l+1
+H(p(y = 1|xj, w, b)) =
+l+u
+
+j=l+1
+H(1/
+
+1 + exp(−f (xj))
+
+).
+(6.29)
+The entropy regularizer is small if the classiﬁcation on the unlabeled instances is certain.Figure 6.4(b)
+shows the entropy regularizer on a single unlabeled instance x as a function of f (x).Note its similarity
+to the hat loss in Figure 6.3(b). In direct analogy to S3VMs, we can deﬁne semi-supervised logistic
+regression by incorporating this entropy regularizer:
+min
+w,b
+l
+i=1
+log (1 + exp(−yif (xi))) + λ1∥w∥2 + λ2
+l+u
+
+j=l+1
+H(1/
+
+1 + exp(−f (xj))
+
+).
+(6.30)
+6.4
+THE ASSUMPTION OF S3VMS AND ENTROPY REGU-
+LARIZATION
+Remark 6.1.
+The assumption of both S3VMs and entropy regularization is that the classes are
+well-separated, such that the decision boundary falls into a low density region in the feature space,
+and does not cut through dense unlabeled data.
+If this assumption does not hold, these algorithms may be led astray. We now describe an
+example scenario where S3VMs may lead to particularly poor performance.
+Example 6.2. S3VMs when the Model Assumption Does Not Hold
+Consider the data shown in
+Figure 6.5.The underlying data distribution p(x) is uniform in a circle of radius 0.5, except for a gap
+of width 0.2 along the diagonal y = −x where the density is 0.The true class boundary is along the
+anti-diagonal y = x, though. Clearly, the classes are not well-separated, and the low density region
+does not correspond to the true decision boundary.This poses two problems. First, consider the case
+in which the labeled instances appear on the same side of the low density region (Figure 6.5(a)). An
+S3VM’s search for a gap between the two classes may stuck in one of many possible local minima.
+The resulting decision boundary may be worse than the decision boundary of an SVM that does
+not try to exploit unlabeled data at all. Second and more severely, if the labeled instances appear on
+opposite sides of the gap (Figure 6.5(b)), the S3VM will be attracted to this region and produce a
+very poor classiﬁer that gets half of its predictions incorrect.
+
+=== p.80 ===
+66
+CHAPTER 6. SEMI-SUPERVISED SUPPORT VECTOR MACHINES
+−0.4
+−0.2
+0
+0.2
+0.4
+0.6
+−0.5
+−0.4
+−0.3
+−0.2
+−0.1
+0
+0.1
+0.2
+0.3
+0.4
+0.5
+x1
+x2
+−0.4
+−0.2
+0
+0.2
+0.4
+0.6
+−0.5
+−0.4
+−0.3
+−0.2
+−0.1
+0
+0.1
+0.2
+0.3
+0.4
+0.5
+x1
+Unlabeled data
+Positive data
+Negative data
+True boundary
+SVM boundary
+S3VM boundary
+(a) S3VM in local minimum
+(b) S3VM in “wrong” low density region
+Figure 6.5: (a) With labeled data in adjacent quadrants, S3VM comes close to the true boundary, but it
+is sensitive to local minima (small gaps between unlabeled data from sampling noise). (b) With labeled
+data located in opposite quadrants, the S3VM decision boundary seeks a gap in the unlabeled data. In
+this case, the gap is orthogonal to the classes, so S3VM suffers a large loss.
+To obtain a quantitative understanding of the signiﬁcance of these problems, we sampled
+5000 random datasets of this form with l = 2 and u = 10000. In roughly half the cases, both
+labeled instances are in the same class, and both a standard SVM and S3VM label everything the
+same class and get 50% error. In one quarter of the cases, the ﬁrst problem above occurs, while in
+the other quarter of the cases, we face the second problem. On average among the half of cases with
+both classes represented, SVM achieves an unlabeled (transductive) error rate of 0.26 ± 0.13, while
+S3VM performs much worse with an error rate of 0.34 ± 0.19. (These are mean numbers, plus or
+minus one standard deviation, over the 5000 random datasets.) The 8% difference in error shows
+that S3VMs are not well suited to problems of this kind where the classes are not well-separated,
+and a low-density region does not correspond with the true decision boundary. In fact, despite the
+large variance in the error rates, S3VM is statistically signiﬁcantly worse than SVM in this scenario
+(paired t-test p ≪0.05).
+This chapter has introduced the state-of-the-art SVM classiﬁer and its semi-supervised coun-
+terpart. Unlike the previous semi-supervised learning techniques we discussed, S3VMs look for a
+low-density gap in unlabeled data to place the decision boundary. We also introduced entropy regu-
+larization, which shares this intuition in a probabilistic framework based on logistic regression.This
+is the ﬁnal chapter introducing a new semi-supervised learning approach. In the next chapter, we
+explore the connections between semi-supervised learning in humans and machines, and discuss the
+potential impact semi-supervised learning research can have on the cognitive science ﬁeld.
+
+=== p.81 ===
+6.4. THE ASSUMPTION OF S3VMS AND ENTROPY REGULARIZATION
+67
+BIBLIOGRAPHICAL NOTES
+Transductive SVMs, as S3VMs were originally called, were proposed by Vapnik [176]. Due to its
+non-convex nature, early implementations were limited by the problem size they could solve [18,
+58, 68]. The ﬁrst widely used implementation was by Joachims [89]. Since then, various non-
+convex optimization techniques have been proposed to solve S3VMs [34], including semi-deﬁnite
+programming [55,54,188,189],gradient search with smooth approximation to the hat function [36],
+deterministic annealing [157], continuation method [32], concave-convex procedure (CCCP) [42],
+difference convex (DC) programming [182], fast algorithm for linear S3VMs [156], Branch and
+Bound [33],and stochastic gradient descent which also combines with the manifold assumption [96].
+Some recent work relaxes the assumption on unlabeled data [190].
+The idea that unlabeled data should not be very close to the decision boundary is a general
+one, not limited to S3VMs. It can be implemented in Gaussian Processes with the null category
+noise model [106,40],as information regularization [169,44,45],maximum entropy discrimination
+approach [87], or entropy minimization [79, 108, 122].
+
+=== p.82 ===
+
+=== p.83 ===
+69
+C H A P T E R
+7
+Human Semi-Supervised
+Learning
+Suppose a young child is learning the names of animals. Dad occasionally points to an animal and
+says “dog!” But most of the time,the child just watches all sorts of animals by herself.Do such passive
+experiences help the child learn animals, in addition to the explicit instructions received from Dad?
+Intuitively, the answer appears to be “yes.” Perhaps surprisingly, there is little quantitative study on
+this question. Clearly, passive experiences are nothing more than unlabeled data, and it seems likely
+that humans exploit such information in ways similar to how semi-supervised learning algorithms
+in machines do. In this chapter, we demonstrate the potential value of semi-supervised learning on
+cognitive science.
+7.1
+FROM MACHINE LEARNING TO COGNITIVE SCIENCE
+Humans are complex learning systems.Cognitive Science,an interdisciplinary science that embraces
+psychology, artiﬁcial intelligence, neuroscience, philosophy, etc., develops theories about human in-
+telligence. Traditionally, cognitive science has beneﬁted from computational models in machine
+learning, such as reinforcement learning, connectionist models, and non-parametric Bayesian mod-
+eling, to name a few.To help understand experiments described in this chapter, we start by providing
+a “translation” of relevant terms from machine learning to cognitive science:
+• Instance x: a stimulus, i.e., an input item to a human subject. For example, a visual stimulus
+can be a complex shape representing a microscopic pollen particle.
+• Class y: a concept category for humans to learn. For example, we may invent two ﬁctitious
+ﬂowers Belianthus and Nortulaca that subjects are asked to learn to recognize.
+• Classiﬁcation:a concept learning task for humans.Given a pollen particle as the visual stimulus,
+the human decides which ﬂower it comes from.
+• Labeled data: supervised experience (e.g., explicit instructions) from a teacher. Given a pollen
+particle x, the teacher says “this is from Belianthus.”
+• Unlabeled data: passive experiences for humans.The human subject observes a pollen particle
+x without receiving its true class.
+• Learning algorithm: some mechanism in the mind of the human subject. We cannot directly
+observe how learning is done.
+
+=== p.84 ===
+70
+CHAPTER 7. HUMAN SEMI-SUPERVISED LEARNING
+• Prediction function f : the concepts formed in the human mind. The function itself is not
+directly observable. However, it is possible to observe any particular prediction f (x), i.e., how
+the human classiﬁes stimulus x.
+In many real world situations, humans are exposed to a combination of labeled data and far
+more unlabeled data when they need to make a classiﬁcation decision: an airport security ofﬁcer must
+decide whether a piece of luggage poses a threat, where the labeled data comes from job training,
+and the unlabeled data comes from all the luggage passing through the checkpoint; a dieter must
+decide which foods are healthy and which are not, based on nutrition labels and advertisements; a
+child must decide which names apply to which objects from Dad’s instructions and observations of
+the world around her. Some questions naturally arise:
+• When learning concepts, do people make systematic use of unlabeled data in addition to
+labeled data?
+• If so, can such usage be understood with reference to semi-supervised learning models in
+machine learning?
+• Can study of the human use of labeled and unlabeled data improve machine learning in
+domains where human performance outstrips machine performance?
+Understanding how humans combine information from labeled and unlabeled data to draw in-
+ferences about conceptual boundaries can have signiﬁcant social impact, ranging from improving
+education to addressing homeland security issues. Standard psychological theories of concept learn-
+ing have focused mainly on supervised learning. However, in the realistic setting where labeled and
+unlabeled data is available, semi-supervised learning offers very explicit computational hypotheses
+that can be empirically tested in the laboratory.In what follows,we cite three studies that demonstrate
+the complexity of human semi-supervised learning behaviors.
+7.2
+STUDY ONE: HUMANS LEARN FROM UNLABELED TEST
+DATA
+Zaki and Nosofsky conducted a behavioral experiment that demonstrates the inﬂuence of unlabeled
+test data on learning [194]. In short, unlabeled test data continues to change the concept originally
+learned in the training phase, in a manner consistent with self-training. For machine learning re-
+searchers, it may come as a mild surprise that humans may not be able to hold their learned function
+ﬁxed during testing.
+We present the Zaki and Nosofsky study in machine learning terms. The task is one-class
+classiﬁcation or outlier detection: the human subject is ﬁrst presented with a training sample
+{(xi, yi = 1)}l
+i=1. Note importantly she is told that all the training instances come from one class.
+Then, during testing, the subject is shown u unlabeled instances {xi}l+u
+i=l+1, and her task is to clas-
+sify each instance as yi = 1 or not. This is usually posed as a density level-set problem in machine
+
+=== p.85 ===
+7.2. STUDY ONE: HUMANS LEARN FROM UNLABELED TEST DATA
+71
+learning: From the training sample, the learner estimates the subset of the feature space on which
+the conditional density p(x|y = 1) is larger than some threshold ϵ
+X1 = {x ∈X | p(x|y = 1) ≥ϵ};
+(7.1)
+then during testing, an unlabeled instance x is classiﬁed as y = 1 if x ∈X1, and y̸ = 1 otherwise.
+The approach above assumes that the estimated level-set X1 is ﬁxed after training. If the as-
+sumption were true, then no matter what the test data looks like, the classiﬁcation for any particular
+x would be ﬁxed. Zaki and Nosofsky showed that this is in fact not true. Their experiment com-
+pares two conditions that differ only in their test sample distribution p(x); the results demonstrate
+differences in classiﬁcation under the two conditions.
+In their experiment, each stimulus is a 9-dot pattern as shown in Figure 7.1(a). The location
+of the nine dots can vary independently, creating the feature space. The training sample consists
+of 40 instances drawn from a distribution centered around mean μ (which is a particular 9-dot
+pattern), and with some high variance (large spread). The training density is schematically shown
+in Figure 7.1(b), and is shared by the two conditions below.
+In condition 1, the test sample consists of the following mixture: 4 from the mean itself
+x = μ, 20 from a low-variance (small spread) distribution around μ, 20 from the same high-variance
+distribution around μ, and 40 random instances. This is shown in Figure 7.1(c). Overall, there is
+a mode (peak of density) at the mean μ. Condition 1 is ﬁrst used by Knowlton and Squire [100].
+Because human experiments are typically noisy, the interesting quantity is the fraction of y = 1
+classiﬁcations for the various groups of instances. In particular, let ˆp(y = 1|μ) be the observed
+fraction of trials where the subjects classiﬁed y = 1 among all trials where x = μ. Let ˆp(y = 1|low),
+ˆp(y = 1|high), ˆp(y = 1|random) be the similar fraction when x is drawn from the low-variance,
+high-variance, and random distribution, respectively. Perhaps not surprisingly, when averaging over
+a large number of subjects one observes that
+ˆp(y = 1|μ) > ˆp(y = 1|low) > ˆp(y = 1|high)
+≫
+ˆp(y = 1|random).
+(7.2)
+In condition 2, the mode is intentionally shifted to μnew, which is itself sampled from the
+high-variance distribution. Speciﬁcally, there are 4 instances with x = μnew, and 20 instances from
+a low-variance distribution around μnew. Only 1 test instance (as opposed to 4) remains at the
+old mean x = μ, and 2 instances (as opposed to 20) from the low-variance distribution around μ.
+There are 19 instances (similar to the previous 20) from the high-variance distribution around μ.
+The 40 random instances remain the same.This is depicted in Figure 7.1(d). Under this test sample
+distribution, human behaviors are drastically different:
+ˆp(y = 1|μnew) > ˆp(y = 1|lownew)
+>
+ˆp(y = 1|μ) ≈ˆp(y = 1|low) ≈ˆp(y = 1|high)
+≫
+ˆp(y = 1|random),
+(7.3)
+
+=== p.86 ===
+72
+CHAPTER 7. HUMAN SEMI-SUPERVISED LEARNING
+where lownew is the low-variance distribution around μnew.
+Therefore, because of the new mode at μnew in test data, human subjects perceive μnew to be
+more likely in class 1.This experiment clearly demonstrates that humans do not ﬁx their hypothesis
+after training—unlabeled test data inﬂuences humans’ learned hypotheses. It is worthy pointing
+out that the observed behavior cannot be simply explained by a change in the threshold ϵ in (7.1).
+Instead, it likely involves the change in the conditional density p(x|y = 1).
+40
+μ
+(a) a stimulus
+(b) training distribution
+20
+μ
+20
+40
+4
+19
+μ
+40
+1
+μ
+20
+4
+new
+2
+(c) condition 1 test distribution
+(d) condition 2 test distribution
+Figure 7.1: The one-class classiﬁcation problem of Zaki and Nosofsky.
+7.3
+STUDYTWO: PRESENCE OF HUMAN SEMI-SUPERVISED
+LEARNING IN A SIMPLE TASK
+Zhu,Rogers,Qian and Kalish (ZRQK) conducted an experiment that demonstrates semi-supervised
+learning behavior in humans [214]. Unlike the Zaki and Nosofsky study, it is a binary classiﬁcation
+task. We call it a “simple task” because the feature space is one-dimensional, and there is a single
+decision boundary (threshold) that separates the two classes. In the next section, we will discuss a
+more complex task in two dimensions.
+Their experiment design is shown in Figure 7.2(a), which is similar to Figure 2.1 earlier in
+the book. There is a negative labeled instance at x = −1 and a positive labeled instance at x = 1.
+From these labeled instances alone, supervised learning would put the decision boundary at x = 0.
+Suppose in addition, the learner observes a large number of unlabeled instances, sampled from
+the blue bi-modal distribution. Then many semi-supervised learning models will predict that the
+decision boundary should be in the trough near x = −0.5.Therefore,supervised and semi-supervised
+learning models lead to different decision boundaries.
+
+=== p.87 ===
+7.3. STUDYTWO:PRESENCEOFHUMANSEMI-SUPERVISEDLEARNINGINASIMPLETASK
+73
+−3
+−2
+−1
+0
+1
+2
+3
+0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1
+left−shifted
+Gaussian mixture
+range examples
+test examples
+x
+(a) experiment design
+−2.5
+−2
+−1.5
+−1
+−0.5
+0
+0.5
+1
+1.5
+2
+2.5
+(b) some stimuli and their x values
+Figure 7.2: The 1D binary classiﬁcation problem of ZRQK.
+Following this intuition,the ZRQK study used the procedure below to study human behaviors.
+Each stimulus is a complex shape parametrized by a 1-dimensional feature x. Figure 7.2(b) shows a
+few shapes and their x values. Each human subject receives input in the following order:
+1. The labeled data: 10 positive labeled instances at x = 1 and 10 negative labeled instances at
+x = −1.These 20 trials appear in a different random order for each participant.The repetition
+of the same two stimuli each ensures quick learning. For these ﬁrst 20 stimuli, the subjects
+received an afﬁrmative sound if they made the correct classiﬁcation, or a warning sound if they
+were wrong. There was no audio feedback for the remaining stimuli.
+2. Test-1: 21 evenly spaced unlabeled examples x = −1, −0.9, −0.8, . . . , 1, appearing in a dif-
+ferent random order for each participant. They are used to test the learned decision boundary
+after seeing the above labeled data.
+3. The unlabeled data: 690 randomly sampled unlabeled instances from the blue bimodal dis-
+tribution. Importantly, the two modes are shifted away from the labeled instances at x = −1
+and x = 1, so that the labeled instances are not prototypical examples of the classes. For “L-
+subjects” the two modes are shifted to the left; for “R-subjects” they are shifted to the right.
+In addition, three batches of 21 “range instances” evenly spaced in the interval [−2.5, 2.5] are
+mixed in. The range instances ensure that the unlabeled data for both left-shifted and right-
+
+=== p.88 ===
+74
+CHAPTER 7. HUMAN SEMI-SUPERVISED LEARNING
+shifted subjects span the same range, so that any measured shift in the decision boundary
+cannot be explained by differences in the range of instances viewed.
+4. Test-2: same as test-1, to test the learned decision boundary from both the labeled and unla-
+beled data.
+The ZRQK study found that unlabeled data shifts human classiﬁcation decision boundaries
+as expected by semi-supervised learning. Figure 7.3(a) shows the logistic function ﬁt to the empir-
+ical fraction ˆp(y = 1|x), i.e., the fraction of human subjects classifying a given x as positive. The
+decision boundary can be estimated as the x for which the curve intersects ˆp(y = 1|x) = 0.5. For
+all participants in test-1 (the dotted curve), the decision boundary is at x = 0.11, close to the ex-
+pected boundary at zero from supervised learning. The curve is also relatively steep, showing that
+the participants are highly consistent in their classiﬁcations immediately after seeing the 20 labeled
+instances. For R-subjects in test-2 (the dashed curve), the decision boundary is at x = 0.48. This
+represents a shift to the right of 0.37, compared to test-1.This shift represents the effect of unlabeled
+data on the R-subjects and ﬁts the expectation of semi-supervised learning. For L-subjects in test-2
+(the solid curve), the decision boundary is at x = −0.10. This represents a shift to the left by -0.21,
+also consistent with semi-supervised learning.
+−1
+−0.5
+0
+0.5
+1
+0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1
+x
+percent class 2 responses
+test−1, all
+test−2, L−subjects
+test−2, R−subjects
+−1
+−0.5
+0
+0.5
+1
+400
+450
+500
+550
+600
+650
+700
+750
+800
+850
+900
+x
+reaction time (ms)
+test−1, all
+test−2, L−subjects
+test−2, R−subjects
+(a) empirical p(y = 1|x)
+(b) response time
+Figure 7.3: In the ZRQK study, unlabeled data changes human concept boundaries, as revealed by
+classiﬁcation and response time.
+As additional evidence for boundary shift, the ZRQK study observed changes in response
+time. A long response time implies that the stimulus is relatively difﬁcult to classify. Stimuli near
+the decision boundary should be associated with longer response times. Figure 7.3(b) shows mean
+response times on test-1 (dotted line). After seeing just the labeled instances at x = −1 and x = 1,
+people react quickly to examples near them (600ms), but are much slower (800ms) for instances “in
+
+=== p.89 ===
+7.4. STUDY THREE: ABSENCE OF HUMAN SEMI-SUPERVISED LEARNING
+75
+the middle,” that is, near the decision boundary. More interesting is the mean response time on test-
+2 for L-subjects (solid line) and R-subjects (dashed line). L-subjects have a response time plateau
+around x = −0.1, which is left-shifted compared to test-1, whereas R-subjects have a response time
+peak around x = 0.6, which is right-shifted. The response times thus also suggest that exposure to
+the unlabeled data has shifted the decision boundary.
+The ZRQK study explains the human behavior with a Gaussian Mixture Model (see Chap-
+ter 3). They ﬁt the model with the EM algorithm. After seeing the labeled data plus test-1 (since
+these are what the human subjects see when they make decisions on test-1), the Gaussian Mixture
+Model predicts p(y = 1|x) as the dotted line in Figure 7.4(a). Then, after exposure to unlabeled
+data, the Gaussian Mixture Models ﬁt on all data (labeled, test-1, unlabeled, and test-2) predicts
+decision boundary shift for the left-shift condition (solid line) and right-shift condition (dashed
+line) in Figure 7.4(a), which qualitatively explains the observed human behavior.
+These Gaussian Mixture Models can also explain the observed response time.Let the response
+time model be
+aH(x) + bi,
+(7.4)
+for test-i, i = 1, 2. H(x) is the entropy of the prediction
+H(x) =
+
+y=−1,1
+−p(y|x) log p(y|x),
+(7.5)
+which is zero for conﬁdent predictions p(y|x) = 0 or 1, and one for uncertain predictions p(y|x) =
+0.5. The parameters a = 168, b1 = 688, b2 = 540, obtained with least squares from the empirical
+data, produce the ﬁt in Figure 7.4(b), which explains the empirical peaks before and after seeing
+unlabeled data in Figure 7.3(b).
+7.4
+STUDY THREE: ABSENCE OF HUMAN
+SEMI-SUPERVISED LEARNING IN A COMPLEX TASK
+The previous two sections discuss positive studies where human semi-supervised learning behavior
+is observed. In this section, we present a study by Vandist, De Schryver and Rosseel (VDR), which
+is a negative result [175]. The task is again binary classiﬁcation. However, the feature space is two-
+dimensional. Each class is distributed as a long, thin Gaussian tilted at 45◦angle. The true decision
+boundary is therefore along the diagonal, as shown in Figure 7.5(a). Such non-axis-parallel decision
+boundaries are called “information-integration tasks” in psychology since the learner has to integrate
+information from two features [7]. They are considered to be more complex and difﬁcult to learn,
+because there is no verbal analogue to a univariate rule.
+In the VDR study, the stimuli are Gabor patches similar to those in Figure 7.5(b), where the
+two features are frequency and orientation of the “gratings.” We discuss one of their experiments
+that is particularly relevant to human semi-supervised learning. In the experiment, there are two
+conditions:
+
+=== p.90 ===
+76
+CHAPTER 7. HUMAN SEMI-SUPERVISED LEARNING
+−1
+−0.5
+0
+0.5
+1
+0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1
+x
+p(y=2|x)
+test−1
+test−2, L−data
+test−2, R−data
+−1
+−0.5
+0
+0.5
+1
+400
+450
+500
+550
+600
+650
+700
+750
+800
+850
+900
+x
+fitted reaction time (ms)
+test−1
+test−2, L−data
+test−2, R−data
+(a) decision boundary ﬁt
+(b) response time ﬁt
+Figure 7.4: Gaussian Mixture Models make predictions that ﬁt human behaviors in the ZRQK study.
+• Condition 1: The subject receives 800 stimuli, one at a time, each randomly sampled from
+the Gaussian mixture. The subject has to classify each stimulus into one of the two classes. In
+half of the cases, after making a guess, the subject receives feedback informing her of the true
+class of the stimulus. In the other half, she receives no feedback. Therefore, there is an equal
+number of labeled and unlabeled instances.
+• Condition 2: Same as condition 1, except that if an instance is unlabeled, its corresponding
+Gabor patch is replaced by the characters“X” or“N” during display.This turns all the unlabeled
+datatrialsintounrelated“ﬁllertrials,”thusremovingtheeffectofunlabeleddata.Thiscondition
+is therefore similar to pure supervised learning, but properly adjusted to match condition 1.
+class 1
+class 2
+frequency
+orientation
+(a) the two classes
+(b) two Gabor patches
+Figure 7.5: The binary classiﬁcation task in the VDR study.
+
+=== p.91 ===
+7.5. DISCUSSIONS
+77
+If semi-supervised learning helps in this information-integration task, one would expect that
+subjects under condition 1 learn faster and more accurately than condition 2.This was not observed
+in the VDR study. The average accuracy in each block of 100 trials is very similar under these two
+conditions. Both increase gradually, from around 73% in the ﬁrst block to around 93% in the 8-th
+(last) block.
+Therefore, unlabeled data did not affect learning in this experiment. There might be several
+factors that contribute to the negative result. For one, the information-integration task in this VDR
+study is considerably more difﬁcult than the threshold task in the ZRQK study. Second, the VDR
+study provides much more labeled data too. It may be that the effects of unlabeled data are largest
+when labels are very sparse.
+7.5
+DISCUSSIONS
+These studies, together with a growing body of recent work, reveal interesting similarities and
+differences between human learning behavior and semi-supervised learning models. On simple
+tasks, human’s most conﬁdent instances depend on test data distribution, and decision boundary
+judgments align with the low-density region between modes in the unlabeled distribution—just as
+predicted by machine learning models. They clearly show that supervised learning alone does not
+account well for human behavior in these tasks, and semi-supervised learning might be a better
+explanation.
+On the harder information-integration task,however,unlabeled data did not help.In addition,
+in the ZRQK study, human judgments were less certain (i.e., shallower slopes in Figure 7.3(a))
+than predicted by machine learning in Figure 7.4(a). These discrepancies may provide leverage for
+understanding how these models might be adapted to better capture human behavior. For example,
+we may consider several alternative models: a mixture of heavy-tailed student-t distributions instead
+of Gaussians; the model’s “memory” of previous items could be limited in cognitively-plausible
+ways; or the model could update its estimates of the mixture coefﬁcients and component parameters
+sequentially as each new item is presented (e.g., online machine learning).
+There are other questions raised by these studies. We may want to design experiments to
+distinguish the different semi-supervised learning assumptions discussed in this book. Furthermore,
+what about a child’s ability to point to an animal and ask Dad: “What is that?” It seems semi-
+supervised learning and active learning (i.e., the setting in which the algorithm gets to choose which
+instances are labeled) go hand-in-hand in human learning. By studying active learning in humans,
+we may enhance the synergy between semi-supervised and active learning in machines. Ultimately,
+these studies illustrate the promise of such cross-disciplinary research: congruency between model
+predictions and human behavior in well-understood learning problems can shed insight into how
+humans make use of labeled and unlabeled data. In addition, discrepancies between human and
+machine-predicted behavior points the way toward the development of new machine learning mod-
+els.

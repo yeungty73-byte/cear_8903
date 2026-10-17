@@ -1,0 +1,2030 @@
+
+=== p.949 ===
+	
+B.5  Parallel Memory System	
+B-37
+To supply these requirements, GPU memory systems have the following 
+characteristics:
+■ They are wide, meaning there are a large number of pins to convey data 
+between the GPU and its memory devices, and the memory array itself 
+comprises many DRAM chips to provide the full total data bus width.
+■ They are fast, meaning aggressive signaling techniques are used to maximize 
+the data rate (bits/second) per pin.
+■ GPUs seek to use every available cycle to transfer data to or from the memory 
+array. To achieve this, GPUs specifically do not aim to minimize latency to the 
+memory system. High throughput (utilization efficiency) and short latency 
+are fundamentally in conflict.
+■ Compression techniques are used, both lossy, of which the programmer must 
+be aware, and lossless, which is invisible to the application and opportunistic.
+■ Caches and work coalescing structures are used to reduce the amount of off-
+chip traffic needed and to ensure that cycles spent moving data are used as 
+fully as possible.
+DRAM Considerations
+GPUs must take into account the unique characteristics of DRAM. DRAM chips 
+are internally arranged as multiple (typically four to eight) banks, where each bank 
+includes a power-of-2 number of rows (typically around 16,384), and each row 
+contains a power-of-2 number of bits (typically 8192). DRAMs impose a variety of 
+timing requirements on their controlling processor. For example, dozens of cycles 
+are required to activate one row, but once activated, the bits within that row are 
+randomly accessible with a new column address every four clocks. Double-data 
+rate (DDR) synchronous DRAMs transfer data on both rising and falling edges 
+of the interface clock (see Chapter 5). So a 1 GHz clocked DDR DRAM transfers 
+data at 2 gigabits per second per data pin. Graphics DDR DRAMs usually have 32 
+bidirectional data pins, so eight bytes can be read or written from the DRAM per 
+clock.
+GPUs internally have a large number of generators of memory traffic. Different 
+stages of the logical graphics pipeline each have their own request streams: command 
+and vertex attribute fetch, shader texture fetch and load/store, and pixel depth and 
+color read-write. At each logical stage, there are often multiple independent units 
+to deliver the parallel throughput. These are each independent memory requestors. 
+When viewed at the memory system, there is an enormous number of uncorrelated 
+requests in flight. This is a natural mismatch to the reference pattern preferred by 
+the DRAMs. A solution is for the GPU’s memory controller to maintain separate 
+heaps of traffic bound for different DRAM banks, and wait until enough traffic for 
+
+=== p.950 ===
+B-38	
+Appendix B  Graphics and Computing GPUs
+a particular DRAM row is pending before activating that row and transferring all 
+the traffic at once. Note that accumulating pending requests, while good for DRAM 
+row locality and thus efficient use of the data bus, leads to longer average latency 
+as seen by the requestors whose requests spend time waiting for others. The design 
+must take care that no particular request waits too long, otherwise some processing 
+units can starve waiting for data and ultimately cause neighboring processors to 
+become idle.
+GPU memory subsystems are arranged as multiple memory partitions, each of 
+which comprises a fully independent memory controller and one or two DRAM 
+devices that are fully and exclusively owned by that partition. To achieve the best 
+load balance and therefore approach the theoretical performance of n partitions, 
+addresses are finely interleaved evenly across all memory partitions. The partition 
+interleaving stride is typically a block of a few hundred bytes. The number of 
+memory partitions is designed to balance the number of processors and other 
+memory requesters.
+Caches
+GPU workloads typically have very large working sets—on the order of hundreds 
+of megabytes to generate a single graphics frame. Unlike with CPUs, it is not 
+practical to construct caches on chips large enough to hold anything close to the 
+full working set of a graphics application. Whereas CPUs can assume very high 
+cache hit rates (99.9% or more), GPUs experience hit rates closer to 90% and must 
+therefore cope with many misses in flight. While a CPU can reasonably be designed 
+to halt while waiting for a rare cache miss, a GPU needs to proceed with misses and 
+hits intermingled. We call this a streaming cache architecture.
+GPU caches must deliver very high-bandwidth to their clients. Consider the case 
+of a texture cache. A typical texture unit may evaluate two bilinear interpolations for 
+each of four pixels per clock cycle, and a GPU may have many such texture units all 
+operating independently. Each bilinear interpolation requires four separate texels, 
+and each texel might be a 64-bit value. Four 16-bit components are typical. Thus, 
+total bandwidth is 2 × 4 × 4 × 64 = 2048 bits per clock. Each separate 64-bit texel 
+is independently addressed, so the cache needs to handle 32 unique addresses per 
+clock. This naturally favors a multibank and/or multiport arrangement of SRAM 
+arrays.
+MMU
+Modern GPUs are capable of translating virtual addresses to physical addresses. 
+On the GeForce 8800, all processing units generate memory addresses in a 
+40-bit virtual address space. For computing, load and store thread instructions use 
+32-bit byte addresses, which are extended to a 40-bit virtual address by adding a 
+40-bit offset. A memory management unit performs virtual to physical address 
+
+=== p.951 ===
+	
+B.5  Parallel Memory System	
+B-39
+translation; hardware reads the page tables from local memory to respond to 
+misses on behalf of a hierarchy of translation lookaside buffers spread out among 
+the processors and rendering engines. In addition to physical page bits, GPU page 
+table entries specify the compression algorithm for each page. Page sizes range 
+from 4 to 128 kilobytes.
+Memory Spaces
+As introduced in Section B.3, CUDA exposes different memory spaces to allow the 
+programmer to store data values in the most performance-optimal way. For the 
+following discussion, NVIDIA Tesla architecture GPUs are assumed.
+Global memory
+Global memory is stored in external DRAM; it is not local to any one physical 
+streaming multiprocessor (SM) because it is meant for communication among 
+different CTAs (thread blocks) in different grids. In fact, the many CTAs that 
+reference a location in global memory may not be executing in the GPU at the 
+same time; by design, in CUDA a programmer does not know the relative order 
+in which CTAs are executed. Because the address space is evenly distributed 
+among all memory partitions, there must be a read/write path from any streaming 
+multiprocessor to any DRAM partition.
+Access to global memory by different threads (and different processors) is not 
+guaranteed to have sequential consistency. Thread programs see a relaxed memory 
+ordering model. Within a thread, the order of memory reads and writes to the same 
+address is preserved, but the order of accesses to different addresses may not be 
+preserved. Memory reads and writes requested by different threads are unordered. 
+Within a CTA, the barrier synchronization instruction bar.sync can be used 
+to obtain strict memory ordering among the threads of the CTA. The membar 
+thread instruction provides a memory barrier/fence operation that commits prior 
+memory accesses and makes them visible to other threads before proceeding. 
+Threads can also use the atomic memory operations described in Section B.4 to 
+coordinate work on memory they share.
+Shared memory
+Per-CTA shared memory is only visible to the threads that belong to that CTA, 
+and shared memory only occupies storage from the time a CTA is created to the 
+time it terminates. Shared memory can therefore reside on-chip. This approach has 
+many benefits. First, shared memory traffc does not need to compete with limited 
+off-chip bandwidth needed for global memory references. Second, it is practical to 
+build very high-bandwidth memory structures on-chip to support the read/write 
+demands of each streaming multiprocessor. In fact, the shared memory is closely 
+coupled to the streaming multiprocessor.
+
+=== p.952 ===
+B-40	
+Appendix B  Graphics and Computing GPUs
+Each streaming multiprocessor contains eight physical thread processors. During 
+one shared memory clock cycle, each thread processor can process two threads’ 
+worth of instructions, so 16 threads’ worth of shared memory requests must be 
+handled in each clock. Because each thread can generate its own addresses, and the 
+addresses are typically unique, the shared memory is built using 16 independently 
+addressable SRAM banks. For common access patterns, 16 banks are sufficient 
+to maintain throughput, but pathological cases are possible; for example, all 16 
+threads might happen to access a different address on one SRAM bank. It must be 
+possible to route a request from any thread lane to any bank of SRAM, so a 16-by-
+16 interconnection network is required.
+Local Memory
+Per-thread local memory is private memory visible only to a single thread. Local 
+memory is architecturally larger than the thread’s register file, and a program 
+can compute addresses into local memory. To support large allocations of local 
+memory (recall the total allocation is the per-thread allocation times the number 
+of active threads), local memory is allocated in external DRAM.
+Although global and per-thread local memory reside off-chip, they are well-
+suited to being cached on-chip.
+Constant Memory
+Constant memory is read-only to a program running on the SM (it can be written 
+via commands to the GPU). It is stored in external DRAM and cached in the SM. 
+Because commonly most or all threads in a SIMT warp read from the same address 
+in constant memory, a single address lookup per clock is sufficient. The constant 
+cache is designed to broadcast scalar values to threads in each warp.
+Texture Memory
+Texture memory holds large read-only arrays of data. Textures for computing have 
+the same attributes and capabilities as textures used with 3D graphics. Although 
+textures are commonly two-dimensional images (2D arrays of pixel values), 1D 
+(linear) and 3D (volume) textures are also available.
+A compute program references a texture using a tex instruction. Operands 
+include an identifier to name the texture, and one, two, or three coordinates 
+based on the texture dimensionality. The floating-point coordinates include a 
+fractional portion that specifies a sample location, often in-between texel locations. 
+Noninteger coordinates invoke a bilinear weighted interpolation of the four closest 
+values (for a 2D texture) before the result is returned to the program.
+Texture fetches are cached in a streaming cache hierarchy designed to optimize 
+throughput of texture fetches from thousands of concurrent threads. Some 
+programs use texture fetches as a way to cache global memory.
+
+=== p.953 ===
+	
+B.6  Floating-point Arithmetic	
+B-41
+Surfaces
+Surface is a generic term for a one-dimensional, two-dimensional, or three-
+dimensional array of pixel values and an associated format. A variety of formats 
+are defined; for example, a pixel may be defined as four 8-bit RGBA integer 
+components, or four 16-bit floating-point components. A program kernel does 
+not need to know the surface type. A tex instruction recasts its result values as 
+floating-point, depending on the surface format.
+Load/Store Access
+Load/store instructions with integer byte addressing enable the writing and 
+compiling of programs in conventional languages like C and C++. CUDA 
+programs use load/store instructions to access memory.
+To improve memory bandwidth and reduce overhead, the local and global load/
+store instructions coalesce individual parallel thread requests from the same warp 
+together into a single memory block request when the addresses fall in the same 
+block and meet alignment criteria. Coalescing individual small memory requests 
+into large block requests provides a significant performance boost over separate 
+requests. The large thread count, together with support for many outstanding load 
+requests, helps cover load-to-use latency for local and global memory implemented 
+in external DRAM.
+ROP
+As shown in Figure B.2.5, NVIDIA Tesla architecture GPUs comprise a scalable 
+streaming processor array (SPA), which performs all of the GPU’s programmable 
+calculations, and a scalable memory system, which comprises external DRAM 
+control and fixed function Raster Operation Processors (ROPs) that perform color 
+and depth framebuffer operations directly on memory. Each ROP unit is paired 
+with a specific memory partition. ROP partitions are fed from the SMs via an 
+interconnection network. Each ROP is responsible for depth and stencil tests and 
+updates, as well as color blending. The ROP and memory controllers cooperate 
+to implement lossless color and depth compression (up to 8:1) to reduce external 
+bandwidth demand. ROP units also perform atomic operations on memory.
+	 B.6	
+Floating-point Arithmetic
+GPUs today perform most arithmetic operations in the programmable processor 
+cores using IEEE 754-compatible single precision 32-bit floating-point operations 
+(see Chapter 3). The fixed-point arithmetic of early GPUs was succeeded by 16-bit, 
+24-bit, and 32-bit floating-point, then IEEE 754-compatible 32-bit floating-point. 
+
+=== p.954 ===
+B-42	
+Appendix B  Graphics and Computing GPUs
+Some fixed-function logic within a GPU, such as texture-filtering hardware, 
+continues to use proprietary numeric formats. Recent GPUs also provide IEEE 754- 
+compatible double-precision 64-bit floating-point instructions.
+Supported Formats
+The IEEE 754 standard for floating-point arithmetic specifies basic and storage 
+formats. GPUs use two of the basic formats for computation, 32-bit and 64-bit 
+binary floating-point, commonly called single precision and double precision. The 
+standard also specifies a 16-bit binary storage floating-point format, half precision. 
+GPUs and the Cg shading language employ the narrow 16-bit half data format for 
+efficient data storage and movement, while maintaining high dynamic range. GPUs 
+perform many texture filtering and pixel blending computations at half precision 
+within the texture filtering unit and the raster operations unit. The OpenEXR high 
+dynamic-range image file format developed by Industrial Light and Magic [2003] 
+uses the identical half format for color component values in computer imaging and 
+motion picture applications.
+Basic Arithmetic
+Common single-precision floating-point operations in GPU programmable cores 
+include addition, multiplication, multiply-add, minimum, maximum, compare, 
+set predicate, and conversions between integer and floating-point numbers. 
+Floating-point instructions often provide source operand modifiers for negation 
+and absolute value.
+The floating-point addition and multiplication operations of most GPUs today 
+are compatible with the IEEE 754 standard for single precision FP numbers, 
+including not-a-number (NaN) and infinity values. The FP addition and 
+multiplication operations use IEEE round-to-nearest-even as the default rounding 
+mode. To increase floating-point instruction throughput, GPUs often use a 
+compound multiply-add instruction (mad). The multiply-add operation performs 
+FP multiplication with truncation, followed by FP addition with round-to-nearest-
+even. It provides two floating-point operations in one issuing cycle, without 
+requiring the instruction scheduler to dispatch two separate instructions, but the 
+computation is not fused and truncates the product before the addition. This makes 
+it different from the fused multiply-add instruction discussed in Chapter 3 and 
+later in this section. GPUs typically flush denormalized source operands to sign-
+preserved zero, and they flush results that underflow the target output exponent 
+range to sign-preserved zero after rounding.
+Specialized Arithmetic
+GPUs provide hardware to accelerate special function computation, attribute 
+interpolation, and texture filtering. Special function instructions include cosine, 
+half precision  A 16-bit 
+binary floating-point 
+format, with 1 sign bit, 
+5-bit exponent, 10-bit 
+fraction, and an implied 
+integer bit.
+multiply-add (MAD)  
+A single floating-point 
+instruction that performs 
+a compound operation: 
+multiplication followed by 
+addition.
+
+=== p.955 ===
+	
+B.6  Floating-point Arithmetic	
+B-43
+sine, binary exponential, binary logarithm, reciprocal, and reciprocal square root. 
+Attribute interpolation instructions provide efficient generation of pixel attributes, 
+derived from plane equation evaluation. The special function unit (SFU) 
+introduced in Section B.4 computes special functions and interpolates planar 
+attributes [Oberman and Siu, 2005].
+Several methods exist for evaluating special functions in hardware. It has been 
+shown that quadratic interpolation based on Enhanced Minimax Approximations 
+is a very efficient method for approximating functions in hardware, including 
+reciprocal, reciprocal square-root, log2x, 2x, sin, and cos.
+We can summarize the method of SFU quadratic interpolation. For a binary 
+input operand X with n-bit significand, the significand is divided into two parts: 
+Xu is the upper part containing m bits, and Xl is the lower part containing n-m bits. 
+The upper m bits Xu are used to consult a set of three lookup tables to return three 
+finite-word coefficients C0, C1, and C2. Each function to be approximated requires 
+a unique set of tables. These coefficients are used to approximate a given function 
+f(X) in the range Xu ≤ X < Xu + 2−m by evaluating the expression:
+f X
+C
+C X
+C X
+( )
+0
+1
+1
+2
+1
+2
+The accuracy of each of the function estimates ranges from 22 to 24 significand 
+bits. Example function statistics are shown in Figure B.6.1.
+The IEEE 754 standard specifies exact-rounding requirements for division 
+and square root; however, for many GPU applications, exact compliance is not 
+required. Rather, for those applications, higher computational throughput is more 
+important than last-bit accuracy. For the SFU special functions, the CUDA math 
+library provides both a full accuracy function and a fast function with the SFU 
+instruction accuracy.
+Another specialized arithmetic operation in a GPU is attribute interpolation. 
+Key attributes are usually specified for vertices of primitives that make up a scene 
+to be rendered. Example attributes are color, depth, and texture coordinates. These 
+attributes must be interpolated in the (x,y) screen space as needed to determine the 
+special function unit 
+(SFU)  A hardware unit 
+that computes special 
+functions and interpolates 
+planar attributes.
+Function
+Input 
+interval
+Accuracy
+(good bits)
+ULP*
+error
+% exactly 
+rounded
+Monotonic
+1/x
+[1, 2)
+24.02
+0.98
+87
+Yes
+1/sqrt(x)
+[1, 4)
+23.40
+1.52
+78
+Yes
+2x
+[0, 1)
+22.51
+1.41
+74
+Yes
+log2x
+[1, 2)
+22.57
+N/A**
+N/A
+Yes
+sin/cos
+[0, /2)
+22.47
+N/A
+N/A
+No
+*ULP: unit in the last place. **N/A: not applicable.
+FIGURE B.6.1  Special function approximation statistics. For the NVIDIA GeForce 8800 special 
+function unit (SFU).
+
+=== p.956 ===
+B-44	
+Appendix B  Graphics and Computing GPUs
+values of the attributes at each pixel location. The value of a given attribute U in an 
+(x, y) plane can be expressed using plane equations of the form:
+U x,y
+A x
+B Y
+C
+u
+u
+u
+(
+)
+where A, B, and C are interpolation parameters associated with each attribute U. 
+The interpolation parameters A, B, and C are all represented as single-precision 
+floating-point numbers.
+Given the need for both a function evaluator and an attribute interpolator in a 
+pixel shader processor, a single SFU that performs both functions for efficiency can 
+be designed. Both functions use a sum of products operation to interpolate results, 
+and the number of terms to be summed in both functions is very similar.
+Texture Operations
+Texture mapping and filtering is another key set of specialized floating-point 
+arithmetic operations in a GPU. The operations used for texture mapping include:
+1.	 Receive texture address (s, t) for the current screen pixel (x, y), where s and 
+t are single-precision floating-point numbers.
+2.	 Compute the level of detail to identify the correct texture MIP-map level.
+3.	 Compute the trilinear interpolation fraction.
+4.	 Scale texture address (s, t) for the selected MIP-map level.
+5.	 Access memory and retrieve desired texels (texture elements).
+6.	 Perform filtering operation on texels.
+Texture mapping requires a significant amount of floating-point computation 
+for full-speed operation, much of which is done at 16-bit half precision. As an 
+example, the GeForce 8800 Ultra delivers about 500 GFLOPS of proprietary format 
+floating-point computation for texture mapping instructions, in addition to its 
+conventional IEEE single-precision floating-point instructions. For more details 
+on texture mapping and filtering, see Foley and van Dam [1995].
+Performance
+The floating-point addition and multiplication arithmetic hardware is fully 
+pipelined, and latency is optimized to balance delay and area. While pipelined, 
+the throughput of the special functions is less than the floating-point addition 
+and multiplication operations. Quarter-speed throughput for the special functions 
+is typical performance in modern GPUs, with one SFU shared by four SP cores. 
+In contrast, CPUs typically have significantly lower throughput for similar 
+functions, such as division and square root, albeit with more accurate results. The 
+attribute interpolation hardware is typically fully pipelined to enable full-speed 
+pixel shaders.
+MIP-map  A Latin 
+phrase multum in parvo, 
+or much in a small space. 
+A MIP-map contains 
+precalculated images of 
+different resolutions, used 
+to increase rendering 
+speed and reduce 
+artifacts.
+
+=== p.957 ===
+	
+B.6  Floating-point Arithmetic	
+B-45
+Double precision
+Newer GPUs such as the Tesla T10P also support IEEE 754 64-bit double-precision 
+operations in hardware. Standard floating-point arithmetic operations in double 
+precision include addition, multiplication, and conversions between different 
+floating-point and integer formats. The 2008 IEEE 754 floating-point standard 
+includes specification for the fused-multiply-add (FMA) operation, as discussed 
+in Chapter  3. The FMA operation performs a floating-point multiplication 
+followed by an addition, with a single rounding. The fused multiplication and 
+addition operations retain full accuracy in intermediate calculations. This behavior 
+enables more accurate floating-point computations involving the accumulation 
+of products, including dot products, matrix multiplication, and polynomial 
+evaluation. The FMA instruction also enables efficient software implementations 
+of exactly rounded division and square root, removing the need for a hardware 
+division or square root unit.
+A double-precision hardware FMA unit implements 64-bit addition, 
+multiplication, conversions, and the FMA operation itself. The architecture of a 
+Multiplier Array
+53 x 53
+Exp
+Diff 
+B
+C
+A
+Carry Propagate Adder
+64
+Alignment
+shifter 
+Inversion
+3-2 CSA  161 bits
+Complementer
+Normalizer
+Rounder
+53
+Sum
+Carry
+Shifted
+C
+161
+64
+64
+53
+53
+Sum
+Carry
+FIGURE B.6.2  Double-precision fused-multiply-add (FMA) unit. Hardware to implement 
+floating-point A× B+ C for double precision.
+
+=== p.958 ===
+B-46	
+Appendix B  Graphics and Computing GPUs
+double-precision FMA unit enables full-speed denormalized number support on 
+both inputs and outputs. Figure B.6.2 shows a block diagram of an FMA unit.
+As shown in Figure B.6.2, the significands of A and B are multiplied to form a 106-
+bit product, with the results left in carry-save form. In parallel, the 53-bit addend C is 
+conditionally inverted and aligned to the 106-bit product. The sum and carry results 
+of the 106-bit product are summed with the aligned addend through a 161-bit-
+wide carry-save adder (CSA). The carry-save output is then summed together in 
+a carry-propagate adder to produce an unrounded result in nonredundant, two’s 
+complement form. The result is conditionally recomplemented, so as to return a 
+result in sign-magnitude form. The complemented result is normalized, and then it 
+is rounded to fit within the target format.
+	 B.7	
+Real Stuff: The NVIDIA GeForce 8800
+The NVIDIA GeForce 8800 GPU, introduced in November 2006, is a unified vertex 
+and pixel processor design that also supports parallel computing applications written 
+in C using the CUDA parallel programming model. It is the first implementation 
+of the Tesla unified graphics and computing architecture described in Section B.4 
+and in Lindholm et al. [2008]. A family of Tesla architecture GPUs addresses the 
+different needs of laptops, desktops, workstations, and servers.
+Streaming Processor Array (SPA)
+The GeForce 8800 GPU shown in Figure B.7.1 contains 128 streaming processor (SP) 
+cores organized as 16 streaming multiprocessors (SMs). Two SMs share a texture 
+unit in each texture/processor cluster (TPC). An array of eight TPCs makes up the 
+streaming processor array (SPA), which executes all graphics shader programs and 
+computing programs.
+The host interface unit communicates with the host CPU via the PCI-Express 
+bus, checks command consistency, and performs context switching. The input 
+assembler collects geometric primitives (points, lines, triangles). The work 
+distribution blocks dispatch vertices, pixels, and compute thread arrays to the 
+TPCs in the SPA. The TPCs execute vertex and geometry shader programs and 
+computing programs. Output geometric data are sent to the viewport/clip/setup/
+raster/zcull block to be rasterized into pixel fragments that are then redistributed 
+back into the SPA to execute pixel shader programs. Shaded pixels are sent across 
+the interconnection network for processing by the ROP units. The network also 
+routes texture memory read requests from the SPA to DRAM and reads data from 
+DRAM through a level-2 cache back to the SPA.
+
+=== p.959 ===
+	
+B.7  Real Stuff: The NVIDIA GeForce 8800	
+B-47
+Texture/Processor Cluster (TPC)
+Each TPC contains a geometry controller, an SMC, two SMs, and a texture unit as 
+shown in Figure B.7.2.
+The geometry controller maps the logical graphics vertex pipeline into recir-
+culation on the physical SMs by directing all primitive and vertex attribute and 
+topology flow in the TPC.
+The SMC controls multiple SMs, arbitrating the shared texture unit, load/store 
+path, and I/O path. The SMC serves three graphics workloads simultaneously: 
+vertex, geometry, and pixel.
+The texture unit processes a texture instruction for one vertex, geometry, or pixel 
+quad, or four compute threads per cycle. Texture instruction sources are texture 
+coordinates, and the outputs are weighted samples, typically a four-component 
+(RGBA) floating-point color. The texture unit is deeply pipelined. Although it 
+contains a streaming cache to capture filtering locality, it streams hits mixed with 
+misses without stalling.
+GPU
+Host CPU
+System Memory
+DRAM
+DRAM
+DRAM
+DRAM
+DRAM
+DRAM
+ROP
+L2
+ROP
+L2
+ROP
+L2
+ROP
+L2
+ROP
+L2
+ROP
+L2
+TPC
+SPA
+TPC
+TPC
+TPC
+TPC
+TPC
+TPC
+TPC
+Texture Unit
+Tex L1
+Texture Unit
+Tex L1
+Texture Unit
+Tex L1
+Texture Unit
+Tex L1
+Texture Unit
+Tex L1
+Texture Unit
+Tex L1
+Texture Unit
+Tex L1
+Texture Unit
+Tex L1
+SM
+SM
+SM
+SM
+SM
+SM
+SM
+SM
+SM
+SM
+SM
+SM
+SM
+SM
+SM
+SM
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+SP SP
+Vertex Work
+Distribution 
+Input Assembler
+Host Interface
+Bridge
+Pixel Work
+Distribution 
+Viewport/Clip/
+Setup/Raster/ 
+ZCull
+Compute Work
+Distribution
+Interconnection Network
+Interface
+Display
+High-Definition
+Video Processors
+FIGURE B.7.1  NVIDIA Tesla unified graphics and computing GPU architecture. This GeForce 8800 has 128 streaming processor 
+(SP) cores in 16 streaming multiprocessors (SMs), arranged in eight texture/processor clusters (TPCs). The processors connect with six 64-bit-
+wide DRAM partitions via an interconnection network. Other GPUs implementing the Tesla architecture vary the number of SP cores, SMs, 
+DRAM partitions, and other units.
+
+=== p.960 ===
+B-48	
+Appendix B  Graphics and Computing GPUs
+Streaming Multiprocessor (SM)
+The SM is a unified graphics and computing multiprocessor that executes vertex, 
+geometry, and pixel-fragment shader programs and parallel computing programs. 
+The SM consists of eight SP thread processor cores, two SFUs, a multithreaded 
+instruction fetch and issue unit (MT issue), an instruction cache, a read-only 
+constant cache, and a 16 KB read/write shared memory. It executes scalar 
+instructions for individual threads.
+The GeForce 8800 Ultra clocks the SP cores and SFUs at 1.5 GHz, for a peak of 
+36 GFLOPS per SM. To optimize power and area efficiency, some SM nondatapath 
+units operate at half the SP clock rate.
+SMC
+Geometry Controller
+TPC
+Texture Unit
+Tex L1
+SP
+Shared
+Memory
+SP
+SP
+SP
+SP
+SP
+SP
+SP
+I-Cache
+MT Issue
+C-Cache
+SFU
+SFU
+SP
+Shared
+Memory
+SP
+SP
+SP
+SP
+SP
+SP
+SP
+I-Cache
+MT Issue
+C-Cache
+SFU
+SFU
+Shared
+Memory
+I-Cache
+MT Issue
+C-Cache
+SFU
+SFU
+SM
+SM
+SM
+SP
+SP
+SP
+SP
+SP
+SP
+SP
+SP
+FIGURE B.7.2  Texture/processor cluster (TPC) and a streaming multiprocessor (SM). Each SM has eight streaming processor 
+(SP) cores, two SFUs, and a shared memory.
+
+=== p.961 ===
+	
+B.7  Real Stuff: The NVIDIA GeForce 8800	
+B-49
+To efficiently execute hundreds of parallel threads while running several different 
+programs, the SM is hardware multithreaded. It manages and executes up to 768 
+concurrent threads in hardware with zero scheduling overhead. Each thread has its 
+own thread execution state and can execute an independent code path.
+A warp consists of up to 32 threads of the same type—vertex, geometry, pixel, 
+or compute. The SIMT design, previously described in Section B.4, shares the SM 
+instruction fetch and issue unit efficiently across 32 threads but requires a full warp 
+of active threads for full performance efficiency.
+The SM schedules and executes multiple warp types concurrently. Each issue 
+cycle, the scheduler selects one of the 24 warps to execute a SIMT warp instruction. 
+An issued warp instruction executes as four sets of eight threads over four processor 
+cycles. The SP and SFU units execute instructions independently, and by issuing 
+instructions between them on alternate cycles, the scheduler can keep both fully 
+occupied. A scoreboard qualifies each warp for issue each cycle. The instruction 
+scheduler prioritizes all ready warps and selects the one with highest priority for 
+issue. Prioritization considers warp type, instruction type, and “fairness” to all 
+warps executing in the SM.
+The SM executes cooperative thread arrays (CTAs) as multiple concurrent warps 
+which access a shared memory region allocated dynamically for the CTA.
+Instruction Set
+Threads execute scalar instructions, unlike previous GPU vector instruction 
+architectures. Scalar instructions are simpler and compiler-friendly. Texture 
+instructions remain vector-based, taking a source coordinate vector and returning 
+a filtered color vector.
+The register-based instruction set includes all the floating-point and integer 
+arithmetic, transcendental, logical, flow control, memory load/store, and texture 
+instructions listed in the PTX instruction table of Figure B.4.3. Memory load/store 
+instructions use integer byte addressing with register-plus-offset address arithmetic. 
+For computing, the load/store instructions access three read-write memory spaces: 
+local memory for per-thread, private, temporary data; shared memory for low-
+latency per-CTA data shared by the threads of the CTA; and global memory for data 
+shared by all threads. Computing programs use the fast barrier synchronization 
+bar.sync instruction to synchronize threads within a CTA that communicate 
+with each other via shared and global memory. The latest Tesla architecture GPUs 
+implement PTX atomic memory operations, which facilitate parallel reductions 
+and parallel data structure management.
+Streaming Processor (SP)
+The multithreaded SP core is the primary thread processor, as introduced in 
+Section B.4. Its register file provides 1024 scalar 32-bit registers for up to 96 threads 
+(more threads than in the example SP of Section B.4). Its floating-point add and 
+
+=== p.962 ===
+B-50	
+Appendix B  Graphics and Computing GPUs
+multiply operations are compatible with the IEEE 754 standard for single-precision 
+FP numbers, including not-a-number (NaN) and infinity. The add and multiply 
+operations use IEEE round-to-nearest-even as the default rounding mode. The SP 
+core also implements all of the 32-bit and 64-bit integer arithmetic, comparison, 
+conversion, and logical PTX instructions in Figure B.4.3. The processor is fully 
+pipelined, and latency is optimized to balance delay and area.
+Special Function Unit (SFU)
+The SFU supports computation of both transcendental functions and planar 
+attribute interpolation. As described in Section B.6, it uses quadratic interpolation 
+based on enhanced minimax approximations to approximate the reciprocal, 
+reciprocal square root, log2x, 2x, and sin/cos functions at one result per cycle. The 
+SFU also supports pixel attribute interpolation such as color, depth, and texture 
+coordinates at four samples per cycle.
+Rasterization
+Geometry primitives from the SMs go in their original round-robin input order 
+to the viewport/clip/setup/raster/zcull block. The viewport and clip units clip 
+the primitives to the view frustum and to any enabled user clip planes, and then 
+transform the vertices into screen (pixel) space.
+Surviving primitives then go to the setup unit, which generates edge equations 
+for the rasterizer. A coarse-rasterization stage generates all pixel tiles that are at 
+least partially inside the primitive. The zcull unit maintains a hierarchical z surface, 
+rejecting pixel tiles if they are conservatively known to be occluded by previously 
+drawn pixels. The rejection rate is up to 256 pixels per clock. Pixels that survive zcull 
+then go to a fine-rasterization stage that generates detailed coverage information 
+and depth values.
+The depth test and update can be performed ahead of the fragment shader, or 
+after, depending on current state. The SMC assembles surviving pixels into warps 
+to be processed by an SM running the current pixel shader. The SMC then sends 
+surviving pixel and associated data to the ROP.
+Raster Operations Processor (ROP) and Memory System
+Each ROP is paired with a specific memory partition. For each pixel fragment 
+emitted by a pixel shader program, ROPs perform depth and stencil testing and 
+updates, and in parallel, color blending and updates. Lossless color compression 
+(up to 8:1) and depth compression (up to 8:1) are used to reduce DRAM bandwidth. 
+Each ROP has a peak rate of four pixels per clock and supports 16-bit floating-
+point and 32-bit floating-point HDR formats. ROPs support double-rate-depth 
+processing when color writes are disabled.
+
+=== p.963 ===
+	
+B.7  Real Stuff: The NVIDIA GeForce 8800	
+B-51
+Antialiasing support includes up to 16× multisampling and supersampling. The 
+coverage-sampling antialiasing (CSAA) algorithm computes and stores Boolean 
+coverage at up to 16 samples and compresses redundant color, depth, and stencil 
+information into the memory footprint and a bandwidth of four or eight samples 
+for improved performance.
+The DRAM memory data bus width is 384 pins, arranged in six independent 
+partitions of 64 pins each. Each partition supports double-data-rate DDR2 and 
+graphics-oriented GDDR3 protocols at up to 1.0 GHz, yielding a bandwidth of 
+about 16 GB/s per partition, or 96 GB/s.
+The memory controllers support a wide range of DRAM clock rates, protocols, 
+device densities, and data bus widths. Texture and load/store requests can occur 
+between any TPC and any memory partition, so an interconnection network routes 
+requests and responses.
+Scalability
+The Tesla unified architecture is designed for scalability. Varying the number of 
+SMs, TPCs, ROPs, caches, and memory partitions provides the right balance for 
+different performance and cost targets in GPU market segments. Scalable link 
+interconnect (SLI) connects multiple GPUs, providing further scalability.
+Performance
+The GeForce 8800 Ultra clocks the SP thread processor cores and SFUs at 1.5 GHz, 
+for a theoretical operation peak of 576 GFLOPS. The GeForce 8800 GTX has a 1.35 GHz 
+processor clock and a corresponding peak of 518 GFLOPS.
+The following three sections compare the performance of a GeForce 8800 GPU 
+with a multicore CPU on three different applications—dense linear algebra, fast 
+Fourier transforms, and sorting. The GPU programs and libraries are compiled 
+CUDA C code. The CPU code uses the single-precision multithreaded Intel MKL 
+10.0 library to leverage SSE instructions and multiple cores.
+Dense Linear Algebra Performance
+Dense linear algebra computations are fundamental in many applications. Volkov 
+and Demmel [2008] present GPU and CPU performance results for single-
+precision dense matrix-matrix multiplication (the SGEMM routine) and LU, 
+QR, and Cholesky matrix factorizations. Figure B.7.3 compares GFLOPS rates on 
+SGEMM dense matrix-matrix multiplication for a GeForce 8800 GTX GPU with a 
+quad-core CPU. Figure B.7.4 compares GFLOPS rates on matrix factorization for a 
+GPU with a quad-core CPU.
+Because SGEMM matrix-matrix multiply and similar BLAS3 routines are the 
+bulk of the work in matrix factorization, their performance sets an upper bound on 
+factorization rate. As the matrix order increases beyond 200 to 400, the factorization 
+
+=== p.964 ===
+B-52	
+Appendix B  Graphics and Computing GPUs
+210
+180
+150
+120
+90
+60
+30
+0
+GFLOPS
+N
+64
+128
+256
+512
+1024
+2048
+4096
+8192
+A:NN, B:NN
+A:N64, B:64N
+GeForce 8800 GTX
+Core2 Quad
+FIGURE B.7.3  SGEMM dense matrix-matrix multiplication performance rates. The graph 
+shows single-precision GFLOPS rates achieved in multiplying square N×N matrices (solid lines) and thin 
+N ×64 and 64×N matrices (dashed lines). Adapted from Figure 6 of Volkov and Demmel [2008]. The black 
+lines are a 1.35 GHz GeForce 8800 GTX using Volkov’s SGEMM code (now in NVIDIA CUBLAS 2.0) on 
+matrices in GPU memory. The blue lines are a quad-core 2.4 GHz Intel Core2 Quad Q6600, 64-bit Linux, 
+Intel MKL 10.0 on matrices in CPU memory.
+LU
+Cholesky
+QR
+Core2 Quad
+210
+180
+150
+120
+90
+60
+30
+0
+Order of Matrix
+GFLOPS
+GeForce 8800 GTX + Core2 Duo
+64
+128
+256
+512
+1024
+2048
+4096
+8192
+16,384
+FIGURE B.7.4  Dense matrix factorization performance rates. The graph shows GFLOPS rates 
+achieved in matrix factorizations using the GPU and using the CPU alone. Adapted from Figure 7 of Volkov 
+and Demmel [2008]. The black lines are for a 1.35 GHz NVIDIA GeForce 8800 GTX, CUDA 1.1, Windows 
+XP attached to a 2.67 GHz Intel Core2 Duo E6700 Windows XP, including all CPU–GPU data transfer times. 
+The blue lines are for a quad-core 2.4 GHz Intel Core2 Quad Q6600, 64-bit Linux, Intel MKL 10.0.
+
+=== p.965 ===
+	
+B.7  Real Stuff: The NVIDIA GeForce 8800	
+B-53
+problem becomes large enough that SGEMM can leverage the GPU parallelism and 
+overcome the CPU–GPU system and copy overhead. Volkov’s SGEMM matrix-
+matrix multiply achieves 206 GFLOPS, about 60% of the GeForce 8800 GTX peak 
+multiply-add rate, while the QR factorization reached 192 GFLOPS, about 4.3 
+times the quad-core CPU.
+FFT Performance
+Fast Fourier Transforms (FFTs) are used in many applications. Large transforms 
+and multidimensional transforms are partitioned into batches of smaller 1D 
+transforms.
+Figure B.7.5 compares the in-place 1D complex single-precision FFT 
+performance of a 1.35 GHz GeForce 8800 GTX (dating from late 2006) with a 
+2.8 GHz quad-Core Intel Xeon E5462 series (code named “Harpertown,” dating 
+from late 2007). CPU performance was measured using the Intel Math Kernel 
+Library (MKL) 10.0 FFT with four threads. GPU performance was measured using 
+the NVIDIA CUFFT 2.1 library and batched 1D radix-16 decimation-in-frequency 
+FFTs. Both CPU and GPU throughput performance was measured using batched 
+FFTs; batch size was 224/n, where n is the transform size. Thus, the workload for 
+every transform size was 128 MB. To determine GFLOPS rate, the number of 
+operations per transform was taken as 5n log2 n.
+80
+GeForce 8800GTX
+Xeon 5462
+70
+GFLOPS
+60
+50
+40
+30
+20
+10
+Number of Elements in One Transform
+0
+128
+256
+512
+1024
+2048
+4096
+8192
+16,384
+32,768
+65,536
+131,072
+262,144
+524, 288
+1,048,576
+2,097,152
+4,194,304
+FIGURE B.7.5  Fast Fourier transform throughput performance. The graph compares the 
+performance of batched one-dimensional in-place complex FFTs on a 1.35 GHz GeForce 8800 GTX with a 
+quad-core 2.8 GHz Intel Xeon E5462 series (code named “Harpertown”), 6MB L2 Cache, 4GB Memory, 1600 
+FSB, Red Hat Linux, Intel MKL 10.0.
+
+=== p.966 ===
+B-54	
+Appendix B  Graphics and Computing GPUs
+Sorting Performance
+In contrast to the applications just discussed, sort requires far more substantial 
+coordination among parallel threads, and parallel scaling is correspondingly 
+harder to obtain. Nevertheless, a variety of well-known sorting algorithms can 
+be efficiently parallelized to run well on the GPU. Satish et al. [2008] detail the 
+design of sorting algorithms in CUDA, and the results they report for radix sort 
+are summarized below.
+Figure B.7.6 compares the parallel sorting performance of a GeForce 8800 Ultra 
+with an 8-core Intel Clovertown system, both of which date to early 2007. The 
+CPU cores are distributed between two physical sockets. Each socket contains a 
+multichip module with twin Core2 chips, and each chip has a 4MB L2 cache. All 
+sorting routines were designed to sort key-value pairs where both keys and values 
+are 32-bit integers. The primary algorithm being studied is radix sort, although 
+the quicksort-based parallel_sort() procedure provided by Intel’s Threading 
+Building Blocks is also included for comparison. Of the two CPU-based radix sort 
+codes, one was implemented using only the scalar instruction set and the other 
+utilizes carefully hand-tuned assembly language routines that take advantage of the 
+SSE2 SIMD vector instructions.
+The graph itself shows the achieved sorting rate—defined as the number of 
+elements sorted divided by the time to sort—for a range of sequence sizes. It is 
+0
+10
+20
+30
+40
+50
+60
+70
+80
+1000
+10,000
+100,000
+1,000,000
+10,000,000
+100,000,000
+Millions
+Sequence Size
+Sorting Rate (pairs/sec)
+CPU quick sort
+CPU radix sort (scalar)
+GPU radix sort
+CPU radix sort (SIMD)
+FIGURE B.7.6  Parallel sorting performance. This graph compares sorting rates for parallel radix sort 
+implementations on a 1.5 GHz GeForce 8800 Ultra and an 8-core 2.33 GHz Intel Core2 Xeon E5345 system.
+
+=== p.967 ===
+	
+B.8  Real Stuff: Mapping Applications to GPUs	
+B-55
+apparent from this graph that the GPU radix sort achieved the highest sorting 
+rate for all sequences of 8K-elements and larger. In this range, it is on average 2.6 
+times faster than the quicksort-based routine and roughly two times faster than the 
+radix sort routines, all of which were using the eight available CPU cores. The CPU 
+radix sort performance varies widely, likely due to poor cache locality of its global 
+permutations.
+	 B.8	
+Real Stuff: Mapping Applications to GPUs
+The advent of multicore CPUs and manycore GPUs means that mainstream 
+processor chips are now parallel systems. Furthermore, their parallelism continues 
+to scale with Moore’s law. The challenge is to develop mainstream visual computing 
+and high-performance computing applications that transparently scale their 
+parallelism to leverage the increasing number of processor cores, much as 3D 
+graphics applications transparently scale their parallelism to GPUs with widely 
+varying numbers of cores.
+This section presents examples of mapping scalable parallel computing 
+applications to the GPU using CUDA.
+Sparse Matrices
+A wide variety of parallel algorithms can be written in CUDA in a fairly 
+straightforward manner, even when the data structures involved are not simple 
+regular grids. Sparse matrix-vector multiplication (SpMV) is a good example of an 
+important numerical building block that can be parallelized quite directly using the 
+abstractions provided by CUDA. The kernels we discuss below, when combined 
+with the provided CUBLAS vector routines, make writing iterative solvers such as 
+the conjugate gradient method straightforward.
+A sparse n × n matrix is one in which the number of nonzero entries m is only 
+a small fraction of the total. Sparse matrix representations seek to store only the 
+nonzero elements of a matrix. Since it is fairly typical that a sparse n × n matrix 
+will contain only m= O(n) nonzero elements, this represents a substantial saving 
+in storage space and processing time.
+One of the most common representations for general unstructured sparse 
+matrices is the compressed sparse row (CSR) representation. The m nonzero 
+elements of the matrix A are stored in row-major order in an array Av. A second 
+array Aj records the corresponding column index for each entry of Av. Finally, an 
+array Ap of n+ 1 elements records the extent of each row in the previous arrays; the 
+entries for row i in Aj and Av extend from index Ap[i] up to, but not including, 
+index Ap[i + 1]. This implies that Ap[0] will always be 0 and Ap[n] will always 
+be the number of nonzero elements in the matrix. Figure B.8.1 shows an example 
+of the CSR representation of a simple matrix.
+
+=== p.968 ===
+B-56	
+Appendix B  Graphics and Computing GPUs
+Given a matrix A in CSR form and a vector x, we can compute a single row of 
+the product y = Ax using the multiply_row() procedure shown in Figure B.8.2. 
+Computing the full product is then simply a matter of looping over all rows and 
+computing the result for that row using multiply_row(), as in the serial C code 
+shown in Figure B.8.3.
+This algorithm can be translated into a parallel CUDA kernel quite easily. We 
+simply spread the loop in csrmul_serial() over many parallel threads. Each 
+thread will compute exactly one row of the output vector y. The code for this kernel 
+is shown in Figure B.8.4. Note that it looks extremely similar to the serial loop 
+used in the csrmul_serial() procedure. There are really only two points of 
+difference. First, the row index for each thread is computed from the block and 
+thread indices assigned to each thread, eliminating the for-loop. Second, we have a 
+conditional that only evaluates a row product if the row index is within the bounds 
+of the matrix (this is necessary since the number of rows n need not be a multiple 
+of the block size used in launching the kernel).
+3
+0
+0
+1
+A
+a. Sample matrix A
+0
+0
+2
+0 0
+4 1
+1
+0 0
+1 0
+=
+Row 0
+b. CSR representation of matrix
+Row 2
+Row 3
+Av[7] =
+=
+=
+Aj[7]
+{
+}
+}
+}
+{
+{
+Ap[5]
+0
+3
+0
+2
+1
+2
+3
+0
+3
+1
+2
+4
+1
+1
+1
+2
+2
+5
+7
+FIGURE B.8.1  Compressed sparse row (CSR) matrix.
+float multiply_row(unsigned int rowsize,
+                   unsigned int *Aj, // column indices for row
+                  float *Av,        // nonzero entries for row
+                   float *x)         // the RHS vector
+{
+    float sum = 0;
+    for(unsigned int column=0; column<rowsize; ++column)
+        sum += Av[column] * x[Aj[column]];
+    return sum;
+}
+FIGURE B.8.2  Serial C code for a single row of sparse matrix-vector multiply.
+
+=== p.969 ===
+	
+B.8  Real Stuff: Mapping Applications to GPUs	
+B-57
+Assuming that the matrix data structures have already been copied to the GPU 
+device memory, launching this kernel will look like:
+unsigned int blocksize = 128;  // or any size up to 512
+unsigned int nblocks = (num_rows + blocksize - 1) / blocksize;
+csrmul_kernel<<<nblocks,blocksize>>>(Ap, Aj, Av, num_rows, x, y);
+void csrmul_serial(unsigned int *Ap, unsigned int *Aj,
+                  float *Av, unsigned int num_rows,
+                  float *x, float *y)
+{
+   for(unsigned int row=0; row<num_rows; ++row)
+   {
+       unsigned int row_begin = Ap[row];
+       unsigned int row_end   = Ap[row+1];
+       y[row] = multiply_row(row_end-row_begin, Aj+row_begin,
+                             Av+row_begin, x);
+   }
+}
+FIGURE B.8.3  Serial code for sparse matrix-vector multiply.
+__global__
+void csrmul_kernel(unsigned int *Ap, unsigned int *Aj,
+                   float *Av, unsigned int num_rows,
+                   float *x, float *y)
+{
+    unsigned int row = blockIdx.x*blockDim.x + threadIdx.x;
+    if( row<num_rows )
+    {
+        unsigned int row_begin = Ap[row];
+        unsigned int row_end   = Ap[row+1];
+        y[row] = multiply_row(row_end-row_begin, Aj+row_begin,
+                              Av+row_begin, x);
+    }
+}
+FIGURE B.8.4  CUDA version of sparse matrix-vector multiply.
+
+=== p.970 ===
+B-58	
+Appendix B  Graphics and Computing GPUs
+The pattern that we see here is a very common one. The original serial 
+algorithm is a loop whose iterations are independent of each other. Such loops 
+can be parallelized quite easily by simply assigning one or more iterations of the 
+loop to each parallel thread. The programming model provided by CUDA makes 
+expressing this type of parallelism particularly straightforward.
+This general strategy of decomposing computations into blocks of independent 
+work, and more specifically breaking up independent loop iterations, is not unique 
+to CUDA. This is a common approach used in one form or another by various 
+parallel programming systems, including OpenMP and Intel’s Threading Building 
+Blocks.
+Caching in Shared Memory
+The SpMV algorithms outlined above are fairly simplistic. There are a number of 
+optimizations that can be made in both the CPU and GPU codes that can improve 
+performance, including loop unrolling, matrix reordering, and register blocking. 
+The parallel kernels can also be reimplemented in terms of data parallel scan 
+operations presented by Sengupta et al. [2007].
+One of the important architectural features exposed by CUDA is the presence of 
+the per-block shared memory, a small on-chip memory with very low latency. Taking 
+advantage of this memory can deliver substantial performance improvements. One 
+common way of doing this is to use shared memory as a software-managed cache 
+to hold frequently reused data. Modifcations using shared memory are shown in 
+Figure B.8.5.
+In the context of sparse matrix multiplication, we observe that several rows of A 
+may use a particular array element x[i]. In many common cases, and particularly 
+when the matrix has been reordered, the rows using x[i] will be rows near row i. 
+We can therefore implement a simple caching scheme and expect to achieve some 
+performance benefit. The block of threads processing rows i through j will load 
+x[i] through x[j] into its shared memory. We will unroll the multiply_row() 
+loop and fetch elements of x from the cache whenever possible. The resulting 
+code is shown in Figure B.8.5. Shared memory can also be used to make other 
+optimizations, such as fetching Ap[row+1] from an adjacent thread rather than 
+refetching it from memory.
+Because the Tesla architecture provides an explicitly managed on-chip shared 
+memory, rather than an implicitly active hardware cache, it is fairly common to add 
+this sort of optimization. Although this can impose some additional development 
+burden on the programmer, it is relatively minor, and the potential performance 
+benefits can be substantial. In the example shown above, even this fairly simple 
+use of shared memory returns a roughly 20% performance improvement on 
+representative matrices derived from 3D surface meshes. The availability of an 
+explicitly managed memory in lieu of an implicit cache also has the advantage 
+that caching and prefetching policies can be specifically tailored to the application 
+needs.
+
+=== p.971 ===
+	
+B.8  Real Stuff: Mapping Applications to GPUs	
+B-59
+__global__ 
+void csrmul_cached(unsigned int *Ap, unsigned int *Aj,
+                   float *Av, unsigned int num_rows,
+                   const float *x, float *y)
+{
+    // Cache the rows of x[] corresponding to this block.
+    __shared__ float cache[blocksize];
+    unsigned int block_begin = blockIdx.x * blockDim.x;
+    unsigned int block_end   = block_begin + blockDim.x;
+    unsigned int row         = block_begin + threadIdx.x;
+    // Fetch and cache our window of x[].
+    if( row<num_rows)  cache[threadIdx.x] = x[row];
+    __syncthreads();
+    if( row<num_rows )
+    {
+        unsigned int row_begin = Ap[row];
+        unsigned int row_end   = Ap[row+1];
+        float sum = 0, x_j;
+        for(unsigned int col=row_begin; col<row_end; ++col)
+        {
+            unsigned int j = Aj[col];
+            
+            // Fetch x_j from our cache when possible
+            if( j>=block_begin && j<block_end )
+                x_j = cache[j-block_begin];
+            else
+                x_j = x[j];
+            sum += Av[col] * x_j;
+        }
+        y[row] = sum;
+    }
+}
+FIGURE B.8.5  Shared memory version of sparse matrix-vector multiply.
+
+=== p.972 ===
+B-60	
+Appendix B  Graphics and Computing GPUs
+These are fairly simple kernels whose purpose is to illustrate basic techniques 
+in writing CUDA programs, rather than how to achieve maximal performance. 
+Numerous possible avenues for optimization are available, several of which are 
+explored by Williams et al. [2007] on a handful of different multicore architectures. 
+Nevertheless, it is still instructive to examine the comparative performance of even 
+these simplistic kernels. On a 2 GHz Intel Core2 Xeon E5335 processor, the csrmul_
+serial() kernel runs at roughly 202 million nonzeros processed per second, for 
+a collection of Laplacian matrices derived from 3D triangulated surface meshes. 
+Parallelizing this kernel with the parallel_for construct provided by Intel’s 
+Threading Building Blocks produces parallel speed-ups of 2.0, 2.1, and 2.3 running 
+on two, four, and eight cores of the machine, respectively. On a GeForce 8800 Ultra, 
+the csrmul_kernel() and csrmul_cached() kernels achieve processing rates 
+of roughly 772 and 920 million nonzeros per second, corresponding to parallel 
+speed-ups of 3.8 and 4.6 times over the serial performance of a single CPU core.
+Scan and Reduction
+Parallel scan, also known as parallel prefix sum, is one of the most important 
+building blocks for data-parallel algorithms [Blelloch, 1990]. Given a sequence a 
+of n elements:
+[
+,
+,
+,
+]
+a a
+an
+0
+1
+1
+…
+and a binary associative operator ⊕, the scan function computes the sequence:
+scan( ,
+)
+[
+,(
+),
+,(
+)]
+a
+a
+a
+a
+a
+a
+an
+⊕
+⊕
+…
+⊕
+⊕… ⊕
+0
+0
+1
+0
+1
+1
+As an example, if we take ⊕ to be the usual addition operator, then applying scan 
+to the input array
+a
+[
+]
+317 0 416 3
+will produce the sequence of partial sums:
+scan( , )
+[
+]
+a
+3 411111516 22 25
+This scan operator is an inclusive scan, in the sense that element i of the output 
+sequence incorporates element ai of the input. Incorporating only previous elements 
+would yield an exclusive scan operator, also known as a prefix-sum operation.
+The serial implementation of this operation is extremely simple. It is simply a 
+loop that iterates once over the entire sequence, as shown in Figure B.8.6.
+At first glance, it might appear that this operation is inherently serial. However, 
+it can actually be implemented in parallel efficiently. The key observation is that 
+
+=== p.973 ===
+	
+B.8  Real Stuff: Mapping Applications to GPUs	
+B-61
+because addition is associative, we are free to change the order in which elements 
+are added together. For instance, we can imagine adding pairs of consecutive 
+elements in parallel, and then adding these partial sums, and so on.
+One simple scheme for doing this is from Hillis and Steele [1989]. An 
+implementation of their algorithm in CUDA is shown in Figure B.8.7. It assumes 
+that the input array x[ ] contains exactly one element per thread of the thread 
+block. It performs log2 n iterations of a loop collecting partial sums together.
+To understand the action of this loop, consider Figure B.8.8, which illustrates 
+the simple case for n=8 threads and elements. Each level of the diagram represents 
+one step of the loop. The lines indicate the location from which the data are being 
+fetched. For each element of the output (i.e., the final row of the diagram) we are 
+building a summation tree over the input elements. The edges highlighted in blue 
+show the form of this summation tree for the final element. The leaves of this tree 
+are all the initial elements. Tracing back from any output element shows that it 
+incorporates all input values up to and including itself.
+template<class T>
+__host__ T plus_scan(T *x, unsigned int n)
+{
+    for(unsigned int i=1; i<n; ++i)
+        x[i] = x[i-1] + x[i];
+}
+FIGURE B.8.6  Template for serial plus-scan.
+template<class T>
+__device__ T plus_scan(T *x)
+{
+    unsigned int i = threadIdx.x;
+    unsigned int n = blockDim.x;
+    for(unsigned int offset=1; offset<n; offset *= 2)
+    {
+        T t;
+        if(i>=offset)  t = x[i-offset];
+        __syncthreads();
+        if(i>=offset)  x[i] = t + x[i];
+        __syncthreads();
+    }
+    return x[i];
+}
+FIGURE B.8.7  CUDA template for parallel plus-scan.
+
+=== p.974 ===
+B-62	
+Appendix B  Graphics and Computing GPUs
+While simple, this algorithm is not as efficient as we would like. Examining 
+the serial implementation, we see that it performs O(n) additions. The parallel 
+implementation, in contrast, performs O(n log n) additions. For this reason, it 
+is not work efficient, since it does more work than the serial implementation to 
+compute the same result. Fortunately, there are other techniques for implementing 
+scan that are work-efficient. Details on more efficient implementation techniques 
+and the extension of this per-block procedure to multiblock arrays are provided by 
+Sengupta et al. [2007].
+In some instances, we may only be interested in computing the sum of all 
+elements in an array, rather than the sequence of all prefix sums returned by scan. 
+This is the parallel reduction problem. We could simply use a scan algorithm to 
+perform this computation, but reduction can generally be implemented more 
+efficiently than scan.
+Figure B.8.9 shows the code for computing a reduction using addition. In this 
+example, each thread simply loads one element of the input sequence (i.e., it initially 
+sums a subsequence of length 1). At the end of the reduction, we want thread 0 to 
+hold the sum of all elements initially loaded by the threads of its block. The loop in 
+this kernel implicitly builds a summation tree over the input elements, much like 
+the scan algorithm above.
+At the end of this loop, thread 0 holds the sum of all the values loaded by this block. 
+If we want the final value of the location pointed to by total to contain the total of all 
+elements in the array, we must combine the partial sums of all the blocks in the grid. 
+One strategy to do this would be to have each block write its partial sum into a second 
+array and then launch the reduction kernel again, repeating the process until we had 
+reduced the sequence to a single value. A more attractive alternative supported by 
+the Tesla GPU architecture is to use the atomicAdd() primitive, an efficient atomic 
+x[0]
+x[0]
+x[0]
+x[0]
+x[1]
+x[1]
+x[1]
+x[1]
+x[2]
+x[2]
+x[2]
+x[2]
+x[3]
+x[3]
+x[3]
+x[3]
+x[4]
+x[4]
+x[4]
+x[4]
+x[5]
+x[5]
+x[5]
+x[6]
+x[6]
+x[6]
+x[5]
+x[6]
+x[7]
+x[7]
+x [ i ] + = x [ i – 1 ] ;
+x [ i ] + = x [ i – 2 ] ;
+x [ i ] + = x [ i – 4 ] ;
+x[7]
+x[7]
+FIGURE B.8.8  Tree-based parallel scan data references.
+
+=== p.975 ===
+	
+B.8  Real Stuff: Mapping Applications to GPUs	
+B-63
+read-modify-write primitive supported by the memory subsystem. This eliminates 
+the need for additional temporary arrays and repeated kernel launches.
+Parallel reduction is an essential primitive for parallel programming and 
+highlights the importance of per-block shared memory and low-cost barriers in 
+making cooperation among threads efficient. This degree of data shuffling among 
+threads would be prohibitively expensive if done in off-chip global memory.
+Radix Sort
+One important application of scan primitives is in the implementation of sorting 
+routines. The code in Figure B.8.10 implements a radix sort of integers across a 
+single thread block. It accepts as input an array values containing one 32-bit 
+integer for each thread of the block. For efficiency, this array should be stored in 
+per-block shared memory, but this is not required for the sort to behave correctly.
+This is a fairly simple implementation of radix sort. It assumes the availability of 
+a procedure partition_by_bit() that will partition the given array such that 
+__global__
+void plus_reduce(int *input, unsigned int N, int *total)
+{
+   unsigned int tid = threadIdx.x;
+   unsigned int i   = blockIdx.x*blockDim.x + threadIdx.x;
+   // Each block loads its elements into shared memory, padding
+   // with 0 if N is not a multiple of blocksize
+   __shared__ int x[blocksize];
+   x[tid] = (i<N) ? input[i] : 0;
+   __syncthreads();
+   // Every thread now holds 1 input value in x[]
+   //
+   // Build summation tree over elements.
+   for(int s=blockDim.x/2; s>0; s=s/2)
+   {
+       if(tid < s)  x[tid] += x[tid + s];
+       __syncthreads();
+   }
+   // Thread 0 now holds the sum of all input values
+   // to this block. Have it add that sum to the running total
+   if( tid == 0 )  atomicAdd(total, x[tid]);
+}
+FIGURE B.8.9  CUDA implementation of plus-reduction.
+
+=== p.976 ===
+B-64	
+Appendix B  Graphics and Computing GPUs
+all values with a 0 in the designated bit will come before all values with a 1 in that 
+bit. To produce the correct output, this partitioning must be stable.
+Implementing the partitioning procedure is a simple application of scan. Thread 
+i holds the value xi and must calculate the correct output index at which to write 
+this value. To do so, it needs to calculate (1) the number of threads j < i for which 
+the designated bit is 1 and (2) the total number of bits for which the designated bit 
+is 0. The CUDA code for partition_by_bit() is shown in Figure B.8.11.
+__device__ void partition_by_bit(unsigned int *values,
+                                unsigned int bit)
+{
+   unsigned int i    = threadIdx.x;    
+   unsigned int size = blockDim.x;
+   unsigned int x_i  = values[i];
+   unsigned int p_i  = (x_i >> bit) & 1;
+   values[i] = p_i;
+   __syncthreads();
+   // Compute number of T bits up to and including p_i.
+   // Record the total number of F bits as well.
+   unsigned int T_before = plus_scan(values);    
+   unsigned int T_total  = values[size-1];
+   unsigned int F_total  = size - T_total;
+   __syncthreads();
+   // Write every x_i to its proper place
+   if( p_i )
+       values[T_before-1 + F_total] = x_i;
+   else
+       values[i - T_before] = x_i;
+}
+FIGURE B.8.11  CUDA code to partition data on a bit-by-bit basis, as part of radix sort.
+__device__ void radix_sort(unsigned int *values)
+{
+   for(int bit=0; bit<32; ++bit)
+   {
+       partition_by_bit(values, bit);
+       __syncthreads();
+   }
+}
+FIGURE B.8.10  CUDA code for radix sort.
+
+=== p.977 ===
+	
+B.8  Real Stuff: Mapping Applications to GPUs	
+B-65
+A similar strategy can be applied for implementing a radix sort kernel that sorts 
+an array of large length, rather than just a one-block array. The fundamental step 
+remains the scan procedure, although when the computation is partitioned across 
+multiple kernels, we must double-buffer the array of values rather than doing the 
+partitioning in place. Details on performing radix sorts on large arrays efficiently 
+are provided by Satish et al. [2008].
+N-Body Applications on a GPU1
+Nyland et al. [2007] describe a simple yet useful computational kernel with excellent 
+GPU performance—the all-pairs N-body algorithm. It is a time-consuming 
+component of many scientific applications. N-body simulations calculate the 
+evolution of a system of bodies in which each body continuously interacts with 
+every other body. One example is an astrophysical simulation in which each body 
+represents an individual star, and the bodies gravitationally attract each other. 
+Other examples are protein folding, where N-body simulation is used to calculate 
+electrostatic and van der Waals forces; turbulent fluid flow simulation; and global 
+illumination in computer graphics.
+The all-pairs N-body algorithm calculates the total force on each body in the 
+system by computing each pair-wise force in the system, summing for each body. 
+Many scientists consider this method to be the most accurate, with the only loss of 
+precision coming from the floating-point hardware operations. The drawback is its 
+O(n2) computational complexity, which is far too large for systems with more than 
+10 bodies. To overcome this high cost, several simplifications have been proposed 
+to yield O(n log n) and O(n) algorithms; examples are the Barnes-Hut algorithm, 
+the Fast Multipole Method and Particle-Mesh-Ewald summation. All of the fast 
+methods still rely on the all-pairs method as a kernel for accurate computation of 
+short-range forces; thus it continues to be important.
+N-Body Mathematics
+For gravitational simulation, calculate the body-body force using elementary 
+physics. Between two bodies indexed by i and j, the 3D force vector is:
+f
+r
+r
+r
+ij
+i
+j
+ij
+ij
+ij
+G
+m m
+||
+||
+||
+||
+2
+The force magnitude is calculated in the left term, while the direction is computed 
+in the right (unit vector pointing from one body to the other).
+Given a list of interacting bodies (an entire system or a subset), the calculation is 
+simple: for all pairs of interactions, compute the force and sum for each body. Once 
+the total forces are calculated, they are used to update each body’s position and 
+velocity, based on the previous position and velocity. The calculation of the forces 
+has complexity O(n2), while the update is O(n).
+1  Adapted from Nyland et al. [2007], “Fast N-Body Simulation with CUDA,” Chapter 31 of 
+GPU Gems 3.
+
+=== p.978 ===
+B-66	
+Appendix B  Graphics and Computing GPUs
+The serial force-calculation code uses two nested for-loops iterating over pairs of 
+bodies. The outer loop selects the body for which the total force is being calculated, 
+and the inner loop iterates over all the bodies. The inner loop calls a function that 
+computes the pair-wise force, then adds the force into a running sum.
+To compute the forces in parallel, we assign one thread to each body, since the 
+calculation of force on each body is independent of the calculation on all other 
+bodies. Once all of the forces are computed, the positions and velocities of the 
+bodies can be updated.
+The code for the serial and parallel versions is shown in Figure B.8.12 and Figure 
+B.8.13. The serial version has two nested for-loops. The conversion to CUDA, 
+like many other examples, converts the serial outer loop to a per-thread kernel 
+where each thread computes the total force on a single body. The CUDA kernel 
+computes a global thread ID for each thread, replacing the iterator variable of the 
+serial outer loop. Both kernels finish by storing the total acceleration in a global 
+array used to compute the new position and velocity values in a subsequent step. 
+The outer loop is replaced by a CUDA kernel grid that launches N threads, one 
+for each body.
+void accel_on_all_bodies()
+{
+ 
+int i, j;
+ 
+float3 acc(0.0f, 0.0f, 0.0f);
+ 
+for (i = 0; i < N; i++) {
+ 
+for (j = 0; j < N; j++) {
+ 
+acc = body_body_interaction(acc, body[i], body[j]);
+ 
+}
+ 
+accel[i] = acc;
+ 
+}
+}
+FIGURE B.8.12  Serial code to compute all pair-wise forces on N bodies.
+__global__ void accel_on_one_body()
+{
+int i = threadIdx.x + blockDim.x * blockIdx.x;
+int j;
+float3 acc(0.0f, 0.0f, 0.0f);
+for (j = 0; j < N; j++) {
+ 
+acc = body_body_interaction(acc, body[i], body[j]);
+}
+accel[i] = acc;
+}
+FIGURE B.8.13  CUDA thread code to compute the total force on a single body.
+
+=== p.979 ===
+	
+B.8  Real Stuff: Mapping Applications to GPUs	
+B-67
+Optimization for GPU Execution
+The CUDA code shown is functionally correct, but is not efficient, as it ignores 
+key architectural features. Better performance can be achieved with three main 
+optimizations. First, shared memory can be used to avoid identical memory reads 
+between threads. Second, using multiple threads per body improves performance 
+for small values of N. Third, loop unrolling reduces loop overhead.
+Using Shared Memory
+Shared memory can hold a subset of body positions, much like a cache, eliminating 
+redundant global memory requests between threads. We optimize the code shown 
+above to have each of p threads in a thread-block load one position into shared 
+memory (for a total of p positions). Once all the threads have loaded a value into 
+shared memory, ensured by __syncthreads(), each thread can then perform 
+p interactions (using the data in shared memory). This is repeated N/p times to 
+complete the force calculation for each body, which reduces the number of requests 
+to memory by a factor of p (typically in the range 32–128).
+The function called accel_on_one_body() requires a few changes to support 
+this optimization. The modified code is shown in Figure B.8.14.
+__shared__ float4 shPosition[256];
+…
+__global__ void accel_on_one_body()
+{
+int i = threadIdx.x + blockDim.x * blockIdx.x;
+int j, k;
+int p = blockDim.x;
+float3 acc(0.0f, 0.0f, 0.0f);
+float4 myBody = body[i];
+for (j = 0; j < N; j += p) {  // Outer loops jumps by p each time
+ 
+ 
+shPosition[threadIdx.x] = body[j+threadIdx.x];
+ 
+__syncthreads();
+ 
+for (k = 0; k < p; k++) { // Inner loop accesses p positions
+ 
+ 
+acc = body_body_interaction(acc, myBody, shPosition[k]);
+ 
+}
+ 
+__syncthreads();
+}
+accel[i] = acc;
+}
+FIGURE B.8.14  CUDA code to compute the total force on each body, using shared memory to improve performance.
+
+=== p.980 ===
+B-68	
+Appendix B  Graphics and Computing GPUs
+The loop that formerly iterated over all bodies now jumps by the block dimension 
+p. Each iteration of the outer loop loads p successive positions into shared memory 
+(one position per thread). The threads synchronize, and then p force calculations 
+are computed by each thread. A second synchronization is required to ensure that 
+new values are not loaded into shared memory prior to all threads completing the 
+force calculations with the current data.
+Using shared memory reduces the memory bandwidth required to less than 
+10% of the total bandwidth that the GPU can sustain (using less than 5 GB/s). 
+This optimization keeps the application busy performing computation rather than 
+waiting on memory accesses, as it would have done without the use of shared 
+memory. The performance for varying values of N is shown in Figure B.8.15.
+Using Multiple Threads per Body
+Figure B.8.15 shows performance degradation for problems with small values of N 
+(N< 4096) on the GeForce 8800 GTX. Many research efforts that rely on N-body 
+calculations focus on small N (for long simulation times), making it a target of 
+our optimization efforts. Our presumption to explain the lower performance was 
+that there was simply not enough work to keep the GPU busy when N is small. 
+The solution is to allocate more threads per body. We change the thread-block 
+dimensions from (p, 1, 1) to (p, q, 1), where q threads divide the work of a single body 
+into equal parts. By allocating the additional threads within the same thread block, 
+partial results can be stored in shared memory. When all the force calculations are 
+250
+N-Body Performance on GPUs
+200
+150
+100
+50
+GFLOPS
+Number of Bodies
+0
+512
+768
+1024
+1536
+2048
+3072
+4096
+6144
+8192
+12,288
+16,384
+24,576
+32,768
+1 thread, 8800
+2 threads, 8800
+4 threads, 8800
+1 thread, 9600
+2 threads, 9600
+4 threads, 9600
+FIGURE B.8.15  Performance measurements of the N-body application on a GeForce 8800 
+GTX and a GeForce 9600. The 8800 has 128 stream processors at 1.35 GHz, while the 9600 has 64 at 
+0.80 GHz (about 30% of the 8800). The peak performance is 242 GFLOPS. For a GPU with more processors, 
+the problem needs to be bigger to achieve full performance (the 9600 peak is around 2048 bodies, while the 
+8800 doesn’t reach its peak until 16,384 bodies). For small N, more than one thread per body can significantly 
+improve performance, but eventually incurs a performance penalty as N grows.
+
+=== p.981 ===
+	
+B.8  Real Stuff: Mapping Applications to GPUs	
+B-69
+done, the q partial results can be collected and summed to compute the final result. 
+Using two or four threads per body leads to large improvements for small N.
+As an example, the performance on the 8800 GTX jumps by 110% when 
+N = 1024 (one thread achieves 90 GFLOPS, where four achieve 190 GFLOPS). 
+Performance degrades slightly on large N, so we only use this optimization for N 
+smaller than 4096. The performance increases are shown in Figure B.8.15 for a 
+GPU with 128 processors and a smaller GPU with 64 processors clocked at two-
+thirds the speed.
+Performance Comparison
+The performance of the N-body code is shown in Figure B.8.15 and Figure B.8.16. 
+In Figure B.8.15, performance of high- and medium-performance GPUs is shown, 
+along with the performance improvements achieved by using multiple threads per 
+body. The performance on the faster GPU ranges from 90 to just under 250 GFLOPS.
+Figure B.8.16 shows nearly identical code (C++ versus CUDA) running on 
+Intel Core2 CPUs. The CPU performance is about 1% of the GPU, in the range of 
+0.2 to 2 GFLOPS, remaining nearly constant over the wide range of problem sizes.
+Number of Bodies
+N-Body Performance on Intel CPUs
+2
+1.8
+1.6
+1.4
+1.2
+1
+0.8
+0.6
+0.4
+0.2
+0
+512
+GFLOPS
+768
+1024
+1536
+2048
+3072
+4096
+6144
+8192
+12,288
+16,384
+24,576
+32,768
+T2400
+E8200
+X9775
+X9775-Cuda
+FIGURE B.8.16  Performance measurements on the N-body code on a CPU. The graph shows 
+single precision N-body performance using Intel Core2 CPUs, denoted by their CPU model number. Note 
+the dramatic reduction in GFLOPS performance (shown in GFLOPS on the y-axis), demonstrating how 
+much faster the GPU is compared to the CPU. The performance on the CPU is generally independent of 
+problem size, except for an anomalously low performance when N = 16,384 on the X9775 CPU. The graph 
+also shows the results of running the CUDA version of the code (using the CUDA-for-CPU compiler) 
+on a single CPU core, where it outperforms the C++ code by 24%. As a programming language, CUDA 
+exposes parallelism and locality that a compiler can exploit. The Intel CPUs are a 3.2 GHz Extreme X9775 
+(code named “Penryn”), a 2.66 GHz E8200 (code named “Wolfdale”), a desktop, pre-Penryn CPU, and a 
+1.83 GHz T2400 (code named “Yonah”), a 2007 laptop CPU. The Penryn version of the Core 2 architecture 
+is particularly interesting for N-body calculations with its 4-bit divider, allowing division and square root 
+operations to execute four times faster than previous Intel CPUs.
+
+=== p.982 ===
+B-70	
+Appendix B  Graphics and Computing GPUs
+The graph also shows the results of compiling the CUDA version of the code 
+for a CPU, where the performance improves by 24%. CUDA, as a programming 
+language, exposes parallelism, allowing the compiler to make better use of the SSE 
+vector unit on a single core. The CUDA version of the N-body code naturally maps 
+to multicore CPUs as well (with grids of blocks), where it achieves nearly perfect 
+scaling on an eight-core system with N = 4096 (ratios of 2.0, 3.97, and 7.94 on two, 
+four, and eight cores, respectively).
+Results
+With a modest effort, we developed a computational kernel that improves GPU 
+performance over multicore CPUs by a factor of up to 157. Execution time for 
+the N-body code running on a recent CPU from Intel (Penryn X9775 at 3.2 GHz, 
+single core) took more than 3 seconds per frame to run the same code that runs at a 
+44 Hz frame rate on a GeForce 8800 GPU. On pre-Penryn CPUs, the code requires 
+6–16 seconds, and on older Core2 processors and Pentium IV processor, the time 
+is about 25 seconds. We must divide the apparent increase in performance in half, 
+as the CPU requires only half as many calculations to compute the same result 
+(using the optimization that the forces on a pair of bodies are equal in strength and 
+opposite in direction).
+How can the GPU speed up the code by such a large amount? The answer 
+requires inspecting architectural details. The pair-wise force calculation requires 
+20 floating-point operations, comprised mostly of addition and multiplication 
+instructions (some of which can be combined using a multiply-add instruction), 
+but there are also division and square root instructions for vector normalization. 
+Intel CPUs take many cycles for single-precision division and square root 
+instructions,2 although this has improved in the latest Penryn CPU family with its 
+faster 4-bit divider.3 Additionally, the limitations in register capacity lead to many 
+MOV instructions in the x86 code (presumably to/from L1 cache). In contrast, the 
+GeForce 8800 executes a reciprocal square-root thread instruction in four clocks; 
+see Section B.6 for special function accuracy. It has a larger register file (per thread) 
+and shared memory that can be accessed as an instruction operand. Finally, the 
+CUDA compiler emits 15 instructions for one iteration of the loop, compared 
+with more than 40 instructions from a variety of x86 CPU compilers. Greater 
+parallelism, faster execution of complex instructions, more register space, and an 
+efficient compiler all combine to explain the dramatic performance improvement 
+of the N-body code between the CPU and the GPU.
+2  The x86 SSE instructions reciprocal-square-root (RSQRT*) and reciprocal (RCP*) were 
+not considered, as their accuracy is too low to be comparable.
+3  Intel Corporation, Intel 64 and IA-32 Architectures Optimization Reference Manual. 
+November 2007. Order Number: 248966-016. Also available at www.intel.com/design/
+processor/manuals/248966.pdf.
+
+=== p.983 ===
+	
+B.8  Real Stuff: Mapping Applications to GPUs	
+B-71
+On a GeForce 8800, the all-pairs N-body algorithm delivers more than 240 
+GFLOPS of performance, compared to less than 2 GFLOPS on recent sequential 
+processors. Compiling and executing the CUDA version of the code on a CPU 
+demonstrates that the problem scales well to multicore CPUs, but is still significantly 
+slower than a single GPU.
+We coupled the GPU N-body simulation with a graphical display of the motion, 
+and can interactively display 16K bodies interacting at 44 frames per second. 
+This allows astrophysical and biophysical events to be displayed and navigated at 
+interactive rates. Additionally, we can parameterize many settings, such as noise 
+reduction, damping, and integration techniques, immediately displaying their 
+effects on the dynamics of the system. This provides scientists with stunning visual 
+imagery, boosting their insights on otherwise invisible systems (too large or small, 
+too fast or too slow), allowing them to create better models of physical phenomena.
+Figure B.8.17 shows a time-series display of an astrophysical simulation of 16K 
+bodies, with each body acting as a galaxy. The initial configuration is a spherical shell 
+FIGURE B.8.17  Twelve images captured during the evolution of an N-body system with 16,384 bodies.
+
+=== p.984 ===
+B-72	
+Appendix B  Graphics and Computing GPUs
+of bodies rotating about the z-axis. One phenomenon of interest to astrophysicists 
+is the clustering that occurs, along with the merging of galaxies over time. For the 
+interested reader, the CUDA code for this application is available in the CUDA 
+SDK from www.nvidia.com/CUDA.
+	 B.9	
+Fallacies and Pitfalls
+GPUs have evolved and changed so rapidly that many fallacies and pitfalls have 
+arisen. We cover a few here.
+Fallacy  GPUs are just SIMD vector multiprocessors.
+It is easy to draw the false conclusion that GPUs are simply SIMD vector 
+multiprocessors. GPUs do have a SPMD-style programming model, in that 
+a programmer can write a single program that is executed in multiple thread 
+instances with multiple data. The execution of these threads is not purely SIMD 
+or vector, however; it is single-instruction multiple-thread (SIMT), described in 
+Section B.4. Each GPU thread has its own scalar registers, thread private memory, 
+thread execution state, thread ID, independent execution and branch path, and 
+effective program counter, and can address memory independently. Although a 
+group of threads (e.g., a warp of 32 threads) executes more efficiently when the PCs 
+for the threads are the same, this is not necessary. So, the multiprocessors are not 
+purely SIMD. The thread execution model is MIMD with barrier synchronization 
+and SIMT optimizations. Execution is more efficient if individual thread load/
+store memory accesses can be coalesced into block accesses, as well. However, this 
+is not strictly necessary. In a purely SIMD vector architecture, memory/register 
+accesses for different threads must be aligned in a regular vector pattern. A GPU 
+has no such restriction for register or memory accesses; however, execution is more 
+efficient if warps of threads access local blocks of data.
+In a further departure from a pure SIMD model, an SIMT GPU can execute 
+more than one warp of threads concurrently. In graphics applications, there may 
+be multiple groups of vertex programs, pixel programs, and geometry programs 
+running in the multiprocessor array concurrently. Computing programs may also 
+execute different programs concurrently in different warps.
+Fallacy  GPU performance cannot grow faster than Moore’s law.
+Moore’s law is simply a rate. It is not a “speed of light” limit for any other rate. 
+Moore’s law describes an expectation that, over time, as semiconductor technology 
+advances and transistors become smaller, the manufacturing cost per transistor will 
+decline exponentially. Put another way, given a constant manufacturing cost, the 
+
+=== p.985 ===
+	
+B.9  Fallacies and Pitfalls	
+B-73
+number of transistors will increase exponentially. Gordon Moore [1965] predicted 
+that this progression would provide roughly two times the number of transistors 
+for the same manufacturing cost every year, and later revised it to doubling every 
+2 years. Although Moore made the initial prediction in 1965 when there were just 
+50 components per integrated circuit, it has proved remarkably consistent. The 
+reduction of transistor size has historically had other benefits, such as lower power 
+per transistor and faster clock speeds at constant power.
+This increasing bounty of transistors is used by chip architects to build processors, 
+memory, and other components. For some time, CPU designers have used the 
+extra transistors to increase processor performance at a rate similar to Moore’s law, 
+so much so that many people think that processor performance growth of two 
+times every 18–24 months is Moore’s law. In fact, it is not.
+Microprocessor designers spend some of the new transistors on processor cores, 
+improving the architecture and design, and pipelining for more clock speed. The 
+rest of the new transistors are used for providing more cache, to make memory 
+access faster. In contrast, GPU designers use almost none of the new transistors to 
+provide more cache; most of the transistors are used for improving the processor 
+cores and adding more processor cores.
+GPUs get faster by four mechanisms. First, GPU designers reap the Moore’s law 
+bounty directly by applying exponentially more transistors to building more parallel, 
+and thus faster, processors. Second, GPU designers can improve on the architecture 
+over time, increasing the efficiency of the processing. Third, Moore’s law assumes 
+constant cost, so the Moore’s law rate can clearly be exceeded by spending more for 
+larger chips with more transistors. Fourth, GPU memory systems have increased their 
+effective bandwidth at a pace nearly comparable to the processing rate, by using faster 
+memories, wider memories, data compression, and better caches. The combination of 
+these four approaches has historically allowed GPU performance to double regularly, 
+roughly every 12 to 18 months. This rate, exceeding the rate of Moore’s law, has been 
+demonstrated on graphics applications for approximately 10 years and shows no sign 
+of significant slowdown. The most challenging rate limiter appears to be the memory 
+system, but competitive innovation is advancing that rapidly too.
+Fallacy  GPUs only render 3D graphics; they can’t do general computation.
+GPUs are built to render 3D graphics as well as 2D graphics and video. To meet 
+the demands of graphics software developers as expressed in the interfaces and 
+performance/feature requirements of the graphics APIs, GPUs have become 
+massively parallel programmable floating-point processors. In the graphics 
+domain, these processors are programmed through the graphics APIs and with 
+arcane graphics programming languages (GLSL, Cg, and HLSL, in OpenGL and 
+Direct3D). However, there is nothing preventing GPU architects from exposing 
+
+=== p.986 ===
+B-74	
+Appendix B  Graphics and Computing GPUs
+the parallel processor cores to programmers without the graphics API or the arcane 
+graphics languages.
+In fact, the Tesla architecture family of GPUs exposes the processors through 
+a software environment known as CUDA, which allows programmers to develop 
+general application programs using the C language and soon C++. GPUs are 
+Turing-complete processors, so they can run any program that a CPU can run, 
+although perhaps less well. And perhaps faster.
+Fallacy  GPUs cannot run double-precision floating-point programs fast.
+In the past, GPUs could not run double-precision floating-point programs at all, 
+except through software emulation. And that’s not very fast at all. GPUs have made 
+the progression from indexed arithmetic representation (lookup tables for colors) 
+to 8-bit integers per color component, to fixed-point arithmetic, to single-precision 
+floating-point, and recently added double precision. Modern GPUs perform 
+virtually all calculations in single-precision IEEE floating-point arithmetic, and are 
+beginning to use double precision in addition.
+For a small additional cost, a GPU can support double-precision floating-point 
+as well as single-precision floating-point. Today, double-precision runs more slowly 
+than the single-precision speed, about five to ten times slower. For incremental 
+additional cost, double-precision performance can be increased relative to single 
+precision in stages, as more applications demand it.
+Fallacy  GPUs don’t do floating-point correctly.
+GPUs, at least in the Tesla architecture family of processors, perform single-
+precision floating-point processing at a level prescribed by the IEEE 754 floating-
+point standard. So, in terms of accuracy, GPUs are the equal of any other IEEE 
+754-compliant processors.
+Today, GPUs do not implement some of the specific features described in the 
+standard, such as handling denormalized numbers and providing precise floating-
+point exceptions. However, the recently introduced Tesla T10P GPU provides full 
+IEEE rounding, fused-multiply-add, and denormalized number support for double 
+precision.
+Pitfall  Just use more threads to cover longer memory latencies.
+CPU cores are typically designed to run a single thread at full speed. To run at full 
+speed, every instruction and its data need to be available when it is time for that 
+instruction to run. If the next instruction is not ready or the data required for that 
+instruction is not available, the instruction cannot run and the processor stalls. 
+External memory is distant from the processor, so it takes many cycles of wasted 
+execution to fetch data from memory. Consequently, CPUs require large local 

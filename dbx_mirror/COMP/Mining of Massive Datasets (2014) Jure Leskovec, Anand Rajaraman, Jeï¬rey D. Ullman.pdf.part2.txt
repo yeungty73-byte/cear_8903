@@ -1,0 +1,1615 @@
+
+=== p.38 ===
+DFS Implementations
+There are several distributed ﬁle systems of the type we have described
+that are used in practice. Among these:
+1. The Google File System (GFS), the original of the class.
+2. Hadoop Distributed File System (HDFS), an open-source DFS used
+with Hadoop, an implementation of MapReduce (see Section 2.2)
+and distributed by the Apache Software Foundation.
+3. CloudStore, an open-source DFS originally developed by Kosmix.
+• Files can be enormous, possibly a terabyte in size. If you have only small
+ﬁles, there is no point using a DFS for them.
+• Files are rarely updated. Rather, they are read as data for some calcula-
+tion, and possibly additional data is appended to ﬁles from time to time.
+For example, an airline reservation system would not be suitable for a
+DFS, even if the data were very large, because the data is changed so
+frequently.
+Files are divided into chunks, which are typically 64 megabytes in size.
+Chunks are replicated, perhaps three times, at three diﬀerent compute nodes.
+Moreover, the nodes holding copies of one chunk should be located on diﬀerent
+racks, so we don’t lose all copies due to a rack failure. Normally, both the chunk
+size and the degree of replication can be decided by the user.
+To ﬁnd the chunks of a ﬁle, there is another small ﬁle called the master node
+or name node for that ﬁle. The master node is itself replicated, and a directory
+for the ﬁle system as a whole knows where to ﬁnd its copies. The directory itself
+can be replicated, and all participants using the DFS know where the directory
+copies are.
+2.2
+MapReduce
+MapReduce is a style of computing that has been implemented in several sys-
+tems, including Google’s internal implementation (simply called MapReduce)
+and the popular open-source implementation Hadoop which can be obtained,
+along with the HDFS ﬁle system from the Apache Foundation. You can use
+an implementation of MapReduce to manage many large-scale computations
+in a way that is tolerant of hardware faults. All you need to write are two
+functions, called Map and Reduce, while the system manages the parallel exe-
+cution, coordination of tasks that execute Map or Reduce, and also deals with
+
+=== p.39 ===
+the possibility that one of these tasks will fail to execute. In brief, a MapReduce
+computation executes as follows:
+1. Some number of Map tasks each are given one or more chunks from a
+distributed ﬁle system. These Map tasks turn the chunk into a sequence
+of key-value pairs. The way key-value pairs are produced from the input
+data is determined by the code written by the user for the Map function.
+2. The key-value pairs from each Map task are collected by a master con-
+troller and sorted by key. The keys are divided among all the Reduce
+tasks, so all key-value pairs with the same key wind up at the same Re-
+duce task.
+3. The Reduce tasks work on one key at a time, and combine all the val-
+ues associated with that key in some way. The manner of combination
+of values is determined by the code written by the user for the Reduce
+function.
+Figure 2.2 suggests this computation.
+Input
+chunks
+Group
+by keys
+Key−value
+(k,v)
+pairs
+their values
+Keys with all
+output
+Combined
+Map
+tasks
+Reduce
+tasks
+(k, [v, w,...])
+Figure 2.2: Schematic of a MapReduce computation
+2.2.1
+The Map Tasks
+We view input ﬁles for a Map task as consisting of elements, which can be
+any type: a tuple or a document, for example.
+A chunk is a collection of
+elements, and no element is stored across two chunks. Technically, all inputs
+
+=== p.40 ===
+to Map tasks and outputs from Reduce tasks are of the key-value-pair form,
+but normally the keys of input elements are not relevant and we shall tend to
+ignore them. Insisting on this form for inputs and outputs is motivated by the
+desire to allow composition of several MapReduce processes.
+The Map function takes an input element as its argument and produces
+zero or more key-value pairs. The types of keys and values are each arbitrary.
+Further, keys are not “keys” in the usual sense; they do not have to be unique.
+Rather a Map task can produce several key-value pairs with the same key, even
+from the same element.
+Example 2.1 : We shall illustrate a MapReduce computation with what has
+become the standard example application: counting the number of occurrences
+for each word in a collection of documents. In this example, the input ﬁle is a
+repository of documents, and each document is an element. The Map function
+for this example uses keys that are of type String (the words) and values that
+are integers. The Map task reads a document and breaks it into its sequence
+of words w1, w2, . . . , wn. It then emits a sequence of key-value pairs where the
+value is always 1. That is, the output of the Map task for this document is the
+sequence of key-value pairs:
+(w1, 1), (w2, 1), . . . , (wn, 1)
+Note that a single Map task will typically process many documents – all
+the documents in one or more chunks. Thus, its output will be more than the
+sequence for the one document suggested above. Note also that if a word w
+appears m times among all the documents assigned to that process, then there
+will be m key-value pairs (w, 1) among its output. An option, which we discuss
+in Section 2.2.4, is to combine these m pairs into a single pair (w, m), but we
+can only do that because, as we shall see, the Reduce tasks apply an associative
+and commutative operation, addition, to the values.
+2
+2.2.2
+Grouping by Key
+As soon as the Map tasks have all completed successfully, the key-value pairs are
+grouped by key, and the values associated with each key are formed into a list of
+values. The grouping is performed by the system, regardless of what the Map
+and Reduce tasks do. The master controller process knows how many Reduce
+tasks there will be, say r such tasks. The user typically tells the MapReduce
+system what r should be. Then the master controller picks a hash function that
+applies to keys and produces a bucket number from 0 to r −1. Each key that
+is output by a Map task is hashed and its key-value pair is put in one of r local
+ﬁles. Each ﬁle is destined for one of the Reduce tasks.1
+1Optionally, users can specify their own hash function or other method for assigning keys
+to Reduce tasks. However, whatever algorithm is used, each key is assigned to one and only
+one Reduce task.
+
+=== p.41 ===
+To perform the grouping by key and distribution to the Reduce tasks, the
+master controller merges the ﬁles from each Map task that are destined for
+a particular Reduce task and feeds the merged ﬁle to that process as a se-
+quence of key-list-of-value pairs.
+That is, for each key k, the input to the
+Reduce task that handles key k is a pair of the form (k, [v1, v2, . . . , vn]), where
+(k, v1), (k, v2), . . . , (k, vn) are all the key-value pairs with key k coming from
+all the Map tasks.
+2.2.3
+The Reduce Tasks
+The Reduce function’s argument is a pair consisting of a key and its list of
+associated values. The output of the Reduce function is a sequence of zero or
+more key-value pairs. These key-value pairs can be of a type diﬀerent from
+those sent from Map tasks to Reduce tasks, but often they are the same type.
+We shall refer to the application of the Reduce function to a single key and its
+associated list of values as a reducer.
+A Reduce task receives one or more keys and their associated value lists.
+That is, a Reduce task executes one or more reducers. The outputs from all the
+Reduce tasks are merged into a single ﬁle. Reducers may be partitioned among
+a smaller number of Reduce tasks is by hashing the keys and associating each
+Reduce task with one of the buckets of the hash function.
+Example 2.2 : Let us continue with the word-count example of Example 2.1.
+The Reduce function simply adds up all the values. The output of a reducer
+consists of the word and the sum. Thus, the output of all the Reduce tasks is a
+sequence of (w, m) pairs, where w is a word that appears at least once among
+all the input documents and m is the total number of occurrences of w among
+all those documents.
+2
+2.2.4
+Combiners
+Sometimes, a Reduce function is associative and commutative. That is, the
+values to be combined can be combined in any order, with the same result.
+The addition performed in Example 2.2 is an example of an associative and
+commutative operation.
+It doesn’t matter how we group a list of numbers
+v1, v2, . . . , vn; the sum will be the same.
+When the Reduce function is associative and commutative,
+we can push
+some of what the reducers do to the Map tasks. For example, instead of the
+Map tasks in Example 2.1 producing many pairs (w, 1), (w, 1), . . ., we could
+apply the Reduce function within the Map task, before the output of the Map
+tasks is subject to grouping and aggregation. These key-value pairs would thus
+be replaced by one pair with key w and value equal to the sum of all the 1’s in
+all those pairs. That is, the pairs with key w generated by a single Map task
+would be replaced by a pair (w, m), where m is the number of times that w
+appears among the documents handled by this Map task. Note that it is still
+necessary to do grouping and aggregation and to pass the result to the Reduce
+
+=== p.42 ===
+Reducers, Reduce Tasks, Compute Nodes, and Skew
+If we want maximum parallelism, then we could use one Reduce task
+to execute each reducer, i.e., a single key and its associated value list.
+Further, we could execute each Reduce task at a diﬀerent compute node,
+so they would all execute in parallel. This plan is not usually the best. One
+problem is that there is overhead associated with each task we create, so
+we might want to keep the number of Reduce tasks lower than the number
+of diﬀerent keys. Moreover, often there are far more keys than there are
+compute nodes available, so we would get no beneﬁt from a huge number
+of Reduce tasks.
+Second, there is often signiﬁcant variation in the lengths of the value
+lists for diﬀerent keys, so diﬀerent reducers take diﬀerent amounts of time.
+If we make each reducer a separate Reduce task, then the tasks themselves
+will exhibit skew – a signiﬁcant diﬀerence in the amount of time each
+takes. We can reduce the impact of skew by using fewer Reduce tasks
+than there are reducers. If keys are sent randomly to Reduce tasks, we
+can expect that there will be some averaging of the total time required by
+the diﬀerent Reduce tasks. We can further reduce the skew by using more
+Reduce tasks than there are compute nodes. In that way, long Reduce
+tasks might occupy a compute node fully, while several shorter Reduce
+tasks might run sequentially at a single compute node.
+tasks, since there will typically be one key-value pair with key w coming from
+each of the Map tasks.
+2.2.5
+Details of MapReduce Execution
+Let us now consider in more detail how a program using MapReduce is executed.
+Figure 2.3 oﬀers an outline of how processes, tasks, and ﬁles interact. Taking
+advantage of a library provided by a MapReduce system such as Hadoop, the
+user program forks a Master controller process and some number of Worker
+processes at diﬀerent compute nodes. Normally, a Worker handles either Map
+tasks (a Map worker) or Reduce tasks (a Reduce worker), but not both.
+The Master has many responsibilities. One is to create some number of
+Map tasks and some number of Reduce tasks, these numbers being selected
+by the user program. These tasks will be assigned to Worker processes by the
+Master. It is reasonable to create one Map task for every chunk of the input
+ﬁle(s), but we may wish to create fewer Reduce tasks. The reason for limiting
+the number of Reduce tasks is that it is necessary for each Map task to create
+an intermediate ﬁle for each Reduce task, and if there are too many Reduce
+tasks the number of intermediate ﬁles explodes.
+The Master keeps track of the status of each Map and Reduce task (idle,
+
+=== p.43 ===
+Program
+User
+Master
+Worker
+Worker
+Worker
+Worker
+Worker
+Data
+Input
+File
+Output
+fork
+fork
+fork
+Map
+assign
+assign
+Reduce
+Intermediate
+Files
+Figure 2.3: Overview of the execution of a MapReduce program
+executing at a particular Worker, or completed). A Worker process reports to
+the Master when it ﬁnishes a task, and a new task is scheduled by the Master
+for that Worker process.
+Each Map task is assigned one or more chunks of the input ﬁle(s) and
+executes on it the code written by the user. The Map task creates a ﬁle for
+each Reduce task on the local disk of the Worker that executes the Map task.
+The Master is informed of the location and sizes of each of these ﬁles, and the
+Reduce task for which each is destined. When a Reduce task is assigned by the
+Master to a Worker process, that task is given all the ﬁles that form its input.
+The Reduce task executes code written by the user and writes its output to a
+ﬁle that is part of the surrounding distributed ﬁle system.
+2.2.6
+Coping With Node Failures
+The worst thing that can happen is that the compute node at which the Master
+is executing fails. In this case, the entire MapReduce job must be restarted.
+But only this one node can bring the entire process down; other failures will be
+managed by the Master, and the MapReduce job will complete eventually.
+Suppose the compute node at which a Map worker resides fails. This fail-
+ure will be detected by the Master, because it periodically pings the Worker
+processes. All the Map tasks that were assigned to this Worker will have to
+be redone, even if they had completed. The reason for redoing completed Map
+
+=== p.44 ===
+tasks is that their output destined for the Reduce tasks resides at that compute
+node, and is now unavailable to the Reduce tasks. The Master sets the status
+of each of these Map tasks to idle and will schedule them on a Worker when
+one becomes available. The Master must also inform each Reduce task that the
+location of its input from that Map task has changed.
+Dealing with a failure at the node of a Reduce worker is simpler. The Master
+simply sets the status of its currently executing Reduce tasks to idle. These
+will be rescheduled on another reduce worker later.
+2.2.7
+Exercises for Section 2.2
+Exercise 2.2.1: Suppose we execute the word-count MapReduce program de-
+scribed in this section on a large repository such as a copy of the Web. We shall
+use 100 Map tasks and some number of Reduce tasks.
+(a) Suppose we do not use a combiner at the Map tasks. Do you expect there
+to be signiﬁcant skew in the times taken by the various reducers to process
+their value list? Why or why not?
+(b) If we combine the reducers into a small number of Reduce tasks, say 10
+tasks, at random, do you expect the skew to be signiﬁcant? What if we
+instead combine the reducers into 10,000 Reduce tasks?
+! (c) Suppose we do use a combiner at the 100 Map tasks. Do you expect skew
+to be signiﬁcant? Why or why not?
+2.3
+Algorithms Using MapReduce
+MapReduce is not a solution to every problem, not even every problem that
+proﬁtably can use many compute nodes operating in parallel. As we mentioned
+in Section 2.1.2, the entire distributed-ﬁle-system milieu makes sense only when
+ﬁles are very large and are rarely updated in place. Thus, we would not expect
+to use either a DFS or an implementation of MapReduce for managing on-
+line retail sales, even though a large on-line retailer such as Amazon.com uses
+thousands of compute nodes when processing requests over the Web. The reason
+is that the principal operations on Amazon data involve responding to searches
+for products, recording sales, and so on, processes that involve relatively little
+calculation and that change the database.2 On the other hand, Amazon might
+use MapReduce to perform certain analytic queries on large amounts of data,
+such as ﬁnding for each user those users whose buying patterns were most
+similar.
+The original purpose for which the Google implementation of MapReduce
+was created was to execute very large matrix-vector multiplications as are
+2Remember that even looking at a product you don’t buy causes Amazon to remember
+that you looked at it.
+
+=== p.45 ===
+needed in the calculation of PageRank (See Chapter 5).
+We shall see that
+matrix-vector and matrix-matrix calculations ﬁt nicely into the MapReduce
+style of computing. Another important class of operations that can use MapRe-
+duce eﬀectively are the relational-algebra operations.
+We shall examine the
+MapReduce execution of these operations as well.
+2.3.1
+Matrix-Vector Multiplication by MapReduce
+Suppose we have an n × n matrix M, whose element in row i and column j will
+be denoted mij. Suppose we also have a vector v of length n, whose jth element
+is vj. Then the matrix-vector product is the vector x of length n, whose ith
+element xi is given by
+xi =
+n
+X
+j=1
+mijvj
+If n = 100, we do not want to use a DFS or MapReduce for this calculation.
+But this sort of calculation is at the heart of the ranking of Web pages that
+goes on at search engines, and there, n is in the tens of billions.3
+Let us ﬁrst
+assume that n is large, but not so large that vector v cannot ﬁt in main memory
+and thus be available to every Map task.
+The matrix M and the vector v each will be stored in a ﬁle of the DFS. We
+assume that the row-column coordinates of each matrix element will be discov-
+erable, either from its position in the ﬁle, or because it is stored with explicit
+coordinates, as a triple (i, j, mij). We also assume the position of element vj in
+the vector v will be discoverable in the analogous way.
+The Map Function: The Map function is written to apply to one element of
+M. However, if v is not already read into main memory at the compute node
+executing a Map task, then v is ﬁrst read, in its entirety, and subsequently will
+be available to all applications of the Map function performed at this Map task.
+Each Map task will operate on a chunk of the matrix M. From each matrix
+element mij it produces the key-value pair (i, mijvj). Thus, all terms of the
+sum that make up the component xi of the matrix-vector product will get the
+same key, i.
+The Reduce Function: The Reduce function simply sums all the values as-
+sociated with a given key i. The result will be a pair (i, xi).
+2.3.2
+If the Vector v Cannot Fit in Main Memory
+However, it is possible that the vector v is so large that it will not ﬁt in its
+entirety in main memory. It is not required that v ﬁt in main memory at a
+compute node, but if it does not then there will be a very large number of
+3The matrix is sparse, with on the average of 10 to 15 nonzero elements per row, since the
+matrix represents the links in the Web, with mij nonzero if and only if there is a link from
+page j to page i. Note that there is no way we could store a dense matrix whose side was
+1010, since it would have 1020 elements.
+
+=== p.46 ===
+disk accesses as we move pieces of the vector into main memory to multiply
+components by elements of the matrix. Thus, as an alternative, we can divide
+the matrix into vertical stripes of equal width and divide the vector into an equal
+number of horizontal stripes, of the same height. Our goal is to use enough
+stripes so that the portion of the vector in one stripe can ﬁt conveniently into
+main memory at a compute node. Figure 2.4 suggests what the partition looks
+like if the matrix and vector are each divided into ﬁve stripes.
+M
+Matrix
+Vector
+v
+Figure 2.4: Division of a matrix and vector into ﬁve stripes
+The ith stripe of the matrix multiplies only components from the ith stripe
+of the vector. Thus, we can divide the matrix into one ﬁle for each stripe, and
+do the same for the vector. Each Map task is assigned a chunk from one of
+the stripes of the matrix and gets the entire corresponding stripe of the vector.
+The Map and Reduce tasks can then act exactly as was described above for the
+case where Map tasks get the entire vector.
+We shall take up matrix-vector multiplication using MapReduce again in
+Section 5.2. There, because of the particular application (PageRank calcula-
+tion), we have an additional constraint that the result vector should be part-
+itioned in the same way as the input vector, so the output may become the
+input for another iteration of the matrix-vector multiplication. We shall see
+there that the best strategy involves partitioning the matrix M into square
+blocks, rather than stripes.
+2.3.3
+Relational-Algebra Operations
+There are a number of operations on large-scale data that are used in database
+queries. Many traditional database applications involve retrieval of small am-
+ounts of data, even though the database itself may be large. For example, a
+query may ask for the bank balance of one particular account. Such queries are
+not useful applications of MapReduce.
+However, there are many operations on data that can be described easily in
+terms of the common database-query primitives, even if the queries themselves
+
+=== p.47 ===
+are not executed within a database management system. Thus, a good starting
+point for exploring applications of MapReduce is by considering the standard
+operations on relations. We assume you are familiar with database systems,
+the query language SQL, and the relational model, but to review, a relation is
+a table with column headers called attributes. Rows of the relation are called
+tuples.
+The set of attributes of a relation is called its schema. We often write
+an expression like R(A1, A2, . . . , An) to say that the relation name is R and its
+attributes are A1, A2, . . . , An.
+From
+To
+url1
+url2
+url1
+url3
+url2
+url3
+url2
+url4
+· · ·
+· · ·
+Figure 2.5: Relation Links consists of the set of pairs of URL’s, such that the
+ﬁrst has one or more links to the second
+Example 2.3 : In Fig. 2.5 we see part of the relation Links that describes the
+structure of the Web. There are two attributes, From and To. A row, or tuple,
+of the relation is a pair of URL’s, such that there is at least one link from
+the ﬁrst URL to the second. For instance, the ﬁrst row of Fig. 2.5 is the pair
+(url1, url2) that says the Web page url1 has a link to page url2. While we
+have shown only four tuples, the real relation of the Web, or the portion of it
+that would be stored by a typical search engine, has billions of tuples.
+2
+A relation, however large, can be stored as a ﬁle in a distributed ﬁle system.
+The elements of this ﬁle are the tuples of the relation.
+There are several standard operations on relations, often referred to as re-
+lational algebra, that are used to implement queries. The queries themselves
+usually are written in SQL. The relational-algebra operations we shall discuss
+are:
+1. Selection: Apply a condition C to each tuple in the relation and produce
+as output only those tuples that satisfy C. The result of this selection is
+denoted σC(R).
+2. Projection: For some subset S of the attributes of the relation, produce
+from each tuple only the components for the attributes in S. The result
+of this projection is denoted πS(R).
+3. Union, Intersection, and Diﬀerence: These well-known
+set operations
+apply to the sets of tuples in two relations that have the same schema.
+There are also bag (multiset) versions of the operations in SQL, with
+
+=== p.48 ===
+somewhat unintuitive deﬁnitions, but we shall not go into the bag versions
+of these operations here.
+4. Natural Join: Given two relations, compare each pair of tuples, one from
+each relation. If the tuples agree on all the attributes that are common
+to the two schemas, then produce a tuple that has components for each
+of the attributes in either schema and agrees with the two tuples on each
+attribute. If the tuples disagree on one or more shared attributes, then
+produce nothing from this pair of tuples. The natural join of relations R
+and S is denoted R ⊲⊳S. While we shall discuss executing only the nat-
+ural join with MapReduce, all equijoins (joins where the tuple-agreement
+condition involves equality of attributes from the two relations that do not
+necessarily have the same name) can be executed in the same manner. We
+shall give an illustration in Example 2.4.
+5. Grouping and Aggregation:4
+Given a relation R, partition its tuples
+according to their values in one set of attributes G, called the grouping
+attributes. Then, for each group, aggregate the values in certain other at-
+tributes. The normally permitted aggregations are SUM, COUNT, AVG,
+MIN, and MAX, with the obvious meanings. Note that MIN and MAX
+require that the aggregated attributes have a type that can be compared,
+e.g., numbers or strings, while SUM and AVG require that the type allow
+arithmetic operations. We denote a grouping-and-aggregation operation
+on a relation R by γX(R), where X is a list of elements that are either
+(a) A grouping attribute, or
+(b) An expression θ(A), where θ is one of the ﬁve aggregation opera-
+tions such as SUM, and A is an attribute not among the grouping
+attributes.
+The result of this operation is one tuple for each group. That tuple has
+a component for each of the grouping attributes, with the value common
+to tuples of that group. It also has a component for each aggregation,
+with the aggregated value for that group. We shall see an illustration in
+Example 2.5.
+Example 2.4 : Let us try to ﬁnd the paths of length two in the Web, using
+the relation Links of Fig. 2.5. That is, we want to ﬁnd the triples of URL’s
+(u, v, w) such that there is a link from u to v and a link from v to w.
+We
+essentially want to take the natural join of Links with itself, but we ﬁrst need
+to imagine that it is two relations, with diﬀerent schemas, so we can describe the
+desired connection as a natural join. Thus, imagine that there are two copies
+of Links, namely L1(U1, U2) and L2(U2, U3). Now, if we compute L1 ⊲⊳L2,
+4Some descriptions of relational algebra do not include these operations, and indeed they
+were not part of the original deﬁnition of this algebra.
+However, these operations are so
+important in SQL, that modern treatments of relational algebra include them.
+
+=== p.49 ===
+we shall have exactly what we want. That is, for each tuple t1 of L1 (i.e.,
+each tuple of Links) and each tuple t2 of L2 (another tuple of Links, possibly
+even the same tuple), see if their U2 components are the same.
+Note that
+these components are the second component of t1 and the ﬁrst component of
+t2. If these two components agree, then produce a tuple for the result, with
+schema (U1, U2, U3).
+This tuple consists of the ﬁrst component of t1, the
+second component of t1 (which must equal the ﬁrst component of t2), and the
+second component of t2.
+We may not want the entire path of length two, but only want the pairs
+(u, w) of URL’s such that there is at least one path from u to w of length two. If
+so, we can project out the middle components by computing πU1,U3(L1 ⊲⊳L2).
+2
+Example 2.5 : Imagine that a social-networking site has a relation
+Friends(User, Friend)
+This relation has tuples that are pairs (a, b) such that b is a friend of a. The site
+might want to develop statistics about the number of friends members have.
+Their ﬁrst step would be to compute a count of the number of friends of each
+user. This operation can be done by grouping and aggregation, speciﬁcally
+γUser,COUNT(Friend)(Friends)
+This operation groups all the tuples by the value in their ﬁrst component, so
+there is one group for each user. Then, for each group the count of the number
+of friends of that user is made. The result will be one tuple for each group, and
+a typical tuple would look like (Sally, 300), if user “Sally” has 300 friends.
+2
+2.3.4
+Computing Selections by MapReduce
+Selections really do not need the full power of MapReduce. They can be done
+most conveniently in the map portion alone, although they could also be done
+in the reduce portion alone. Here is a MapReduce implementation of selection
+σC(R).
+The Map Function: For each tuple t in R, test if it satisﬁes C. If so, produce
+the key-value pair (t, t). That is, both the key and value are t.
+The Reduce Function: The Reduce function is the identity. It simply passes
+each key-value pair to the output.
+Note that the output is not exactly a relation, because it has key-value pairs.
+However, a relation can be obtained by using only the value components (or
+only the key components) of the output.
+
+=== p.50 ===
+2.3.5
+Computing Projections by MapReduce
+Projection is performed similarly to selection, because projection may cause
+the same tuple to appear several times, the Reduce function must eliminate
+duplicates. We may compute πS(R) as follows.
+The Map Function: For each tuple t in R, construct a tuple t′ by eliminating
+from t those components whose attributes are not in S. Output the key-value
+pair (t′, t′).
+The Reduce Function: For each key t′ produced by any of the Map tasks,
+there will be one or more key-value pairs (t′, t′). The Reduce function turns
+(t′, [t′, t′, . . . , t′]) into (t′, t′), so it produces exactly one pair (t′, t′) for this key
+t′.
+Observe that the Reduce operation is duplicate elimination. This operation
+is associative and commutative, so a combiner associated with each Map task
+can eliminate whatever duplicates are produced locally. However, the Reduce
+tasks are still needed to eliminate two identical tuples coming from diﬀerent
+Map tasks.
+2.3.6
+Union, Intersection, and Diﬀerence by MapReduce
+First, consider the union of two relations. Suppose relations R and S have the
+same schema. Map tasks will be assigned chunks from either R or S; it doesn’t
+matter which. The Map tasks don’t really do anything except pass their input
+tuples as key-value pairs to the Reduce tasks. The latter need only eliminate
+duplicates as for projection.
+The Map Function: Turn each input tuple t into a key-value pair (t, t).
+The Reduce Function: Associated with each key t there will be either one or
+two values. Produce output (t, t) in either case.
+To compute the intersection, we can use the same Map function. However,
+the Reduce function must produce a tuple only if both relations have the tuple.
+If the key t has a list of two values [t, t] associated with it, then the Reduce
+task for t should produce (t, t). However, if the value-list associated with key
+t is just [t], then one of R and S is missing t, so we don’t want to produce a
+tuple for the intersection.
+The Map Function: Turn each tuple t into a key-value pair (t, t).
+The Reduce Function: If key t has value list [t, t], then produce (t, t). Oth-
+erwise, produce nothing.
+The Diﬀerence R −S requires a bit more thought. The only way a tuple
+t can appear in the output is if it is in R but not in S. The Map function
+can pass tuples from R and S through, but must inform the Reduce function
+whether the tuple came from R or S. We shall thus use the relation as the
+value associated with the key t. Here is a speciﬁcation for the two functions.
+
+=== p.51 ===
+The Map Function: For a tuple t in R, produce key-value pair (t, R), and
+for a tuple t in S, produce key-value pair (t, S). Note that the intent is that
+the value is the name of R or S (or better, a single bit indicating whether the
+relation is R or S), not the entire relation.
+The Reduce Function: For each key t, if the associated value list is [R], then
+produce (t, t). Otherwise, produce nothing.
+2.3.7
+Computing Natural Join by MapReduce
+The idea behind implementing natural join via MapReduce can be seen if we
+look at the speciﬁc case of joining R(A, B) with S(B, C). We must ﬁnd tuples
+that agree on their B components, that is the second component from tuples
+of R and the ﬁrst component of tuples of S. We shall use the B-value of tuples
+from either relation as the key. The value will be the other component and the
+name of the relation, so the Reduce function can know where each tuple came
+from.
+The Map Function: For each tuple (a, b) of R, produce the key-value pair
+ b, (R, a)
+
+. For each tuple (b, c) of S, produce the key-value pair
+ b, (S, c)
+
+.
+The Reduce Function: Each key value b will be associated with a list of pairs
+that are either of the form (R, a) or (S, c). Construct all pairs consisting of one
+with ﬁrst component R and the other with ﬁrst component S, say (R, a) and
+(S, c). The output from this key and value list is a sequence of key-value pairs.
+The key is irrelevant. Each value is one of the triples (a, b, c) such that (R, a)
+and (S, c) are on the input list of values.
+The same algorithm works if the relations have more than two attributes.
+You can think of A as representing all those attributes in the schema of R but
+not S. B represents the attributes in both schemas, and C represents attributes
+only in the schema of S. The key for a tuple of R or S is the list of values in all
+the attributes that are in the schemas of both R and S. The value for a tuple
+of R is the name R together with the values of all the attributes belonging to
+R but not to S, and the value for a tuple of S is the name S together with the
+values of the attributes belonging to S but not R.
+The Reduce function looks at all the key-value pairs with a given key and
+combines those values from R with those values of S in all possible ways. From
+each pairing, the tuple produced has the values from R, the key values, and the
+values from S.
+2.3.8
+Grouping and Aggregation by MapReduce
+As with the join, we shall discuss the minimal example of grouping and aggrega-
+tion, where there is one grouping attribute and one aggregation. Let R(A, B, C)
+be a relation to which we apply the operator γA,θ(B)(R). Map will perform the
+grouping, while Reduce does the aggregation.
+The Map Function: For each tuple (a, b, c) produce the key-value pair (a, b).
+
+=== p.52 ===
+The Reduce Function: Each key a represents a group. Apply the aggregation
+operator θ to the list [b1, b2, . . . , bn] of B-values associated with key a. The
+output is the pair (a, x), where x is the result of applying θ to the list. For
+example, if θ is SUM, then x = b1 + b2 + · · · + bn, and if θ is MAX, then x is
+the largest of b1, b2, . . . , bn.
+If there are several grouping attributes, then the key is the list of the values
+of a tuple for all these attributes. If there is more than one aggregation, then
+the Reduce function applies each of them to the list of values associated with
+a given key and produces a tuple consisting of the key, including components
+for all grouping attributes if there is more than one, followed by the results of
+each of the aggregations.
+2.3.9
+Matrix Multiplication
+If M is a matrix with element mij in row i and column j, and N is a matrix
+with element njk in row j and column k, then the product P = MN is the
+matrix P with element pik in row i and column k, where
+pik =
+X
+j
+mijnjk
+It is required that the number of columns of M equals the number of rows of
+N, so the sum over j makes sense.
+We can think of a matrix as a relation with three attributes: the row number,
+the column number, and the value in that row and column. Thus, we could view
+matrix M as a relation M(I, J, V ), with tuples (i, j, mij), and we could view
+matrix N as a relation N(J, K, W), with tuples (j, k, njk). As large matrices are
+often sparse (mostly 0’s), and since we can omit the tuples for matrix elements
+that are 0, this relational representation is often a very good one for a large
+matrix. However, it is possible that i, j, and k are implicit in the position of a
+matrix element in the ﬁle that represents it, rather than written explicitly with
+the element itself. In that case, the Map function will have to be designed to
+construct the I, J, and K components of tuples from the position of the data.
+The product MN is almost a natural join followed by grouping and ag-
+gregation.
+That is, the natural join of M(I, J, V ) and N(J, K, W), having
+only attribute J in common, would produce tuples (i, j, k, v, w) from each tuple
+(i, j, v) in M and tuple (j, k, w) in N. This ﬁve-component tuple represents the
+pair of matrix elements (mij, njk). What we want instead is the product of
+these elements, that is, the four-component tuple (i, j, k, v × w), because that
+represents the product mijnjk. Once we have this relation as the result of one
+MapReduce operation, we can perform grouping and aggregation, with I and
+K as the grouping attributes and the sum of V × W as the aggregation. That
+is, we can implement matrix multiplication as the cascade of two MapReduce
+operations, as follows. First:
+The Map Function: For each matrix element mij, produce the key value pair
+ j, (M, i, mij)
+
+. Likewise, for each matrix element njk, produce the key value
+
+=== p.53 ===
+pair
+ j, (N, k, njk)
+
+. Note that M and N in the values are not the matrices
+themselves. Rather they are names of the matrices or (as we mentioned for the
+similar Map function used for natural join) better, a bit indicating whether the
+element comes from M or N.
+The Reduce Function: For each key j, examine its list of associated values.
+For each value that comes from M, say (M, i, mij), and each value that comes
+from N, say (N, k, njk), produce a key-value pair with key equal to (i, k) and
+value equal to the product of these elements, mijnjk.
+Now, we perform a grouping and aggregation by another MapReduce operation.
+The Map Function: This function is just the identity. That is, for every input
+element with key (i, k) and value v, produce exactly this key-value pair.
+The Reduce Function: For each key (i, k), produce the sum of the list of
+values associated with this key. The result is a pair
+ (i, k), v
+
+, where v is the
+value of the element in row i and column k of the matrix P = MN.
+2.3.10
+Matrix Multiplication with One MapReduce Step
+There often is more than one way to use MapReduce to solve a problem. You
+may wish to use only a single MapReduce pass to perform matrix multiplication
+P = MN. 5 It is possible to do so if we put more work into the two functions.
+Start by using the Map function to create the sets of matrix elements that are
+needed to compute each element of the answer P. Notice that an element of
+M or N contributes to many elements of the result, so one input element will
+be turned into many key-value pairs. The keys will be pairs (i, k), where i is a
+row of M and k is a column of N. Here is a synopsis of the Map and Reduce
+functions.
+The Map Function: For each element mij of M, produce all the key-value
+pairs
+ (i, k), (M, j, mij)
+
+for k = 1, 2, . . ., up to the number of columns of
+N.
+Similarly, for each element njk of N, produce all the key-value pairs
+ (i, k), (N, j, njk)
+
+for i = 1, 2, . . ., up to the number of rows of M. As be-
+fore, M and N are really bits to tell which of the two matrices a value comes
+from.
+The Reduce Function: Each key (i, k) will have an associated list with all
+the values (M, j, mij) and (N, j, njk), for all possible values of j. The Reduce
+function needs to connect the two values on the list that have the same value of
+j, for each j. An easy way to do this step is to sort by j the values that begin
+with M and sort by j the values that begin with N, in separate lists. The jth
+values on each list must have their third components, mij and njk extracted
+and multiplied. Then, these products are summed and the result is paired with
+(i, k) in the output of the Reduce function.
+5However, we show in Section 2.6.7 that two passes of MapReduce are usually better than
+one for matrix multiplication.
+
+=== p.54 ===
+You may notice that if a row of the matrix M or a column of the matrix N
+is so large that it will not ﬁt in main memory, then the Reduce tasks will be
+forced to use an external sort to order the values associated with a given key
+(i, k). However, in that case, the matrices themselves are so large, perhaps 1020
+elements, that it is unlikely we would attempt this calculation if the matrices
+were dense. If they are sparse, then we would expect many fewer values to be
+associated with any one key, and it would be feasible to do the sum of products
+in main memory.
+2.3.11
+Exercises for Section 2.3
+Exercise 2.3.1: Design MapReduce algorithms to take a very large ﬁle of
+integers and produce as output:
+(a) The largest integer.
+(b) The average of all the integers.
+(c) The same set of integers, but with each integer appearing only once.
+(d) The count of the number of distinct integers in the input.
+Exercise 2.3.2: Our formulation of matrix-vector multiplication assumed that
+the matrix M was square. Generalize the algorithm to the case where M is an
+r-by-c matrix for some number of rows r and columns c.
+! Exercise 2.3.3: In the form of relational algebra implemented in SQL, rela-
+tions are not sets, but bags; that is, tuples are allowed to appear more than
+once. There are extended deﬁnitions of union, intersection, and diﬀerence for
+bags, which we shall deﬁne below. Write MapReduce algorithms for computing
+the following operations on bags R and S:
+(a) Bag Union, deﬁned to be the bag of tuples in which tuple t appears the
+sum of the numbers of times it appears in R and S.
+(b) Bag Intersection, deﬁned to be the bag of tuples in which tuple t appears
+the minimum of the numbers of times it appears in R and S.
+(c) Bag Diﬀerence, deﬁned to be the bag of tuples in which the number of
+times a tuple t appears is equal to the number of times it appears in R
+minus the number of times it appears in S. A tuple that appears more
+times in S than in R does not appear in the diﬀerence.
+! Exercise 2.3.4: Selection can also be performed on bags. Give a MapReduce
+implementation that produces the proper number of copies of each tuple t that
+passes the selection condition. That is, produce key-value pairs from which the
+correct result of the selection can be obtained easily from the values.
+
+=== p.55 ===
+Exercise 2.3.5:
+The relational-algebra operation R(A, B) ⊲⊳B<C S(C, D)
+produces all tuples (a, b, c, d) such that tuple (a, b) is in relation R, tuple (c, d) is
+in S, and b < c. Give a MapReduce implementation of this operation, assuming
+R and S are sets.
+2.4
+Extensions to MapReduce
+MapReduce has proved so inﬂuential that it has spawned a number of extensions
+and modiﬁcations. These systems typically share a number of characteristics
+with MapReduce systems:
+1. They are built on a distributed ﬁle system.
+2. They manage very large numbers of tasks that are instantiations of a
+small number of user-written functions.
+3. They incorporate a method for dealing with most of the failures that
+occur during the execution of a large job, without having to restart that
+job from the beginning.
+In this section, we shall mention some of the interesting directions being ex-
+plored. References to the details of the systems mentioned can be found in the
+bibliographic notes for this chapter.
+2.4.1
+Workﬂow Systems
+Two experimental systems called Clustera from the University of Wisconsin and
+Hyracks from the University of California at Irvine extend MapReduce from the
+simple two-step workﬂow (the Map function feeds the Reduce function) to any
+collection of functions, with an acyclic graph representing workﬂow among the
+functions. That is, there is an acyclic ﬂow graph whose arcs a →b represent
+the fact that function a’s output is input to function b. A suggestion of what a
+workﬂow might look like is in Fig. 2.6. There, ﬁve functions, f through j, pass
+data from left to right in speciﬁc ways, so the ﬂow of data is acyclic and no task
+needs to provide data out before its input is available. For instance, function h
+takes its input from a preexisting ﬁle of the distributed ﬁle system. Each of h’s
+output elements is passed to at least one of the functions i and j.
+In analogy to Map and Reduce functions, each function of a workﬂow can
+be executed by many tasks, each of which is assigned a portion of the input to
+the function. A master controller is responsible for dividing the work among
+the tasks that implement a function, usually by hashing the input elements to
+decide on the proper task to receive an element. Thus, like Map tasks, each task
+implementing a function f has an output ﬁle of data destined for each of the
+tasks that implement the successor function(s) of f. These ﬁles are delivered
+by the Master at the appropriate time – after the task has completed its work.
+
+=== p.56 ===
+h
+f
+g
+i
+j
+Figure 2.6: An example of a workﬂow that is more complex than Map feeding
+Reduce
+The functions of a workﬂow, and therefore the tasks, share with MapReduce
+tasks the important property that they only deliver output after they complete.
+As a result, if a task fails, it has not delivered output to any of its successors
+in the ﬂow graph. A master controller can therefore restart the failed task at
+another compute node, without worrying that the output of the restarted task
+will duplicate output that previously was passed to some other task.
+Many applications of workﬂow systems such as Clustera or Hyracks are
+cascades of MapReduce jobs. An example would be the join of three relations,
+where one MapReduce job joins the ﬁrst two relations, and a second MapReduce
+job joins the third relation with the result of joining the ﬁrst two relations. Both
+jobs would use an algorithm like that of Section 2.3.7.
+There is an advantage to implementing such cascades as a single workﬂow.
+For example, the ﬂow of data among tasks, and its replication, can be managed
+by the master controller, without need to store the temporary ﬁle that is out-
+put of one MapReduce job in the distributed ﬁle system. By locating tasks at
+compute nodes that have a copy of their input, we can avoid much of the com-
+munication that would be necessary if we stored the result of one MapReduce
+job and then initiated a second MapReduce job (although Hadoop and other
+MapReduce systems also try to locate Map tasks where a copy of their input is
+already present).
+2.4.2
+Recursive Extensions to MapReduce
+Many large-scale computations are really recursions. An important example is
+PageRank, which is the subject of Chapter 5. That computation is, in sim-
+ple terms, the computation of the ﬁxedpoint of a matrix-vector multiplication.
+It is computed under MapReduce systems by the iterated application of the
+matrix-vector multiplication algorithm described in Section 2.3.1, or by a more
+complex strategy that we shall introduce in Section 5.2. The iteration typi-
+cally continues for an unknown number of steps, each step being a MapReduce
+job, until the results of two consecutive iterations are suﬃciently close that we
+believe convergence has occurred.
+The reason recursions are normally implemented by iterated MapReduce
+
+=== p.57 ===
+jobs is that a true recursive task does not have the property necessary for
+independent restart of failed tasks. It is impossible for a collection of mutually
+recursive tasks, each of which has an output that is input to at least some of
+the other tasks, to produce output only at the end of the task.
+If they all
+followed that policy, no task would ever receive any input, and nothing could
+be accomplished. As a result, some mechanism other than simple restart of
+failed tasks must be implemented in a system that handles recursive workﬂows
+(ﬂow graphs that are not acyclic). We shall start by studying an example of a
+recursion implemented as a workﬂow, and then discuss approaches to dealing
+with task failures.
+Example 2.6 : Suppose we have a directed graph whose arcs are represented
+by the relation E(X, Y ), meaning that there is an arc from node X to node Y .
+We wish to compute the paths relation P(X, Y ), meaning that there is a path
+of length 1 or more from node X to node Y . That is, P is the transitive closure
+of E. A simple recursive algorithm to do so is:
+1. Start with P(X, Y ) = E(X, Y ).
+2. While changes to the relation P occur, add to P all tuples in
+πX,Y
+ P(X, Z) ⊲⊳P(Z, Y )
+
+That is, ﬁnd pairs of nodes X and Y such that for some node Z there is
+known to be a path from X to Z and also a path from Z to Y .
+Figure 2.7 suggests how we could organize recursive tasks to perform this
+computation. There are two kinds of tasks: Join tasks and Dup-elim tasks.
+There are n Join tasks, for some n, and each corresponds to a bucket of a hash
+function h. A path tuple P(a, b), when it is discovered, becomes input to two
+Join tasks: those numbered h(a) and h(b). The job of the ith Join task, when
+it receives input tuple P(a, b), is to ﬁnd certain other tuples seen previously
+(and stored locally by that task).
+1. Store P(a, b) locally.
+2. If h(a) = i then look for tuples P(x, a) and produce output tuple P(x, b).
+3. If h(b) = i then look for tuples P(b, y) and produce output tuple P(a, y).
+Note that in rare cases, we have h(a) = h(b), so both (2) and (3) are executed.
+But generally, only one of these needs to be executed for a given tuple.
+There are also m Dup-elim tasks, and each corresponds to a bucket of a hash
+function g that takes two arguments. If P(c, d) is an output of some Join task,
+then it is sent to Dup-elim task j = g(c, d). On receiving this tuple, the jth
+Dup-elim task checks that it had not received it before, since its job is duplicate
+elimination. If previously received, the tuple is ignored. But if this tuple is new,
+it is stored locally and sent to two Join tasks, those numbered h(c) and h(d).
+
+=== p.58 ===
+Join
+task
+0
+Join
+task
+1
+Join
+task
+i
+task
+0
+Dup−elim
+task
+1
+Dup−elim
+task
+j
+Dup−elim
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+P(a,b) if
+h(a) = i or
+h(b) = i
+P(c,d) if
+g(c,d) = j
+P(c,d) if never
+seen before
+To join task h(d)
+To join task h(c)
+Figure 2.7: Implementation of transitive closure by a collection of recursive
+tasks
+Every Join task has m output ﬁles – one for each Dup-elim task – and every
+Dup-elim task has n output ﬁles – one for each Join task. These ﬁles may be
+distributed according to any of several strategies. Initially, the E(a, b) tuples
+representing the arcs of the graph are distributed to the Dup-elim tasks, with
+E(a, b) being sent as P(a, b) to Dup-elim task g(a, b). The Master can wait until
+each Join task has processed its entire input for a round. Then, all output ﬁles
+are distributed to the Dup-elim tasks, which create their own output. That
+output is distributed to the Join tasks and becomes their input for the next
+round. Alternatively, each task can wait until it has produced enough output
+to justify transmitting its output ﬁles to their destination, even if the task has
+not consumed all its input.
+2
+In Example 2.6 it is not essential to have two kinds of tasks. Rather, Join
+tasks could eliminate duplicates as they are received, since they must store
+their previously received inputs anyway.
+However, this arrangement has an
+advantage when we must recover from a task failure. If each task stores all
+the output ﬁles it has ever created, and we place Join tasks on diﬀerent racks
+from the Dup-elim tasks, then we can deal with any single compute node or
+
+=== p.59 ===
+Pregel and Giraph
+Like MapReduce, Pregel was developed originally at Google. Also like
+MapReduce, there is an Apache, open-source equivalent, called Giraph.
+single rack failure. That is, a Join task needing to be restarted can get all the
+previously generated inputs that it needs from the Dup-elim tasks, and vice
+versa.
+In the particular case of computing transitive closure, it is not necessary to
+prevent a restarted task from generating outputs that the original task gener-
+ated previously. In the computation of the transitive closure, the rediscovery of
+a path does not inﬂuence the eventual answer. However, many computations
+cannot tolerate a situation where both the original and restarted versions of a
+task pass the same output to another task. For example, if the ﬁnal step of the
+computation were an aggregation, say a count of the number of nodes reached
+by each node in the graph, then we would get the wrong answer if we counted
+a path twice. In such a case, the master controller can record what ﬁles each
+task generated and passed to other tasks. It can then restart a failed task and
+ignore those ﬁles when the restarted version produces them a second time.
+2.4.3
+Pregel
+Another approach to managing failures when implementing recursive algorithms
+on a computing cluster is represented by the Pregel system. This system views
+its data as a graph. Each node of the graph corresponds roughly to a task
+(although in practice many nodes of a large graph would be bundled into a
+single task, as in the Join tasks of Example 2.6). Each graph node generates
+output messages that are destined for other nodes of the graph, and each graph
+node processes the inputs it receives from other nodes.
+Example 2.7 : Suppose our data is a collection of weighted arcs of a graph,
+and we want to ﬁnd, for each node of the graph, the length of the shortest
+path to each of the other nodes. Initially, each graph node a stores the set of
+pairs (b, w) such that there is an arc from a to b of weight w. These facts are
+initially sent to all other nodes, as triples (a, b, w).6 When the node a receives
+a triple (c, d, w), it looks up its current distance to c; that is, it ﬁnds the pair
+(c, v) stored locally, if there is one. It also ﬁnds the pair (d, u) if there is one.
+If w + v < u, then the pair (d, u) is replaced by (d, w + v), and if there was
+no pair (d, u), then the pair (d, w + v) is stored at the node a. Also, the other
+nodes are sent the message (a, d, w + v) in either of these two cases.
+2
+6This algorithm uses much too much communication, but it will serve as a simple example
+of the Pregel computation model.
+
+=== p.60 ===
+Computations in Pregel are organized into supersteps. In one superstep, all
+the messages that were received by any of the nodes at the previous superstep
+(or initially, if it is the ﬁrst superstep) are processed, and then all the messages
+generated by those nodes are sent to their destination.
+In case of a compute-node failure, there is no attempt to restart the failed
+tasks at that compute node. Rather, Pregel checkpoints its entire computation
+after some of the supersteps. A checkpoint consists of making a copy of the
+entire state of each task, so it can be restarted from that point if necessary.
+If any compute node fails, the entire job is restarted from the most recent
+checkpoint.
+Although this recovery strategy causes many tasks that have not failed to
+redo their work, it is satisfactory in many situations. Recall that the reason
+MapReduce systems support restart of only the failed tasks is that we want
+assurance that the expected time to complete the entire job in the face of fail-
+ures is not too much greater than the time to run the job with no failures.
+Any failure-management system will have that property as long as the time
+to recover from a failure is much less than the average time between failures.
+Thus, it is only necessary that Pregel checkpoints its computation after a num-
+ber of supersteps such that the probability of a failure during that number of
+supersteps is low.
+2.4.4
+Exercises for Section 2.4
+! Exercise 2.4.1: Suppose a job consists of n tasks, each of which takes time t
+seconds. Thus, if there are no failures, the sum over all compute nodes of the
+time taken to execute tasks at that node is nt. Suppose also that the probability
+of a task failing is p per job per second, and when a task fails, the overhead of
+management of the restart is such that it adds 10t seconds to the total execution
+time of the job. What is the total expected execution time of the job?
+! Exercise 2.4.2: Suppose a Pregel job has a probability p of a failure during
+any superstep. Suppose also that the execution time (summed over all compute
+nodes) of taking a checkpoint is c times the time it takes to execute a superstep.
+To minimize the expected execution time of the job, how many supersteps
+should elapse between checkpoints?
+2.5
+The Communication Cost Model
+In this section we shall introduce a model for measuring the quality of algorithms
+implemented on a computing cluster of the type so far discussed in this chapter.
+We assume the computation is described by an acyclic workﬂow, as discussed
+in Section 2.4.1. For many applications, the bottleneck is moving data among
+tasks, such as transporting the outputs of Map tasks to their proper Reduce
+tasks. As an example, we explore the computation of multiway joins as single
+
+=== p.61 ===
+MapReduce jobs, and we see that in some situations, this approach is more
+eﬃcient than the straightforward cascade of 2-way joins.
+2.5.1
+Communication-Cost for Task Networks
+Imagine that an algorithm is implemented by an acyclic network of tasks. These
+tasks could be Map tasks feeding Reduce tasks, as in a standard MapReduce
+algorithm, or they could be several MapReduce jobs cascaded, or a more general
+workﬂow structure, such as a collection of tasks each of which implements the
+workﬂow of Fig. 2.6.7 The communication cost of a task is the size of the input
+to the task. This size can be measured in bytes. However, since we shall be
+using relational database operations as examples, we shall often use the number
+of tuples as a measure of size.
+The communication cost of an algorithm is the sum of the communication
+cost of all the tasks implementing that algorithm. We shall focus on the commu-
+nication cost as the way to measure the eﬃciency of an algorithm. In particular,
+we do not consider the amount of time it takes each task to execute when es-
+timating the running time of an algorithm. While there are exceptions, where
+execution time of tasks dominates, these exceptions are rare in practice. We
+can explain and justify the importance of communication cost as follows.
+• The algorithm executed by each task tends to be very simple, often linear
+in the size of its input.
+• The typical interconnect speed for a computing cluster is one gigabit per
+second. That may seem like a lot, but it is slow compared with the speed
+at which a processor executes instructions. Moreover, in many cluster
+architectures, there is competition for the interconnect when several com-
+pute nodes need to communicate at the same time.
+As a result, the
+compute node can do a lot of work on a received input element in the
+time it takes to deliver that element.
+• Even if a task executes at a compute node that has a copy of the chunk(s)
+on which the task operates, that chunk normally will be stored on disk,
+and the time taken to move the data into main memory may exceed the
+time needed to operate on the data once it is available in memory.
+Assuming that communication cost is the dominant cost, we might still ask
+why we count only input size, and not output size. The answer to this question
+involves two points:
+1. If the output of one task τ is input to another task, then the size of τ’s
+output will be accounted for when measuring the input size for the receiv-
+ing task. Thus, there is no reason to count the size of any output except
+for those tasks whose output forms the result of the entire algorithm.
+7Recall that this ﬁgure represented functions, not tasks.
+As a network of tasks, there
+would be, for example, many tasks implementing function f, each of which feeds data to each
+of the tasks for function g and each of the tasks for function i.
+
+=== p.62 ===
+2. But in practice, the algorithm output is rarely large compared with the
+input or the intermediate data produced by the algorithm. The reason
+is that massive outputs cannot be used unless they are summarized or
+aggregated in some way. For example, although we talked in Example 2.6
+of computing the entire transitive closure of a graph, in practice we would
+want something much simpler, such as the count of the number of nodes
+reachable from each node, or the set of nodes reachable from a single
+node.
+Example 2.8 : Let us evaluate the communication cost for the join algorithm
+from Section 2.3.7. Suppose we are joining R(A, B) ⊲⊳S(B, C), and the sizes
+of relations R and S are r and s, respectively. Each chunk of the ﬁles holding
+R and S is fed to one Map task, so the sum of the communication costs for all
+the Map tasks is r + s. Note that in a typical execution, the Map tasks will
+each be executed at a compute node holding a copy of the chunk to which it
+applies. Thus, no internode communication is needed for the Map tasks, but
+they still must read their data from disk. Since all the Map tasks do is make a
+simple transformation of each input tuple into a key-value pair, we expect that
+the computation cost will be small compared with the communication cost,
+regardless of whether the input is local to the task or must be transported to
+its compute node.
+The sum of the outputs of the Map tasks is roughly as large as their in-
+puts. Each output key-value pair is sent to exactly one Reduce task, and it is
+unlikely that this Reduce task will execute at the same compute node. There-
+fore, communication from Map tasks to Reduce tasks is likely to be across the
+interconnect of the cluster, rather than memory-to-disk. This communication
+is O(r + s), so the communication cost of the join algorithm is O(r + s).
+The Reduce tasks execute the reducer (application of the Reduce function
+to a key and its associated value list) for one or more values of attribute B.
+Each reducer takes the inputs it receives and divides them between tuples that
+came from R and those that came from S. Each tuple from R pairs with each
+tuple from S to produce one output. The output size for the join can be either
+larger or smaller than r + s, depending on how likely it is that a given R-tuple
+joins with a given S-tuple. For example, if there are many diﬀerent B-values,
+we would expect the output to be small, while if there are few B-values, a large
+output is likely.
+If the output is large, then the computation cost of generating all the outputs
+from a reducer could be much larger than O(r+s). However, we shall rely on our
+supposition that if the output of the join is large, then there is probably some
+aggregation being done to reduce the size of the output. It will be necessary to
+communicate the result of the join to another collection of tasks that perform
+this aggregation, and thus the communication cost will be at least proportional
+to the computation needed to produce the output of the join.
+2
+
+=== p.63 ===
+2.5.2
+Wall-Clock Time
+While communication cost often inﬂuences our choice of algorithm to use in
+a cluster-computing environment, we must also be aware of the importance of
+wall-clock time, the time it takes a parallel algorithm to ﬁnish. Using careless
+reasoning, one could minimize total communication cost by assigning all the
+work to one task, and thereby minimize total communication. However, the
+wall-clock time of such an algorithm would be quite high. The algorithms we
+suggest, or have suggested so far, have the property that the work is divided
+fairly among the tasks. Therefore, the wall-clock time would be approximately
+as small as it could be, given the number of compute nodes available.
+2.5.3
+Multiway Joins
+To see how analyzing the communication cost can help us choose an algorithm
+in the cluster-computing environment, we shall examine carefully the case of a
+multiway join. There is a general theory in which we:
+1. Select certain attributes of the relations involved in the natural join of
+three or more relations to have their values hashed, each to some number
+of buckets.
+2. Select the number of buckets for each of these attributes, subject to the
+constraint that the product of the numbers of buckets for each attribute
+is k, the number of reducers that will be used.
+3. Identify each of the k reducers with a vector of bucket numbers. These
+vectors have one component for each of the attributes selected at step (1).
+4. Send tuples of each relation to all those reducers where it might ﬁnd tuples
+to join with. That is, the given tuple t will have values for some of the
+attributes selected at step (1), so we can apply the hash function(s) to
+those values to determine certain components of the vector that identiﬁes
+the reducers. Other components of the vector are unknown, so t must
+be sent to reducers for all vectors having any value in these unknown
+components.
+Some examples of this general technique appear in the exercises.
+Here, we shall look only at the join R(A, B) ⊲⊳S(B, C) ⊲⊳T (C, D) as
+an example. Suppose that the relations R, S, and T have sizes r, s, and t,
+respectively, and for simplicity, suppose p is the probability that
+1. An R-tuple and and S-tuple agree on B, and also the probability that
+2. An S-tuple and a T -tuple agree on C.
+If we join R and S ﬁrst, using the MapReduce algorithm of Section 2.3.7,
+then the communication cost is O(r + s), and the size of the intermediate join
+
+=== p.64 ===
+R ⊲⊳S is prs. When we join this result with T , the communication of this
+second MapReduce job is O(t + prs). Thus, the entire communication cost of
+the algorithm consisting of two 2-way joins is O(r + s + t + prs). If we instead
+join S and T ﬁrst, and then join R with the result, we get another algorithm
+whose communication cost is O(r + s + t + pst).
+A third way to take this join is to use a single MapReduce job that joins
+the three relations at once. Suppose that we plan to use k reducers for this
+job. Pick numbers b and c representing the number of buckets into which we
+shall hash B- and C-values, respectively. Let h be a hash function that sends
+B-values into b buckets, and let g be another hash function that sends C-values
+into c buckets. We require that bc = k; that is, each reducer corresponds to
+a pair of buckets, one for the B-value and one for the C-value. The reducer
+corresponding to bucket pair (i, j) is responsible for joining the tuples R(u, v),
+S(v, w), and T (w, x) whenever h(v) = i and g(w) = j.
+As a result, the Map tasks that send tuples of R, S, and T to the reducers
+that need them must send R- and T -tuples to more than one reducer. For an
+S-tuple S(v, w), we know the B- and C-values, so we can send this tuple only to
+the reducer for
+ h(v), g(w)
+
+. However, consider an R-tuple R(u, v). We know
+it only needs to go to reducers that correspond to
+ h(v), y
+
+, for some y. But
+we don’t know y; the value of C could be anything as far as we know. Thus,
+we must send R(u, v) to c reducers, since y could be any of the c buckets for
+C-values. Similarly, we must send the T -tuple T (w, x) to each of the reducers
+ z, g(w)
+
+for any z. There are b such reducers.
+0
+1
+2
+3
+2
+1
+0
+g(T.C) = 1
+g(C) =
+h(S.B) = 2 and g(S.C) = 1
+h(B) =
+h(R.B) = 2
+3
+Figure 2.8: Sixteen reducers together perform a 3-way join
+Example 2.9 : Suppose that b = c = 4, so k = 16. The sixteen reducers can
+be thought of as arranged in a rectangle, as suggested by Fig. 2.8. There, we
+see a hypothetical S-tuple S(v, w) for which h(v) = 2 and g(w) = 1. This
+tuple is sent by its Map task only to the reducer for key (2, 1). We also see
+
+=== p.65 ===
+Computation Cost of the 3-Way Join
+Each of the reducers must join of parts of the three relations, and it is
+reasonable to ask whether this join can be taken in time that is linear
+in the size of the input to that Reduce task. While more complex joins
+might not be computable in linear time, the join of our running example
+can be executed at each Reduce process eﬃciently. First, create an index
+on R.B, to organize the R-tuples received. Likewise, create an index on
+T.C for the T -tuples. Then, consider each received S-tuple, S(v, w). Use
+the index on R.B to ﬁnd all R-tuples with R.B = v and use the index on
+T.C to ﬁnd all T -tuples with T.C = w.
+an R-tuple R(u, v). Since h(v) = 2, this tuple is sent to all reducers (2, y), for
+y = 1, 2, 3, 4. Finally, we see a T -tuple T (w, x). Since g(w) = 1, this tuple is
+sent to all reducers (z, 1) for z = 1, 2, 3, 4. Notice that these three tuples join,
+and they meet at exactly one reducer, the reducer for key (2, 1).
+2
+Now, suppose that the sizes of R, S, and T are diﬀerent; recall we use r,
+s, and t, respectively, for those sizes. If we hash B-values to b buckets and
+C-values to c buckets, where bc = k, then the total communication cost for
+moving the tuples to the proper reducers is the sum of:
+1. s to move each tuple S(v, w) once to the reducer
+ h(v), g(w)
+
+.
+2. cr to move each tuple R(u, v) to the c reducers
+ h(v), y
+
+for each of the c
+possible values of y.
+3. bt to move each tuple T (w, x) to the b reducers
+ z, g(w)
+
+for each of the
+b possible values of z.
+There is also a cost r + s + t to make each tuple of each relation be input to
+one of the Map tasks. This cost is ﬁxed, independent of b, c, and k.
+We must select b and c, subject to the constraint bc = k, to minimize
+s + cr + bt. We shall use the technique of Lagrangean multipliers to ﬁnd the
+place where the function s + cr + bt −λ(bc −k) has its derivatives with respect
+to b and c equal to 0. That is, we must solve the equations r −λb = 0 and
+t −λc = 0. Since r = λb and t = λc, we may multiply corresponding sides of
+these equations to get rt = λ2bc. Since bc = k, we get rt = λ2k, or λ =
+p
+rt/k.
+Thus, the minimum communication cost is obtained when c = t/λ =
+p
+kt/r,
+and b = r/λ =
+p
+kr/t.
+If we substitute these values into the formula s + cr + bt, we get s + 2
+√
+krt.
+That is the communication cost for the Reduce tasks, to which we must add
+the cost s + r + t for the communication cost of the Map tasks. The total
+
+=== p.66 ===
+communication cost is thus r + 2s + t + 2
+√
+krt. In most circumstances, we can
+neglect r + t, because it will be less than 2
+√
+krt, usually by a factor of O(
+√
+k).
+Example 2.10 : Let us see under what circumstances the 3-way join has lower
+communication cost than the cascade of two 2-way joins.
+To make matters
+simple, let us assume that R, S, and T are all the same relation R, which
+represents the “friends” relation in a social network like Facebook. There are
+roughly a billion subscribers on Facebook, with an average of 300 friends each, so
+relation R has r = 3 × 1011 tuples. Suppose we want to compute R ⊲⊳R ⊲⊳R,
+perhaps as part of a calculation to ﬁnd the number of friends of friends of
+friends each subscriber has, or perhaps just the person with the largest number
+of friends of friends of friends.8 The cost of the 3-way join of R with itself is
+4r + 2r
+√
+k; 3r represents the cost of the Map tasks, and r + 2
+√
+kr2 is the cost
+of the Reduce tasks. Since we assume r = 3 × 1011, this cost is 1, 2 × 1012 + 6 ×
+1011√
+k.
+Now consider the communication cost of joining R with itself, and then
+joining the result with R again. The Map and Reduce tasks for the ﬁrst join each
+have a cost of 2r, so the ﬁrst join only has communication cost 4r = 1.2 × 1012.
+But the size of R ⊲⊳R is large. We cannot say exactly how large, since friends
+tend to fall into cliques, and therefore a person with 300 friends will have many
+fewer than the maximum possible number of friends of friends, which is 90,000.
+Let us estimate conservatively that the size of R ⊲⊳R is not 300r, but only
+30r, or 9 × 1012. The communication cost for the second join of (R ⊲⊳R) ⊲⊳R
+is thus 1.8 × 1013 + 6 × 1011.
+The total cost of the two joins is therefore
+1.2 × 1012 + 1.8 × 1013 + 6 × 1011 = 1.98 × 1013.
+We must ask whether the cost of the 3-way join, which is
+1.2 × 1012 + 6 × 1011√
+k
+is less than 1.98 × 1013. That is so, provided 6 × 1011√
+k < 1.86 × 1013, or
+√
+k < 31. That is, the 3-way join will be preferable provided we use no more
+than 312 = 961 reducers.
+2
+2.5.4
+Exercises for Section 2.5
+Exercise 2.5.1: What is the communication cost of each of the following
+algorithms, as a function of the size of the relations, matrices, or vectors to
+which they are applied?
+(a) The matrix-vector multiplication algorithm of Section 2.3.2.
+(b) The union algorithm of Section 2.3.6.
+(c) The aggregation algorithm of Section 2.3.8.
+8This person, or more generally, people with large extended circles of friends, are good
+people to use to start a marketing campaign by giving them free samples.
+
+=== p.67 ===
+Star Joins
+A common structure for data mining of commercial data is the star join.
+For example, a chain store like Walmart keeps a fact table whose tu-
+ples each represent a single sale. This relation looks like F(A1, A2, . . .),
+where each attribute Ai is a key representing one of the important com-
+ponents of the sale, such as the purchaser, the item purchased, the store
+branch, or the date. For each key attribute there is a dimension table
+giving information about the participant. For instance, the dimension ta-
+ble D(A1, B11, B12, . . .) might represent purchasers. A1 is the purchaser
+ID, the key for this relation. The B1i’s might give the purchaser’s name,
+address, phone, and so on. Typically, the fact table is much larger than
+the dimension tables. For instance, there might be a fact table of a billion
+tuples and ten dimension tables of a million tuples each.
+Analysts mine this data by asking analytic queries that typically join
+the fact table with several of the dimension tables (a “star join”) and then
+aggregate the result into a useful form. For instance, an analyst might ask
+“give me a table of sales of pants, broken down by region and color, for
+each month of 2012.” Under the communication-cost model of this section,
+joining the fact table and dimension tables by a multiway join is almost
+certain to be more eﬃcient than joining the relations in pairs. In fact, it
+may make sense to store the fact table over however many compute nodes
+are available, and replicate the dimension tables permanently in exactly
+the same way as we would replicate them should we take the join of the
+fact table and all the dimension tables.
+In this special case, only the
+key attributes (the A’s above) are hashed to buckets, and the number of
+buckets for each key attribute is proportional to the size of its dimension
+table.
+(d) The matrix-multiplication algorithm of Section 2.3.10.
+! Exercise 2.5.2: Suppose relations R, S, and T have sizes r, s, and t, respec-
+tively, and we want to take the 3-way join R(A, B) ⊲⊳S(B, C) ⊲⊳T (A, C),
+using k reducers. We shall hash values of attributes A, B, and C to a, b, and c
+buckets, respectively, where abc = k. Each reducer is associated with a vector
+of buckets, one for each of the three hash functions. Find, as a function of r, s,
+t, and k, the values of a, b, and c that minimize the communication cost of the
+algorithm.
+! Exercise 2.5.3: Suppose we take a star join of a fact table F(A1, A2, . . . , Am)
+with dimension tables Di(Ai, Bi) for i = 1, 2, . . ., m. Let there be k reducers,
+each associated with a vector of buckets, one for each of the key attributes
+A1, A2, . . . , Am. Suppose the number of buckets into which we hash Ai is ai.
+
+=== p.68 ===
+Naturally, a1a2 · · · am = k. Finally, suppose each dimension table Di has size
+di, and the size of the fact table is much larger than any of these sizes. Find
+the values of the ai’s that minimize the cost of taking the star join as one
+MapReduce operation.
+2.6
+Complexity Theory for MapReduce
+Now, we shall explore the design of MapReduce algorithms in more detail. Sec-
+tion 2.5 introduced the idea that communication between the Map and Reduce
+tasks often accounts for the largest fraction of the time spent by these tasks.
+Here, we shall look at how the communication cost relates to other desiderata
+for MapReduce algorithms, in particular our desire to shrink the wall-clock time
+and to execute each reducer in main memory. Recall that a “reducer” is the
+execution of the Reduce function on a single key and its associated value list.
+The point of the exploration in this section is that for many problems there is a
+spectrum of MapReduce algorithms requiring diﬀerent amounts of communica-
+tion. Moreover, the less communication an algorithm uses, the worse it may be
+in other respects, including wall-clock time and the amount of main memory it
+requires.
+2.6.1
+Reducer Size and Replication Rate
+Let us now introduce the two parameters that characterize families of MapRe-
+duce algorithms. The ﬁrst is the reducer size, which we denote by q. This
+parameter is the upper bound on the number of values that are allowed to ap-
+pear in the list associated with a single key. Reducer size can be selected with
+at least two goals in mind.
+1. By making the reducer size small, we can force there to be many reducers,
+i.e., many diﬀerent keys according to which the problem input is divided
+by the Map tasks. If we also create many Reduce tasks – even one for
+each reducer – then there will be a high degree of parallelism, and we can
+look forward to a low wall-clock time.
+2. We can choose a reducer size suﬃciently small that we are certain the
+computation associated with a single reducer can be executed entirely in
+the main memory of the compute node where its Reduce task is located.
+Regardless of the computation done by the reducers, the running time
+will be greatly reduced if we can avoid having to move data repeatedly
+between main memory and disk.
+The second parameter is the replication rate, denoted r. We deﬁne r to
+be the number of key-value pairs produced by all the Map tasks on all the
+inputs, divided by the number of inputs. That is, the replication rate is the
+average communication from Map tasks to Reduce tasks (measured by counting
+key-value pairs) per input.
+
+=== p.69 ===
+Example 2.11 : Let us consider the one-pass matrix-multiplication algorithm
+of Section 2.3.10. Suppose that all the matrices involved are n × n matrices.
+Then the replication rate r is equal to n. That fact is easy to see, since for
+each element mij, there are n key-value pairs produced; these have all keys of
+the form (i, k), for 1 ≤k ≤n. Likewise, for each element of the other matrix,
+say njk, we produce n key-value pairs, each having one of the keys (i, k), for
+1 ≤i ≤n. In this case, not only is n the average number of key-value pairs
+produced for an input element, but each input produces exactly this number of
+pairs.
+We also see that q, the required reducer size, is 2n. That is, for each key
+(i, k), there are n key-value pairs representing elements mij of the ﬁrst matrix
+and another n key-value pairs derived from the elements njk of the second
+matrix. While this pair of values represents only one particular algorithm for
+one-pass matrix multiplication, we shall see that it is part of a spectrum of
+algorithms, and in fact represents an extreme point, where q is as small as can
+be, and r is at its maximum. More generally, there is a tradeoﬀbetween r and
+q, that can be expressed as qr ≥2n2.
+2
+2.6.2
+An Example: Similarity Joins
+To see the tradeoﬀbetween r and q in a realistic situation, we shall examine a
+problem known as similarity join. In this problem, we are given a large set of
+elements X and a similarity measure s(x, y) that tells how similar two elements
+x and y of set X are. In Chapter 3 we shall learn about the most important
+notions of similarity and also learn some tricks that let us ﬁnd similar pairs
+quickly. But here, we shall consider only the raw form of the problem, where
+we have to look at each pair of elements of X and determine their similarity by
+applying the function s. We assume that s is symmetric, so s(x, y) = s(y, x),
+but we assume nothing else about s. The output of the algorithm is those pairs
+whose similarity exceeds a given threshold t.
+For example, let us suppose we have a collection of one million images, each
+of size one megabyte. Thus, the dataset has size one terabyte. We shall not
+try to describe the similarity function s, but it might, say, involve giving higher
+values when images have roughly the same distribution of colors or when images
+have corresponding regions with the same distribution of colors. The goal would
+be to discover pairs of images that show the same type of object or scene. This
+problem is extremely hard, but classifying by color distribution is generally of
+some help toward that goal.
+Let us look at how we might do the computation using MapReduce to exploit
+the natural parallelism found in this problem.
+The input is key-value pairs
+(i, Pi), where i is an ID for the picture and Pi is the picture itself. We want
+to compare each pair of pictures, so let us use one key for each set of two ID’s
+{i, j}.
+There are approximately 5 × 1011 pairs of two ID’s.
+We want each
+key {i, j} to be associated with the two values Pi and Pj, so the input to the
+corresponding reducer will be ({i, j}, [Pi, Pj]). Then, the Reduce function can
+
+=== p.70 ===
+simply apply the similarity function s to the two pictures on its value list, that
+is, compute s(Pi, Pj), and decide whether the similarity of the two pictures is
+above threshold. The pair would be output if so.
+Alas, this algorithm will fail completely. The reducer size is small, since no
+list has more than two values, or a total of 2MB of input. Although we don’t
+know exactly how the similarity function s operates, we can reasonably expect
+that it will not require more than the available main memory. However, the
+replication rate is 999,999, since for each picture we generate that number of
+key-value pairs, one for each of the other pictures in the dataset. The total
+number of bytes communicated from Map tasks to Reduce tasks is 1,000,000
+(for the pictures) times 999,999 (for the replication), times 1,000,000 (for the
+size of each picture). That’s 1018 bytes, or one exabyte. To communicate this
+amount of data over gigabit Ethernet would take 1010 seconds, or about 300
+years.9
+Fortunately, this algorithm is only the extreme point in a spectrum of possi-
+ble algorithms. We can characterize these algorithms by grouping pictures into
+g groups, each of 106/g pictures.
+The Map Function: Take an input element (i, Pi) and generate g −1 key-
+value pairs. For each, the key is one of the sets {u, v}, where u is the group to
+which picture i belongs, and v is one of the other groups. The associated value
+is the pair (i, Pi).
+The Reduce Function: Consider the key {u, v}. The associated value list
+will have the 2 × 106/g elements (j, Pj), where j belongs to either group u or
+group v. The Reduce function takes each (i, Pi) and (j, Pj) on this list, where
+i and j belong to diﬀerent groups, and applies the similarity function s(Pi, Pj).
+In addition, we need to compare the pictures that belong to the same group,
+but we don’t want to do the same comparison at each of the g −1 reducers
+whose key contains a given group number. There are many ways to handle this
+problem, but one way is as follows. Compare the members of group u at the
+reducer {u, u + 1}, where the “+1” is taken in the end-around sense. That is,
+if u = g (i.e., u is the last group), then u + 1 is group 1. Otherwise, u + 1 is the
+group whose number is one greater than u.
+We can compute the replication rate and reducer size as a function of the
+number of groups g. Each input element is turned into g −1 key-value pairs.
+That is, the replication rate is g −1, or approximately r = g, since we suppose
+that the number of groups is still fairly large. The reducer size is 2×106/g, since
+that is the number of values on the list for each reducer. Each value is about a
+megabyte, so the number of bytes needed to store the input is 2 × 1012/g.
+Example 2.12 : If g is 1000, then the input consumes about 2GB. That’s
+enough to hold everything in a typical main memory.
+Moreover, the total
+9In a typical cluster, there are many switches connecting subsets of the compute nodes, so
+all the data does not need to go across a single gigabit switch. However, the total available
+communication is still small enough that it is not feasible to implement this algorithm for the
+scale of data we have hypothesized.
+
+=== p.71 ===
+number of bytes communicated is now 106 × 999 × 106, or about 1015 bytes.
+While that is still a huge amount of data to communicate, it is 1000 times
+less than that of the obvious algorithm. Moreover, there are still about half a
+million reducers. Since we are unlikely to have available that many compute
+nodes, we can divide all the reducers into a smaller number of Reduce tasks
+and still keep all the compute nodes busy; i.e., we can get as much parallelism
+as our computing cluster oﬀers us.
+2
+The computation cost for algorithms in this family is independent of the
+number of groups g, as long as the input to each reducer ﬁts in main memory.
+The reason is that the bulk of the computation is the application of function s
+to the pairs of pictures. No matter what value g has, s is applied to each pair
+once and only once. Thus, although the work of algorithms in the family may
+be divided among reducers in widely diﬀerent ways, all members of the family
+do the same computation.
+2.6.3
+A Graph Model for MapReduce Problems
+In this section, we begin the study of a technique that will enable us to prove
+lower bounds on the replication rate, as a function of reducer size for a number
+of problems. Our ﬁrst step is to introduce a graph model of problems. For each
+problem solvable by a MapReduce algorithm there is:
+1. A set of inputs.
+2. A set of outputs.
+3. A many-many relationship between the inputs and outputs, which de-
+scribes which inputs are necessary to produce which outputs.
+Example 2.13 : Figure 2.9 shows the graph for the similarity-join problem
+discussed in Section 2.6.2, if there were four pictures rather than a million. The
+inputs are the pictures, and the outputs are the six possible pairs of pictures.
+Each output is related to the two inputs that are members of its pair.
+2
+Example 2.14 : Matrix multiplication presents a more complex graph. If we
+multiply n × n matrices M and N to get matrix P, then there are 2n2 inputs,
+mij and njk, and there are n2 outputs pik. Each output pik is related to 2n
+inputs: mi1, mi2, . . . , min and n1k, n2k, . . . , nnk. Moreover, each input is related
+to n outputs. For example, mij is related to pi1, pi2, . . . , pin. Figure 2.10 shows
+the input-output relationship for matrix multiplication for the simple case of
+2 × 2 matrices, speciﬁcally
+
+a
+b
+c
+d
+ 
+e
+f
+g
+h
+
+=
+
+i
+j
+k
+l
+
+2
+
+=== p.72 ===
+P 1
+P 2
+P 3
+P 4
+P 1
+P 1
+P 1
+P 2
+P 3
+P 4
+P 2
+P 2
+P 3
+P 4
+P 3
+P 4
+{      ,       }
+{      ,       }
+{      ,       }
+{      ,       }
+{      ,       }
+{      ,       }
+Figure 2.9: Input-output relationship for a similarity join
+In the problems of Examples 2.13 and 2.14, the inputs and outputs were
+clearly all present. However, there are other problems where the inputs and/or
+outputs may not all be present in any instance of the problem. An example
+of such a problem is the natural join of R(A, B) and S(B, C) discussed in
+Section 2.3.7. We assume the attributes A, B, and C each have a ﬁnite domain,
+so there are only a ﬁnite number of possible inputs and outputs. The inputs are
+all possible R-tuples, those consisting of a value from the domain of A paired
+with a value from the domain of B, and all possible S-tuples – pairs from the
+domains of B and C. The outputs are all possible triples, with components from
+the domains of A, B, and C in that order. The output (a, b, c) is connected to
+two inputs, namely R(a, b) and S(b, c).
+But in an instance of the join computation, only some of the possible inputs
+will be present, and therefore only some of the possible outputs will be produced.
+That fact does not inﬂuence the graph for the problem. We still need to know
+how every possible output relates to inputs, whether or not that output is
+produced in a given instance.
+2.6.4
+Mapping Schemas
+Now that we see how to represent problems addressable by MapReduce as
+graphs, we can deﬁne the requirements for a MapReduce algorithm to solve
+a given problem. Each such algorithm must have a mapping schema, which
+expresses how outputs are produced by the various reducers used by the algo-
+rithm. That is, a mapping schema for a given problem with a given reducer
+size q is an assignment of inputs to one or more reducers, such that:
+1. No reducer is assigned more than q inputs.

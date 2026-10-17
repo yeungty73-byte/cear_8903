@@ -1,0 +1,1914 @@
+
+=== p.314 ===
+14.4 parallel learning algorithms
+297
+(a)
+Features
+Label
+(b)
+Features
+Label
+Feature
+Shard
+(c)
+Predict & Learn
+Predictions
+Features
+Label
+Feature
+Shard
+(d)
+Predict & Learn
+Predictions
+Predict & Learn
+Features
+Label
+Feature
+Shard
+Figure 14.4 Diagram of the parallel algorithm used in the experiments. Step (a) starts with a
+full data instance. Step (b) splits the instance’s features across each shard while replicating the
+label to each shard. In our experiments, the number of feature shards varies between 1 and
+8. Step (c) does prediction and learning at each feature shard using only local information.
+Step (d) combines these local predictions, treating them as features for a ﬁnal output prediction.
+(b)
+(a)
+ 0
+ 0.2
+ 0.4
+ 0.6
+ 0.8
+ 1
+ 1.2
+ 1
+ 2
+ 4
+ 8
+relative squared loss or time
+shard count
+Sharding & Training
+r. squared loss
+r. time
+ 0
+ 0.2
+ 0.4
+ 0.6
+ 0.8
+ 1
+ 1
+ 2
+ 4
+ 8
+relative squared loss or time
+shard count
+Training & Combining
+r. squared loss
+r. time
+Figure 14.5 Plots of running time and loss versus shard count. (a) Ratio of time and progressive
+squared loss of the shard and local train steps to a multicore single-machine instance of VW.
+Here the squared loss reported is the average of the squared losses at each feature shard, without
+any aggregation at the ﬁnal output node. (b) Ratio of time and squared loss for learning at the
+local nodes and passing information to the ﬁnal output node where a ﬁnal prediction is done.
+
+=== p.315 ===
+298
+14 parallel online learning
+is only one feature shard, where we know that the solution on that shard is identical
+to the single node solution. This output prediction is then thresholded to the interval
+[0, 1] (as the labels are either 0 or 1) and passed to a ﬁnal prediction node that uses
+the prediction as a feature and one (default) constant feature to make a ﬁnal prediction.
+This very simple ﬁnal prediction step is where the large improvement in prediction
+quality occurs. Essentially, because there are only two features (one is constant!), the
+ﬁnal output node performs a very careful calibration that substantially improves the
+squared loss.
+Note that one may have the false intuition that because each node does linear
+prediction, the ﬁnal output is equivalent to a linear predictor. This is in fact what was
+suggested in the previous description of the binary tree architecture. However, this is
+incorrect because of thresholding of the ﬁnal prediction of each node to the interval
+[0,1].
+Figure 14.5b shows that the improved solution quality degrades mildly with the
+number of feature shards and the running time is again not decreasing linearly. We
+believe this failure to scale linearly is due to limitations of Ethernet where the use of
+many small packets can result in substantially reduced bandwidth.
+A basic question is: how effective is this algorithm in general? Further experiments
+on other datasets (later) show that the limited representational capacity does degrade
+performance on many other datasets, motivating us to consider global update rules.
+14.5 Global Update Rules
+So far we have outlined an architecture that lies in between Na¨ıve Bayes and a linear
+model. In this section, we investigate various trade-offs between the efﬁciency of local
+training procedure of the previous section and the richer representation power of a
+linear model trained on a single machine. Before we describe these trade-offs, let us
+revisit the proof of Proposition 14.4. In that example, the node that gets the feature that
+is uncorrelated with the label learns a zero weight because its objective is to minimize
+its own loss, not the loss incurred by the ﬁnal prediction at the root of the tree. This
+can be easily ﬁxed if we are willing to communicate more information on each link. In
+particular, when the root of the tree has received all the information from its children, it
+can send back to them some information about its ﬁnal prediction. Once a node receives
+some information from its master, it can send a similar message to its children. In what
+follows we show several different ways in which information can be propagated and
+dealt with on each node. We call these updates global because, in contrast to the local
+training of the previous section, they use information about the ﬁnal prediction of the
+system to mitigate the problems that may arise from pure local training.
+14.5.1 Delayed Global Update
+An extreme example of global training is to avoid local training altogether and simply
+rely on the update from the master. At time t the subordinate node sends to its master a
+prediction pt using its current weights and does not use the label until time t + τ, when
+the master replies with the ﬁnal prediction ˆyt of the system. At this point the subordinate
+
+=== p.316 ===
+14.5 global update rules
+299
+node computes the gradient of the loss as if it had made the ﬁnal prediction itself (i.e.,
+it computes gdg =
+∂ℓ
+∂⟨w,x⟩
+
+⟨w,x⟩=ˆyt x, where x are the node’s features) and updates its
+weights using this gradient.
+14.5.2 Corrective Update
+Another approach to global training is to allow local training when an instance is re-
+ceived but use the global training rule and undo the local training as soon as the ﬁnal
+prediction is received. More formally, at time t the subordinate node sends a prediction
+pt to its master and then updates its weights using the gradient g =
+∂ℓ
+∂⟨w,x⟩|⟨w,x⟩=ptx.
+At time t + τ it receives the ﬁnal prediction ˆyt and updates its weights using
+gcor =
+∂ℓ
+∂⟨w,x⟩
+
+⟨w,x⟩=ˆyt x −
+∂ℓ
+∂⟨w,x⟩
+
+⟨w,x⟩=pt x. The rationale for using local training is that it
+might be better than doing nothing while waiting for the master, as in the case of the
+delayed global update. However, once the ﬁnal prediction is available, there is little
+reason to retain the effect of local training, and the update makes sure it is forgotten.
+14.5.3 Delayed Back-Propagation
+Our last update rule treats the whole tree as a composition of linear functions and uses
+the chain rule of calculus to compute the gradients in each layer of the architecture.
+For example, the tree of Figure 14.3 computes the function
+f (x) = w(2)
+12 f12(x1, x2) + w(2)
+34 f34(x3, x4)
+f12(x1, x2) = w(1)
+1 f1(x1) + w(1)
+2 f2(x2)
+f34(x3, x4) = w(1)
+3 f3(x3) + w(1)
+4 f4(x4)
+f j(xj) = w(0)
+j xj
+j = 1, 2, 3, 4.
+As before let ˆy = f (x) and ℓ(ˆy, y) be our loss. Then partial derivatives of ℓwith respect
+to any parameter w( j)
+i
+can be obtained by the chain rule as shown in the following
+examples:
+∂ℓ
+∂w(1)
+3
+= ∂ℓ
+∂f
+∂f
+∂f34
+∂f34
+∂w(1)
+3
+= ∂ℓ(ˆy, y)
+∂ˆy
+w(2)
+34 f3
+∂ℓ
+∂w(0)
+3
+= ∂ℓ
+∂f
+∂f
+∂f34
+∂f34
+∂f3
+∂f3
+∂w(0)
+3
+= ∂ℓ(ˆy, y)
+∂ˆy
+w(2)
+34 w(1)
+3 x3
+Notice here the modularity implied by the chain rule: once the node that outputs f34 has
+computed
+∂ℓ
+∂w(1)
+3 , it can send to its subordinate nodes the product ∂ℓ(ˆy,y)
+∂ˆy
+w(2)
+34 as well as the
+weight it uses to weigh their predictions (i.e., w(1)
+3
+in the case of the node that outputs
+f3). The subordinate nodes then have all the necessary information to compute partial
+derivatives with respect to their own weights. The chain rule suggests that nodes whose
+predictions are important for the next level are going to be updated more aggressively
+than nodes whose predictions are effectively ignored in the next level.
+The preceding procedure is essentially the same as the back-propagation proce-
+dure, the standard way of training with many layers of learned transformations as in
+
+=== p.317 ===
+300
+14 parallel online learning
+multi-layer neural networks. In that case the composition of simple nonlinear functions
+yields improved representational power. Here the gain from using a composition of
+linear functions is not in representational power, because f (x) remains linear in x, but
+in the improved scalability of the system.
+Another difference from the back-propagation procedure is the inevitable delay
+between the time of the prediction and the time of the update. In particular, at time t
+the subordinate node performs local training and then sends a prediction ¯pt using the
+updated weights. At time t + τ it receives from the master the gradient of the loss with
+respect to ¯pt: g =
+∂ℓ
+∂¯pt
+
+⟨w,x⟩=ˆyt. It then computes the gradient of the loss with respect to
+its weights using the chain rule: gbp = g · ∂¯pt
+∂w . Finally, the weights are updated using
+this gradient.
+14.5.4 Minibatch Gradient Descent
+Another class of delay-tolerant algorithms is “minibatch” approaches that aggregate
+predictions from several (but not all) examples before making an aggregated update.
+Minibatch has even been advocated over gradient descent itself (see Shalev-Shwartz,
+Singer, and Srebro, 2007), with the basic principle being that a less noisy update is
+possible after some amount of averaging.
+A minibatch algorithm could be implemented either on an example shard organized
+data (as per Dekel et al., 2010) or on feature shard organized data. On an example
+shard-based system, minibatch requires transmitting and aggregating the gradients of
+all features for an example. In terms of bandwidth requirements, this is potentially
+much more expensive than a minibatch approach on a feature shard system, regardless
+of whether the features are sparse or dense. On the latter only a few bytes/examples
+are required to transmit individual and joint predictions at each node. Speciﬁcally, the
+minibatch algorithms use global training without any delay: once the master has sent
+all the gradients in the minibatch to its subordinate nodes, they perform an update and
+the next minibatch is processed.
+Processing the examples in minibatches reduces the variance of the used gradient
+by a factor of b (the minibatch size) compared to computing the gradient based on
+one example. However, the model is updated only once every b examples, slowing
+convergence.
+Online gradient descent has two properties that might make it insensitive to the
+advantage provided by the minibatch gradient:
+r Gradient descent is a somewhat crude method: it immediately forgets the gradient after
+it uses it. Contrast this with, say, bundle methods (Teo et al., 2009), which use the
+gradients to construct a global approximation of the loss.
+r Gradient descent is very robust. In other words, gradient descent converges even if
+provided with gradient estimates of bounded variance.
+Our experiments in the next section conﬁrm our suspicions and show that, for simple
+gradient descent, the optimal minibatch size is b = 1.
+
+=== p.318 ===
+14.5 global update rules
+301
+14.5.5 Minibatch Conjugate Gradient
+The drawbacks of simple gradient descent suggest that a gradient computed on a mini-
+batch might be more beneﬁcial to a more reﬁned learning algorithm. An algorithm that
+is slightly more sophisticated than gradient descent is the nonlinear conjugate gradient
+(CG) method. Nonlinear CG can be thought as gradient descent with momentum where
+principled ways for setting the momentum and the step sizes are used. Empirically, CG
+can converge much faster than gradient descent when noise does not drive it too far
+astray.
+Apart from the weight vector wt, nonlinear CG maintains a direction vector dt, and
+updates are performed in the following way:
+dt = −gt + βtdt−1
+wt+1 = wt + αtdt
+where gt = 
+τ∈m(t) ∇wℓ(⟨w, xτ⟩, yτ )
+
+w=wt is the gradient computed on the tth mini-
+batch of examples, denoted by m(t). We set βt according to a widely used for-
+mula (Gilbert and Nocedal, 1992):
+βt = max
+8
+0, ⟨gt, gt −gt−1⟩
+||gt−1||2
+9
+,
+which most of the time is maximized by the second term, known as the Polak-Ribi`ere
+update. Occasionally βt = 0 effectively reverts back to gradient descent. Finally, αt is
+set by minimizing a quadratic approximation of the loss, given by its Taylor expansion
+at the current point:
+αt = −⟨gt, dt⟩
+⟨dt, Htdt⟩
+where Ht is the Hessian of the loss at wt on the tth minibatch. This procedure avoids
+an expensive line search and takes advantage of the simple form of the Hessian of
+a decomposable loss, which allows fast computation of the denominator. In general,
+Ht = 
+τ∈m(t) ℓ′′
+τxτx⊤
+τ where ℓ′′
+τ = ∂2ℓ(ˆy,yτ )
+∂ˆy2
+
+ˆy=⟨wt,xτ ⟩is the second derivative of the loss
+with respect to the prediction for the τth example in the minibatch m(t). Hence the
+denominator is simply ⟨dt, Htdt⟩= 
+τ∈m(t) ℓ′′
+τ ⟨dt, xτ⟩2.
+At ﬁrst glance it seems that updating wt will be an operation involving two dense
+vectors. However, we have worked out a way to perform these operations in a lazy
+fashion so that all updates are sparse. To see how this could work, assume for now
+that βt = β is ﬁxed throughout the algorithm and that the ith element of the gradient
+is nonzero at times t0 and t1 > t0 and zero for all times τ in between. We immediately
+see that
+di,τ =
+τ 
+s=t0
+βsdi,t0 = di,t0βτ−t0.
+Hence, we can compute the direction at any time by storing a timestamp for each
+weight recording its last modiﬁcation time. To handle the case of varying β, we
+ﬁrst conceptually split the algorithm’s run in phases. A new phase starts whenever
+
+=== p.319 ===
+302
+14 parallel online learning
+βt = 0, which effectively restarts the CG method. Hence, within each phase βt̸ = 0.
+To compute the direction, we need to keep track of Bt, the cumulative product of the
+β’s from the beginning of the phase up to time t, and use !τ
+s=t0 βs = Bτ
+Bt0 . Next, because
+each direction dt changes w by a different amount αt in each iteration, we must keep
+track of At = t
+s=1 αsBs. Finally, at time t the update for a weight whose feature i was
+last seen at time τ is
+wt,i = wτ,i + At −Aτ−1
+Bτ
+dτ,i.
+14.5.6 Determinizing the Updates
+In all of the preceding updates, delay plays an important role. Because of the physical
+constraints of the communication, the delay τ can be different for each instance and for
+each node. This can have an adverse effect on the reproducibility of our results. To see
+this, it sufﬁces to think about the ﬁrst time a leaf node receives a response. If that varies,
+then the number of instances for which this node will send a prediction of zero to its
+master varies, too. Hence, the weights that will be learned are going to be different.
+To alleviate this problem and ensure reproducible results, our implementation takes
+special care to impose a deterministic schedule of updates. This has also helped in the
+development and debugging of our implementation. Currently, the subordinate node
+switches between local training on new instances and global training on old instances
+in a round-robin fashion, after an initial period of local training only, that maintains
+τ = 1024 (which is half the size of the node’s buffer). In other words, the subordinate
+node will wait for a response from its master if doing otherwise would cause τ > 1024.
+It would also wait for instances to become available if doing otherwise would cause
+τ < 1024, unless the node is processing the last 1024 instances in the training set.
+14.6 Experiments
+Here we experimentally compare the predictive performance of the local, the global,
+and the centralized update rules. We derived classiﬁcation tasks from the two datasets
+described in Table 14.1, trained predictors using each training algorithm, and then
+measured performance on separate test sets. For each algorithm, we perform a separate
+search for the best learning rate schedule of the form ηt =
+λ
+√t+t0 with λ ∈{2i}9
+i=0,
+t0 ∈{10i}6
+i=0. We report results with the best learning rate we found for each algorithm
+and task. For the minibatch case we report a minibatch size of 1024, but we also tried
+smaller sizes, even though there is little evidence that they can be parallelized efﬁciently.
+Table 14.1. Description of datasets in
+global experiments.
+Name
+# Training Data
+# Testing Data
+RCV1
+780K
+23K
+Webspam
+300K
+50K
+
+=== p.320 ===
+14.7 conclusion
+303
+Finally, we report the performance of a centralized stochastic gradient descent (SGD)
+that corresponds to minibatch gradient descent with a batch size of 1.
+We omit results for the Delayed Global and Corrective update rules because they
+have serious issues with delayed feedback. Imagine trying to control a system (say,
+driving a car) that responds to actions after much delay. Every time an action is taken
+(such as steering in one direction) it is not clear how much it has affected the response
+of the system. If our strategy is to continue performing the same action until its effect
+is noticeable, it is likely that by the time we receive all the delayed feedback, we will
+have produced an effect much larger than we desired. To reduce the effect, we can try
+to undo our action, which of course can produce an effect much smaller than what
+was desirable. The system then oscillates around the desired state and never converges
+there. This is exactly what happens with the delayed global and corrective update
+rules. Delayed back-propagation is less susceptible to this problem because the update
+is based on both the global and the local gradient. Minibatch approaches completely
+sidestep this problem because the information they use is always a gradient at the
+current weight vector.
+In Figure 14.6 we report our results on each dataset. We plot the test accuracy of
+each algorithm under different settings. “Backprop ×8” is the same as backprop where
+the gradient from the master is multiplied by 8 (we also tried 2, 4, and 16 and obtained
+qualitatively similar results) – we tried this variant as a heuristic way to balance the
+relative importance of the backprop update and that of the local update. In the ﬁrst row
+of Figure 14.6, we show that the performance of both local and global learning rules
+degrades as the degree of parallelization (number of workers) increases. However,
+this effect is somewhat lessened with multiple passes through the training data and
+is milder for the delayed backprop variants, as shown in in the second row for the
+case of 16 passes. In the third and fourth rows, we show how performance improves
+with the number of passes through the training data, using 1 worker and 16 workers.
+Notice that SGD, Minibatch, and CG are not affected by the number of workers because
+they are global-only methods. Among these methods, SGD dominates CG, which in
+turn dominates minibatch. However, SGD is not parallelizable, whereas minibatch
+CG is.
+14.7 Conclusion
+Our core approach to scaling up and parallelizing learning is to ﬁrst take a very fast
+learning algorithm and then speed it up even more. We found that a core difﬁculty with
+this is dealing with the problem of delay in online learning. In adversarial situations,
+delay can reduce convergence speed by the delay factor, with no improvement over the
+original serial learning algorithm.
+We addressed these issues with parallel algorithms based on feature sharding. The
+ﬁrst is simply a very fast multicore algorithm that manages to avoid any delay in weight
+updates by virtue of the low latency between cores. The second approach, designed for
+multinode settings, addresses the latency issue by trading some loss of representational
+power for local-only updates, with the big surprise that this second algorithm actually
+
+=== p.321 ===
+304
+14 parallel online learning
+ 0.9
+ 0.91
+ 0.92
+ 0.93
+ 0.94
+ 0.95
+ 0.96
+ 0.97
+ 0.98
+ 0.99
+ 1
+1
+2
+4
+8
+16
+accuracy
+worker number
+RCV1, 1 pass
+ 0.9
+ 0.91
+ 0.92
+ 0.93
+ 0.94
+ 0.95
+ 0.96
+ 0.97
+ 0.98
+ 0.99
+ 1
+1
+2
+4
+8
+16
+accuracy
+worker number
+RCV1, 16 passes
+ 0.9
+ 0.91
+ 0.92
+ 0.93
+ 0.94
+ 0.95
+ 0.96
+ 0.97
+ 0.98
+ 0.99
+ 1
+1
+2
+4
+8
+16
+accuracy
+pass number
+RCV1, 1 worker
+ 0.9
+ 0.91
+ 0.92
+ 0.93
+ 0.94
+ 0.95
+ 0.96
+ 0.97
+ 0.98
+ 0.99
+ 1
+1
+2
+4
+8
+16
+accuracy
+pass number
+RCV1, 16 workers
+ 0.9
+ 0.91
+ 0.92
+ 0.93
+ 0.94
+ 0.95
+ 0.96
+ 0.97
+ 0.98
+ 0.99
+ 1
+1
+2
+4
+8
+16
+accuracy
+worker number
+Webspam, 1 pass
+Local
+Backprop
+Backprop x8
+SGD
+Mini1024
+CG1024
+ 0.9
+ 0.91
+ 0.92
+ 0.93
+ 0.94
+ 0.95
+ 0.96
+ 0.97
+ 0.98
+ 0.99
+ 1
+1
+2
+4
+8
+16
+accuracy
+worker number
+Webspam, 16 passes
+ 0.9
+ 0.91
+ 0.92
+ 0.93
+ 0.94
+ 0.95
+ 0.96
+ 0.97
+ 0.98
+ 0.99
+ 1
+1
+2
+4
+8
+16
+accuracy
+pass number
+Webspam, 1 worker
+ 0.9
+ 0.91
+ 0.92
+ 0.93
+ 0.94
+ 0.95
+ 0.96
+ 0.97
+ 0.98
+ 0.99
+ 1
+1
+2
+4
+8
+16
+accuracy
+pass number
+Webspam, 16 workers
+Figure 14.6 Experimental results compare global to local learning rules. In the ﬁrst two rows,
+we see how performance degrades for various rules as the number of workers increases. In the
+last two rows, we show how performance changes with multiple passes. All plots share the
+same legend, shown in the top right plot.
+
+=== p.322 ===
+references
+305
+improved performance in some cases. The loss of representational power can be ad-
+dressed by incorporating global updates either based on back-propagation on top of
+the local updates or using a minibatch conjugate gradient method; experimentally, we
+observed that the combination of local and global updates can improve performance
+signiﬁcantly over the local-only updates.
+The speedups we have found so far are relatively mild because of working with
+a relatively small number of cores and a relatively small number of nodes. Given
+that we are starting with an extraordinarily fast baseline algorithm, these results are
+unsurprising. A possibility does exist that great speedups can be achieved on a large
+cluster of machines, but this requires further investigation.
+References
+Amari, S. 1967. A Theory of Adaptive Pattern Classiﬁers. IEEE Transactions on Electronic Com-
+puters, 16, 299–307.
+Blum, A., Kalai, A., and Langford, J. 1999. Beating the Hold-out: Bounds for k-Fold and Progressive
+Cross-Validation. Pages 203–208 of: Proceedings of 12th Annual Conference on Computational
+Learning Theory. New York: ACM.
+Bottou, L´eon. 2008. Stochastic Gradient SVMs. http://leon.bottou.org/projects/sgd.
+Bryson, A. E., and Ho, Y.-C. 1969. Applied Optimal Control: Optimization, Estimation, and Control.
+Blairsdell.
+Chu, C., Kim, S. K., Lin, Y., Yu, Y., Bradski, G., Ng, A. Y., and Olukotun, K. 2007. Map-Reduce for
+Machine Learning on Multicore. In: Neural Information Processing Systems (NIPS) 19.
+Dekel, O., Gilad-Bachrach, R., Shamir, O., and Xiao, L. 2010. Optimal Distributed Online Prediction
+using Mini-Batches. In: Learning on Cores, Clusters, and Clouds Workshop.
+Gilbert, J. C., and Nocedal, J. 1992. Global Convergence Properties of Conjugate Gradient Methods
+for Optimization. SIAM Journal on Optimization, 2(1), 21–42.
+Haussler, D., Kivinen, J., and Warmuth, M. K. 1995. Tight Worst-Case Loss Bounds for Predicting
+with Expert Advice. Pages 69–83 of: Computational Learning Theory: EuroColt ’95. New York:
+Springer.
+Langford, J., Li, L., and Strehl, A. 2007. Vowpal Wabbit Online Learning Project. http://hunch
+.net/?p=309.
+Langford, J., Strehl, A., and Wortman, J. 2008. Exploration Scavenging. In: Proceedings of Interna-
+tional Conference on Machine Learning (ICML).
+Langford, J., Smola, A.J., and Zinkevich, M. 2009. Slow Learners Fast. arXiv:0911.0491.
+Lewis, D. D., Yang, Y., Rose, T. G., and Li, F. 2004. RCV1: A New Benchmark Collection for Text
+Categorization Research. Journal of Machine Learning Research, 5, 361–397.
+Mann, G., McDonald, R., Mohri, M., Silberman, N., and Walker, D. 2009. Efﬁcient Large-Scale
+Distributed Training of Conditional Maximum Entropy Models. In: Neural Information Processing
+Systems (NIPS).
+McDonald, R., Hall, K., and Mann, G. 2010. Distributed Training Strategies for the Structured
+Perceptron. In: North American Association for Computational Linguistics (NAACL).
+Rahimi, A., and Recht, B. 2008. Random Features for Large-Scale Kernel Machines. In: Platt, J. C.,
+Koller, D., Singer, Y., and Roweis, S. (eds), Advances in Neural Information Processing Systems
+20. Cambridge, MA: MIT Press.
+Rosenblatt, F. 1958. The Perceptron: A Probabilistic Model for Information Storage and Organization
+in the Brain. Psychological Review, 65(6), 386–408.
+
+=== p.323 ===
+306
+14 parallel online learning
+Rumelhart, D. E., Hinton, G. E., and Williams, R. J. 1986. Learning Internal Representations by Error
+Propagation. Pages 318–362 of: Parallel Distributed Processing. Cambridge, MA: MIT Press.
+Shalev-Shwartz, S., Singer, Y., and Srebro, N. 2007. Pegasos: Primal Estimated sub-GrAdient Solver
+for SVM. In: Proceedings of International Conference on Machine Learning.
+Shi, Q., Petterson, J., Dror, G., Langford, J., Smola, A., Strehl, A., and Vishwanathan, S. V. N. 2009.
+Hash Kernels. Society for Artiﬁcial Intelligence and Statistics.
+Teo, C. H., Vishwanthan, S. V. N., Smola, A. J., and Le, Q. V. 2009. Bundle Methods for Regularized
+Risk Minimization. Journal of Machine Learning Research, 11, 311–365.
+Weinberger, K., Dasgupta, A., Attenberg, J., Langford, J., and Smola, A. J. 2009. Feature Hashing for
+Large Scale Multitask Learning. In: Bottou, L., and Littman, M. (eds), International Conference
+on Machine Learning.
+
+=== p.324 ===
+CHAPTER 15
+Parallel Graph-Based
+Semi-Supervised Learning
+Jeff Bilmes and Amarnag Subramanya
+Semi-supervised learning (SSL) is the process of training decision functions using small
+amounts of labeled and relatively large amounts of unlabeled data. In many applications,
+annotating training data is time consuming and error prone. Speech recognition is
+the typical example, which requires large amounts of meticulously annotated speech
+data (Evermann et al., 2005) to produce an accurate system. In the case of document
+classiﬁcation for internet search, it is not even feasible to accurately annotate a relatively
+large number of web pages for all categories of potential interest. SSL lends itself as
+a useful technique in many machine learning applications because one need annotate
+only relatively small amounts of the available data. SSL is related to the problem
+of transductive learning (Vapnik, 1998). In general, a learner is transductive if it is
+designed for prediction on only a closed dataset, where the test set is revealed at training
+time. In practice, however, transductive learners can be modiﬁed to handle unseen
+data (Sindhwani, Niyogi, and Belkin, 2005; Zhu, 2005a). Chapter 25 in Chapelle,
+Scholkopf, and Zien (2007) gives a full discussion on the relationship between SSL
+and transductive learning. In this chapter, SSL refers to the semi-supervised transductive
+classiﬁcation problem.
+Let x ∈X denote the input to the decision function (classiﬁer), f, and y ∈Y denote
+its output label, that is, f : X →Y. In most cases f (x) = argmaxy∈Y p(y|x). In SSL,
+certain reasonable assumptions are made so that properties of the distribution p(x)
+(which is available from the unlabeled data sampled from p(x)) can inﬂuence p(y|x).
+These assumptions are as follows:
+1. Manifold Assumption – The data items x ∈X lie on a low-dimensional manifold em-
+bedded within a high-dimensional space. There are two ways to interpret this. First, the
+data may lie, irrespective of class, on one global low-dimensional manifold embedded
+within a high-dimensional space. Second, the data for each class might lie on its own
+speciﬁc manifold, and the manifolds for different classes might or might not intersect.
+Although the ﬁrst case is more commonly discussed, in either case the decision boundary
+between classes can be more accurately determined using not only the labeled but also
+the unlabeled data.
+307
+
+=== p.325 ===
+308
+15 parallel graph-based semi-supervised learning
+2. Smoothness Assumption – If two points x1 and x2 in a high-density region are close based
+on a given distance measure on X (which might depend on the manifold), then their
+corresponding output labels are also likely to be close or identical. Stated differently, a
+decision boundary between classes will lie in a low-density region. A third way to state
+this is, if between two points there exists a trajectory that always lies within the same
+connected high-density region, then the two points will likely have the same label. Here,
+a high-density region is a subset of X that has high probability according to p(x). This
+is sometimes also called the cluster assumption.
+These assumptions often being essentially true for real-world data is the reason
+why a large set of semi-supervised learning algorithms work quite well for many
+applications.
+SSL has a long history of previous research. Early work includes methods such as
+self-training (Scudder, 1965), which involves training the decision function using data
+annotated during a previous classiﬁcation run over the unlabeled data. This so-called
+labeled data needs to be carefully chosen and/or ﬁltered, or else it would amount
+to adding noise (i.e., incorrectly labeled samples) to the training set. In general, self-
+training offers no guarantees except under certain conditions (Haffari and Sarkar, 2007).
+Co-training is a related algorithm where one uses two sets of decision functions with
+one learning from the output of the other and vice versa. The co-training algorithm is one
+of the more well-studied SSL algorithms (Goldman and Zhou, 2000; Balcan and Blum,
+2005). Expectation-maximization (EM) (Dempster et al., 1977; Bilmes, 1998) can also
+be seen as an SSL algorithm. EM is a general procedure to maximize the likelihood
+of data given a model with hidden variables and is guaranteed to converge to a local
+optimum. EM lends itself naturally to SSL because the labels of the unlabeled samples
+can be treated as missing (or hidden). Examples of algorithms that use EM within a
+SSL setting include Hosmer (1973), Nigam (2001), and McLachlan, and Ganesalingam
+(1982). Self-training, co-training, and EM all make use of the smoothness assumption
+in one way or another.
+Transductive support vector machines (TSVM) (Vapnik, 1998) are based on the
+premise that the decision boundary must avoid high-density regions in the input space
+(i.e., the low-density separation assumption). They are related to support vector ma-
+chines (SVM) used for supervised learning. Computing the exact TSVM solution is in
+general NP hard and a number of approximation algorithms have been proposed (Zhu,
+2005a). Gaussian processes with a “null category noise model” are yet another tech-
+nique for SSL (Lawrence and Jordan, 2005) and are related to TSVMs.
+Graph-based SSL algorithms are an important sub-class of SSL techniques that have
+received much attention in the recent past (Blum and Chawla, 2001; Zhu, Ghahramani,
+and Lafferty, 2003; Joachims, 2003; Belkin, Niyogi, and Sindhwani, 2005; Corduneanu
+and Jaakkola, 2003; Tsuda, 2005; Szummer and Jaakkola, 2001; Zhu and Ghahramani,
+2002a; Zhu, 2005a; Chapelle, Scholkopf, and Zien, 2007; Subramanya and Bilmes,
+2008, 2009b,a, in press). Here one assumes that the data (both labeled and unlabeled)
+lies on a low-dimensional manifold that may be reasonably approximated by a graph
+(this constitutes the manifold assumption). Each data sample is represented by a vertex
+in an edge-weighted graph with the weights providing a measure of similarity between
+vertices. We discuss graph-based SSL in Section 15.2. We refer the reader to Seeger
+
+=== p.326 ===
+15.1 scaling ssl to large datasets
+309
+(2000), Zhu (2005a), Chapelle et al. (2007), Blitzer and Zhu (2008), and Zhu and
+Goldberg (2009) for additional discussion regarding SSL in general.
+In the present chapter, we discuss the scalability to very large problems sizes (>100
+million nodes) of graph-based SSL algorithms on different types of parallel machines,
+either shared-memory symmetric multi-processors (SMPs) or distributed computers.
+A common feature of most graph-based algorithms that we exploit is that their op-
+timization can be expressed as simple and efﬁcient messages passed along edges of
+the graph (see Figure 15.1). This is also true of a recent graph-based SSL algorithm
+proposed by the authors that seems to perform better than most other graph-based SSL
+algorithms (Subramanya and Bilmes, 2009a, in press). For shared-memory SMPs, we
+propose a simple generic linear-time (in the number of graph nodes) cache-cognizant
+node ordering heuristic to improve the efﬁciency of message passing. On distributed
+computers, we propose a modiﬁcation of this heuristic that is still linear time and
+generic, but that is more intelligent regarding the nonuniform memory access on such
+machines. We test these heuristics on a large semi-supervised learning task consist-
+ing of a graph with 120 million nodes and show that for both a 16-node SMP and a
+1000-node distributed computer, signiﬁcant improvements in machine efﬁciency can be
+obtained.
+15.1 Scaling SSL to Large Datasets
+Because SSL is based on the premise that unlabeled data is easily obtained and adding
+large quantities of unlabeled data leads to improved performance,1 it is important that
+SSL algorithms scale easily to large amounts of (unlabeled) data. In recent times, the
+degree to which an algorithm scales has become practically synonymous with the ease
+and efﬁciency at which it can be parallelized.
+In general, previous work has focused more on improving SSL algorithms and less on
+parallelization. For example, in the case of TSVMs, which as stated previously are NP
+hard, early work could handle only a few thousand samples (Bie and Cristianini, 2003).
+Therefore, Collobert et al. (2006) proposed a method based on the convex-concave
+procedure (CCCP) to scale TSVMs to larger dataset sizes. More recently, Sindhwani
+and Selvaraj (2006) proposed an efﬁcient implementation of TSVMs with linear kernels
+suitable for text applications. Current state-of-the-art TSVMs can handle only tens of
+thousands of samples when using an arbitrary kernel. For example, Karlen et al. (2008)
+report that for a problem with about 70,000 samples (both labeled and unlabeled
+included), a CCCP-TSVM took about 42 hours to train.
+In the case of graph-based approaches, Delalleau, Bengio, and Roux (2005) pro-
+posed to create a small graph with a subset of the unlabeled data, thereby enabling
+fast computation. We are not aware, however, of a published principled algorithm to
+choose such a subset. Garcke and Griebel (2005) proposed the use of sparse grid for
+semi-supervised learning. The idea was to approximate the function space with a ﬁ-
+nite basis with sparse grids. Although their approach scales linearly in the number of
+1 Note that there are recent exceptions (Nadler, Srebro, and Zhou, 2010) where more data can in fact hurt certain
+algorithms.
+
+=== p.327 ===
+310
+15 parallel graph-based semi-supervised learning
+samples, in practice it works only for relatively low-dimensional (<20) data. Karlen
+et al. (2008) solved a graph transduction problem with 650,000 samples using a neural
+network. They made use of standard stochastic gradient techniques to scale the ap-
+proach. However, the lack of convexity of the neural network training objective means
+that there are no convergence guarantees. Gradient-based approaches, moreover, pose
+other challenges such as the setting of learning rates and convergence criteria. Note
+that we are not arguing against the general use of stochastic gradient techniques to ﬁnd
+optima of nonconvex objectives (e.g., the discriminative training of hidden Markov
+models [HMMs], or our own previous work on the semi-supervised training of para-
+metric discriminative classiﬁers [Malkin, Subramanya, and Bilmes, 2009]); however,
+when other convex alternatives are available (such as the ones described later) and are
+suitable for a given application, and when they work well in practice, it may be more
+prudent to use the convex formulations. To the best of our knowledge, the largest graph-
+based SSL problem solved to date had about 900,000 samples (including both labeled
+and unlabeled data) (Tsang and Kwok, 2006). Clearly, this is a fraction of the amount of
+unlabeled data at our disposal. For example, on the internet, society creates more than
+1.6 billion blog posts, 60 billion emails, 2 million photos, and 200,000 videos every
+day (Tomkins, 2008). SSL holds promise to produce a proper and practical taxonomy
+of this enormous wealth of information.
+15.2 Graph-Based SSL
+In general, graph-based SSL algorithms often have a global objective (see, e.g., Sec-
+tion 15.2.2). This objective might even be convex and have an analytic solution that
+uses matrix inversion (Zhu et al., 2003; Belkin et al., 2005) or eigen-based matrix
+decomposition (Joachims, 2003), but because of the inherent O(m3) computation as-
+sociated with these approaches (where m is the dataset size), they are difﬁcult to scale
+to large problems.
+We are interested in graph-based SSL algorithms, however, for the following im-
+portant reasons:
+1. Time and again, and for many applications, they have performed better than most other
+SSL algorithms in comparative evaluations (see chapter 21 in Chapelle et al., 2007).
+2. Most graph-based methods have a convex objective, thereby providing convergence
+guarantees, making them attractive for solving large-scale problems.
+3. For most graph-based SSL approaches, optimizing the objective can be achieved via
+message passing on graphs. Each iteration of the algorithm consists of a set of updates
+to each graph node. An updated node value is computed based on the node’s current
+value as well as the neighbors’ current set of values (see Figure 15.1). Unlike other
+algorithms such as Transductive SVMs that require a specialized design and imple-
+mentation, a majority of the graph-based SSL algorithms may be represented within this
+common framework of message passing with respect to a given graph (further discussion
+of this framework is given in Section).
+4. The message-passing approach to optimizing a graph-based SSL objective will often
+have its own convergence guarantees. For example, it can sometimes be shown that the
+
+=== p.328 ===
+15.2 graph-based ssl
+311
+simple message-passing algorithm linearly converges to the true global optimum of the
+convex objective (Subramanya and Bilmes, in press).
+5. It is possible (as we show in the present chapter) to derive simple fast heuristics that
+enable such algorithms to scale to large parallel machines with good machine efﬁciency.
+Graph-based SSL algorithms broadly fall under two categories – those that use
+the graph structure to spread labels from labeled to unlabeled samples (Szummer
+and Jaakkola, 2001; Zhu and Ghahramani, 2002a; Baluja et al., 2008) and those that
+optimize a loss function based on smoothness constraints derived from the graph (Blum
+and Chawla, 2001; Zhu, Ghahramani, and Lafferty, 2003; Joachims, 2003; Belkin et al.,
+2005; Corduneanu and Jaakkola, 2003; Tsuda, 2005). These categories, however, are
+often different only in form rather than in their underlying goal. For example, label
+propagation (Zhu and Ghahramani, 2002a) and the harmonic functions algorithm (Zhu,
+Ghahramani, and Lafferty, 2003; Bengio, Delalleau, and Roux, 2007) optimize a similar
+loss function (Zhu, 2005b; Bengio et al., 2007). Next, we describe some of the previous
+work in graph-based SSL in more detail.
+Spectral graph transduction (SGT) (Joachims, 2003) is an approximate solution to
+the NP-hard normalized cut problem. The use of norm-cut instead of a min-cut (as
+in Blum and Chawla, 2001) ensures that the number of unlabeled samples in each side
+of the cut is more balanced. SGT requires that one compute the eigen-decomposition
+of an m × m matrix, which can be challenging for very large datasets (where m is the
+total number of samples in the dataset). Manifold regularization (Belkin et al., 2005)
+proposes a general framework where a parametric loss function is deﬁned over the
+labeled samples and is regularized by a graph smoothness term deﬁned over both the
+labeled and unlabeled samples. When the loss function satisﬁes certain conditions, it
+can be shown that the representer theorem applies and so the solution is a weighted sum
+over kernel computations. The goal of the learning process is thus to discover these
+weights. When the parametric loss function is based on least squares, the approach is
+referred to as Laplacian Regularized Least Squares (LapRLS) (Belkin et al., 2005) and
+when the loss function is based on hinge loss, the approach is called Laplacian Support
+Vector Machines (LapSVM) (Belkin et al., 2005). In the case of LapRLS, the weights
+have a closed-form solution that involves inverting an m × m matrix, whereas in the
+case of LapSVM, optimization techniques used for SVM training may be used to solve
+for the weights. In general, it has been observed that LapRLS and LapSVM give similar
+performance (see chapter 21 in Chapelle et al., 2007). Note that although LapSVM
+minimizes hinge loss (over the labeled samples), which is considered more optimal
+than squared loss for classiﬁcation, the graph regularizer is still based on squared error.
+A majority of the graph-based SSL algorithms discussed previously attempt to
+minimize squared loss. Although squared loss is optimal under a Gaussian noise model,
+it is not optimal in the case of classiﬁcation problems. We discuss more about the relative
+merits of using a squared-loss based objective in Section 15.2.2. Another potential
+drawback in the case of some graph-based SSL algorithms (Blum and Chawla, 2001;
+Joachims, 2003; Belkin et al., 2005) is that they assume binary classiﬁcation tasks and
+thus require the use of suboptimal (and often computationally expensive) approaches
+such as one versus rest to solve multi-class problems. Yet another issue relates to the
+use of priors – most graph-based SSL algorithms are not capable of tightly integrating
+
+=== p.329 ===
+312
+15 parallel graph-based semi-supervised learning
+a
+b
+c
+d
+e
+f
+g
+h
+a
+b
+c
+d
+e
+f
+g
+h
+a
+b
+c
+d
+e
+f
+g
+h
+a
+b
+c
+d
+e
+f
+g
+h
+a
+b
+c
+d
+e
+f
+g
+h
+I
+II
+III
+IV
+V
+Figure 15.1 I: A graph G = (V, E) with V = {a, b, c, d, e, f, g, h} and edges as indicated. II–V:
+Various messages on the graphs are given. For example, in II, node f is being processed, which
+requires reading information not only from f but also from all of f’s neighbors N(f ) = {d, g, h} –
+this essentially constitutes a “message” being sent to node f from its neighbors.
+priors into their training objective. To address the preceding issues, in Subramanya and
+Bilmes (2008, 2009a, in press), we have proposed a graph-based SSL algorithm based
+on minimizing Kullback-Leibler divergence (KLD) between probability distributions
+that we call Measure Propagation. We discuss this in more detail in Section 15.2.2.
+Next, we describe the two stages of solving a semi-supervised learning problem using
+graph-based methods–(I) graph construction and (II) the use of the graph as a regularizer
+to solve the graph-based SSL problem.
+15.2.1 Graph Construction
+Let Dl = {(xi, ri)}l
+i=1 be the set of labeled samples, Du = {xi}l+u
+i=l+1 the set of unlabeled
+samples and tr
+△= {Dl, Du}. Here ri is an encoding of the labeled data and will be
+explained shortly. We are interested in solving the transductive learning problem,
+that is, given tr, the task is to predict the labels of the samples in Du (for inductive
+extensions, see Subramanya and Bilmes, 2009a, in press). We are given an undirected
+weighted graph G = (V, E), where the vertices (equivalently nodes) V = {1, . . . , m}
+(with m = l + u) represent the data points in tr and the edges E ⊆V × V connect
+related nodes. Let Vl ∪Vu = V be a partition of V where Vl is the set of labeled vertices
+andVu the set of unlabeled vertices. G may be represented via a matrix W = {wij}i,j with
+nonnegative values referred to as the weight or afﬁnity matrix. If wij > 0, we say that
+vertices i and j are adjacent or are neighbors in G. Given a vertex v ∈V, let N(v) ⊆V
+denote the set of neighbors of the vertex v, and given a set S ⊂V, let N(S) ⊆V
+be the set of neighbors of nodes in S. Thus, by deﬁnition, N(v) = N({v}) for a single
+vertex v. For example, in Figure 15.1-I, N(a) = {c, h, b} and N({a, f}) = {c, h, b, d, g}.
+Also, N(S) might include some or all of S when |S| > 1–in the ﬁgure, N({a, b}) =
+{c, h, d, a, b}, so N(S) \ S is the set of neighbors of S not including S. In this work, no
+two vertices have more than one edge between them, and thus |N(i)| represents vertex
+i’s degree.
+There are many ways of constructing a graph for a given dataset. In some appli-
+cations, it might be a natural result of a relationship between the samples in tr. For
+example, consider the case where each vertex represents a web page and the edges
+represent the links between web pages. In other cases, such as the work of Wang and
+Zhang (2006), the graph is generated by performing an operation similar to local linear
+embedding (LLE) with the constraint that the LLE weights are nonnegative. In the
+majority of applications, including those considered in this chapter, we use k-nearest
+
+=== p.330 ===
+15.2 graph-based ssl
+313
+neighbor (k-NN) graphs. In fact, we make use of symmetric k-NN graphs with edge
+weights wij = [W]ij given by
+wij =
+
+sim(xi, xj)
+if j ∈K(i) or i ∈K( j)
+0
+otherwise
+where K(i) is the set of k-NNs of xi (|K(i)| = k, ∀i) according to sim, and sim(xi, xj)
+is a measure of similarity between xi and xj (which are represented by nodes i and j).
+We note that sim is implicit in K(i), in that K(i) contains the k data points nearest to
+i based on sim. The neighbors function, N(i), on the other hand, is based on a graph
+once it has already been constructed.
+It is assumed that the similarity measure is symmetric, that is, sim(x, y) = sim(y, x).
+Further, sim(x, y) ≥0. Choosing the correct similarity measure and k are crucial steps
+in the success of any graph-based SSL algorithm as it determines the graph. Some
+popular similarity measures include
+sim(xi, xj) = e−
+∥xi−x j∥2
+2
+2σ
+or
+sim(xi, xj) = cos(xi, xj) =
+⟨xi, xj⟩
+∥xi ∥2∥xj ∥2
+where ∥xi ∥2 is the L2 norm and ⟨xi, xj⟩is the inner product of xi and xj. The ﬁrst
+similarity measure is a radial-basis-function (RBF) kernel of width σ applied to the
+squared Euclidean distance, whereas the second is cosine similarity. The choice of
+W depends on a number of factors such as whether xi is continuous or discrete and
+characteristics of the problem at hand.
+15.2.2 Graph Regularization
+For each i ∈V and j ∈Vl, we deﬁne multinomial distributions pi and rj, respectively,
+over the set of classiﬁer outputs Y. That is, for each vertex in the graph, we deﬁne a
+measure pi, and for each labeled vertex we also deﬁne ri (we explain the reason for
+including ri shortly). Here |Y| = 2 yields binary classiﬁcation while |Y| > 2 yields
+multi-class classiﬁcation. Note that pi(y) represents the probability that the sample
+represented by vertex i belongs to class y. We assume that there is at least one labeled
+sample for every class.
+We have that 
+y pi(y) = 1, pi(y) ≥0, 
+y ri(y) = 1, and ri(y) ≥0. Thus, pi and ri
+lie within a |Y|-dimensional probability simplex that we depict using △|Y| and so pi, ri ∈
+△|Y| (henceforth, we abbreviate △|Y| as △). Also, let p
+△= (p1, . . . , pm) ∈△m denote
+the set of distributions to be learned, and r
+△= (r1, . . . , rl) ∈△l be the set of measures
+(representing labels; more on this later) that are given. Here, △m △= △× . . . × △(the
+Cartesian product of △repeated m times). Finally, let u be the uniform probability
+measure deﬁned over Y, that is, u(y) =
+1
+|Y| ∀y ∈Y.
+The {ri}i’s represent the labels of the supervised portion of the training data and are
+derived in one of the following ways: (1) if ˆyi is the single supervised label for input
+xi then ri(y) = δ(y = ˆyi), which means that ri gives unity probability for y equaling
+the label ˆyi; (2) if ˆyi = {ˆy(1)
+i , . . . , ˆy(t)
+i }, t ≤|Y| is a set of possible outputs for input
+xi, meaning an object validly falls into all of the corresponding categories, we set
+ri(y) = (1/t)δ(y ∈ˆyi) meaning that ri is uniform over only the possible categories
+
+=== p.331 ===
+314
+15 parallel graph-based semi-supervised learning
+and zero otherwise; (3) if the labels are given in the form of a set of nonnegative
+scores, or even a probability distribution itself, we set ri to be equal to those scores
+(possibly) normalized to become a valid probability distribution. Thus, the ri’s can
+represent various degrees of label uncertainty, ranging from completely certain (the
+label is a single integer) to fairly uncertain (ri has relatively high entropy), and there
+can be differing degrees of uncertainty associated with different labels. It is important
+to distinguish between the classical multi-label problem and the use of uncertainty in
+rj. In our case, if there are two nonzero outputs during training as in rj(¯y1), rj(¯y2) > 0,
+¯y1, ¯y2 ∈Y, it does not imply that the input xj is necessarily a member of both of
+the two corresponding classes. Rather, there is uncertainty regarding truth, and we
+utilize a discrete probability measure over the labels to represent this uncertainty. This
+can be useful in the document classiﬁcation task where in the case of a majority of
+documents, there is an uncertainty associated with the appropriate topic (label) for the
+document (Subramanya and Bilmes 2008). To express the alternate case, where an x j
+can be a member of more than one class, we would need multiple binary distributions
+for each data point – we do not consider this case further in the present chapter.
+We deﬁne two graph-based SSL objectives. The ﬁrst uses a squared-error objec-
+tive, whereas the second makes use of KLD to measure distance between probability
+distributions at the vertices.
+Algorithm Based on Squared Error: Consider the optimization problem P1 :
+min
+p∈△m C1(p) where
+C1(p) =
+l
+i=1
+∥ri −pi ∥2 + μ
+m
+
+i=1
+
+j∈N(i)
+wij ∥pi −pj ∥2 + ν
+m
+
+i=1
+∥pi −u ∥2
+where ∥p ∥2= 
+y p2(y). P1 can also be seen as a multi-class extension of the quadratic
+cost criterion (Bengio et al., 2007) or as a variant of one of the objectives in Zhu and
+Ghahramani (2002b) or Talukdar and Crammer (2009).
+The goal of the preceding objective is to ﬁnd the best set of measures pi that attempt
+to: (1) agree with the labeled data rj wherever it is available (the ﬁrst term in C1);
+(2) agree with each other when they are close according to a graph (the second graph-
+regularizer term in C1); and (3) not be overconﬁdent (the last term in C1). In essence,
+SSL on a graph consists of ﬁnding a labeling for Du that is consistent with both the
+labels provided in Dl and the geometry of the data induced by the graph. In this case,
+the error is measured using squared loss.
+P1 can be reformulated as the following equivalent optimization problem P1 :
+min
+p∈△m C1(p) where
+C1(p) = Tr
+
+(Sp −r′)(Sp −r′)T
++ 2μTr(LppT ) + νTr((p −u)(p −u)T ),
+S
+△=
+Il
+0
+0
+0
+
+,
+r′ △=
+r
+0
+0
+0
+
+,
+u
+△= (u, . . . , u) ∈△m,
+1m ∈Rm is a column vector of 1’s, and Il is the l × l identity matrix. Here
+L
+△=  −W is the unnormalized graph Laplacian and  is a diagonal matrix given by
+
+=== p.332 ===
+15.2 graph-based ssl
+315
+di = []ii = 
+j wij. C1 is convex if μ, ν ≥0 and, as the constraints that ensure p ∈△
+are linear, we can make use of the KKT conditions (Bertsekas, 1999) to show that the
+solution to P1 is given by
+ˆp = (S + 2μL + νIm)−1
+
+Sr + νu + 2μ
+|Y|L1m1T
+|Y|
+
+.
+Henceforth we refer to the preceding approach to solving P1 as SQ-Loss-C. The
+preceding closed-form solution involves inverting a matrix of size m × m. As a result,
+it may not be amenable to very large problems. In such cases, one may solve P1 in an
+iterative fashion. It can be shown that the iterative update for each pi is given by
+p(n)
+i (y) =
+ri(y)δ(i ≤l) + νu(y) + μ 
+j wijp(n−1)
+j
+(y)
+δ(i ≤l) + ν + μ 
+j wij
+.
+Here n is the iteration index. More interestingly, it can be shown that p(n) →ˆp (Bengio
+et al., 2007). We refer to the iterative approach to solving P1 as SQ-Loss-I.
+Measure Propagation: Next we consider a graph regularization framework based on
+KLD (Subramanya and Bilmes 2009a, in press). Consider the optimization problem
+P2 : min
+p∈△m C2(p) where
+C2(p) =
+l
+i=1
+DKL
+
+ri||pi
+
++ μ
+m
+
+i=1
+
+j∈N(i)
+wijDKL
+
+pi||pj
+
+−ν
+n
+
+i=1
+H(pi).
+Here H(p) = −
+y p(y) log p(y) is the Shannon entropy of p and DKL(pi||qj) is the
+KLD between measures pi and qj and is given by DKL(p||q) = 
+y p(y) log p(y)
+q(y). (μ, ν)
+are hyper-parameters that can be set via cross-validation. The three terms in C2(p) have
+the same purpose as the three terms in C1(p), but in this case, loss is measured in the
+KLD sense. We note that C2 is still convex in p. We solve C2(p) using alternating
+minimization (AM), and the updates are given by
+p(n)
+i (y) =
+exp{ μ
+γi
+
+j w′
+ij log q(n−1)
+j
+(y)}
+
+y exp{ μ
+γi
+
+j w′
+ij log q(n−1)
+j
+(y)}
+and
+q(n)
+i
+(y) =
+ri(y)δ(i ≤l) + μ 
+j w′
+jip(n)
+j (y)
+δ(i ≤l) + μ 
+j w′
+ji
+where γi = ν + μ 
+j w′
+ij, and where q(n) △= (q(n)
+1 , . . . , q(n)
+m ) ∈△m is another set of
+m distributions that are learned simultaneously with p. In Subramanya and Bilmes
+(2009a, in press) we show that limn→∞DKL
+
+q(n)
+i ||p(n)
+i
+
+= 0 for each i and moreover
+that they both converge to the minimum of C1. We call this iterative procedure measure
+propagation (MP).
+There are number of reasons to prefer the KLD-based objective to the one de-
+ﬁned in terms of squared error. First, as shown in Subramanya and Bilmes, (2008,
+2009b,a), the KLD-based objective outperforms other squared-loss based approaches
+on a wide variety of datasets. Second, although squared-error has worked well in the
+
+=== p.333 ===
+316
+15 parallel graph-based semi-supervised learning
+0
+20
+40
+60
+80
+100
+34
+36
+38
+40
+42
+44
+46
+Percentage of Unlabeled SWB Data
+Phone Recognition Accuracy
+ 
+ 
+MP
+SQ−Loss−I
+MLP
+Figure 15.2 Phone accuracy versus percentage of switchboard (SWB) I training data. The STP
+portion of SWB is fully described in Section 15.3. Phone accuracy was measured on the STP
+data. Note that when all the switchboard I data was added, the resulting graph had 120 million
+vertices! The dashed black line shows the performance of a multi-layered perceptron (MLP) in
+the no-unlabeled-data case, measured using the same training, development, and test sets as
+MP and LP. That is, the MLP here is trained fully supervised, unlike in our other work (Malkin
+et al., 2009). More details may be found in Subramanya and Bilmes (in press).
+case of regression problems (Bishop, 1995),2 for classiﬁcation, it is often argued that
+squared-loss is not the optimal criterion and alternative loss functions such as the
+cross-entropy (Bishop, 1995), logistic (Ng and Jordan, 2002), and hinge-loss (Vapnik,
+1998) have been proposed. Third, for measuring the dissimilarity between measures,
+KLD is said to be asymptotically consistent w.r.t. the underlying probability distribu-
+tions (Bishop, 1995). Finally, KLD-based loss is based on relative error rather than
+absolute error as in the case of squared error. Indeed, the results given in Figure 15.2
+show that the KLD-based SSL objective signiﬁcantly outperforms algorithms based
+on the squared-error objective, and also based on a multi-layered perceptron (MLP)
+trained using only on the labeled data.
+Table 15.1 gives a summary of the update equations for different graph-based
+algorithms. Note that SQ-Loss-C and SQ-Loss-I are in fact reformulations of the
+popular squared-loss based objectives in terms of multinomial distributions. MP, SQ-
+Loss-I, and LP, however, are iterative and in fact correspond precisely to message
+passing on graphs as depicted in Table 15.1. SQ-Loss-C has a closed-form solution
+that involves inverting an m × m matrix. In practice, such a matrix will be sparse, but
+implementing SQ-Loss-C is arguably not as straightforward as the iterative message-
+passing cases. Moreover, in the message-passing cases, the updates at every vertex are
+a function of the values of its neighbors and so are quite easy to parallelize. We thus
+turn our attention to how best to parallelize such message-passing algorithms.
+2 Assuming a Gaussian noise model in a regression problem leads to an objective based on squared loss.
+
+=== p.334 ===
+15.3 dataset: a 120-million-node graph
+317
+Table 15.1. A summary of update equations for various graph-based SSL
+algorithms. μ and ν are hyper-parameters.
+Algorithm
+Update Equation(s)
+MP (Subramanya and Bilmes 2009a)
+p(n)
+i (y) =
+exp{ μ
+γi
+
+j w′
+i j log q(n−1)
+j
+(y)}
+
+y exp{ μ
+γi
+
+j w′
+i j log q(n−1)
+j
+(y)}
+q(n)
+i (y) =
+ri(y)δ(i≤l)+μ 
+j w′
+ji p(n)
+j
+(y)
+δ(i≤l)+μ 
+j w′
+ji
+γi = ν + μ 
+j w
+′
+i j
+SQ-Loss-C
+ˆp = (S + 2μL + νIm)−1 +
+Sr + νu + 2μ
+|Y|L1m1T
+c
+,
+L
+△= −W, []ii = 
+j wi j
+SQ-Loss-I
+p(n)
+i (y) =
+ri(y)δ(i≤l)+νu(y)+μ 
+j wi j p(n−1)
+j
+(y)
+δ(i≤l)+ν+μ 
+j wi j
+LP (Zhu and Ghahramani, 2002a)
+p(n)
+i (y) =
+ri(y)δ(i≤l)+δ(i>l) 
+j wi j p(n−1)
+j
+(y)
+δ(i≤l)+δ(i>l) 
+j wi j
+15.3 Dataset: A 120-Million-Node Graph
+Our interest in this chapter is on fast parallel implementations of message-passing-
+based semi-supervised learning algorithms, and we therefore need a large real-world
+dataset that is deserving of our efforts.
+We therefore utilized the popular speech dataset Switchboard I (SWB) which is
+a collection of about 2,400 two-sided telephone conversations among 543 speakers
+(302 male, 241 female) from all areas of the United States (Godfrey, Holliman, and
+McDaniel, 1992). A computer-driven system handled the calls, giving the caller ap-
+propriate recorded prompts, selecting and dialing another person (the callee) to take
+part in a conversation, introducing a topic for discussion, and recording the speech
+from the two subjects into separate channels until the conversation was ﬁnished. SWB
+consists of about 300 hours of speech data and is very popular in the speech recogni-
+tion community for the training of large-vocabulary conversational speech recognition
+systems (Evermann et al., 2005; Subramanya et al., 2007).
+SWB has been annotated in multiple ways. There are manually produced word-level
+transcriptions. In addition, one also has access to less reliable phone-level annota-
+tions generated in an automatic manner by a speech recognizer with a nonzero error
+rate (Deshmukh et al., 1998).
+Most interesting from the perspective of SSL, the Switchboard Transcription Project
+(STP) (Greenberg, 1995; Greenberg, Hollenback, and Ellis, 1996) was undertaken to
+accurately annotate SWB at the phonetic and syllabic levels. Within the annotated
+portion of the STP data, every phone (or syllabic) segment is marked with a temporally
+high-resolution start and end time and a phone (or syllable) identity, and this is done
+painstakingly by a human annotator. These segments can be used to make a decision
+regarding the phone identity of every 25 ms (millisecond) window of speech, a process
+known as frame annotation. One of the hopes for the STP data was that it could be
+used to improve the performance of conversational speech recognition systems – each
+
+=== p.335 ===
+318
+15 parallel graph-based semi-supervised learning
+frame label could be used to train an HMM by having a phonetic label determine each
+state variable at each time frame during training. As the transcription task was time
+consuming, costly, and error prone, only 75 minutes of speech selected from different
+SWB conversations was annotated at the phone level. Completing this annotation task
+is thus the perfect job for transductive SSL: produce labels for the unlabeled data.
+Having access to such annotations for all of SWB could potentially be useful for large-
+vocabulary speech recognition and speech research in general, and this, in fact, was
+the process we undertook (Subramanya and Bilmes, 2009b). This data is also an ideal
+real-world task for SSL, and accuracy results showed that measure propagation was
+signiﬁcantly more accurate than alternatives on this data (Subramanya and Bilmes,
+2009a, in press). The STP data is useful for a third purpose, because it corresponds to
+a very large real-world graph (approximately 120 million nodes, corresponding to 120
+million speech frames), suitable for developing scalable SSL algorithms, the topic of
+this chapter (also see Figure 15.2).
+The following process was used to construct this graph from the STP data. The
+speech wave ﬁles were ﬁrst segmented and then windowed using a Hamming window of
+size 25 ms at 100 Hz (15-ms window overlap). We then extracted 13 Perceptual Linear
+Prediction (PLP) (Huang, Acero, and Hon, 2001) coefﬁcients from these windowed
+features and appended both deltas and double deltas resulting in a 39-dimensional
+feature vector. To increase context information, we used a 7-Frame context window
+(3 frames in the past and 3 in the future) yielding a 273-dimensional sample xi. We
+used
+sim(xi, xj) = exp{−(xi −x j)T−1(xi −x j)}
+as the similarity measure to generate the weights wij, where  is the “grand” covariance
+matrix computed using all the data. Our task is the phone classiﬁcation problem, and so
+Y is the set of phones (an approximately 40-class multi-class classiﬁcation problem).
+We constructed a symmetrized k-NN graph using the preceding data with each vertex
+having at least k = 10 neighbors, using the procedure described in Section 15.3.1. The
+graph, hereinafter referred to as the SWB graph, had about 120 million vertices. More
+details are given in Subramanya and Bilmes (2009a; in press).
+15.3.1 Graph Construction in Large Problems
+Graph construction is an important step in the use of a graph-based algorithm for solving
+a SSL problem. At a very high level, the graph determines how information ﬂows from
+one sample to another, and thus an incorrect choice of a neighborhood can lead to poor
+results. Improper choice of a graph can also lead to degenerate solutions (where either
+all samples belong to a single class or all samples have a uniform distributions) (Blum
+and Chawla, 2001; Joachims, 2003). In general, graph construction “is more of an art,
+than science” (Zhu, 2005b) and is an active research area (Alexandrescu and Kirchhoff,
+2007).
+Constructing a graph over a large number of samples (>1 million) itself poses
+an interesting computational challenge – conventional brute-force construction of k-
+NN graphs does not scale to large datasets as it is O(m2). Nearest-neighbor search
+
+=== p.336 ===
+15.4 large-scale parallel processing
+319
+is a well-researched problem, however, with many approximate solutions. A large
+number of solutions to this problem are based on variations of the classic kd-tree
+data structure (Friedman, Bentley, and Finkel, 1977). However, kd-trees or their
+derivatives are not ideally suited to the case of high-dimensional data, as we have
+shown.
+Because we have continuous data in this work, we make use of the Approxi-
+mate Nearest Neighbor (ANN) library (see www.cs.umd.edu/∼mount/ANN/) (Arya
+and Mount, 1993; Arya et al., 1998). It constructs a modiﬁed version of the kd-tree
+data structure that is then used to query the NNs. The query process requires that one
+specify an error term, ϵ, and guarantees that sim(xi, N(xi))/sim(xi, Nϵ(xi)) ≤1 + ϵ
+where N(xi) is a function that returns the exact nearest neighbor of xi while Nϵ(xi)
+returns the approximate NN. Larger values of ϵ improve the speed of the nearest neigh-
+bor search at the cost of accuracy. For more details, see Arya and Mount (1993) and
+Arya et al. (1998). We note that one could also use b-matching (Jebara, Wang, and
+Chang, 2009) to obtain a symmetrized k-NN graph, but it is quadratic in the graph size
+and so does not scale well to problem at hand.
+15.4 Large-Scale Parallel Processing
+In the next few sections, we discuss the scaling up of graph-based message passing
+algorithms for SSL learning on both a shared-memory computer (the next section) and
+a distributed memory computer (see Section 15.4.3).
+15.4.1 Inference on a Shared-Memory Symmetric Multiprocessor
+In an SMP, all processing units share the same address space and are often cache
+coherent. Such computing environments are important, because individual modern
+microprocessors are becoming ever more like SMPs, with multicore (and soon “many
+core”) units being available in a single package.
+Recall from Table 15.1 that in the case of most graph-based algorithms, the update
+at each node is a function of the current value of its neighbors. In the case of Measure
+Propagation (MP), for example, we see that one set of measures is held ﬁxed while
+the other set is updated without any required communication among set members,
+so there is no write contention. In the case of SQ-Loss-I, the same holds if one
+considers p(n−1) as the set of measures that are held ﬁxed while a new separate p(n)
+may change. This immediately yields a T-threaded implementation where the graph
+is evenly but otherwise arbitrarily T-partitioned and each thread operates over only a
+size m/T = (l + u)/T subset of the graph nodes, the intent being of course that each
+of the T threads runs in parallel.
+We implemented such a multi-threaded application and ran timing tests on the
+aforementioned graph with about 120 million nodes. We ran a timing test on a 16-core
+SMP with 128GB of RAM, each core operating at 1.6GHz. We varied the number
+T of threads from 1 (single threaded) up to 16, in each case running three iterations
+of MP (i.e., three each of p and q updates). Each experiment was repeated 10 times,
+
+=== p.337 ===
+320
+15 parallel graph-based semi-supervised learning
+and we measured the minimum CPU time over these 10 runs. CPU time does not
+include the time taken to load data structures from disk. The speedup for T threads
+is typically deﬁned as the ratio of time taken for single thread to time taken for T
+threads. The solid line on the left side of Figure 15.4 (later) represents the ideal case (a
+linear speedup), that is, when using T threads results in a speedup of T. The pointed
+shows the actual speedup of the preceding procedure, typically less than ideal because
+of interprocess communication and poor shared L1 and/or L2 microprocessor cache
+interaction. When T ≤4, the speedup (green) is close to ideal, but for increasing T the
+algorithm increasingly falls away from the ideal case.
+15.4.2 Graph Reordering Algorithm for SMP
+We assert that the sub-linear speedup is due to the poor cache cognizance of the
+algorithm. At a given point in time, suppose thread t ∈{1, . . . , T} is operating on
+node it. The collective set of neighbors that are being used by these T threads are
+{∪T
+t=1N(it)}, and this, along with nodes ∪T
+t=1{it} (and all memory for the associated
+measures), constitutes the current working set. The working set should be made as small
+as possible to increase the chance that it will ﬁt in any shared machine caches, but this
+becomes decreasingly likely as T increases because the working set is monotonically
+increasing with T. Our goal, therefore, is for the nodes that are being simultaneously
+operated on to have a large amount of neighbor overlap, thus minimizing the working
+set size.
+Recall that N(v) is the set of v’s neighbors. Also, N(N(v)) is the set of v’s neighbors’
+neighbors or equivalently, the neighbors of v’s neighbors. For example, in Figure 15.1-
+I, N(a) = {c, h, b} and N(N(a)) = V. Note that v ∈N(N(v)), but this will not affect
+any decisions made by our procedure. For notational simplicity, for a given set S ⊆V,
+we deﬁne N2(S)
+△= N(N(S)).
+Viewed as the optimization problem, our goal is to ﬁnd a partition of V into a set of
+clusters (V1,V2, . . . ,Vm/T ) that minimizes maxj∈{1,...,m/T} | ∪v∈Vj N(v)|, where |Vi| = T
+and the nodes in Vi are run in parallel. With such a partition, we may also produce
+an order π = (π1, . . . , πm/T ) of the clusters so that the neighbors of Vπi would have
+maximal overlap with the neighbors ofVπi+1. We then schedule the clusters according to
+this order, so that the nodes in Vπi run simultaneously, which would also act to prefetch
+many of the neighbors of the nodes in Vπi+1.
+The time to produce such a partition, of course, must not dominate the time to run the
+algorithm itself. Therefore, we propose a simple linear-time (i.e., O(m)) node ordering
+procedure (Algorithm 44) that can be run once before the parallelization begins. The
+algorithm produces a node ordering σ = (σ1, σ2, . . . , σm) such that successive nodes
+are likely to have a high amount of neighbor overlap with each other and, by transitivity,
+with nearby nodes in the ordering. It does this by, given a current node v, choosing
+as the next node v′ in the order (from among v’s neighbors’ neighbors) the one that
+has the largest number of shared neighbors. We need not search all m nodes for this,
+because anything other than v’s neighbors’ neighbors has no overlap with the neighbors
+of v.
+
+=== p.338 ===
+15.4 large-scale parallel processing
+321
+Algorithm 44: Graph Node Ordering Algorithm Pseudocode, SMP Case
+Input: A Graph G = (V, E)
+Result: A node ordering, by when they are marked
+1 Select an arbitrary node v ;
+2 while There are unselected nodes remaining do
+3
+Select an unselected v′ ∈N2(v) that maximizes |N(v) ∩N(v′)|. If the
+intersection is empty, select an arbitrary unselected v′. ;
+4
+Mark v′ as selected.;
+// v′ is next node in the order
+5
+v ←v′. ;
+Assuming that the nodes are ordered according to σ (something that in practice is
+done only implicitly), the tth thread operates on nodes {t,t + m/T,t + 2m/T, . . . }. If
+the threads proceed synchronously at the graph node level (which we do not enforce
+in our implementation), the set of nodes being processed by multiple processors at
+time instant j are Vj = {1 + jm/T, 2 + jm/T, . . . , T + jm/T}. This assignment is
+beneﬁcial not only for maximizing the set of neighbors being simultaneously used,
+but also for successive chunks of T nodes, because once a chunk of T nodes have
+been processed, it is likely that many of the neighbors of the next chunk of T nodes
+will already have been prefetched into the caches. With the graph represented as an
+adjacency list and sets of neighbor indices sorted, our algorithm is O(mk3) in time and
+linear in memory because the intersection between two sorted lists may be computed
+in O(k) time. Here k is the number of neighbors of a given vertex in the graph. This
+can be better than O(m log m) because k3 < log m for very large m.
+The utility of this heuristic is depicted in Figure 15.3. On the left, we see a partition
+that might at ﬁrst look reasonable, because each cluster consists of neighboring nodes
+(e.g., V1 consists of nodes {c, e}), but this clustering is poor because each pair of
+nodes, in all clusters but one, shares only one neighbor (e.g., c and e in V1 have only
+one neighbor in common, namely h). On the right, we see a much better clustering,
+where each pair of nodes in all clusters shares two neighbors (e.g., e and a in V1 share
+neighbors c and h). In fact, this clustering can result from running Algorithm 44.
+We ordered the SWB graph nodes and ran timing tests using MP as explained
+previously. To be fair, the CPU time required for ordering the nodes by the heuristic
+is included in every run along with the time for running MP. The results are shown in
+Figure 15.4(left) (pointed line) where the results are much closer to ideal, and there are
+no obvious diminishing returns like in the unordered case. Running times are given in
+Figure 15.4(right). Moreover, the ordered case showed better performance even for a
+single thread T = 1 (the CPU time is about 790 minutes for the ordered case, versus
+about 815 minutes for the unordered case, on two iterations of MP). The reason for this
+difference is that the ordering heuristic exhibits better cache behavior even on a single
+node, because nearby nodes in the order tend to share neighbors (see Figure 15.5).
+Finally, we note that because we made use of speech data to generate the graph, it
+is already naturally well ordered by time. This is because human speech is a slowly
+changing signal, so the nodes corresponding to consecutive frames are similar, and
+
+=== p.339 ===
+322
+15 parallel graph-based semi-supervised learning
+a
+b
+c
+d
+e
+f
+g
+h
+I
+a
+b
+c
+d
+e
+f
+g
+h
+II
+V1
+V1
+V1
+V2
+V2
+V2
+V3
+V3
+V3
+V4
+V4
+Figure 15.3 I, left: The graph from Figure 15.1 that has been partitioned into four subsets of
+nodes (marked as regions V1, V2, V3, and V4), where each subset is to be processed on a
+separate processor (on a four-processor parallel machine). Within V1, V3, and V4, each node
+has only one common neighbor with the other node, whereas in region V2, the two nodes (g
+and h) have two neighbors in common (e and f). In regions V1, V3, and V4, therefore, reading
+one node’s neighbors will not prefetch as much useful information as in region V2, thereby
+slowing down the entire parallel computation. II, Right: Here, every node in each region has a
+neighbor overlap of 2 with the other node in its region. For example, in region V1, nodes e and
+a both have as neighbors nodes {c, h}. Therefore, processing the neighbors of one node in each
+region will prefetch more of what the other node in a region needs. This region allocation is
+what Algorithm 44 can produce, when starting at node a – the ordering is (a, e, f, b, c, g, d, h).
+can be expected to have similar neighbors. This is conﬁrmed by Figure 15.5, which
+shows the average neighbor overlap as a function of distance, for a random order, the
+speech order, and for an ordering produced by our heuristic. Therefore, we expect
+our “baseline” speech graph to be better than an arbitrary order, one that might be
+encountered in a different application domain. In order to measure performance for
+such arbitrarily ordered graphs, we took the original graph and reordered uniformly at
+random (a uniform node shufﬂe). As seen in Figure 15.5, the random order had the
+least degree of neighbor overlap at nearby distances. We ran timing experiments on the
+0
+2
+4
+6
+8
+10
+12
+14
+16
+0
+2
+4
+6
+8
+10
+12
+14
+16
+Number of Processors
+Speedup
+ 
+ 
+Linear Speedup
+Re-Ordered
+Speech Temporal Ordering
+Random Ordering
+0
+2
+4
+6
+8
+10
+12
+14
+16
+3.4
+3.6
+3.8
+4
+4.2
+4.4
+4.6
+Number of Processors
+log(CPU Time)
+ 
+ 
+Random Ordering
+Speech Temporal Ordering
+Re-Ordered
+Figure 15.4 (Left) Speedup versus number of threads for the SWB graph. The process was run
+on a 128GB, 16-core machine with each core at 1.6GHz. (Right) The actual CPU times in
+seconds on a log scale versus number of threads for with and without ordering cases. “Random”
+corresponds to the case where we choose a random unselected node rather than the one with
+maximum overlap (see Algorithm 44).
+
+=== p.340 ===
+15.4 large-scale parallel processing
+323
+0
+10
+20
+30
+40
+50
+−6
+−5
+−4
+−3
+−2
+−1
+0
+1
+2
+Node Distance According to Order
+log(Average Cadinality of Intersection)
+ 
+ 
+Re-Ordered
+Speech Temporal Ordering
+Random Ordering
+0
+200
+400
+600
+800
+1000
+0
+1
+2
+3
+4
+5
+6
+Processor Number
+Average Cardinality of Intersection Set for Each Node Cluster
+ 
+ 
+Re-Ordered
+Speech Temporal Ordering
+Random Ordering
+Figure 15.5 Left: Average cardinality of the intersection between neighbors of node i and
+node i + k where k was varied between 1 and 50 (all using natural logarithm). “Speech
+Temporal Ordering” is the graph generated from the data, “Re-ordered” is the preceding graph
+ordered using Algorithm 44, and “Random Ordering” is a random shufﬂe of the nodes. Right:
+With the nodes ordered according to Algorithm 45, and with the clustering as speciﬁed in
+Section 15.4.3, this plot shows the average cardinality of neighbor intersection for successive
+nodes as a function of the cluster index (equivalent to processor number). Note that the
+overall average in this ﬁgure is approximately equal to the distance-1 average on the left ﬁgure
+(ln(3.5) ≈1.25). Note also that, because of the greedy nature of Algorithm 45, the average
+intersection decreases as the heuristic proceeds.
+resulting graph, and the results are shown in Figure 15.4 as “Random”. As can be seen,
+there is indeed a beneﬁt from the speech order, and relative to this random baseline,
+our node ordering heuristic improves machine efﬁciency quite signiﬁcantly.
+We conclude this section by noting that: (1) reordering may be considered a pre-
+processing (ofﬂine) step; (2) the SQ-Loss algorithm may also be implemented in
+a multi-threaded manner, and this is supported by our implementation; and (3) our
+reordering algorithm is general and fast and can be used for any graph-based algorithm
+where the iterative updates for a given node are a function of its neighbors (i.e., the
+updates are harmonic w.r.t. the graph; Zhu et al., 2003).
+15.4.3 Inference in a Distributed Computing Environment
+Our results in the previous section for the SMP show that it is possible to get good
+efﬁciency on an SMP using only a simple node-ordering heuristic. Unfortunately, an
+SMP does not scale to tens of thousands (or even thousands) of processing units, as
+is typical in large distributed computing environments. Distributed computers do not
+have shared memory, and any communication between them is typically done via a
+form of messaging library. Such environments, moreover, are likely to be more realistic
+for the case when one wishes to utilize inexpensive massive parallelism. In this section,
+we see how it is possible to modify our SMP reordering algorithm for the distributed
+computer case, while retaining its linear time.
+On a distributed computer, things are quite different than on an SMP. On each
+individual distributed computer node, there is still a beneﬁt for successive nodes to
+have a large amount of neighbor overlap. The reason is that if node i is adjacent to
+
+=== p.341 ===
+324
+15 parallel graph-based semi-supervised learning
+a set of neighbors common with node i + 1, node i will essentially prefetch, into
+microprocessor caches, data useful for node i + 1. This is the reason for the single-
+thread speedup exhibited in Section 15.4.2.
+Assume we have a T processor distributed computer. We then we want to partition
+the graph G = (V, E) into T clusters (V1 ∪V2 ∪· · · ∪VT ), where the nodes in Vi are
+to be run by processor t. Each of the nodes in Vi can thus be ordered locally on
+each processor using Algorithm 44 to maximize within-processor neighbor overlap
+to take advantage of the node’s local caches. On the other hand, there should be as
+little communication cross processing elements as possible, to reduce potential waiting
+time for necessary data. This means that the neighbors of nodes assigned to different
+processors |(Vi) ∩(Vj)|, for i̸ = j should be as small as possible, reducing the
+chance that any processing element will need to wait for data.
+One possible solution to this problem is to perform a minimum T-cut (or T-partition)
+of the graph, which is a known NP-complete optimization problem (Vazirani, 2001).
+This, if solved optimally, would produce a graph clustering that minimizes the total
+number of edges that cross between any two clusters. The good news is that this can
+be constant-factor (2 −2/T ) approximated. The bad news, however, is that even this
+approximation algorithm is too expensive for the large graphs we wish to use (the
+approximation algorithm requires a Gomory-Hu tree (Vazirani, 2001), which requires
+computing |V| −1 (s,t)-cuts). Perhaps even more problematic, we have another con-
+straint, which is that each cluster should have about the same number of nodes to
+achieve a good load balance (and thereby, high computer efﬁciency). The approxima-
+tion algorithm for T-cut is quite outlier sensitive, and some processors could easily
+end up with very little work to do. Therefore, we desire a procedure for normalized
+T-partition, and it needs to run very fast. Performing even normalized 2-partition is
+NP-complete (Shi and Malik, 2000), however, so we must resort to a heuristic.
+Fortunately, our SMP heuristic (Algorithm 44) can be modiﬁed to suit the distributed
+case, and the clues on how to do so lie within Figure 15.5. We see that in the re-ordered
+case, successive nodes have many neighbors in common. Because of transitivity, nearby
+nodes also have neighbors in common. As we move away in distance, the number of
+neighbors in common decreases. Moreover, the degree of neighbor overlap is much
+higher than the speech ordering, and also much higher than the random order, which, as
+expected, has very little neighbor overlap. Although such a random order might seem
+to be pointless, we can exploit this property of random orders to ensure that Vi and Vj,
+for i̸ = j, have a small neighbor intersection.
+Thus, a very simple heuristic is to do the following: Produce a hybrid node ordering
+heuristic that switches between: (1) choosing the next node from the set of neighbors’
+neighbors, based on maximizing the neighbor overlap, and (2) choosing the next
+node uniformly at random. Under the assumption of uniform load balance (i.e., every
+processor gets m/T nodes allocated to it, but see later where this assumption no
+longer holds), the transitions in the order between processors are at locations ℓm/T
+for ℓ= 0 . . . T. Let R = {ℓm/T : ℓ= 0 . . . T} be the set of transitions. Let i refer to
+the current position in the ordering. When i is nowhere near any of the transitions,
+nearby nodes should have a large degree of neighbor overlap, but as i approaches one
+of the transitions (i.e., i is on the “boundary” regions), the amount of neighbor overlap
+should decrease. We can choose a threshold τ such that if i is within τ nodes of a
+
+=== p.342 ===
+15.4 large-scale parallel processing
+325
+transition, it is a boundary node, and it should be chosen at random. This is described
+in Algorithm 45, lines 3 through 10.
+Algorithm 45: Graph Node Ordering Algorithm for a Distributed Computer
+Input: A Graph G = (V, E) with m = |V| nodes. Parameter T indicating the
+number of compute nodes. A positive integer threshold τ
+Result: A node ordering, by when they are marked
+1 Select an arbitrary node v ;
+2 i ←0 ;
+3 while There are unselected nodes remaining do
+4
+if minℓ|i −ℓm/T| < τ then
+// near a transition
+5
+Select uniformly at random any unselected node v′ ;
+6
+else
+// not near a transition
+7
+Select an unselected v′ ∈N2(v) that maximizes |N(v) ∩N(v′)|.
+If the intersection is empty, select an arbitrary unselected v′. ;
+8
+Mark v′ as selected.;
+// v′ is next node in the order
+9
+v ←v′ ;
+10
+i ←i + 1 ;
+11 foreach ℓdo
+// randomly scatter boundary nodes to internal
+locations
+12
+Deﬁne segment ℓboundary node indices as
+Bℓ= {i : 0 ≤i −ℓm/T < τ or 0 ≤(ℓ+ 1)m/T −i < τ} ;
+13
+foreach i ∈Bℓdo
+14
+Insert node i uniformly at random between nodes ℓm/T + τ and
+(ℓ+ 1)m/T −τ ;
+We implemented this heuristic on a 1,000-node distributed computer. We did not
+have available detailed information about this computer such as speed and/or topology
+of the communications network. Therefore, the heuristics we describe in this section
+are generic, rather than being speciﬁc to this (or any) distributed computer. As a result,
+given more information about the machine, we believe it would be possible to further
+improve machine efﬁciency over what our current results for these heuristics show.
+Figure 15.6 shows the results. The ﬁrst thing to note is that a purely random order
+(marked as “Random”) does poorly, as it did for an SMP in Figure 15.4. The random
+order is what we might expect using an arbitrary order for a given application. When
+we use the speech temporal order, the situation improves. Further improvement can
+be acquired by running the SMP heuristic (Algorithm 44) on the distributed computer,
+marked as “SMP Heuristic” in the ﬁgure. As mentioned previously, this heuristic makes
+no attempt to ensure that |(Vi) ∩(Vj)| is small for i̸ = j. When we use a heuristic
+consisting of only lines 3 through 10 in Algorithm 45, we see a signiﬁcant efﬁciency
+improvement over the SMP heuristic – this is marked as “Dist. Heuristic” in the ﬁgure.
+The results correspond to a τ = 25, which was obtained empirically, but other values
+might be better still.
+
+=== p.343 ===
+326
+15 parallel graph-based semi-supervised learning
+0
+100
+200
+300
+400
+500
+600
+700
+800
+900
+1000
+0
+100
+200
+300
+400
+500
+600
+700
+800
+900
+1000
+Number of Processors
+Speedup
+ 
+ 
+Dist. Heuristic with Scat + Bal + Pref (τ = 25, κ = 250)
+Dist. Heuristic with Scat + Bal (τ = 25)
+Dist. Heuristic with Scat + Pref (τ = 25, κ = 250)
+Dist. Heuristic with Scat (τ =25)
+Dist. Heuristic (τ =25)
+SMP Heuristic
+Speech Orderng
+Random
+Figure 15.6 Speedup versus number of processors for the SWB.
+On the other hand, there is still a problem in that all communication on the machine
+is happening simultaneously. That is, when only lines 3 through 10 are executed,
+the message-passing algorithm has two phases with very different communications
+network behavior. Phase 1 is when all processors are operating on non-boundary nodes
+(and there is very little network communication). Phase 2 is when all processors are
+operating on boundary nodes and the communications network is being ﬂooded with
+requests for data. To mitigate this problem, we can randomly scatter the boundary nodes
+onto points internal to a segment, as done in lines 11–14 of Algorithm 45. Performing
+this scatter results in improved efﬁciency, as shown in Figure 15.6 as “Dist. Heuristic
+with Scat”.
+A further improvement can be obtained by taking advantage of the fact that once
+the scatter has been performed, we still know exactly which nodes are likely to have
+most or all off their neighbors on processor (i.e., those that have not been scattered) and
+which are likely to have most or all of their neighbors off processor (i.e., those that have
+been scattered). This information can be exploited by prefetching the cross-processor
+neighbors of the scattered nodes early. This is controlled by parameter κ, which states
+that scattered node i’s off-processor neighbors should be asynchronously prefetched
+at the time that we are processing node i −κ. With κ = 250, this results in further
+improvements, as shown in Figure 15.6, “Dist. Heuristic with Scat + Pref”.
+Both Algorithm 44 and Algorithm 45 are “greedy” in the sense that they select
+and then commit to the next node that looks best at the time, without regard to how

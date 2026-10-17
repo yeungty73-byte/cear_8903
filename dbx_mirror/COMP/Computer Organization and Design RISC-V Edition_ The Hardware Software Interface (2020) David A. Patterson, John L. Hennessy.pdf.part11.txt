@@ -1,0 +1,2817 @@
+
+=== p.390 ===
+	
+4.6  An Overview of Pipelining	
+289
+ANSWER
+load-use data hazard  
+A specific form of data 
+hazard in which the 
+data being loaded by a 
+load instruction have 
+not yet become available 
+when they are needed by 
+another instruction.
+pipeline stall  Also called 
+bubble. A stall initiated 
+in order to resolve a 
+hazard.
+EXAMPLE
+Forwarding with Two Instructions
+For the two instructions above, show what pipeline stages would be connected 
+by forwarding. Use the drawing in Figure 4.30 to represent the datapath during 
+the five stages of the pipeline. Align a copy of the datapath for each instruction, 
+similar to the laundry pipeline in Figure 4.27.
+Figure 4.31 shows the connection to forward the value in x1 after the 
+execution stage of the add instruction as input to the execution stage of the 
+sub instruction.
+In this graphical representation of events, forwarding paths are valid only if the 
+destination stage is later in time than the source stage. For example, there cannot 
+be a valid forwarding path from the output of the memory access stage in the first 
+instruction to the input of the execution stage of the following, since that would 
+mean going backward in time.
+Forwarding works very well and is described in detail in Section 4.8. It cannot 
+prevent all pipeline stalls, however. For example, suppose the first instruction was 
+a load of x1 instead of an add. As we can imagine from looking at Figure 4.31, the 
+desired data would be available only after the fourth stage of the first instruction 
+in the dependence, which is too late for the input of the third stage of sub. Hence, 
+even with forwarding, we would have to stall one stage for a load-use data hazard, 
+as Figure 4.32 shows. This figure shows an important pipeline concept, officially 
+called a pipeline stall, but often given the nickname bubble. We shall see stalls 
+elsewhere in the pipeline. Section 4.8 shows how we can handle hard cases like 
+these, using either hardware detection and stalls or software that reorders code to 
+try to avoid load-use pipeline stalls, as this example illustrates.
+FIGURE 4.30  Graphical representation of the instruction pipeline, similar in spirit to 
+the laundry pipeline in Figure 4.27. Here we use symbols representing the physical resources with 
+the abbreviations for pipeline stages used throughout the chapter. The symbols for the five stages: IF for 
+the instruction fetch stage, with the box representing instruction memory; ID for the instruction decode/
+register file read stage, with the drawing showing the register file being read; EX for the execution stage, 
+with the drawing representing the ALU; MEM for the memory access stage, with the box representing data 
+memory; and WB for the write-back stage, with the drawing showing the register file being written. The 
+shading indicates the element is used by the instruction. Hence, MEM has a white background because add 
+does not access the data memory. Shading on the right half of the register file or memory means the element 
+is read in that stage, and shading of the left half means it is written in that stage. Hence the right half of ID is 
+shaded in the second stage because the register file is read, and the left half of WB is shaded in the fifth stage 
+because the register file is written.
+Time
+add x1, x2, x3
+IF
+MEM
+ID
+WB
+EX
+200
+400
+600
+800
+1000
+
+=== p.391 ===
+290	
+Chapter 4  The Processor
+FIGURE 4.31  Graphical representation of forwarding. The connection shows the forwarding path 
+from the output of the EX stage of add to the input of the EX stage for sub, replacing the value from register 
+x1 read in the second stage of sub.
+Time
+add x1, x2, x3
+sub x4, x1, x5
+IF
+MEM
+ID
+WB
+EX
+IF
+MEM
+ID
+WB
+EX
+Program
+execution
+order
+(in instructions)
+200
+400
+600
+800
+1000
+Reordering Code to Avoid Pipeline Stalls
+Consider the following code segment in C:
+a = b + e;
+c = b + f;
+Here is the generated RISC-V code for this segment, assuming all variables 
+are in memory and are addressable as offsets from x31:
+FIGURE 4.32  We need a stall even with forwarding when an R-format instruction following 
+a load tries to use the data. Without the stall, the path from memory access stage output to execution 
+stage input would be going backward in time, which is impossible. This figure is actually a simplification, 
+since we cannot know until after the subtract instruction is fetched and decoded whether or not a stall will be 
+necessary. Section 4.7 shows the details of what really happens in the case of a hazard.
+200
+400
+600
+800
+1000
+1200
+1400
+Time
+lw x1, 0(x2)
+sub x4, x1, x5
+IF
+MEM
+ID
+WB
+EX
+IF
+MEM
+ID
+WB
+EX
+Program
+execution
+order
+(in instructions)
+bubble
+bubble
+bubble
+bubble
+bubble
+EXAMPLE
+
+=== p.392 ===
+	
+4.6  An Overview of Pipelining	
+291
+ANSWER
+lw  	
+x1, 0(x31)	
+// Load b
+lw  	
+x2, 8(x31)	
+// Load e
+add    	x3, x1, x2	
+// b + e
+sw  	
+x3, 24(x31)	 // Store a
+ld  	
+x4, 16(x31)	 // Load f
+add    	x5, x1, x4	
+// b + f
+sw  	
+x5, 32(x31)	 // Store c
+Find the hazards in the preceding code segment and reorder the instructions 
+to avoid any pipeline stalls.
+Both add instructions have a hazard because of their respective dependence 
+on the previous lw instruction. Notice that forwarding eliminates several 
+other potential hazards, including the dependence of the first add on the first 
+lw and any hazards for store instructions. Moving up the third lw instruction 
+to become the third instruction eliminates both hazards:
+lw    x1, 0(x31)
+lw    x2, 4(x31)
+lw    x4, 8(x31)
+add  	x3,   x1, x2
+sw    x3, 12(x31)
+add  	x5, x1, x4
+sw    x5, 16(x31)
+On a pipelined processor with forwarding, the reordered sequence will 
+complete in two fewer cycles than the original version.
+Forwarding yields another insight into the RISC-V architecture, in addition 
+to the three mentioned on page 287. Each RISC-V instruction writes at most 
+one result and does this in the last stage of the pipeline. Forwarding is harder if 
+there are multiple results to forward per instruction or if there is a need to write 
+a result early on in instruction execution.
+Elaboration:  The name forwarding comes from the idea that the result is passed 
+forward from an earlier instruction to a later instruction. Bypassing comes from passing 
+the result around the register file to the desired unit.
+Control Hazards
+The third type of hazard is called a control hazard, arising from the need to make a 
+decision based on the results of one instruction while others are executing.
+Suppose our laundry crew was given the happy task of cleaning the uniforms 
+of a football team. Given how filthy the laundry is, we need to determine whether 
+the detergent and water temperature setting we select are strong enough to get the 
+uniforms clean but not so strong that the uniforms wear out sooner. In our laundry 
+control hazard  Also 
+called branch hazard. 
+When the proper 
+instruction cannot 
+execute in the proper 
+pipeline clock cycle 
+because the instruction 
+that was fetched is not the 
+one that is needed; that 
+is, the flow of instruction 
+addresses is not what the 
+pipeline expected.
+
+=== p.393 ===
+292	
+Chapter 4  The Processor
+pipeline, we have to wait until the second stage to examine the dry uniform to see 
+if we need to change the washer setup or not. What to do?
+Here is the first of two solutions to control hazards in the laundry room and its 
+computer equivalent.
+Stall: Just operate sequentially until the first batch is dry and then repeat until 
+you have the right formula.
+This conservative option certainly works, but it is slow.
+The equivalent decision task in a computer is the conditional branch instruction. 
+Notice that we must begin fetching the instruction following the branch on the 
+following clock cycle. Nevertheless, the pipeline cannot possibly know what the 
+next instruction should be, since it only just received the branch instruction from 
+memory! Just as with laundry, one possible solution is to stall immediately after we 
+fetch a branch, waiting until the pipeline determines the outcome of the branch 
+and knows what instruction address to fetch from.
+Let’s assume that we put in enough extra hardware so that we can test a register, 
+calculate the branch address, and update the PC during the second stage of the 
+pipeline (see Section 4.9 for details). Even with this added hardware, the pipeline 
+involving conditional branches would look like Figure 4.33. The instruction to be 
+executed if the branch fails is stalled one extra 200 ps clock cycle before starting.
+Performance of “Stall on Branch”
+Estimate the impact on the clock cycles per instruction (CPI) of stalling on 
+branches. Assume all other instructions have a CPI of 1.
+FIGURE 4.33  Pipeline showing stalling on every conditional branch as solution to control 
+hazards. This example assumes the conditional branch is taken, and the instruction at the destination of 
+the branch is the or instruction. There is a one-stage pipeline stall, or bubble, after the branch. In reality, the 
+process of creating a stall is slightly more complicated, as we will see in Section 4.9. The effect on performance, 
+however, is the same as would occur if a bubble were inserted.
+add x4, x5, x6
+beq x1, x0, 40
+or x7, x8, x9
+Time
+Instruction
+fetch
+Data
+access
+Data
+access
+Data
+access
+Reg
+Instruction
+fetch
+Instruction
+fetch
+Reg
+Reg
+200 ps
+400 ps
+bubble
+bubble
+bubble
+bubble
+bubble
+200
+400
+600
+800
+1000
+1200
+1400
+Program
+execution
+order
+(in instructions)
+Reg
+ALU
+Reg
+ALU
+Reg
+ALU
+EXAMPLE
+
+=== p.394 ===
+	
+4.6  An Overview of Pipelining	
+293
+ANSWER
+Figure 3.22 in Chapter  3 shows that conditional branches are 10% of the 
+instructions executed in SPECint2006. Since the other instructions run have a 
+CPI of 1, and conditional branches took one extra clock cycle for the stall, then 
+we would see a CPI of 1.10 and hence a slowdown of 1.10 versus the ideal case.
+If we cannot resolve the branch in the second stage, as is often the case for longer 
+pipelines, then we’d see an even larger slowdown if we stall on conditional branches. 
+The cost of this option is too high for most computers to use and motivates a second 
+solution to the control hazard using one of our great ideas from Chapter 1:
+Predict: If you’re sure you have the right formula to wash uniforms, then just predict 
+that it will work and wash the second load while waiting for the first load to dry.
+This option does not slow down the pipeline when you are correct. When you 
+are wrong, however, you need to redo the load that was washed while guessing the 
+decision.
+Computers do indeed use prediction to handle conditional branches. One 
+simple approach is to predict always that conditional branches will be untaken. 
+When you’re right, the pipeline proceeds at full speed. Only when conditional 
+branches are taken does the pipeline stall. Figure 4.34 shows such an example:
+FIGURE 4.34  Predicting that branches are not taken as a solution to control hazard. The 
+top drawing shows the pipeline when the branch is not taken. The bottom drawing shows the pipeline when 
+the branch is taken. As we noted in Figure 4.33, the insertion of a bubble in this fashion simplifies what actually 
+happens, at least during the first clock cycle immediately following the branch. Section 4.9 will reveal the details.
+add x4, x5, x6
+beq x1, x0, 40
+lw x3, 400(x0)
+Time
+Instruction
+fetch
+Instruction
+fetch
+Data
+access
+Reg
+Instruction
+fetch
+Data
+access
+Data
+access
+Reg
+Reg
+Reg
+ALU
+Reg
+ALU
+Reg
+ALU
+Reg
+ALU
+Reg
+ALU
+Reg
+ALU
+200 ps
+200 ps
+add x4, x5, x6
+beq x1, x0, 40
+or x7, x8, x9
+Time
+Instruction
+fetch
+Data
+access
+Reg
+Instruction
+fetch
+Instruction
+fetch
+Data
+access
+Reg
+Data
+access
+Reg
+200 ps
+400 ps
+bubble
+bubble
+bubble
+bubble
+bubble
+200
+400
+600
+800
+1000
+1200
+1400
+Program
+execution
+order
+(in instructions)
+200
+400
+600
+800
+1000
+1200
+1400
+Program
+execution
+order
+(in instructions)
+
+=== p.395 ===
+294	
+Chapter 4  The Processor
+A more sophisticated version of branch prediction would have some conditional 
+branches predicted as taken and some as untaken. In our analogy, the dark or 
+home uniforms might take one formula while the light or road uniforms might 
+take another. In the case of programming, at the bottom of loops are conditional 
+branches that branch back to the top of the loop. Since they are likely to be taken 
+and they branch backward, we could always predict taken for conditional branches 
+that branch to an earlier address.
+Such rigid approaches to branch prediction rely on stereotypical behavior 
+and don’t account for the individuality of a specific branch instruction. Dynamic 
+hardware predictors, in stark contrast, make their guesses depending on the 
+behavior of each conditional branch and may change predictions for a conditional 
+branch over the life of a program. Following our analogy, in dynamic prediction a 
+person would look at how dirty the uniform was and guess at the formula, adjusting 
+the next prediction depending on the success of recent guesses.
+One popular approach to dynamic prediction of conditional branches is keeping 
+a history for each conditional branch as taken or untaken, and then using the 
+recent past behavior to predict the future. As we will see later, the amount and 
+type of history kept have become extensive, with the result being that dynamic 
+branch predictors can correctly predict conditional branches with more than 90% 
+accuracy (see Section 4.9). When the guess is wrong, the pipeline control must 
+ensure that the instructions following the wrongly guessed conditional branch 
+have no effect and must restart the pipeline from the proper branch address. In our 
+laundry analogy, we must stop taking new loads so that we can restart the load that 
+we incorrectly predicted.
+As in the case of all other solutions to control hazards, longer pipelines exacerbate 
+the problem, in this case by raising the cost of misprediction. Solutions to control 
+hazards are described in more detail in Section 4.9.
+Elaboration:  There is a third approach to the control hazard, called a delayed decision. 
+In our analogy, whenever you are going to make such a decision about laundry, just place 
+a load of non-football clothes in the washer while waiting for football uniforms to dry. 
+As long as you have enough dirty clothes that are not affected by the test, this solution 
+works fine.
+Called the delayed branch in computers, this is the solution actually used by the 
+MIPS architecture. The delayed branch always executes the next sequential instruction, 
+with the branch taking place after that one instruction delay. It is hidden from the MIPS 
+assembly language programmer because the assembler can automatically arrange the 
+instructions to get the branch behavior desired by the programmer. MIPS software will 
+place an instruction immediately after the delayed branch instruction that is not affected 
+by the branch, and a taken branch changes the address of the instruction that follows 
+this safe instruction. In our example, the add instruction before the branch in Figure 
+4.33 does not affect the branch and can be moved after the branch to hide the branch 
+delay fully. Since delayed branches are useful when the branches are short, it is rare to 
+see a processor with a delayed branch of more than one cycle. For longer branch delays, 
+hardware-based branch prediction is usually used.
+branch prediction  
+A method of resolving 
+a branch hazard that 
+assumes a given outcome 
+for the conditional branch 
+and proceeds from that 
+assumption rather than 
+waiting to ascertain the 
+actual outcome.
+
+=== p.396 ===
+	
+4.6  An Overview of Pipelining	
+295
+Understanding 
+Program  
+Performance
+Pipeline Overview Summary
+Pipelining is a technique that exploits parallelism between the instructions in 
+a sequential instruction stream. It has the substantial advantage that, unlike 
+programming a multiprocessor (see Chapter 6), it is fundamentally invisible to the 
+programmer.
+In the next few sections of this chapter, we cover the concept of pipelining using 
+the RISC-V instruction subset from the single-cycle implementation in Section 4.4 
+and show a simplified version of its pipeline. We then look at the problems that 
+pipelining introduces and the performance attainable under typical situations.
+If you wish to focus more on the software and the performance implications 
+of pipelining, you now have sufficient background to skip to Section 4.11. Section 
+4.11 introduces advanced pipelining concepts, such as superscalar and dynamic 
+scheduling, and Section 4.12 examines the pipelines of recent microprocessors.
+Alternatively, if you are interested in understanding how pipelining is imple­
+mented and the challenges of dealing with hazards, you can proceed to examine the 
+design of a pipelined datapath and the basic control, explained in Section 4.7. You 
+can then use this understanding to explore the implementation of forwarding and 
+stalls in Section 4.8. You can next read Section 4.9 to learn more about solutions to 
+branch hazards, and finally see how exceptions are handled in Section 4.10.
+For each code sequence below, state whether it must stall, can avoid stalls using 
+only forwarding, or can execute without stalling or forwarding.
+Sequence 1
+Sequence 2
+Sequence 3
+lw   x10, 0(x10)
+add   x11, x10, x10
+addi  x11, x10, 1
+add  x11, x10, x10
+addi  x12, x10, 5
+addi  x12, x10, 2
+addi  x14, x11, 5
+addi  x13, x10, 3
+addi  x14, x10, 4
+addi  x15, x10, 5
+Outside the memory system, the effective operation of the pipeline is usually 
+the most important factor in determining the CPI of the processor and hence its 
+performance. As we will see in Section 4.11, understanding the performance of a 
+modern multiple-issue pipelined processor is complex and requires understanding 
+more than just the issues that arise in a simple pipelined processor. Nonetheless, 
+structural, data, and control hazards remain important in both simple pipelines 
+and more sophisticated ones.
+For modern pipelines, structural hazards usually revolve around the floating-
+point unit, which may not be fully pipelined, while control hazards are usually 
+more of a problem in integer programs, which tend to have higher conditional 
+branch frequencies as well as less predictable branches. Data hazards can be 
+Check  
+Yourself
+
+=== p.397 ===
+296	
+Chapter 4  The Processor
+	 4.7	
+Pipelined Datapath and Control
+Figure 4.35 shows the single-cycle datapath from Section 4.4 with the pipeline 
+stages identified. The division of an instruction into five stages means a five-stage 
+pipeline, which in turn means that up to five instructions will be in execution 
+during any single clock cycle. Thus, we must separate the datapath into five pieces, 
+with each piece named corresponding to a stage of instruction execution:
+1.	 IF: Instruction fetch
+2.	 ID: Instruction decode and register file read
+3.	 EX: Execution or address calculation
+4.	 MEM: Data memory access
+5.	 WB: Write back
+In Figure 4.35, these five components correspond roughly to the way the data-
+path is drawn; instructions and data move generally from left to right through the 
+latency (pipeline)  The 
+number of stages in a 
+pipeline or the number 
+of stages between two 
+instructions during 
+execution.
+performance bottlenecks in both integer and floating-point programs. Often it 
+is easier to deal with data hazards in floating-point programs because the lower 
+conditional branch frequency and more regular memory access patterns allow the 
+compiler to try to schedule instructions to avoid hazards. It is more difficult to 
+perform such optimizations in integer programs that have less regular memory 
+accesses, involving more use of pointers. As we will see in Section 4.11, there are 
+more ambitious compiler and hardware techniques for reducing data dependences 
+through scheduling.
+Pipelining increases the number of simultaneously executing instructions 
+and the rate at which instructions are started and completed. Pipelining 
+does not reduce the time it takes to complete an individual instruction, 
+also called the latency. For example, the five-stage pipeline still takes five 
+clock cycles for the instruction to complete. In the terms used in Chapter 1, 
+pipelining improves instruction throughput rather than individual 
+instruction execution time or latency.
+Instruction sets can either make life harder or simpler for pipeline 
+designers, who must already cope with structural, control, and data 
+hazards. Branch prediction and forwarding help make a computer fast 
+while still getting the right answers.
+The BIG  
+Picture
+There is less in this 
+than meets the eye.
+Tallulah 
+Bankhead, remark 
+to Alexander 
+Woollcott, 1922
+
+=== p.398 ===
+	
+4.7  Pipelined Datapath and Control	
+297
+five stages as they complete execution. Returning to our laundry analogy, clothes 
+get cleaner, drier, and more organized as they move through the line, and they 
+never move backward.
+There are, however, two exceptions to this left-to-right flow of instructions:
+■ The write-back stage, which places the result back into the register file in the 
+middle of the datapath
+■ The selection of the next value of the PC, choosing between the incremented 
+PC and the branch address from the MEM stage
+Data flowing from right to left do not affect the current instruction; these reverse 
+data movements influence only later instructions in the pipeline. Note that the first 
+right-to-left flow of data can lead to data hazards and the second leads to control 
+hazards.
+WB: Write back
+MEM: Memory access
+IF: Instruction fetch
+EX: Execute/
+address calculation
+1
+M
+u
+x
+0
+0
+M
+u
+x
+1
+Address
+Write
+data
+Read
+data
+Data
+memory
+Read
+register 1
+Read
+register 2
+Write
+register 
+Write
+data
+Registers
+Read
+data 1
+Read
+data 2
+ALU
+Zero
+ALU
+result
+ADD Sum
+Address
+Instruction
+Instruction
+memory
+Add
+4
+PC
+Imm
+Gen
+0
+M
+u
+x
+1
+ID: Instruction decode/
+register file read
+FIGURE 4.35  The single-cycle datapath from Section 4.4 (similar to Figure 4.21). Each step of the instruction can be mapped 
+onto the datapath from left to right. The only exceptions are the update of the PC and the write-back step, shown in color, which sends either 
+the ALU result or the data from memory to the left to be written into the register file. (Normally we use color lines for control, but these are 
+data lines.)
+
+=== p.399 ===
+298	
+Chapter 4  The Processor
+One way to show what happens in pipelined execution is to pretend that each 
+instruction has its own datapath, and then to place these datapaths on a timeline to 
+show their relationship. Figure 4.36 shows the execution of the instructions in Figure 
+4.29 by displaying their private datapaths on a common timeline. We use a stylized 
+version of the datapath in Figure 4.35 to show the relationships in Figure 4.36.
+Figure 4.36 seems to suggest that three instructions need three datapaths. 
+Instead, we add registers to hold data so that portions of a single datapath can be 
+shared during instruction execution.
+For example, as Figure 4.36 shows, the instruction memory is used during 
+only one of the five stages of an instruction, allowing it to be shared by following 
+instructions during the other four stages. To retain the value of an individual 
+instruction for its other four stages, the value read from instruction memory must 
+be saved in a register. Similar arguments apply to every pipeline stage, so we must 
+place registers wherever there are dividing lines between stages in Figure 4.35. 
+Returning to our laundry analogy, we might have a basket between each pair of 
+stages to hold the clothes for the next step.
+Figure 4.37 shows the pipelined datapath with the pipeline registers high-
+lighted. All instructions advance during each clock cycle from one pipeline register 
+FIGURE 4.36  Instructions being executed using the single-cycle datapath in Figure 4.35, 
+assuming pipelined execution. Similar to Figures 4.30 through 4.32, this figure pretends that each 
+instruction has its own datapath, and shades each portion according to use. Unlike those figures, each stage 
+is labeled by the physical resource used in that stage, corresponding to the portions of the datapath in Figure 
+4.48. IM represents the instruction memory and the PC in the instruction fetch stage, Reg stands for the 
+register file and sign extender in the instruction decode/register file read stage (ID), and so on. To maintain 
+proper time order, this stylized datapath breaks the register file into two logical parts: registers read during 
+register fetch (ID) and registers written during write back (WB). This dual use is represented by drawing 
+the unshaded left half of the register file using dashed lines in the ID stage, when it is not being written, and 
+the unshaded right half in dashed lines in the WB stage, when it is not being read. As before, we assume the 
+register file is written in the first half of the clock cycle and the register file is read during the second half.
+Program
+execution
+order
+(in instructions)
+lw x, 100(x4)
+lw x2, 200(x4)
+lw x3, 400(x4)
+Time (in clock cycles)
+IM
+DM
+Reg
+Reg
+ALU
+IM
+DM
+Reg
+Reg
+ALU
+IM
+DM
+Reg
+Reg
+ALU
+CC 1
+CC 2
+CC 3
+CC 4
+CC 5
+CC 6
+CC 7
+
+=== p.400 ===
+	
+4.7  Pipelined Datapath and Control	
+299
+to the next. The registers are named for the two stages separated by that register. 
+For example, the pipeline register between the IF and ID stages is called IF/ID.
+Notice that there is no pipeline register at the end of the write-back stage. All 
+instructions must update some state in the processor—the register file, memory, 
+or the PC—so a separate pipeline register is redundant to the state that is updated. 
+For example, a load instruction will place its result in one of the 32 registers, and 
+any later instruction that needs that data will simply read the appropriate register.
+Of course, every instruction updates the PC, whether by incrementing it or by 
+setting it to a branch destination address. The PC can be thought of as a pipeline 
+register: one that feeds the IF stage of the pipeline. Unlike the shaded pipeline 
+registers in Figure 4.37, however, the PC is part of the visible architectural state; 
+its contents must be saved when an exception occurs, while the contents of the 
+pipeline registers can be discarded. In the laundry analogy, you could think of 
+the PC as corresponding to the basket that holds the load of dirty clothes before 
+the wash step.
+To show how the pipelining works, throughout this chapter we show sequences 
+of figures to demonstrate operation over time. These extra pages would seem to 
+require much more time for you to understand. Fear not; the sequences take much 
+less time than it might appear, because you can compare them to see what changes 
+occur in each clock cycle. Section 4.8 describes what happens when there are data 
+hazards between pipelined instructions; ignore them for now.
+FIGURE 4.37  The pipelined version of the datapath in Figure 4.35. The pipeline registers, in color, separate each pipeline stage. 
+They are labeled by the stages that they separate; for example, the first is labeled IF/ID because it separates the instruction fetch and instruction 
+decode stages. The registers must be wide enough to store all the data corresponding to the lines that go through them. For example, the IF/ID 
+register must be 96 bits wide, because it must hold both the 32-bit instruction fetched from memory and the incremented 64-bit PC address. 
+We will expand these registers over the course of this chapter, but for now the other three pipeline registers contain 256, 193, and 128 bits, 
+respectively.
+Add
+Address
+Instruction
+memory
+Read
+register 1
+Instruction
+Read
+register 2
+Write
+register
+Write
+data
+Read
+data 1
+Read
+data 2
+Registers
+Address
+Write
+data
+Read
+data
+Data
+memory
+Add Sum
+ALU
+ALU
+result
+Zero
+Imm
+Gen
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+1
+M
+u
+x
+0
+MEM/WB
+
+=== p.401 ===
+300	
+Chapter 4  The Processor
+Figures 4.38 through 4.41, our first sequence, show the active portions of the 
+datapath highlighted as a load instruction goes through the five stages of pipelined 
+execution. We show a load first because it is active in all five stages. As in Figures 
+4.30 through 4.32, we highlight the right half of registers or memory when they are 
+being read and highlight the left half when they are being written.
+We show the instruction lw with the name of the pipe stage that is active in each 
+figure. The five stages are the following:
+1.	 Instruction fetch: The top portion of Figure 4.38 shows the instruction being 
+read from memory using the address in the PC and then being placed in the 
+IF/ID pipeline register. The PC address is incremented by 4 and then written 
+back into the PC to be ready for the next clock cycle. This PC is also saved 
+in the IF/ID pipeline register in case it is needed later for an instruction, 
+such as beq. The computer cannot know which type of instruction is being 
+fetched, so it must prepare for any instruction, passing potentially needed 
+information down the pipeline.
+2.	 Instruction decode and register file read: The bottom portion of Figure 4.38 
+shows the instruction portion of the IF/ID pipeline register supplying the 
+immediate field, which is sign-extended to 64 bits, and the register numbers 
+to read the two registers. All three values are stored in the ID/EX pipeline 
+register, along with the PC address. We again transfer everything that might 
+be needed by any instruction during a later clock cycle.
+3.	 Execute or address calculation: Figure 4.39 shows that the load instruction 
+reads the contents of a register and the sign-extended immediate from the 
+ID/EX pipeline register and adds them using the ALU. That sum is placed in 
+the EX/MEM pipeline register.
+4.	 Memory access: The top portion of Figure 4.40 shows the load instruction 
+reading the data memory using the address from the EX/MEM pipeline 
+register and loading the data into the MEM/WB pipeline register.
+5.	 Write-back: The bottom portion of Figure 4.40 shows the final step: reading 
+the data from the MEM/WB pipeline register and writing it into the register 
+file in the middle of the figure.
+This walk-through of the load instruction shows that any information needed 
+in a later pipe stage must be passed to that stage via a pipeline register. Walking 
+through a store instruction shows the similarity of instruction execution, as well 
+as passing the information for later stages. Here are the five pipe stages of the store 
+instruction:
+1.	 Instruction fetch: The instruction is read from memory using the address in 
+the PC and then is placed in the IF/ID pipeline register. This stage occurs 
+before the instruction is identified, so the top portion of Figure 4.38 works 
+for store as well as load.
+
+=== p.402 ===
+	
+4.7  Pipelined Datapath and Control	
+301
+FIGURE 4.38  IF and ID: First and second pipe stages of an instruction, with the active portions of the datapath in 
+Figure 4.37 highlighted. The highlighting convention is the same as that used in Figure 4.30. As in Section 4.2, there is no confusion when 
+reading and writing registers, because the contents change only on the clock edge. Although the load needs only the top register in stage 2, it 
+doesn’t hurt to do potentially extra work, so it sign-extends the constant and reads both registers into the ID/EX pipeline register. We don’t need 
+all three operands, but it simplifies control to keep all three.
+Instruction decode
+lw
+Instruction fetch
+lw
+Add
+Address
+Instruction
+memory
+Read
+register 1
+Instruction
+Read
+register 2
+Write
+register
+Write
+data
+Read
+data 1
+Read
+data 2
+Registers
+Address
+Write
+data
+Read
+data
+Data
+memory
+Add Sum
+ALU
+ALU
+result
+Zero
+Imm
+Gen
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+1
+M
+u
+x
+0
+MEM/WB
+Add
+Address
+Instruction
+memory
+Read
+register 1
+Instruction
+Read
+register 2
+Write
+register
+Write
+data
+Read
+data 1
+Read
+data 2
+Registers
+Address
+Write
+data
+Read
+data
+Data
+memory
+Add Sum
+ALU
+ALU
+result
+Zero
+Imm
+Gen
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+1
+M
+u
+x
+0
+MEM/WB
+
+=== p.403 ===
+302	
+Chapter 4  The Processor
+2.	 Instruction decode and register file read: The instruction in the IF/ID pipeline 
+register supplies the register numbers for reading two registers and extends 
+the sign of the immediate operand. These three 64-bit values are all stored 
+in the ID/EX pipeline register. The bottom portion of Figure 4.38 for load 
+instructions also shows the operations of the second stage for stores. These 
+first two stages are executed by all instructions, since it is too early to know 
+the type of the instruction. (While the store instruction uses the rs2 field to 
+read the second register in this pipe stage, that detail is not shown in this 
+pipeline diagram, so we can use the same figure for both.)
+3.	 Execute and address calculation: Figure 4.41 shows the third step; the effective 
+address is placed in the EX/MEM pipeline register.
+4.	 Memory access: The top portion of Figure 4.42 shows the data being written 
+to memory. Note that the register containing the data to be stored was read in 
+an earlier stage and stored in ID/EX. The only way to make the data available 
+during the MEM stage is to place the data into the EX/MEM pipeline register 
+in the EX stage, just as we stored the effective address into EX/MEM.
+5.	 Write-back: The bottom portion of Figure 4.42 shows the final step of the 
+store. For this instruction, nothing happens in the write-back stage. Since 
+every instruction behind the store is already in progress, we have no way 
+FIGURE 4.39  EX: The third pipe stage of a load instruction, highlighting the portions of the datapath in Figure 4.37 
+used in this pipe stage. The register is added to the sign-extended immediate, and the sum is placed in the EX/MEM pipeline register.
+Execution
+lw
+Add
+Address
+Instruction
+memory
+Read
+register 1
+Instruction
+Read
+register 2
+Write
+register
+Write
+data
+Read
+data 1
+Read
+data 2
+Registers
+Address
+Write
+data
+Read
+data
+Data
+memory
+AddSum
+ALU ALU
+result
+Zero
+Imm
+Gen
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+1
+M
+u
+x
+0
+MEM/WB
+
+=== p.404 ===
+	
+4.7  Pipelined Datapath and Control	
+303
+FIGURE 4.40  MEM and WB: The fourth and fifth pipe stages of a load instruction, highlighting the portions of the 
+datapath in Figure 4.37 used in this pipe stage. Data memory is read using the address in the EX/MEM pipeline registers, and the 
+data are placed in the MEM/WB pipeline register. Next, data are read from the MEM/WB pipeline register and written into the register file in 
+the middle of the datapath. Note: there is a bug in this design that is repaired in Figure 4.43.
+Memory
+lw
+Write-back
+lw
+Add
+Address
+Instruction
+memory
+Read
+register 1
+Instruction
+Read
+register 2
+Write
+register
+Write
+data
+Read
+data 1
+Read
+data 2
+Registers
+Address
+Write
+data
+Read
+data
+Data
+memory
+Add Sum
+ALU
+ALU
+result
+Zero
+Imm
+Gen
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+MEM/WB
+Add
+Address
+Instruction
+memory
+Read
+register 1
+Instruction
+Read
+register 2
+Write
+register
+Write
+data
+Read
+data 1
+Read
+data 2
+Registers
+Address
+Write
+data
+Read
+data
+Data
+memory
+Add Sum
+ALU
+ALU
+result
+Zero
+Imm
+Gen
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+1
+M
+u
+x
+0
+MEM/WB
+
+=== p.405 ===
+304	
+Chapter 4  The Processor
+to accelerate those instructions. Hence, an instruction passes through a 
+stage even if there is nothing to do, because later instructions are already 
+progressing at the maximum rate.
+The store instruction again illustrates that to pass something from an early pipe 
+stage to a later pipe stage, the information must be placed in a pipeline register; 
+otherwise, the information is lost when the next instruction enters that pipeline 
+stage. For the store instruction, we needed to pass one of the registers read in the 
+ID stage to the MEM stage, where it is stored in memory. The data were first placed 
+in the ID/EX pipeline register and then passed to the EX/MEM pipeline register.
+Load and store illustrate a second key point: each logical component of the 
+datapath—such as instruction memory, register read ports, ALU, data memory, 
+and register write port—can be used only within a single pipeline stage. Otherwise, 
+we would have a structural hazard (see page 287). Hence, these components, and 
+their control, can be associated with a single pipeline stage.
+Now we can uncover a bug in the design of the load instruction. Did you see 
+it? Which register is changed in the final stage of the load? More specifically, 
+which instruction supplies the write register number? The instruction in the IF/
+ID pipeline register supplies the write register number, yet this instruction occurs 
+considerably after the load instruction!
+FIGURE 4.41  EX: The third pipe stage of a store instruction. Unlike the third stage of the load instruction in Figure 4.39, the 
+second register value is loaded into the EX/MEM pipeline register to be used in the next stage. Although it wouldn’t hurt to always write this 
+second register into the EX/MEM pipeline register, we write the second register only on a store instruction to make the pipeline easier to 
+understand.
+Execution
+sw
+Add
+Address
+Instruction
+memory
+Read
+register 1
+Instruction
+Read
+register 2
+Write
+register
+Write
+data
+Read
+data 1
+Read
+data 2
+Registers
+Address
+Write
+data
+Read
+data
+Data
+memory
+AddSum
+ALU ALU
+result
+Zero
+Imm
+Gen
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+1
+M
+u
+x
+0
+MEM/WB
+
+=== p.406 ===
+	
+4.7  Pipelined Datapath and Control	
+305
+FIGURE 4.42  MEM and WB: The fourth and fifth pipe stages of a store instruction. In the fourth stage, the data are written 
+into data memory for the store. Note that the data come from the EX/MEM pipeline register and that nothing is changed in the MEM/WB 
+pipeline register. Once the data are written in memory, there is nothing left for the store instruction to do, so nothing happens in stage 5.
+Memory
+sw
+Write-back
+sw
+Add
+Address
+Instruction
+memory
+Read
+register 1
+Instruction
+Read
+register 2
+Write
+register
+Write
+data
+Read
+data 1
+Read
+data 2
+Registers
+Address
+Write
+data
+Read
+data
+Data
+memory
+Add Sum
+ALU
+ALU
+result
+Zero
+Imm
+Gen
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+MEM/WB
+Add
+Address
+Instruction
+memory
+Read
+register 1
+Instruction
+Read
+register 2
+Write
+register
+Write
+data
+Read
+data 1
+Read
+data 2
+Registers
+Address
+Write
+data
+Read
+data
+Data
+memory
+Add Sum
+ALU
+ALU
+result
+Zero
+Imm
+Gen
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+1
+M
+u
+x
+0
+MEM/WB
+
+=== p.407 ===
+306	
+Chapter 4  The Processor
+Hence, we need to preserve the destination register number in the load 
+instruction. Just as store passed the register value from the ID/EX to the EX/MEM 
+pipeline registers for use in the MEM stage, load must pass the register number 
+from the ID/EX through EX/MEM to the MEM/WB pipeline register for use in the 
+WB stage. Another way to think about the passing of the register number is that to 
+share the pipelined datapath, we need to preserve the instruction read during the 
+IF stage, so each pipeline register contains a portion of the instruction needed for 
+that stage and later stages.
+Figure 4.43 shows the correct version of the datapath, passing the write register 
+number first to the ID/EX register, then to the EX/MEM register, and finally to the 
+MEM/WB register. The register number is used during the WB stage to specify 
+the register to be written. Figure 4.44 is a single drawing of the corrected datapath, 
+highlighting the hardware used in all five stages of the load register instruction in 
+Figures 4.38 through 4.40. See Section 4.9 for an explanation of how to make the 
+branch instruction work as expected.
+Graphically Representing Pipelines
+Pipelining can be difficult to master, since many instructions are simultaneously 
+executing in a single datapath in every clock cycle. To aid understanding, there are 
+two basic styles of pipeline figures: multiple-clock-cycle pipeline diagrams, such as 
+Figure 4.36 on page 298, and single-clock-cycle pipeline diagrams, such as Figures 
+4.38 through 4.42. The multiple-clock-cycle diagrams are simpler but do not contain 
+all the details. For example, consider the following five-instruction sequence:
+FIGURE 4.43  The corrected pipelined datapath to handle the load instruction properly. The write register number now 
+comes from the MEM/WB pipeline register along with the data. The register number is passed from the ID pipe stage until it reaches the MEM/
+WB pipeline register, adding five more bits to the last three pipeline registers. This new path is shown in color.
+Add
+Address
+Instruction
+memory
+Read
+register 1
+Instruction
+Read
+register 2
+Write
+register
+Write
+data
+Read
+data 1
+Read
+data 2
+Registers
+Address
+Write
+data
+Read
+data
+Data
+memory
+Add Sum
+ALU
+ALU
+result
+Zero
+Imm
+Gen
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+1
+M
+u
+x
+0
+MEM/WB
+
+=== p.408 ===
+	
+4.7  Pipelined Datapath and Control	
+307
+lw    	
+x10, 40(x1)
+sub      	x11, x2, x3
+add      	x12, x3, x4
+lw    	
+x13, 48(x1)
+add      	x14, x5, x6
+Figure 4.45 shows the multiple-clock-cycle pipeline diagram for these instructions. 
+Time advances from left to right across the page in these diagrams, and instructions 
+advance from the top to the bottom of the page, similar to the laundry pipeline in 
+Figure 4.27. A representation of the pipeline stages is placed in each portion along 
+the instruction axis, occupying the proper clock cycles. These stylized datapaths 
+represent the five stages of our pipeline graphically, but a rectangle naming each 
+pipe stage works just as well. Figure 4.46 shows the more traditional version of the 
+multiple-clock-cycle pipeline diagram. Note that Figure 4.45 shows the physical 
+resources used at each stage, while Figure 4.46 uses the name of each stage.
+Single-clock-cycle pipeline diagrams show the state of the entire datapath 
+during a single clock cycle, and usually all five instructions in the pipeline are 
+identified by labels above their respective pipeline stages. We use this type of figure 
+to show the details of what is happening within the pipeline during each clock 
+cycle; typically, the drawings appear in groups to show pipeline operation over a 
+sequence of clock cycles. We use multiple-clock-cycle diagrams to give overviews 
+of pipelining situations. (
+ Section 4.14 gives more illustrations of single-clock 
+diagrams if you would like to see more details about Figure 4.45.) A single-clock-
+cycle diagram represents a vertical slice of one clock cycle through a set of multiple-
+clock-cycle diagrams, showing the usage of the datapath by each of the instructions 
+in the pipeline at the designated clock cycle. For example, Figure 4.47 shows the 
+FIGURE 4.44  The portion of the datapath in Figure 4.43 that is used in all five stages of a load instruction.
+Add
+Address
+Instruction
+memory
+Read
+register 1
+Instruction
+Read
+register 2
+Write
+register
+Write
+data
+Read
+data 1
+Read
+data 2
+Registers
+Address
+Write
+data
+Read
+data
+Data
+memory
+Add Sum
+ALU
+ALU
+result
+Zero
+Imm
+Gen
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+1
+M
+u
+x
+0
+MEM/WB
+
+=== p.409 ===
+308	
+Chapter 4  The Processor
+FIGURE 4.45  Multiple-clock-cycle pipeline diagram of five instructions. This style of pipeline representation shows the complete 
+execution of instructions in a single figure. Instructions are listed in instruction execution order from top to bottom, and clock cycles move 
+from left to right. Unlike Figure 4.26, here we show the pipeline registers between each stage. Figure 4.59 shows the traditional way to draw 
+this diagram.
+Program
+execution
+order
+(in instructions)
+lw x10, 40(x1)
+sub x11, x2, x3
+add x12, x3, x4
+lw x13, 48(x1)
+add x14, x5, x6
+Time (in clock cycles)
+IM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+IM
+Reg
+Reg
+Reg
+Reg
+Reg
+Reg
+ALU
+ALU
+ALU
+ALU
+ALU
+DM
+DM
+DM
+CC 1
+CC 2
+CC 3
+CC 4
+CC 5
+CC 6
+CC 7
+CC 8
+CC 9
+DM
+IM
+IM
+FIGURE 4.46  Traditional multiple-clock-cycle pipeline diagram of five instructions in Figure 4.45.
+Program
+execution
+order
+(in instructions)
+lw x10, 40(x1)
+sub x11, x2, x3
+add x12, x3, x4
+lw x13, 48(x1)
+add x14, x5, x6
+Time (in clock cycles)
+Instruction
+fetch
+Instruction
+decode
+Execution
+Data
+access
+Data
+access
+Data
+access
+Data
+access
+Data
+access
+Write-back
+CC 9
+CC 8
+CC 7
+CC 6
+CC 5
+CC 4
+CC 3
+CC 2
+CC 1
+Instruction
+fetch
+Instruction
+fetch
+Instruction
+fetch
+Instruction
+fetch
+Instruction
+decode
+Instruction
+decode
+Instruction
+decode
+Instruction
+decode
+Execution
+Write-back
+Execution
+Write-back
+Execution
+Write-back
+Execution
+Write-back
+
+=== p.410 ===
+	
+4.7  Pipelined Datapath and Control	
+309
+Check  
+Yourself
+A group of students were debating the efficiency of the five-stage pipeline when 
+one student pointed out that not all instructions are active in every stage of the 
+pipeline. After deciding to ignore the effects of hazards, they made the following 
+four statements. Which ones are correct?
+1.	 Allowing branches and ALU instructions to take fewer stages than the five 
+required by the load instruction will increase pipeline performance under all 
+circumstances.
+2.	 Trying to allow some instructions to take fewer cycles does not help, since 
+the throughput is determined by the clock cycle; the number of pipe stages 
+per instruction affects latency, not throughput.
+3.	 You cannot make ALU instructions take fewer cycles because of the write-
+back of the result, but branches can take fewer cycles, so there is some 
+opportunity for improvement.
+4.	 Instead of trying to make instructions take fewer cycles, we should explore 
+making the pipeline longer, so that instructions take more cycles, but the 
+cycles are shorter. This could improve performance.
+FIGURE 4.47  The single-clock-cycle diagram corresponding to clock cycle 5 of the pipeline in Figures 4.45 and 4.46. 
+As you can see, a single-clock-cycle figure is a vertical slice through a multiple-clock-cycle diagram.
+Add
+Address
+Instruction
+memory
+Read
+register 1
+Read
+register 2
+Write
+register
+Write
+data
+Read
+data 1
+Read
+data 2
+Registers
+Address
+Write
+data
+Read
+data
+Data
+memory
+Add Sum
+ALU
+ALU
+result
+Zero
+Imm
+Gen
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+Memory
+sub x11, x2, x3
+Write-back
+lw x10, 40(x1)
+Execution
+add x12, x3, x4
+Instruction decode
+lw x13, 48(x1)
+Instruction fetch
+add x14, x5, x6
+Instruction
+MEM/WB
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+1
+M
+u
+x
+0
+single-clock-cycle diagram corresponding to clock cycle 5 of Figures 4.45 and 4.46. 
+Obviously, the single-clock-cycle diagrams have more detail and take significantly 
+more space to show the same number of clock cycles. The exercises ask you to 
+create such diagrams for other code sequences.
+
+=== p.411 ===
+310	
+Chapter 4  The Processor
+FIGURE 4.48  The pipelined datapath of Figure 4.43 with the control signals identified. This datapath borrows the control 
+logic for PC source, register destination number, and ALU control from Section 4.4. Note that we now need funct fields of the instruction in 
+the EX stage as input to ALU control, so these bits must also be included in the ID/EX pipeline register.
+MemWrite
+PCSrc
+MemtoReg
+MemRead
+Add
+Address
+Instruction
+memory
+Read
+register 1
+Instruction
+Read
+register 2
+Write
+register
+Write
+data
+Instruction
+[31–0]
+Instruction
+[11-7]
+Instruction
+[30, 14-12]
+Read
+data 1
+Read
+data 2
+Registers
+Address
+Write
+data
+Read
+data
+Data
+memory
+AddSum
+Add ALU
+result
+Zero
+Imm
+Gen
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+ALU
+control
+ALUOp
+ALUSrc
+RegWrite
+Branch
+MEM/WB
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+0
+M
+u
+x
+1
+Pipelined Control
+Just as we added control to the single-cycle datapath in Section 4.4, we now add 
+control to the pipelined datapath. We start with a simple design that views the 
+problem through rose-colored glasses.
+The first step is to label the control lines on the existing datapath. Figure 4.61 
+shows those lines. We borrow as much as we can from the control for the simple 
+datapath in Figure 4.21. In particular, we use the same ALU control logic, branch 
+logic, and control lines. These functions are defined in Figures 4.12, 4.20, and 4.22. 
+We reproduce the key information in Figures 4.49 through 4.51 on in two pages in 
+this section to make the following discussion easier to absorb.
+As was the case for the single-cycle implementation, we assume that the PC is 
+written on each clock cycle, so there is no separate write signal for the PC. By the 
+same argument, there are no separate write signals for the pipeline registers (IF/
+ID, ID/EX, EX/MEM, and MEM/WB), since the pipeline registers are also written 
+during each clock cycle.
+To specify control for the pipeline, we need only set the control values during 
+each pipeline stage. Because each control line is associated with a component active 
+in only a single pipeline stage, we can divide the control lines into five groups 
+according to the pipeline stage.
+In the 6600 Computer, 
+perhaps even more 
+than in any previous 
+computer, the control 
+system is the difference.
+James Thornton, Design 
+of a Computer: The 
+Control Data 6600, 1970
+
+=== p.412 ===
+	
+4.7  Pipelined Datapath and Control	
+311
+1.	 Instruction fetch: The control signals to read instruction memory and to 
+write the PC are always asserted, so there is nothing special to control in this 
+pipeline stage.
+2.	 Instruction decode/register file read: The two source registers are always in the 
+same location in the RISC-V instruction formats, so there is nothing special 
+to control in this pipeline stage.
+3.	 Execution/address calculation: The signals to be set are ALUOp and ALUSrc 
+(see Figures 4.49 and 4.50). The signals select the ALU operation and either 
+Read data 2 or a sign-extended immediate as inputs to the ALU.
+4.	 Memory access: The control lines set in this stage are Branch, MemRead, 
+and MemWrite. The branch if equal, load, and store instructions set these 
+signals, respectively. Recall that PCSrc in Figure 4.50 selects the next 
+sequential address unless control asserts Branch and the ALU result was 0.
+5.	 Write-back: The two control lines are MemtoReg, which decides between 
+sending the ALU result or the memory value to the register file, and 
+RegWrite, which writes the chosen value.
+Since pipelining the datapath leaves the meaning of the control lines unchanged, 
+we can use the same control values. Figure 4.51 has the same values as in Section 
+4.4, but now the seven control lines are grouped by pipeline stage.
+Implementing control means setting the seven control lines to these values in 
+each stage for each instruction.
+Since the rest of the control lines starts with the EX stage, we can create the 
+control information during instruction decode for the later stages. The simplest 
+way to pass these control signals is to extend the pipeline registers to include 
+control information. Figure 4.52 above shows that these control signals are then 
+used in the appropriate pipeline stage as the instruction moves down the pipeline, 
+just as the destination register number for loads moves down the pipeline in Figure 
+4.43. Figure 4.53 shows the full datapath with the extended pipeline registers and 
+with the control lines connected to the proper stage. (
+ Section 4.14 gives more 
+examples of RISC-V code executing on pipelined hardware using single-clock 
+diagrams, if you would like to see more details.)
+
+=== p.413 ===
+312	
+Chapter 4  The Processor
+FIGURE 4.50  A copy of Figure 4.20. The function of each of six control signals is defined. The ALU control lines (ALUOp) are defined 
+in the second column of Figure 4.49. When a 1-bit control to a two-way multiplexor is asserted, the multiplexor selects the input corresponding 
+to 1. Otherwise, if the control is deasserted, the multiplexor selects the 0 input. Note that PCSrc is controlled by an AND gate in Figure 4.48. 
+If the Branch signal and the ALU Zero signal are both set, then PCSrc is 1; otherwise, it is 0. Control sets the Branch signal only during a beq 
+instruction; otherwise, PCSrc is set to 0.
+FIGURE 4.51  The values of the control lines are the same as in Figure 4.22, but they have 
+been shuffled into three groups corresponding to the last three pipeline stages.
+FIGURE 4.49  A copy of Figure 4.12. This figure shows how the ALU control bits are set depending on 
+the ALUOp control bits and the different opcodes for the R-type instruction.
+
+=== p.414 ===
+	
+4.8  Data Hazards: Forwarding versus Stalling	
+313
+	 4.8	
+Data Hazards: Forwarding versus Stalling
+The examples in the previous section show the power of pipelined execution 
+and how the hardware performs the task. It’s now time to take off the rose-colored 
+glasses and look at what happens with real programs. The RISC-V instructions 
+in Figures 4.45 through 4.47 were independent; none of them used the results 
+calculated by any of the others. Yet, in Section 4.6, we saw that data hazards are 
+obstacles to pipelined execution.
+Let’s look at a sequence with many dependences, shown in color:
+sub		 x2, x1, x3	
+// Register z2 written by sub
+and		 x12, x2, x5	
+// 1st operand(x2) depends on sub
+or	 	 x13, x6, x2	
+// 2nd operand(x2) depends on sub
+add		 x14, x2, x2	
+// 1st(x2) & 2nd(x2) depend on sub
+sw	
+x15, 100(x2)	 // Base (x2) depends on sub
+The last four instructions are all dependent on the result in register x2 of the 
+first instruction. If register x2 had the value 10 before the subtract instruction and 
+−20 afterwards, the programmer intends that −20 will be used in the following 
+instructions that refer to register x2.
+What do you mean, 
+why’s it got to be built? 
+It’s a bypass. You’ve got 
+to build bypasses.
+Douglas Adams, The 
+Hitchhiker’s Guide to the 
+Galaxy, 1979
+FIGURE 4.52  The seven control lines for the final three stages. Note that two of the seven 
+control lines are used in the EX phase, with the remaining five control lines passed on to the EX/MEM 
+pipeline register extended to hold the control lines; three are used during the MEM stage, and the last two are 
+passed to MEM/WB for use in the WB stage.
+WB
+M
+EX
+WB
+M
+WB
+Control
+IF/ID
+ID/EX
+EX/MEM
+MEM/WB
+Instruction
+
+=== p.415 ===
+314	
+Chapter 4  The Processor
+FIGURE 4.53  The pipelined datapath of Figure 4.48, with the control signals connected to the control portions of the 
+pipeline registers. The control values for the last three stages are created during the instruction decode stage and then placed in the ID/EX 
+pipeline register. The control lines for each pipe stage are used, and remaining control lines are then passed to the next pipeline stage.
+WB
+M
+EX
+WB
+M
+WB
+MemWrite
+PCSrc
+MemtoReg
+MemRead
+Add
+Address
+Instruction
+memory
+Address
+Write
+data
+Read
+data
+Data
+memory
+AddSum
+ALU ALU
+result
+Zero
+PC
+4
+ID/EX
+IF/ID
+EX/MEM
+MEM/WB
+ALUOp
+ALUSrc
+RegWrite
+Branch
+Control
+0
+1
+0
+1
+1
+0
+Read
+register 1
+Instruction
+Read
+register 2
+Write
+register
+Write
+data
+Instruction
+[31–0]
+Instruction
+[11-7]
+Instruction
+[30, 14-12]
+Read
+data 1
+Read
+data 2
+Registers
+Imm
+Gen
+ALU
+control
+How would this sequence perform with our pipeline? Figure 4.54 illustrates the 
+execution of these instructions using a multiple-clock-cycle pipeline representation. 
+To demonstrate the execution of this instruction sequence in our current pipeline, 
+the top of Figure 4.54 shows the value of register x2, which changes during the 
+middle of clock cycle 5, when the sub instruction writes its result.
+The potential of add hazard can be resolved by the design of the register file 
+hardware: What happens when a register is read and written in the same clock 
+cycle? We assume that the write is in the first half of the clock cycle and the read 
+is in the second half, so the read delivers what is written. As is the case for many 
+implementations of register files, we have no data hazard in this case.
+Figure 4.67 shows that the values read for register x2 would not be the result of 
+the sub instruction unless the read occurred during clock cycle 5 or later. Thus, the 
+instructions that would get the correct value of −20 are add and sw; the and and 
+or instructions would get the incorrect value 10! Using this style of drawing, such 
+problems become apparent when a dependence line goes backward in time.
+
+=== p.416 ===
+	
+4.8  Data Hazards: Forwarding versus Stalling	
+315
+EXAMPLE
+As mentioned in Section 4.6, the desired result is available at the end of the EX 
+stage of the sub instruction or clock cycle 3. When are the data actually needed by 
+the and and or instructions? The answer is at the beginning of the EX stage of the 
+and and or instructions, or clock cycles 4 and 5, respectively. Thus, we can execute 
+this segment without stalls if we simply forward the data as soon as it is available to 
+any units that need it before it is ready to read from the register file.
+How does forwarding work? For simplicity in the rest of this section, we consider 
+only the challenge of forwarding to an operation in the EX stage, which may 
+be either an ALU operation or an effective address calculation. This means 
+that when an instruction tries to use a register in its EX stage that an earlier instruction 
+intends to write in its WB stage, we actually need the values as inputs to the ALU.
+A notation that names the fields of the pipeline registers allows for a more 
+precise notation of dependences. For example, “ID/EX.RegisterRs1” refers to the 
+number of one register whose value is found in the pipeline register ID/EX; that is, 
+the one from the first read port of the register file. The first part of the name, to the 
+left of the period, is the name of the pipeline register; the second part is the name of 
+the field in that register. Using this notation, the two pairs of hazard conditions are
+1a. EX/MEM.RegisterRd = ID/EX.RegisterRs1
+1b. EX/MEM.RegisterRd = ID/EX.RegisterRs2
+2a. MEM/WB.RegisterRd = ID/EX.RegisterRs1
+2b. MEM/WB.RegisterRd = ID/EX.RegisterRs2
+The first hazard in the sequence on page 313 is on register x2, between the result 
+of sub x2, x1, x3 and the first read operand of and x12, x2, x5. This hazard can 
+be detected when the and instruction is in the EX stage and the prior instruction is 
+in the MEM stage, so this is hazard 1a:
+EX/MEM.RegisterRd = ID/EX.RegisterRs1 = x2
+Dependence Detection
+Classify the dependences in this sequence from page 313:
+sub	 x2, x1, x3	
+// Register x2 set by sub
+and	 x12,	 x2, x5	
+// 1st operand(z2) set by sub
+or	
+x13,	 x6, x2	
+// 2nd operand(x2) set by sub
+add	 x14,	 x2, x2	
+// 1st(x2) & 2nd(x2) set by sub
+sw	
+x15,	 100(x2)	
+// Index(x2) set by sub
+
+=== p.417 ===
+316	
+Chapter 4  The Processor
+As mentioned above, the sub–and is a type 1a hazard. The remaining hazards 
+are as follows:
+■ The sub–or is a type 2b hazard:
+MEM/WB.RegisterRd = ID/EX.RegisterRs2 = x2
+■ The two dependences on sub–add are not hazards because the register 
+file supplies the proper data during the ID stage of add.
+■ There is no data hazard between sub and sw because sw reads x2 the 
+clock cycle after sub writes x2.
+Because some instructions do not write registers, this policy is inaccurate; 
+sometimes it would forward when it shouldn’t. One solution is simply to check 
+to see if the RegWrite signal will be active: examining the WB control field of the 
+pipeline register during the EX and MEM stages determines whether RegWrite is 
+asserted. Recall that RISC-V requires that every use of x0 as an operand must yield 
+an operand value of 0. If an instruction in the pipeline has x0 as its destination (for 
+FIGURE 4.54  Pipelined dependences in a five-instruction sequence using simplified datapaths to show the 
+dependences. All the dependent actions are shown in color, and “CC 1” at the top of the figure means clock cycle 1. The first instruction 
+writes into x2, and all the following instructions read x2. This register is written in clock cycle 5, so the proper value is unavailable before clock 
+cycle 5. (A read of a register during a clock cycle returns the value written at the end of the first half of the cycle, when such a write occurs.) The 
+colored lines from the top datapath to the lower ones show the dependences. Those that must go backward in time are pipeline data hazards.
+Program
+execution
+order
+(in instructions)
+sub x2, x1, x3
+and x12, x2, x5
+or x13, x6, x2
+add x14, x2, x2
+sw x15, 100(x2)
+Time (in clock cycles)
+CC 1
+CC 2
+CC 3
+CC 4
+CC 5
+CC 6
+CC 7
+CC 8
+CC 9
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+10 
+10 
+10 
+10 
+Value of
+register x2:
+10/–20
+–20
+–20
+–20
+–20
+ANSWER
+
+=== p.418 ===
+	
+4.8  Data Hazards: Forwarding versus Stalling	
+317
+example, addi x0, x1, 2), we want to avoid forwarding its possibly nonzero result 
+value. Not forwarding results destined for x0 frees the assembly programmer and 
+the compiler of any requirement to avoid using x0 as a destination. The conditions 
+above thus work properly as long as we add EX/MEM.RegisterRd ≠ 0 to the first 
+hazard condition and MEM/WB.RegisterRd ≠ 0 to the second.
+Now that we can detect hazards, half of the problem is resolved—but we must 
+still forward the proper data.
+Figure 4.55 shows the dependences between the pipeline registers and the inputs 
+to the ALU for the same code sequence as in Figure 4.54. The change is that the 
+dependence begins from a pipeline register, rather than waiting for the WB stage 
+to write the register file. Thus, the required data exist in time for later instructions, 
+with the pipeline registers holding the data to be forwarded.
+If we can take the inputs to the ALU from any pipeline register rather than just 
+ID/EX, then we can forward the correct data. By adding multiplexors to the input 
+FIGURE 4.55  The dependences between the pipeline registers move forward in time, so it is possible to supply the 
+inputs to the ALU needed by the and instruction and or instruction by forwarding the results found in the pipeline 
+registers. The values in the pipeline registers show that the desired value is available before it is written into the register file. We assume that 
+the register file forwards values that are read and written during the same clock cycle, so the add does not stall, but the values come from the 
+register file instead of a pipeline register. Register file “forwarding”—that is, the read gets the value of the write in that clock cycle—is why clock 
+cycle 5 shows register x2 having the value 10 at the beginning and −20 at the end of the clock cycle.
+Program
+execution
+order
+(in instructions)
+sub x2, x1, x3
+and x12, x2, x5
+or x13, x6, x2
+add x14, x2, x2
+sw x15, 100(x2)
+Time (in clock cycles)
+CC 1 
+CC 2 
+CC 3 
+CC 4 
+CC 5 
+CC 6 
+CC 7 
+CC 8 
+CC 9
+IM
+Reg
+Reg
+IM
+Reg
+Reg
+IM
+Reg
+Reg
+IM
+Reg
+Reg
+IM
+DM
+DM
+DM
+DM
+DM
+Reg
+Reg
+10 
+10 
+10 
+10         10/–20        –20         –20          –20          –20
+value of register x2:
+
+=== p.419 ===
+318	
+Chapter 4  The Processor
+FIGURE 4.56  On the top are the ALU and pipeline registers before adding forwarding. On 
+the bottom, the multiplexors have been expanded to add the forwarding paths, and we show the forwarding 
+unit. The new hardware is shown in color. This figure is a stylized drawing, however, leaving out details from 
+the full datapath such as the sign extension hardware.
+Data
+memory
+Registers
+ALU
+ALU
+ID/EX
+a. No forwarding
+b. With forwarding
+EX/MEM
+MEM/WB
+Data
+memory
+Registers
+ID/EX
+EX/MEM
+MEM/WB
+Forwarding
+unit
+EX/MEM.RegisterRd
+MEM/WB.RegisterRd
+Rs1
+Rs2
+Rd
+ForwardB
+ForwardA
+
+=== p.420 ===
+	
+4.8  Data Hazards: Forwarding versus Stalling	
+319
+FIGURE 4.57  The control values for the forwarding multiplexors in Figure 4.56. The signed 
+immediate that is another input to the ALU is described in the Elaboration at the end of this section.
+of the ALU, and with the proper controls, we can run the pipeline at full speed in 
+the presence of these data hazards.
+For now, we will assume the only instructions we need to forward are the four 
+R-format instructions: add, sub, and, and or. Figure 4.56 shows a close-up of 
+the ALU and pipeline register before and after adding forwarding. Figure 4.57 
+shows the values of the control lines for the ALU multiplexors that select either the 
+register file values or one of the forwarded values.
+This forwarding control will be in the EX stage, because the ALU forwarding 
+multiplexors are found in that stage. Thus, we must pass the operand register 
+numbers from the ID stage via the ID/EX pipeline register to determine whether to 
+forward values. Before forwarding, the ID/EX register had no need to include space 
+to hold the rs1 and rs2 fields. Hence, they were added to ID/EX.
+Let’s now write both the conditions for detecting hazards, and the control signals 
+to resolve them:
+1.	 EX hazard:
+if	 (EX/MEM.RegWrite
+and	 (EX/MEM.RegisterRd ≠ 0)
+and	 (EX/MEM.RegisterRd = ID/EX.RegisterRs1)) ForwardA = 10
+if	 (EX/MEM.RegWrite
+and	 (EX/MEM.RegisterRd ≠ 0)
+and	 (EX/MEM.RegisterRd = ID/EX.RegisterRs2)) ForwardB = 10
+This case forwards the result from the previous instruction to either input 
+of the ALU. If the previous instruction is going to write to the register file, 
+and the write register number matches the read register number of ALU 
+inputs A or B, provided it is not register 0, then steer the multiplexor to pick 
+the value instead from the pipeline register EX/MEM.
+2.	 MEM hazard:
+if	 (MEM/WB.RegWrite
+and	(MEM/WB.RegisterRd ≠ 0)
+and	(MEM/WB.RegisterRd = ID/EX.RegisterRs1)) ForwardA = 01
+
+=== p.421 ===
+320	
+Chapter 4  The Processor
+if	 (MEM/WB.RegWrite
+and	(MEM/WB.RegisterRd ≠ 0)
+and	(MEM/WB.RegisterRd = ID/EX.RegisterRs2)) ForwardB = 01
+As mentioned above, there is no hazard in the WB stage, because we assume that 
+the register file supplies the correct result if the instruction in the ID stage reads 
+the same register written by the instruction in the WB stage. Such a register file 
+performs another form of forwarding, but it occurs within the register file.
+One complication is potential data hazards between the result of the instruction in 
+the WB stage, the result of the instruction in the MEM stage, and the source operand of 
+the instruction in the ALU stage. For example, when summing a vector of numbers in 
+a single register, a sequence of instructions will all read and write to the same register:
+add	x1, x1, x2
+add	x1, x1, x3
+add	x1, x1, x4
+. . .
+In this case, the result should be forwarded from the MEM stage because the 
+result in the MEM stage is the more recent result. Thus, the control for the MEM 
+hazard would be (with the additions highlighted):
+if	
+(MEM/WB.RegWrite
+and	 (MEM/WB.RegisterRd ≠ 0)
+and	 not(EX/MEM.RegWrite and (EX/MEM.RegisterRd ≠ 0)
+and (EX/MEM.RegisterRd = ID/EX.RegisterRs1))
+and	 (MEM/WB.RegisterRd = ID/EX.RegisterRs1)) ForwardA = 01
+if	
+(MEM/WB.RegWrite
+and	 (MEM/WB.RegisterRd ≠ 0)
+and	 not(EX/MEM.RegWrite and (EX/MEM.RegisterRd ≠ 0)
+and (EX/MEM.RegisterRd = ID/EX.RegisterRs2))
+and	 (MEM/WB.RegisterRd = ID/EX.RegisterRs2)) ForwardB = 01
+Figure 4.58 shows the hardware necessary to support forwarding for operations 
+that use results during the EX stage. Note that the EX/MEM.RegisterRd field is the 
+register destination for either an ALU instruction or a load.
+If you would like to see more illustrated examples using single-cycle pipeline 
+drawings, 
+ Section 4.14 has figures that show two pieces of RISC-V code with 
+hazards that cause forwarding.
+Elaboration:  Forwarding can also help with hazards when store instructions are 
+dependent on other instructions. Since they use just one data value during the MEM 
+stage, forwarding is easy. However, consider loads immediately followed by stores, 
+useful when performing memory-to-memory copies in the RISC-V architecture. Since 
+copies are frequent, we need to add more forwarding hardware to make them run faster. 
+
+=== p.422 ===
+	
+4.8  Data Hazards: Forwarding versus Stalling	
+321
+If at first you don’t 
+succeed, redefine 
+success.
+Anonymous
+If we were to redraw Figure 4.55, replacing the sub and and instructions with lw and 
+sw, we would see that it is possible to avoid a stall, since the data exist in the MEM/WB 
+register of a load instruction in time for its use in the MEM stage of a store instruction. 
+We would need to add forwarding into the memory access stage for this option. We leave 
+this modification as an exercise to the reader.
+In addition, the signed-immediate input to the ALU, needed by loads and stores, is 
+missing from the datapath in Figure 4.58. Since central control decides between register 
+and immediate, and since the forwarding unit chooses the pipeline register for a register 
+input to the ALU, the easiest solution is to add a 2:1 multiplexor that chooses between the 
+ForwardB multiplexor output and the signed immediate. Figure 4.59 shows this addition.
+Data Hazards and Stalls
+As we said in Section 4.6, one case where forwarding cannot save the day is when 
+an instruction tries to read a register following a load instruction that writes 
+the same register. Figure 4.60 illustrates the problem. The data is still being read 
+from memory in clock cycle 4 while the ALU is performing the operation for the 
+following instruction. Something must stall the pipeline for the combination of 
+load followed by an instruction that reads its result.
+Hence, in addition to a forwarding unit, we need a hazard detection unit. It 
+operates during the ID stage so that it can insert the stall between the load and 
+FIGURE 4.58  The datapath modified to resolve hazards via forwarding. Compared with the datapath in Figure 4.53, the additions 
+are the multiplexors to the inputs to the ALU. This figure is a more stylized drawing, however, leaving out details from the full datapath, such 
+as the branch hardware and the sign extension hardware.
+M
+WB
+WB
+Registers
+Instruction
+memory
+ALU
+ID/EX
+EX/MEM
+MEM/WB
+Forwarding
+unit
+EX/MEM.RegisterRd
+MEM/WB.RegisterRd
+Rs1
+Rs2
+Rd
+PC
+Control
+EX
+M
+WB
+IF/ID.RegisterRs1
+IF/ID.RegisterRs2
+IF/ID.RegisterRd
+Instruction
+IF/ID
+Data
+memory
+
+=== p.423 ===
+322	
+Chapter 4  The Processor
+the instruction dependent on it. Checking for load instructions, the control for the 
+hazard detection unit is this single condition:
+if  (ID/EX.MemRead and
+((ID/EX.RegisterRd = IF/ID.RegisterRs1) or
+(ID/EX.RegisterRd = IF/ID.RegisterRs2)))
+stall the pipeline
+Recall that we are using the RegisterRd to refer the register specified in instruction 
+bits 11:7 for both load and R-type instructions. The first line tests to see if the 
+instruction is a load: the only instruction that reads data memory is a load. The next 
+two lines check to see if the destination register field of the load in the EX stage 
+matches either source register of the instruction in the ID stage. If the condition holds, 
+the instruction stalls one clock cycle. After this one-cycle stall, the forwarding logic 
+can handle the dependence and execution proceeds. (If there were no forwarding, 
+then the instructions in Figure 4.60 would need another stall cycle.)
+If the instruction in the ID stage is stalled, then the instruction in the IF stage 
+must also be stalled; otherwise, we would lose the fetched instruction. Preventing 
+these two instructions from making progress is accomplished simply by preventing 
+Data
+memory
+Registers
+ALU
+ID/EX
+EX/MEM
+MEM/WB
+Forwarding
+unit
+ALUSrc
+FIGURE 4.59  A close-up of the datapath in Figure 4.56 shows a 2:1 multiplexor, which has been added to select the 
+signed immediate as an ALU input.
+
+=== p.424 ===
+	
+4.8  Data Hazards: Forwarding versus Stalling	
+323
+the PC register and the IF/ID pipeline register from changing. Provided these 
+registers are preserved, the instruction in the IF stage will continue to be read 
+using the same PC, and the registers in the ID stage will continue to be read using 
+the same instruction fields in the IF/ID pipeline register. Returning to our favorite 
+analogy, it’s as if you restart the washer with the same clothes and let the dryer 
+continue tumbling empty. Of course, like the dryer, the back half of the pipeline 
+starting with the EX stage must be doing something; what it is doing is executing 
+instructions that have no effect: nops.
+How can we insert these nops, which act like bubbles, into the pipeline? In Figure 
+4.51, we see that deasserting all seven control signals (setting them to 0) in the EX, 
+MEM, and WB stages will create a “do nothing” or nop instruction. By identifying 
+the hazard in the ID stage, we can insert a bubble into the pipeline by changing the 
+EX, MEM, and WB control fields of the ID/EX pipeline register to 0. These benign 
+control values are percolated forward at each clock cycle with the proper effect: no 
+registers or memories are written if the control values are all 0.
+Figure 4.44 shows what really happens in the hardware: the pipeline execution slot 
+associated with the and instruction is turned into a nop and all instructions beginning 
+nops  An instruction 
+that does no operation to 
+change state.
+FIGURE 4.60  A pipelined sequence of instructions. Since the dependence between the load and the following instruction (and) 
+goes backward in time, this hazard cannot be solved by forwarding. Hence, this combination must result in a stall by the hazard detection unit.
+Program
+execution
+order
+(in instructions)
+lw x2, 20(x1)
+and x4, x2, x5
+or x8, x2, x6
+add x9, x4, x2
+sub x1, x6, x7
+Time (in clock cycles)
+CC 1 
+CC 2 
+CC 3 
+CC 4 
+CC 5 
+CC 6 
+CC 7 
+CC 8 
+CC 9
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+
+=== p.425 ===
+324	
+Chapter 4  The Processor
+with the and instruction are delayed one cycle. Like an air bubble in a water pipe, 
+a stall bubble delays everything behind it and proceeds down the instruction pipe 
+one stage each clock cycle until it exits at the end. In this example, the hazard forces 
+the and and or instructions to repeat in clock cycle 4 what they did in clock cycle 3: 
+and reads registers and decodes, and or is refetched from instruction memory. Such 
+repeated work is what a stall looks like, but its effect is to stretch the time of the and 
+and or instructions and delay the fetch of the add instruction.
+Figure 4.62 highlights the pipeline connections for both the hazard detection 
+unit and the forwarding unit. As before, the forwarding unit controls the ALU 
+multiplexors to replace the value from a general-purpose register with the value 
+from the proper pipeline register. The hazard detection unit controls the writing 
+of the PC and IF/ID registers plus the multiplexor that chooses between the real 
+control values and all 0s. The hazard detection unit stalls and deasserts the control 
+fields if the load-use hazard test above is true. If you would like to see more details, 
+ Section 4.14 gives an example illustrated using single-clock pipeline diagrams 
+of RISC-V code with hazards that cause stalling.
+FIGURE 4.61  The way stalls are really inserted into the pipeline. A bubble is inserted beginning in clock cycle 4, by changing 
+the and instruction to a nop. Note that the and instruction is really fetched and decoded in clock cycles 2 and 3, but its EX stage is delayed 
+until clock cycle 5 (versus the unstalled position in clock cycle 4). Likewise, the or instruction is fetched in clock cycle 3, but its ID stage is 
+delayed until clock cycle 5 (versus the unstalled clock cycle 4 position). After insertion of the bubble, all the dependences go forward in time 
+and no further hazards occur.
+bubble
+Program
+execution
+order
+(in instructions)
+lw x2, 20(x1)
+and becomes nop
+and x4, x2, x5
+or x8, x2, x6
+add x9, x4, x2
+Time (in clock cycles)
+CC 1 
+CC 2 
+CC 3 
+CC 4 
+CC 5 
+CC 6 
+CC 7 
+CC 8 
+CC 9
+CC 10
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+
+=== p.426 ===
+	
+4.9  Control Hazards	
+325
+Elaboration:  Regarding the remark earlier about setting control lines to 0 to avoid 
+writing registers or memory: only the signals RegWrite and MemWrite need be 0, while 
+the other control signals can be don’t cares.
+	 4.9	
+Control Hazards
+Thus far, we have limited our concern to hazards involving arithmetic operations 
+and data transfers. However, as we saw in Section 4.6, there are also pipeline hazards 
+involving conditional branches. Figure 4.63 shows a sequence of instructions and 
+There are a thousand 
+hacking at the 
+branches of evil to one 
+who is striking at the 
+root.
+Henry David Thoreau, 
+Walden, 1854
+FIGURE 4.62  Pipelined control overview, showing the two multiplexors for forwarding, the hazard detection unit, and 
+the forwarding unit. Although the ID and EX stages have been simplified—the sign-extended immediate and branch logic are missing—
+this drawing gives the essence of the forwarding hardware requirements.
+0
+M
+WB
+WB
+Data
+memory
+Instruction
+memory
+ALU
+ID/EX
+EX/MEM
+MEM/WB
+Forwarding
+unit
+PC
+Control
+EX
+M
+WB
+IF/ID
+Hazard
+detection
+unit
+ID/EX.MemRead
+IF/ID.RegisterRs1
+Instruction
+IF/ID.RegisterRs2
+IF/ID.RegisterRd
+PCWrite
+IF/DWrite
+Registers
+Rd
+Rs1
+Rs2
+ForwardA
+ForwardB
+Although the compiler generally relies upon the hardware to resolve hazards 
+and thereby ensure correct execution, the compiler must understand the 
+pipeline to achieve the best performance. Otherwise, unexpected stalls 
+will reduce the performance of the compiled code.
+The BIG 
+Picture
+
+=== p.427 ===
+326	
+Chapter 4  The Processor
+indicates when the branch would occur in this pipeline. An instruction must be 
+fetched at every clock cycle to sustain the pipeline, yet in our design the decision 
+about whether to branch doesn’t occur until the MEM pipeline stage. As mentioned 
+in Section 4.6, this delay in determining the proper instruction to fetch is called 
+a control hazard or branch hazard, in contrast to the data hazards we have just 
+examined.
+This section on control hazards is shorter than the previous sections on data 
+hazards. The reasons are that control hazards are relatively simple to understand, 
+they occur less frequently than data hazards, and there is nothing as effective 
+against control hazards as forwarding is against data hazards. Hence, we use 
+simpler schemes. We look at two schemes for resolving control hazards and one 
+optimization to improve these schemes.
+Assume Branch Not Taken
+As we saw in Section 4.6, stalling until the branch is complete is too slow. One 
+improvement over branch stalling is to predict that the conditional branch will 
+not be taken and thus continue execution down the sequential instruction stream. 
+If the conditional branch is taken, the instructions that are being fetched and 
+decoded must be discarded. Execution continues at the branch target. If conditional 
+branches are untaken half the time, and if it costs little to discard the instructions, 
+this optimization halves the cost of control hazards. 
+To discard instructions, we merely change the original control values to 0s, much 
+as we did to stall for a load-use data hazard. The difference is that we must also 
+change the three instructions in the IF, ID, and EX stages when the branch reaches 
+the MEM stage; for load-use stalls, we just change control to 0 in the ID stage and 
+let them percolate through the pipeline. Discarding instructions, then, means we 
+must be able to flush instructions in the IF, ID, and EX stages of the pipeline.
+Reducing the Delay of Branches
+One way to improve conditional branch performance is to reduce the cost of the 
+taken branch. Thus far, we have assumed the next PC for a branch is selected in the 
+MEM stage, but if we move the conditional branch execution earlier in the pipeline, 
+then fewer instructions need be flushed. Moving the branch decision up requires 
+two actions to occur earlier: computing the branch target address and evaluating 
+the branch decision. The easy part of this change is to move up the branch address 
+calculation. We already have the PC value and the immediate field in the IF/ID 
+pipeline register, so we just move the branch adder from the EX stage to the ID 
+stage; of course, the address calculation for branch targets will be performed for all 
+instructions, but only used when needed.
+The harder part is the branch decision itself. For branch if equal, we would 
+compare two register reads during the ID stage to see if they are equal. Equality can 
+be tested by XORing individual bit positions of two registers and ORing the XORed 
+result. (A zero output of the OR gate means the two registers are equal.) Moving 
+flush  To discard 
+instructions in a pipeline, 
+usually due to an 
+unexpected event.
+
+=== p.428 ===
+	
+4.9  Control Hazards	
+327
+EXAMPLE
+the branch test to the ID stage implies additional forwarding and hazard detection 
+hardware, since a branch dependent on a result still in the pipeline must still work 
+properly with this optimization. For example, to implement branch if equal (and 
+its inverse), we will need to forward results to the equality test logic that operates 
+during ID. There are two complicating factors:
+1.	 During ID, we must decode the instruction, decide whether a bypass to 
+the equality test unit is needed, and complete the equality test so that if 
+the instruction is a branch, we can set the PC to the branch target address. 
+Forwarding for the operand of branches was formerly handled by the 
+ALU forwarding logic, but the introduction of the equality test unit in ID 
+will require new forwarding logic. Note that the bypassed source operands 
+of a branch can come from either the EX/MEM or MEM/WB pipeline registers.
+2.	 Because the value in a branch comparison is needed during ID but may be 
+produced later in time, it is possible that a data hazard can occur and a stall 
+will be needed. For example, if an ALU instruction immediately preceding 
+a branch produces the operand for the test in the conditional branch, a stall 
+will be required, since the EX stage for the ALU instruction will occur after 
+the ID cycle of the branch. By extension, if a load is immediately followed by 
+a conditional branch that depends on the load result, two stall cycles will be 
+needed, as the result from the load appears at the end of the MEM cycle but 
+is needed at the beginning of ID for the branch.
+Despite these difficulties, moving the conditional branch execution to the ID stage 
+is an improvement, because it reduces the penalty of a branch to only one instruction 
+if the branch is taken, namely, the one currently being fetched. The exercises explore 
+the details of implementing the forwarding path and detecting the hazard.
+To flush instructions in the IF stage, we add a control line, called IF.Flush, that 
+zeros the instruction field of the IF/ID pipeline register. Clearing the register 
+transforms the fetched instruction into a nop, an instruction that has no action 
+and changes no state.
+Pipelined Branch
+Show what happens when the branch is taken in this instruction sequence, 
+assuming the pipeline is optimized for branches that are not taken, and that we 
+moved the branch execution to the ID stage:
+36  sub	
+x10, x4, x8
+40  beq	
+x1,	 x3, 16  // PC-relative branch to 40+16*2=72
+44  and	
+x12,	 x2, x5
+48  or	
+x13,	 x2, x6
+
+=== p.429 ===
+328	
+Chapter 4  The Processor
+52  add	
+x14,	 x4, x2
+56  sub	
+x15,	 x6, x7
+. . .
+72  lw	
+x4, 50(x7)
+Figure 4.64 shows what happens when a conditional branch is taken. Unlike 
+Figure 4.63, there is only one pipeline bubble on a taken branch.
+Dynamic Branch Prediction
+Assuming a conditional branch is not taken is one simple form of branch prediction. 
+In that case, we predict that conditional branches are untaken, flushing the 
+pipeline when we are wrong. For the simple five-stage pipeline, such an approach, 
+FIGURE 4.63  The impact of the pipeline on the branch instruction. The numbers to the left of the instruction (40, 44, …) 
+are the addresses of the instructions. Since the branch instruction decides whether to branch in the MEM stage—clock cycle 4 for the beq 
+instruction above—the three sequential instructions that follow the branch will be fetched and begin execution. Without intervention, those 
+three following instructions will begin execution before beq branches to lw at location 72. (Figure 4.33 assumed extra hardware to reduce the 
+control hazard to one clock cycle; this figure uses the nonoptimized datapath.)
+Reg
+Program
+execution
+order
+(in instructions)
+40 beq x1, x0, 16
+44 and x12, x2, x5
+48 or x13, x6, x2
+52 add x14, x2, x2
+72 lw x4, 100(x7)
+Time (in clock cycles)
+CC 1 
+CC 2 
+CC 3 
+CC 4 
+CC 5 
+CC 6 
+CC 7 
+CC 8 
+CC 9
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+IM
+DM
+Reg
+Reg
+IM
+DM
+Reg
+Reg
+ANSWER
+
+=== p.430 ===
+	
+4.9  Control Hazards	
+329
+FIGURE 4.64  The ID stage of clock cycle 3 determines that a branch must be taken, so it selects 72 as the next PC 
+address and zeros the instruction fetched for the next clock cycle. Clock cycle 4 shows the instruction at location 72 being 
+fetched and the single bubble or nop instruction in the pipeline because of the taken branch.
+
+=== p.431 ===
+330	
+Chapter 4  The Processor
+EXAMPLE
+ANSWER
+possibly coupled with compiler-based prediction, is probably adequate. With 
+deeper pipelines, the branch penalty increases when measured in clock cycles. 
+Similarly, with multiple issue (see Section 4.11), the branch penalty increases in 
+terms of instructions lost. This combination means that in an aggressive pipeline, 
+a simple static prediction scheme will probably waste too much performance. As 
+we mentioned in Section 4.6, with more hardware it is possible to try to predict 
+branch behavior during program execution. 
+One approach is to look up the address of the instruction to see if the conditional 
+branch was taken the last time this instruction was executed, and, if so, to begin 
+fetching new instructions from the same place as the last time. This technique is 
+called dynamic branch prediction.
+One implementation of that approach is a branch prediction buffer or branch 
+history table. A branch prediction buffer is a small memory indexed by the lower 
+portion of the address of the branch instruction. The memory contains a bit that 
+says whether the branch was recently taken or not.
+This prediction uses the simplest sort of buffer; we don’t know, in fact, if the 
+prediction is the right one—it may have been put there by another conditional 
+branch that has the same low-order address bits. However, this doesn’t affect 
+correctness. Prediction is just a hint that we hope is accurate so fetching begins in 
+the predicted direction. If the hint turns out to be wrong, the incorrectly predicted 
+instructions are deleted, the prediction bit is inverted and stored back, and the 
+proper sequence is fetched and executed.
+This simple 1-bit prediction scheme has a performance shortcoming: even if a 
+conditional branch is almost always taken, we can predict incorrectly twice, rather 
+than once, when it is not taken. The following example shows this dilemma.
+Loops and Prediction
+Consider a loop branch that branches nine times in a row, and then is not taken 
+once. What is the prediction accuracy for this branch, assuming the prediction 
+bit for this branch remains in the prediction buffer?
+The steady-state prediction behavior will mispredict on the first and last loop 
+iterations. Mispredicting the last iteration is inevitable since the prediction 
+bit will indicate taken, as the branch has been taken nine times in a row at 
+that point. The misprediction on the first iteration happens because the bit is 
+flipped on prior execution of the last iteration of the loop, since the branch 
+was not taken on that exiting iteration. Thus, the prediction accuracy for this 
+branch that is taken 90% of the time is only 80% (two incorrect predictions and 
+eight correct ones).
+dynamic branch 
+prediction  Prediction of 
+branches at runtime using 
+runtime information.
+branch prediction 
+buffer  Also called 
+branch history table. 
+A small memory that 
+is indexed by the lower 
+portion of the address of 
+the branch instruction 
+and that contains one 
+or more bits indicating 
+whether the branch was 
+recently taken or not.

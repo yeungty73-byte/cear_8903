@@ -1,0 +1,1863 @@
+
+=== p.60 ===
+Linear Regression
+Chapter 2
+[ 50 ]
+BsmtFinSF1                  11  22.6  23.1
+LotArea                     10  19.1  19.7
+Fireplaces                   7  12.7  13.4
+yearsGarage_isNA             6  10.9  11.6
+CentralAir_lev_x_Y           4   7.9   8.5
+Functional_lev_x_Typ         3   6.3   6.9
+Condition1_lev_x_Norm        2   5.1   5.6
+ScreenPorch                  1   3.4   3.8
+We see the feature name, n subsets, which is the number of model subsets that include the
+feature if we did the pruning pass instead of cross-validation, and the gcv and rss
+columns show the decrease in the respective value that the feature contributes (gcv and
+rss are scaled 0 to 100). Notice that the feature we created, yearsGarage_isNA, was
+selected by the model. You can ponder the hinge functions, but there's an excellent visual to
+see the various piecewise linear functions:
+> plotmo::plotmo(earth_fit, nrug = TRUE, rug.col = "red")
+The output of the preceding code is as follows:
+Notice in the plot that LotArea contains a hinge. Initially, as the size of the property
+increases, the increase is rather dramatic, then at a certain point, a new slope is applied
+from there to the maximum observed value. Contrast that with OverallCond, which has
+only one slope coefficient over all possible values. An excellent example of how MARS can
+capture linear and non-linear relationships in a piecewise fashion.
+
+=== p.61 ===
+Linear Regression
+Chapter 2
+[ 51 ]
+Now, we must see how it performs out of sample:
+> earth_pred <- predict(earth_fit, tested)
+> caret::postResample(earth_pred, test_logy)
+    RMSE Rsquared     MAE
+ 0.12363  0.90120 0.08986
+This is a superior RMSE than what we saw with simple linear regression! I'm curious how
+the residuals look on the test set:
+> earth_residTest <- test_logy - earth_pred
+> car::qqPlot(earth_residTest)
+The output of the preceding code is as follows:
+We still see a heavy-tailed distribution of the residuals. What this tells me is that we may
+have to resort to quantile regression (out-of-scope here) or create separate models for
+specific cuts of the response. Another option is to build an ensemble of models, but that's
+the subject of a later chapter.
+Now, the issue I have here is that we predicted the natural log of sales price. How do we
+reverse transform to get actual sales price? I hear you saying, just take the exponent, correct?
+Well, maybe—or maybe not! I learned this painful lesson through experience, suffering the
+wrath of a PhD econometrician that just applying the exponent can lead to severe bias.
+
+=== p.62 ===
+Linear Regression
+Chapter 2
+[ 52 ]
+This is because the expected value of the response (sales price) is a function of the exponent
+of the predicted value plus an error term. If the error term isn't perfectly normal, then you
+have bias. The solution is Duan's Smearing Estimator. I shall address that with a custom 
+function in the next section. 
+Should you desire to amuse yourself with the math behind all this, you
+can get started with Duan's paper:
+Smearing Estimate: A Nonparametric Retransformation Method
+Naihua Duan
+Journal of the American Statistical Association
+Vol. 78, No. 383 (Sep., 1983), pp. 605-610
+Published by: Taylor & Francis, Ltd. on behalf of the American Statistical
+Association
+DOI: 10.2307/2288126
+https:/​/​www.​jstor.​org/​stable/​2288126?​seq=​1/​subjects
+Reverse transformation of natural log predictions
+Now that you have read Duan's paper several times, here's how to apply to our work. I'm
+going to provide you with a user-defined function. It will do the following:
+Exponentiate the residuals from the transformed model
+1.
+Exponentiate the predicted values from the transformed model
+2.
+Calculate the mean of the exponentiated residuals
+3.
+Calculate the smeared predictions by multiplying the values in step 2 by the
+4.
+value in step 3
+Return the results
+5.
+Here's the function, which requires only two arguments:
+> duan_smear <- function(pred, resid){
+    expo_resid <- exp(resid)
+    expo_pred <- exp(pred)
+    avg_expo_resid <- mean(expo_resid)
+    smear_predictions <- avg_expo_resid * expo_pred
+    return(smear_predictions)
+ }
+
+=== p.63 ===
+Linear Regression
+Chapter 2
+[ 53 ]
+Next, we calculate the new predictions from the results of the MARS model:
+ > duan_pred <- duan_smear(pred = earth_pred, resid = earth_residTest)
+We can now see how the model error plays out at the original sales price:
+> caret::postResample(duan_pred, test_y)
+      RMSE Rsquared        MAE
+23483.5659   0.9356 16405.7395
+We can say that the model is wrong, on average, by $16,406. How does that compare with
+not smearing? Let's see:
+> exp_pred <- exp(earth_pred)
+> caret::postResample(exp_pred, test_y)
+      RMSE Rsquared        MAE
+23106.1245   0.9356 16117.4235
+The error is slightly less so, in this case, it just doesn't seem to be the wise choice to smear
+the estimate. I've seen examples where Duan's method, and others, are combined in an
+ensemble model. Again, more on ensembles later in this book.
+Let's conclude the analysis by plotting the non-smeared predictions alongside the actual
+values. I'll show how to do this in ggplot fashion:
+> results <- data.frame(exp_pred, test_y)
+> colnames(results) <- c('predicted', 'actual')
+> ggplot2::ggplot(results, ggplot2::aes(predicted, actual)) +
+    ggplot2::geom_point(size=1) +
+    ggplot2::geom_smooth() +
+    ggthemes::theme_fivethirtyeight()
+
+=== p.64 ===
+Linear Regression
+Chapter 2
+[ 54 ]
+The output of the preceding code is as follows:
+This is interesting as you can see that there's almost a subset of actual values that have
+higher sales prices than we predicted with their counterparts. There's some feature or
+interaction term that we could try and find to address that difference. We also see that,
+around the $400,000 sale price, there's considerable variation in the residuals—primarily, I
+would argue, because of the paucity of observations.
+For starters, we have a pretty good model and serves as an excellent foundation for other
+modeling efforts as discussed. Additionally, we produced a model that's rather simple to
+interpret and explain, which in some cases may be more critical than some rather
+insignificant reduction in error. Hey, that's why you make big money. If it were easy,
+everyone would be doing it.
+
+=== p.65 ===
+Linear Regression
+Chapter 2
+[ 55 ]
+Summary
+In the context of machine learning, we train a model and test it to predict an outcome. In
+this chapter, we had an in-depth look at the simple yet extremely effective methods of
+linear regression and MARS to predict a quantitative response. We also applied the data
+preparation paradigm put forth in Chapter 1, Preparing and Understanding Data, to quickly
+and efficiently get the data ready for modeling. We produced several simple plots to
+understand the response we were trying to predict, explore model assumptions, and model
+results.
+Later chapters will cover more advanced techniques like Logistic regression, Support
+Vector Machines, Classification, Neural Networks, and Deep Learning but many of them
+are mere extensions of what we've learned in this chapter. 
+
+=== p.66 ===
+3
+Logistic Regression
+"The true logic of this world is the calculus of probabilities."
+- James Clerk Maxwell, Scottish physicist
+In the previous chapter, we took a look at using Ordinary Least Squares (OLS) to predict a
+quantitative outcome or, in other words, linear regression. It's now time to shift gears 
+somewhat and examine how we can develop algorithms to predict qualitative outcomes.
+Such outcome variables could be binary (male versus female, purchase versus doesn't
+purchase, or a tumor is benign versus malignant) or multinomial categories (education
+level or eye color). Regardless of whether the outcome of interest is binary or multinomial,
+our task is to predict the probability of an observation belonging to a particular category of
+the outcome variable. In other words, we develop an algorithm to classify the observations.
+To begin exploring classification problems, we'll discuss why applying the OLS linear
+regression isn't the correct technique and how the algorithms introduced in this chapter can
+solve these issues. We'll then look at the problem of predicting whether or not a banking
+customer is satisfied. To tackle this problem, we'll begin by building and interpreting a
+logistic regression model. We'll also start examining a univariate method to select features.
+Next, we'll turn to multivariate regression splines and discover ways to choose the best
+overall algorithm. This chapter will set the stage for more advanced machine learning
+methods in subsequent chapters.
+We'll be covering the following topics in this chapter:
+Classification methods and linear regression
+Logistic regression
+Model training and evaluation
+
+=== p.67 ===
+Logistic Regression
+Chapter 3
+[ 57 ]
+Classification methods and linear
+regression
+So, why can't we use the least square regression method that we learned in the previous
+chapter for a qualitative outcome? Well, as it turns out, you can, but at your own risk. Let's
+assume for a second that you have an outcome that you're trying to predict and it has three
+different classes: mild, moderate, and severe. You and your colleagues also assume that the
+difference between mild and moderate and moderate and severe is an equivalent measure
+and a linear relationship. You can create a dummy variable where 0 is equal to mild, 1 is
+equal to moderate, and 2 is equal to severe. If you have reason to believe this, then linear
+regression might be an acceptable solution. However, qualitative labels such as the
+previous ones might lend themselves to a high level of measurement error that can bias the
+OLS. In most business problems, there's no scientifically acceptable way to convert a
+qualitative response into one that's quantitative. What if you have a response with two
+outcomes, say fail and pass? Again, using the dummy variable approach, we could code the
+fail outcome as 0 and the pass outcome as 1. Using linear regression, we could build a
+model where the predicted value is the probability of an observation of pass or fail.
+However, the estimates of Y in the model will most likely exceed the probability constraints
+of [0,1] and hence be a bit difficult to interpret.
+Logistic regression
+As previously discussed, our classification problem is best modeled with the probabilities
+that are bound by 0 and 1. We can do this for all of our observations with some different
+functions, but here we'll focus on the logistic function. The logistic function used in logistic
+regression is as follows:
+If you've ever placed a friendly wager on horse races or the World Cup, you may
+understand the concept better as odds. The logistic function can be turned to odds with the
+formulation of Probability (Y) / 1 - Probability (Y). For instance, if the probability of Brazil
+winning the World Cup is 20 percent, then the odds are 0.2 / 1 - 0.2, which is equal to 0.25,
+translating to odds of one in four.
+
+=== p.68 ===
+Logistic Regression
+Chapter 3
+[ 58 ]
+To translate the odds back to probability, take the odds and divide by one plus the odds.
+The World Cup example is hence 0.25 / 1 + 0.25, which is equal to 20 percent. Additionally,
+let's consider the odds ratio. Assume that the odds of Germany winning the Cup are 0.18.
+We can compare the odds of Brazil and Germany with the odds ratio. In this example, the
+odds ratio would be the odds of Brazil divided by the odds of Germany. We'll end up with
+an odds ratio equal to 0.25/0.18, which is equal to 1.39. Here, we'll say that Brazil is 1.39
+times more likely than Germany to win the World Cup.
+One way to look at the relationship of logistic regression with linear regression is to show
+logistic regression as the log odds or log (P(Y)/1 - P(Y)) is equal to Bo + B1x. The coefficients
+are estimated using a maximum likelihood instead of the OLS. The intuition behind the
+maximum likelihood is that we're calculating the estimates for Bo and B1, which will create
+a predicted probability for an observation that's as close as possible to the actual observed
+outcome of Y, a so-called likelihood. The R language does what other software packages do
+for the maximum likelihood, which is to find the optimal combination of beta values that
+maximize the likelihood.
+With these facts in mind, logistic regression is a potent technique to predict the problems
+involving classification and is often the starting point for model creation in such problems.
+Therefore, in this chapter, we'll attack the future problem with logistic regression first.
+Model training and evaluation
+As mentioned previously, we'll be predicting customer satisfaction. The data is based on a
+former online competition. I've taken the training portion of the data and cleaned it up for
+our use. 
+A full description of the contest and the data is available at the following
+link: https:/​/​www.​kaggle.​com/​c/​santander-​customer-​satisfaction/
+data.
+This is an excellent dataset for a classification problem for many reasons. Like so much
+customer data, it's very messy— especially before I removed a bunch of useless features
+(there was something like four dozen zero variance features). As discussed in the prior two
+chapters, I addressed missing values, linear dependencies, and highly correlated pairs. I
+also found the feature names lengthy and useless, so I coded them V1 through V142. The
+resulting data deals with what's usually a difficult thing to measure: satisfaction. Because of
+proprietary methods, no description or definition of satisfaction is given.
+
+=== p.69 ===
+Logistic Regression
+Chapter 3
+[ 59 ]
+Having worked previously in the world of banking, I can assure you that it's a somewhat
+challenging proposition and fraught with measurement error. As such, there's quite a bit of
+noise relative to the signal and you can expect model performance to be rather poor. Also,
+the outcome of interest, customer dissatisfaction, is relatively rare when compared to
+customers not dissatisfied. The classic problem is that you end up with quite a few false
+positives when trying to classify the minority labels.
+As always, you can find the data on GitHub: https:/​/​github.​com/​datameister66/
+MMLR3rd/​blob/​master/​santander_​prepd.​RData.
+So, let's start by first loading the data and training a logistic regression algorithm.
+Training a logistic regression algorithm
+Follow these simple steps to train a logistic regression algorithm:
+The first step is to make sure we load our packages and call the magrittr library
+1.
+into our environment:
+> library(magrittr)
+> install.packages("caret")
+> install.packages("classifierplots")
+> install.packages("earth")
+> install.packages("Information")
+> install.packages("InformationValue")
+> install.packages("Metrics")
+> install.packages("tidyverse")
+Here, we load the file then check the dimensions and examine a table of the
+2.
+customer labels:
+> santander <- read.csv("~/santander_prepd.csv")
+> dim(santander)
+[1] 76020 143
+> table(santander$y)
+    0    1
+73012 3008
+We have 76,020 observations, but only 3,008 customers are labeled 1, which
+means dissatisfied. I'm going to use caret next to create training and test sets with
+an 80/20 split.
+
+=== p.70 ===
+Logistic Regression
+Chapter 3
+[ 60 ]
+Within caret's createDataPartition() function, it automatically stratifies the
+3.
+sample based on the response, so we can rest assured about having a balanced
+percentage between the train and test sets:
+> set.seed(1966)
+> trainIndex <- caret::createDataPartition(santander$y, p = 0.8,
+list = FALSE)
+> train <- santander[trainIndex, ]
+> test <- santander[-trainIndex, ]
+Let's see how the response is balanced between the two datasets:
+4.
+> table(train$y)
+    0    1
+58411 2405
+> table(test$y)
+    0     1
+14601   603
+There are roughly 4 percent in each set, so we can proceed. One interesting thing
+that can happen when you split the data is that you now end up with what was a
+near zero variance feature becoming a zero variance feature in your training set.
+When I treated this data, I only took out the zero variance features. 
+There were some low variance features, so let's see if we can eliminate some new
+5.
+zero variance ones:
+> train_zero <- caret::nearZeroVar(train, saveMetrics = TRUE)
+> table(train_zero$zeroVar)
+FALSE TRUE
+  142    1
+
+=== p.71 ===
+Logistic Regression
+Chapter 3
+[ 61 ]
+OK, one feature is now zero variance because of the split, and we can remove it:
+6.
+> train <- train[, train_zero$zeroVar == 'FALSE']
+Our data frame now has 139 input features and the column of labeled customers. As we did
+with linear regression, for logistic regression to have meaningful results, which is to say not
+to overfit, you need to reduce the number of input features. We could press forward with
+stepwise selection or the like, as we did in the previous chapter. We could implement
+feature regularization methods as we'll discuss in the next chapter. However, I want to
+introduce a univariate feature reduction method using Weight Of Evidence (WOE) and
+Information Value (IV) and discuss how we can get an understanding of how to use it in a
+classification problem in conjunction with logistic regression.
+Weight of evidence and information value
+I stumbled into this method several years ago during consulting work. The team I was on
+was really into big datasets and constrained to using SAS statistical software. It was also a
+critical requirement that the customer teams could easily interpret the models. 
+Given the possibility of hundreds, even thousands, of possible features, I was privileged
+enough to learn the use of WOE and IV by a former rocket scientist. That's right: a person
+who actually worked on manned space flight. I became an eager pupil. Now, this method
+isn't a panacea. First of all, it's univariate, so features that are thrown out can become
+significant in a multivariate model and vice versa. I can say that it provides a nice
+complement to other methods, and you should keep it in your modeling toolbox. I believe it
+had its origins in the world of credit scoring, so if you work in the financial industry, you
+may already be familiar with it.
+First, let's look at the formula for WOE:
+The WOE serves as a component in the IV. For numeric features, you would bin your data
+then calculate WOE separately for each bin. For categorical ones, or when one-hot encoded,
+bin for each level and calculate the WOE separately. Let's take an example and demonstrate
+in R.
+
+=== p.72 ===
+Logistic Regression
+Chapter 3
+[ 62 ]
+Our data consists of one input feature coded as 0 or 1, so we'll have just two bins. For each
+bin, we calculate our WOE. In bin 1, or where values are equal to 0, there are four
+observations as events and 96 as non-events. Conversely, in bin 2, or where values are equal
+to 1, we have 12 observations as events and 88 as non-events. Let's see how to calculate the
+WOE for each bin:
+> bin1events <- 4
+> bin1nonEvents <- 96
+> bin2events <- 12
+> bin2nonEvents <- 88
+> totalEvents <- bin1events + bin2events
+> totalNonEvents <- bin1nonEvents + bin2nonEvents
+# Now calculate the percentage per bin
+> bin1percentE <- bin1events / totalEvents
+> bin1percentNE <- bin1nonEvents / totalNonEvents
+> bin2percentE <- bin2events / totalEvents
+> bin2percentNE <- bin2nonEvents / totalNonEvents
+# It's now possible to produce WOE
+> bin1WOE <- log(bin1percentE / bin1percentNE)
+> bin2WOE <- log(bin2percentE / bin2percentNE)
+With completing this, you end up with the WOE for bin1 and bin2 of roughly -0.74 and
+0.45 respectively. We now use that to calculate the IV per bin, then sum that up to arrive at
+an overall IV for the feature. The formula is as follows:
+Taking our current example; this is our feature IV:
+> bin1IV <- (bin1percentE - bin1percentNE) * bin1WOE
+> bin2IV <- (bin2percentE - bin2percentNE) * bin2WOE
+> bin1IV + bin2IV
+[1] 0.3221803
+
+=== p.73 ===
+Logistic Regression
+Chapter 3
+[ 63 ]
+The IV for the feature is 0.322. Now, what does that mean? The short answer is that it
+depends. There's a heuristic provided to help decide what IV threshold makes sense for
+inclusion in model development:
+< 0.02 not predictive
+0.02 to 0.1 weak
+0.1 to 0.3 medium
+0.3 to 0.5 strong
+> 0.5 suspicious
+Our following example will provide us with interesting decisions to make regarding where
+to draw the line.
+Feature selection
+What we're going to do now is use the Information package to calculate the IVs for our
+features. Then, I'll show you how to evaluate those values and run some plots as well. Since
+there are no hard and fast rules about thresholds for feature inclusion, I'll provide my
+judgment about where to draw the line. Of course, you can reject that and apply your own.
+In this example, the code will create a series of tables you can use to explore the results. To
+get started, you only need to specify the data and the response or "y" variable:
+IV <- Information::create_infotables(data = train, y = "y", parallel =
+FALSE)
+This will give us an IV summary of the top 25 features:
+> knitr::kable(head(IV$Summary, 25))
+|    |Variable |     IV|
+|:---|:--------|------:|
+|2   |V2       | 0.7006|
+|102 |V103     | 0.5296|
+|124 |V125     | 0.5281|
+|45  |V45      | 0.5273|
+|31  |V31      | 0.5213|
+|125 |V126     | 0.4507|
+|55  |V55      | 0.3135|
+|140 |V141     | 0.0982|
+|108 |V109     | 0.0711|
+|130 |V131     | 0.0681|
+|33  |V33      | 0.0672|
+
+=== p.74 ===
+Logistic Regression
+Chapter 3
+[ 64 ]
+|104 |V105     | 0.0640|
+|66  |V66      | 0.0519|
+|92  |V93      | 0.0519|
+|128 |V129     | 0.0499|
+|121 |V122     | 0.0461|
+|24  |V24      | 0.0417|
+|131 |V132     | 0.0365|
+|34  |V34      | 0.0323|
+|47  |V47      | 0.0323|
+|123 |V124     | 0.0289|
+|129 |V130     | 0.0194|
+|83  |V84      | 0.0189|
+|19  |V19      | 0.0181|
+|35  |V35      | 0.0181|
+The results show us the feature column number, the feature name, and the IV. Notice that
+we have five features that are possibly suspicious. I'm all for taking any feature with an IV
+above 0.02, which is the bottom of the weak predictors. That will give us 21 input features.
+The V2 feature is interesting. If you look at the values and think about the data, it seems
+clear that it's the customer's age. Let's see how the data is binned, the WOE values, and the
+IVs:
+> knitr::kable(IV$Tables$V2)
+|V2       |     N| Percent|     WOE|     IV|
+|:--------|-----:|-------:|-------:|------:|
+|[5,22]   | 951  | 0.0156 | 0.0000 | 0.0000|
+|[23,23]  | 16222| 0.2667 | -1.6601| 0.3705|
+|[24,24]  | 4953 | 0.0814 | -1.2811| 0.4481|
+|[25,26]  | 6048 | 0.0994 | -0.7895| 0.4919|
+|[27,31]  | 8088 | 0.1330 | 0.2261 | 0.4994|
+|[32,36]  | 6037 | 0.0993 | 0.4923 | 0.5297|
+|[37,42]  | 6302 | 0.1036 | 0.6876 | 0.5975|
+|[43,51]  | 6095 | 0.1002 | 0.7328 | 0.6737|
+|[52,105] | 6120 | 0.1006 | 0.4636 | 0.7006|
+
+=== p.75 ===
+Logistic Regression
+Chapter 3
+[ 65 ]
+OK, you've got to be kidding me. Look at bin number 2, which I believe is customer age of
+23 years. It constitutes almost 27 percent of the total observations and contributes over half
+of the IV. Suspicious indeed! How is any algorithm we produce on this data going to help if
+this feature is genuine AGE as I suspect? However, that's outside the scope of this endeavor
+and not worth wasting any more time or effort. Here we can quickly bring up a bar plot of
+the WOEs by bin:
+> Information::plot_infotables(IV, "V2", show_values = TRUE)
+The output of the preceding code is as follows:
+Interesting that there's a somewhat linear relationship between this feature and the
+response. What can be done is we can create features that turn the binned values into the
+WOE values. These new features would be linear and could be used in place of the original
+features. We shall forgo that because what method will do that for us? That's right, MARS
+in the next section can do that for us! Here is a grid plot of the top four features:
+> Information::plot_infotables(IV, IV$Summary$Variable[1:4],
+same_scales=TRUE)
+
+=== p.76 ===
+Logistic Regression
+Chapter 3
+[ 66 ]
+The output of the preceding code is as follows:
+Now, given the cutoff point I picked previously, we can select those 21 features:
+> features <- IV$Summary$Variable[1:21]
+> train_reduced <- train[, colnames(train) %in% features]
+> train_reduced$y <- train$y
+There you go. We're now ready to begin training our algorithm.
+Cross-validation and logistic regression
+Our goal here is to build a model using 5-fold cross-validation. We'll utilize the caret
+package to establish our sampling scheme and to produce the final model. Start by building
+a separate trainControl() function:
+> glm_control <-
+    caret::trainControl(method = "cv",
+    number = 5,
+    returnResamp = "final")
+
+=== p.77 ===
+Logistic Regression
+Chapter 3
+[ 67 ]
+This object is passed as an argument to train the algorithm. We now produce our input
+features, response variable (must be a factor for caret to train as logistic regression), set our
+random seed, and train the model. For the train() function, specify glm for Generalized
+Linear Model (GLM):
+> x <- train_reduced[, -22]
+> y <- as.factor(train_reduced$y)
+> set.seed(1988)
+> glm_fit <-
+   caret::train(x, y, method = "glm",
+                trControl = glm_control,
+                trace = FALSE)
+When that's done grinding away, you can quickly check the results:
+> glm_fit$results
+  parameter Accuracy     Kappa AccuracySD  KappaSD
+1      none   0.9602 0.0002369  0.0001591 0.001743
+Look at that, 96 percent accuracy! I know that's entirely meaningless because if we just
+guessed that all labels in the response were zero, we would achieve 96 percent. That may
+seem obvious, but I've interviewed people with Data Science degrees that missed that fact.
+Kappa refers to what's known as Cohen's Kappa statistic. The Kappa statistic provides an
+insight into this problem by adjusting the accuracy scores, which is done by accounting for
+the model being entirely correct by mere chance. The formula for the statistic is as follows:
+The percent of agreement is the rate that the model agreed on for the class (accuracy) and
+percent of chance agreement is the rate that the model randomly agreed. The higher the
+statistic, the better the performance is with the maximum agreement being one. So, with
+this Kappa score, the model is pathetic.
+Well, Kappa would be useful with more balanced labels. We're now left to find other ways
+to examine model results. It's always a good idea to compare the probability distributions
+of the different classes with a density or box plot.
+
+=== p.78 ===
+Logistic Regression
+Chapter 3
+[ 68 ]
+Here we produce an elegant and colorful density plot on the training data:
+> glm_train_pred <- predict(glm_fit, train, type = "prob")
+> colnames(glm_train_pred) <- c("zero", "one")
+> classifierplots::density_plot(train_reduced$y, glm_train_pred$one)
+The output of the preceding code is as follows:
+This gives us an interesting look at what the model's doing. We don't see any predictive
+power until we get around 7 percent. We can identify an optimal probability threshold to
+maximize our classification objective. There's an excellent function in the
+InformationValue package we'll apply later. It allows for the determination of four
+different thresholds:
+misclasserror: The default setting in the function, this identifies the threshold
+that minimizes a classification error
+Ones: This is the threshold that maximizes detection of 1s
+Zeros: This is the threshold that maximizes detection of 0s
+Both: This is the threshold that maximizes Youden's Index, which is (sensitivity +
+specificity) - 1
+
+=== p.79 ===
+Logistic Regression
+Chapter 3
+[ 69 ]
+Sensitivity = True Positives / (True Positives + False Negatives): This is also
+called the True Positive Rate or Recall and is a measure of correctly
+identifying positive labels. Specificity = True Negatives / (True Negatives +
+False Positives): Also called the True Negative Rate, this is a measure of
+correctly identifying negative labels.
+In this case, we shall take a look at the threshold for Both. We'll also ask for all of the
+diagnostics:
+> glm_cutoff <-
+    InformationValue::optimalCutoff(
+    train_reduced$y,
+    glm_train_pred$one,
+    optimiseFor = 'Both',
+    returnDiagnostics = TRUE
+    )
+If you click on glm_cutoff in your global environment or run View(glm_cutoff), you'll
+see a list of six different results:
+optimalCutoff = 0.0606
+A sensitivity table you can examine further on your own
+Misclassification error = 0.2006
+TPR = 0.6079
+FPR = 0.1927
+Specificity = 0.8073
+If we select a cutoff of 0.0606, we'll achieve a True Positive Rate (TPR) of almost 61 percent.
+However, over 19 percent will be false positives.
+Given the imbalance in the classes, that's a huge amount of customers. A confusion matrix
+can demonstrate that fact:
+> InformationValue::confusionMatrix(train_reduced$y, glm_train_pred$one,
+threshold = 0.0607)
+      0    1
+0 47164  944
+1 11247 1461
+Of the training data, customers that were dissatisfied, a total of 2,405; if we correctly classify
+1,461 of them, we'll incorrectly classify 11,247. So where we decide to put an optimal
+threshold depends on the needs of the business. We'll see how to portray that differently
+during model comparison.
+
+=== p.80 ===
+Logistic Regression
+Chapter 3
+[ 70 ]
+Let's now see how the algorithm ranked variable importance:
+> caret::varImp(glm_fit)
+glm variable importance
+only 20 most important variables shown (out of 21)
+      Overall
+V2   100.0000
+V103  70.2840
+V141  33.2809
+V105  18.0160
+V24   13.1048
+V129  12.4327
+V55   10.7379
+V34    8.7920
+V45    8.5681
+V124   7.1968
+V122   5.9959
+V109   5.8668
+V33    4.8295
+V125   3.6369
+V131   1.5439
+V126   0.8383
+V47    0.7430
+V132   0.4286
+V66    0.3133
+V31    0.0912
+Our suspicious variable is number one in overall importance. I would recommend you to
+try other models dropping V2 from any consideration. But this is up to you as I'm of the
+mindset right now to see how performance is on the test data:
+> glm_test_pred <- predict(glm_fit, test, type = "prob")
+> colnames(glm_test_pred) <- c("zero", "one")
+> classifierplots::density_plot(test$y, glm_test_pred$one)
+
+=== p.81 ===
+Logistic Regression
+Chapter 3
+[ 71 ]
+The output of the preceding code is as follows:
+Very similar results on the test data. What about a confusion matrix given our threshold
+determined during training? Let's see:
+> InformationValue::confusionMatrix(test$y, glm_test_pred$one, threshold =
+0.0607)
+      0   1
+0 11710 227
+1  2891 376
+Consistent results! Now, let's examine this model's performance on the test data so that we
+can compare it to what the upcoming MARS model will produce. Two metrics should
+address the issue, Area Under the Curve (AUC), and log-loss. The AUC provides you with
+a useful indicator of performance, and it can be shown that the AUC is equal to the
+probability that the observer will correctly identify the positive case when presented with a
+randomly chosen pair of cases in which one case is positive and one case is negative
+(Hanley JA & McNeil BJ, 1982). In our case, we'll switch the observer with our algorithm
+and evaluate accordingly. Log-loss is an effective metric as it takes into account the
+predicted probability and how much it deviates from the correct label. The following
+formula produces it:
+
+=== p.82 ===
+Logistic Regression
+Chapter 3
+[ 72 ]
+Like golf, a lower value is better with values between 0 and 1. A perfect model would have
+a value of 0. We can produce these values easily with the Metrics package:
+> Metrics::auc(test$y, glm_test_pred$one)
+[1] 0.7794
+> Metrics::logLoss(test$y, glm_test_pred$one)
+[1] 0.1499
+Our AUC isn't that great, I would say. If the model were no better than a random guess,
+then AUC would be equal to 0.5, and if perfect, it would be 1. Our log-loss is only essential
+when comparing it to the next model. 
+Multivariate adaptive regression splines
+In the prior chapter, we went through a discussion on MARS, how it works, why use it, and
+so on, so I won't duplicate that here; other than that, it can be applied in a classification
+problem as a generalized linear model. One of the key benefits is its power to conduct
+feature selection, so there's no need to run stepwise or IV—or even regularization, for that
+matter.
+We'll train it with 5-fold cross-validation and set nprune = 15 to limit the maximum
+number of features at 15. Recall from the previous chapter that more than 15 terms are
+possible as it fits piecewise splines.
+This code will give us our model object. Be advised that this may take some time to
+complete:
+> set.seed(1972)
+> earth_fit <-
+    earth::earth(
+    x = train[, -142],
+    y = train[, 142],
+    pmethod = 'cv',
+    nfold = 5,
+    degree = 1,
+    minspan = -1,
+    nprune = 15,
+    glm = list(family = binomial)
+    )
+
+=== p.83 ===
+Logistic Regression
+Chapter 3
+[ 73 ]
+Here's the model summary:
+> summary(earth_fit)
+Call: earth(x=train[,-142], y=train[,142], pmethod="cv",
+            glm=list(family=binomial), degree=1, nprune=15, nfold=5,
+            minspan=-1)
+GLM coefficients
+                     y
+(Intercept)    -3.4407
+V23            -6.6750
+V24            -1.3539
+V105           -0.8200
+h(28-V2)       -0.4769
+h(V2-28)        0.0071
+h(1-V31)        1.4876
+h(V31-1)        0.0947
+h(106449-V141)  0.0000
+h(V141-106449)  0.0000
+Earth selected 10 of 10 terms, and 6 of 141 predictors using pmethod="cv"
+As you can see in the summary, the model ended up with six total predictive features and a
+total of ten terms, including a hinge function on V2. By standard protocol, the paired hinge
+terms can be read first predictor less than the hinge value, and then predictor greater than
+or equal to hinge. For instance, for V31, a value less than 1 has a coefficient of 1.4876,
+otherwise 0.0947.
+We can plot the linear interactions with respect to predicted probability. Setting ylim to NA
+helps to show changes in y (predicted probability) versus changes in feature values:
+> plotmo::plotmo(earth_fit, ylim = NA)
+
+=== p.84 ===
+Logistic Regression
+Chapter 3
+[ 74 ]
+The output of the preceding code is as follows:
+Notice how, for V31, values equal to zero have one coefficient else another one as described
+previously. Feature importance is trivial to produce:
+> earth::evimp(earth_fit)
+     nsubsets   gcv   rss
+V31         9 100.0 100.0
+V2          8  74.8  75.0
+V141        7  40.2  41.1
+V105        6  31.5  32.5
+V23         5  26.8  27.8
+V24         4  20.7  21.8
+The nsubsets criterion counts the number of model subsets that include the feature.
+Features that included in more subsets are considered more important. These subsets are of
+the terms generated by earth's pruning pass.
+Now, we specified cross-validation, but earth concurrently does forward and backward
+feature selection and elimination, using Generalized Cross-Validation (GCV) as discussed
+in the previous chapter. So, GCV and rss results for a feature are normalized from 0 to 100
+for comparison purposes.
+
+=== p.85 ===
+Logistic Regression
+Chapter 3
+[ 75 ]
+Like we did previously, a plot of the probability densities is useful, and earth comes with
+its own plotd() function:
+I like how the predicted values are reversed compared to the prior plots. Other than that,
+it's hard to discern anything meaningful with the exception that the densities are quite
+similar. Let's get the cutoff value:
+> mars_cutoff <-
+    InformationValue::optimalCutoff(
+    train$y,
+    pred,
+    optimiseFor = 'Both',
+    returnDiagnostics = TRUE
+    )
+Examination of the object provides the following:
+Optimal cutoff = 0.04976
+TPR = 0.6449
+FPR = 0.208
+In comparison with logistic regression, we have a higher rate of finding true positives at the
+expense of a slightly higher rate of false positives.
+
+=== p.86 ===
+Logistic Regression
+Chapter 3
+[ 76 ]
+Let's move on to evaluating performance on the test set:
+> test_pred <- predict(earth_fit, test, type = 'response')
+> Metrics::auc(test$y, test_pred)
+[1] 0.8079
+> Metrics::logLoss(test$y, test_pred)
+[1] 0.1406
+What do we see here? A slight improvement in AUC, and a lower (better) log-loss. While 
+not dramatic, it may be of value. We can now turn to visually comparing the two models to
+confirm that MARS is indeed the preferred algorithm.
+Model comparison
+A useful tool for a classification model comparison is the Receiver Operating
+Characteristic (ROC) chart. ROC is a technique for visualizing, organizing, and selecting
+classifiers based on their performance (Fawcett, 2006). On the ROC chart, the y axis is the
+True Positive Rate (TPR), and the x axis is the False Positive Rate (FPR).
+To create a ROC chart in R, you can use the ROCR package. I think this is a great package
+and allows you to build a chart in just three lines of code. The package also has an excellent
+companion website (with examples and a presentation) that can be found at the following
+link: http:/​/​rocr.​bioinf.​mpi-​sb.​mpg.​de/​.
+For each model, you create a prediction object of the actual labels and the predicted
+probabilities, then create a performance object that embeds TPR and FPR, and finally plot it:
+> pred.glm <- ROCR::prediction(glm_test_pred$one, test$y)
+> perf.glm <- ROCR::performance(pred.glm, "tpr", "fpr")
+> ROCR::plot(perf.glm, main = "ROC", col = 1)
+That gives us the plot for the GLM (logistic regression). Now, we'll superimpose the MARS
+model on the same plot and create a legend:
+> pred.earth <- ROCR::prediction(test_pred, test$y)
+> perf.earth <- ROCR::performance(pred.earth, "tpr", "fpr")
+> ROCR::plot(perf.earth, col = 2, add = TRUE)
+> legend(0.6, 0.6, c("GLM", "MARS"), 1:2)
+
+=== p.87 ===
+Logistic Regression
+Chapter 3
+[ 77 ]
+The output of the preceding code is as follows:
+The area under the ROC curves corresponds to the prior calculated AUCs. The MARs
+model had a higher AUC; hence, its curve is slightly higher than the GLM model. It's
+noteworthy that around a TPR of 0.5, they have almost the same FPR. The bottom line
+though is the MARS model with fewer input features outperformed logistic regression
+albeit just slightly.
+In a problem such as that which this data provides, there are quite a few things we could do
+to increase performance. You could further explore the data to try and add custom features.
+You could also use more advanced methods, creating more models for comparison, or even
+build several models and create an ensemble. As for advanced techniques and building
+ensembles, we'll cover those in subsequent chapters. Let your imaginations run wild!
+
+=== p.88 ===
+Logistic Regression
+Chapter 3
+[ 78 ]
+Summary
+In this chapter, we looked at using probabilistic linear models to predict a qualitative
+response with two generalized linear model methods: logistic regression, and multivariate
+adaptive regression splines. We explored using the weight of information and information
+value as a technique to do univariate feature selection. We covered the concept of finding
+the proper probability threshold to minimize classification error. Additionally, we began
+the process of using various performance metrics such as AUC, log-loss, and ROC charts to
+explore model selection visually and statistically. These metrics proved to be more
+informative than just pure accuracy, especially in a situation where class labels are highly
+imbalanced. In the next chapter, we'll cover regularization methods for feature selection,
+and how it can be used in training your algorithms. We'll see how we can create a dataset.
+We'll know about ridge regression and dive deeper in feature selection.
+
+=== p.89 ===
+4
+Advanced Feature Selection in
+Linear Models
+"There is nothing permanent except change."
+– Heraclitus
+So far, we've examined the usage of linear models for both quantitative and qualitative
+outcomes with an eye on the techniques of feature selection, that is, the methods and
+techniques that exclude useless or unwanted predictor variables. We saw that linear models
+can be quite useful in machine learning problems, how piece-wise linear models can
+capture non-linear relationships as multivariate adaptive regression splines. Additional
+techniques have been developed and refined in the last couple of decades that can improve
+predictive ability and interpretability above and beyond the linear models that we
+discussed in the preceding chapters. In this day and age, many datasets, such as those in
+the two prior chapters, have numerous features. It isn't unreasonable to have datasets with
+thousands of potential features. 
+The methods in this chapter might prove to be a better way to approach feature reduction
+and selection. In this chapter, we'll look at the concept of regularization where the
+coefficients are constrained or shrunk towards zero. There're many methods and
+permutations to these methods of regularization, but we'll focus on ridge regression, Least
+Absolute Shrinkage and Selection Operator (LASSO), and, finally, elastic net, which
+combines the benefits of both techniques into one.
+
+=== p.90 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 80 ]
+The following are the topics we'll cover in this chapter:
+Overview of regularization
+Dataset creation
+Ridge regression
+LASSO
+Elastic net
+Regularization overview
+You may recall that our linear model follows the form: Y = B0 + B1x1 +...Bnxn + e, and that the
+best fit tries to minimize the RSS, which is the sum of the squared errors of the actual minus
+the estimate, or e1
+2 + e2
+2 + ... en
+2.
+With regularization, we'll apply what is known as a shrinkage penalty in conjunction 
+with RSS minimization. This penalty consists of a lambda (symbol λ), along with the
+normalization of the beta coefficients and weights. How these weights are normalized
+differs in terms of techniques, and we'll discuss them accordingly. Quite simply, in our
+model, we're minimizing (RSS + λ (normalized coefficients)). We'll select λ, which is known as
+the tuning parameter, in our model building process. Please note that if lambda is equal to
+0, then our model is equivalent to OLS, as it cancels out the normalization term. As we
+work through this chapter, the methods can be applied to a classification problem.
+So what does regularization do for us and why does it work? First of all, regularization
+methods are very computationally efficient. In a best subsets of features, we're searching 2
+p
+models and, in large datasets, it isn't feasible to attempt this. In the techniques that follow,
+we only fit one model to each value of lambda and, as you can imagine this, is far less
+computationally demanding. Another reason goes back to our bias-variance trade-off,
+discussed in the preface. In the linear model, where the relationship between the response
+and the predictors is close to linear, the least squares estimates will have low bias but may
+have high variance. This means that a small change in the training data can cause a
+significant change in the least squares coefficient estimates (James, 2013). Regularization
+through the proper selection of lambda and normalization may help you improve the
+model fit by optimizing the bias-variance trade-off. Finally, the regularization of
+coefficients may work to solve multicollinearity problems as we shall see.
+
+=== p.91 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 81 ]
+Ridge regression
+Let's begin by exploring what ridge regression is and what it can and can't do for you. With
+ridge regression, the normalization term is the sum of the squared weights, referred to as
+an L2-norm. Our model is trying to minimize RSS + λ(sum Bj
+2). As lambda increases, the
+coefficients shrinks toward zero but never become zero. The benefit may be an improved
+predictive accuracy but, as it doesn't zero out the weights for any of your features, it could
+lead to issues in the model's interpretation and communication. To help with this problem,
+we can turn to LASSO.
+LASSO
+LASSO applies the L1-norm instead of the L2-norm as in ridge regression, which is the sum
+of the absolute value of the feature weights and so minimizes RSS + λ(sum |Bj|). This
+shrinkage penalty will indeed force a feature weight to zero. This is a clear advantage over
+ridge regression, as it may improve the model interpretability.
+The mathematics behind the reason that the L1-norm allows the weights/coefficients to
+become zero is beyond the scope of this book (refer to Tibsharini, 1996 for further details).
+If LASSO is so great, then ridge regression must be obsolete in machine learning. Not so
+fast! In a situation of high collinearity or high pairwise correlations, LASSO may force a
+predictive feature to zero, hence you can lose the predictive ability; that is, if both feature A
+and B should be in your model, LASSO may shrink one of their coefficients to zero. The
+following quote sums up this issue nicely:
+"One might expect the lasso to perform better in a setting where a relatively small number
+of predictors have substantial coefficients, and the remaining predictors have coefficients
+that are very small or that equal zero. Ridge regression will perform better when the
+response is a function of many predictors, all with coefficients of roughly equal size."
+– James, 2013
+
+=== p.92 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 82 ]
+There is the possibility of achieving the best of both worlds and that leads us to the next
+topic, elastic net.
+Elastic net
+The power of elastic net is that it performs feature extraction, unlike ridge regression, and
+it'll group the features that LASSO fails to do. Again, LASSO will tend to select one feature
+from a group of correlated ones and ignore the rest. Elastic net does this by including a
+mixing parameter, alpha, in conjunction with lambda. Alpha will be between 0 and 1, and
+as before, lambda will regulate the size of the penalty. Please note that an alpha of zero is
+equal to ridge regression and an alpha of 1 is equivalent to LASSO. Essentially, we're
+blending the L1 and L2 penalties by including a second tuning parameter with a quadratic
+(squared) term of the beta coefficients. We'll end up with the goal of minimizing (RSS +
+λ[(1-alpha) (sum|Bj|
+2)/2 + alpha (sum |Bj|)])/N).
+Let's put these techniques to the test. We'll utilize a dataset I created to demonstrate the
+methods. In the next section, I'll discuss how I created the dataset with a few predictive
+features and some noise features, including those with high correlation. I recommend that,
+once you feel comfortable with this chapter's content, you go back and apply them to the
+data examined in the prior two chapters, comparing performance.
+Data creation
+In this section, I'll discuss how I created the dataset used for this chapter and provide
+insight into the features and the class labels we'll endeavor to predict. The data is available
+on GitHub at https:/​/​github.​com/​datameister66/​MMLR3rd/​blob/​master/​sim_​df.​csv:
+Let's get our libraries and data loaded:
+1.
+> library(magrittr)
+> install.packages("glmnet")
+> install.packages("caret")
+> install.packages("classifierplots")
+> install.packages("DataExplorer")
+> install.packages("InformationValue")
+
+=== p.93 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 83 ]
+> install.packages("Metrics")
+> install.packages("ROCR")
+> install.packages("tidyverse")
+> options(scipen=999)
+> sim_df <- readr::read_csv('sim_df.csv')
+The dataframe is 10,000 observations of 17 variables, consisting of 16 input
+features and 1 response. I created this dataset using the twoClassSim() function
+from the caret package. The full code with seeds is available in the online code,
+allowing you to make changes and create whatever data you would like to
+explore. A full explanation of your options in creating your own set is available in
+the function's help.
+Now, let me go over the column names and tell you what this is all about:
+2.
+> colnames(sim_df)
+ [1] "TwoFactor1" "TwoFactor2" "Linear1" "Linear2" "Linear3"
+"Linear4"
+ [7] "Linear5" "Linear6" "Nonlinear1" "Nonlinear2" "Nonlinear3"
+"Noise1"
+[13] "Noise2" "Noise3" "Noise4" "Class" "random1"
+First of all, the TwoFactor features are correlated with each other and slightly
+predictive of the response, y. Five of the six linear features, the three non-linear
+features, and the feature named random1 might have some predictive power. The
+four noise features should have absolutely no predictive power unless by pure
+chance. Also, the Linear5 and Linear6 features are highly correlated. I created
+that relationship to help point out how the different methods will handle it.
+The y labels are somewhat imbalanced, roughly 70/30:
+3.
+> table(sim_df$y)
+   0    1
+7072 2928
+
+=== p.94 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 84 ]
+The data isn't too wide to include all of it in a correlation plot:
+4.
+> DataExplorer::plot_correlation(sim_df)
+The output of the preceding code is as follows:
+The plot confirms visually what I described previously. The highest correlation is between
+Linear5 and Linear6. What we can do is eliminate one of the pairs of highly correlated
+features, which I did in Chapter 2, Linear Regression. In this instance, we'll keep both in and
+let the algorithms handle it.
+This data is fully prepared for modeling in this chapter, so let's begin.
+
+=== p.95 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 85 ]
+Modeling and evaluation
+We'll begin the modeling process of developing a classification algorithm to predict y. We'll
+conduct, in sequence, ridge regression, LASSO, and elastic net models, evaluating their
+performance as we go using the area under the curve and log-loss.
+Ridge regression
+The package we're using will be glmnet. I like it because it has a built-in cross-validation
+function, standardizes the input features, and returns coefficients on their original scale, so
+it's quite easy to implement. If you standardize your features yourself, you can specify
+standardize = FALSE in the function. Either way, don't run features that aren't
+standardized as the results will be undesirable as the regularization won't be applied
+evenly. If you do standardize on your own, I recommend utilizing the vtreat package
+functions as we did in Chapter 2, Linear Regression, specifying scale = TRUE in the
+prepare() function. This will help us apply the centering and scaling values from your
+training data to the test/validation sets.
+I'll let glmnet handle the standardizing, and we can begin with a 70/30 train/test split:
+ > set.seed(1066)
+> index <- caret::createDataPartition(sim_df$y, p = 0.7, list = F)
+> train <- sim_df[index, ]
+> test <- sim_df[-index, ]
+Now, glmnet requires that your features are input as a matrix, and if you're doing a
+classification problem, the response is a factor. This code handles the requirement:
+> x <- as.matrix(train[, -17])
+> y <- as.factor(train$y)
+For the function to train the algorithm, there're a couple of things you can specify. Here, I'll
+execute five-fold cross-validation—the loss function for training, which in the case of
+classification can be class for misclassification errors or auc for the area under the curve.
+I'll go with auc, and leave it up to you to assess. Since this is ridge regression, our alpha
+will be equal to 0.
+
+=== p.96 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 86 ]
+Accordingly, we'll set the family argument to binomial. This makes the function run a
+logistic regression instead of its standard linear regression. The following is the code to
+train the ridge regression algorithm:
+> set.seed(1999)
+> ridge <- glmnet::cv.glmnet(
+    x,
+    y,
+    nfolds = 5,
+    type.measure = "auc",
+    alpha = 0,
+    family = "binomial"
+  )
+To begin, glmnet offers a number of different plots. The default plot shows the relationship
+of the log of the lambda values searched and its relation to the loss function, in our case
+auc:
+> plot(ridge)
+The output of the preceding code is as follows:
+
+=== p.97 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 87 ]
+We see log(Lambda) on the x axis and AUC on the y axis. At the top of the plot is a series of
+the value 16. This tracks the number of non-zero coefficients corresponding to log(Lamda).
+We'll see how that changes with LASSO. The two dotted vertical lines show the
+log(Lambda) value with the maximum AUC and the log(Lamda) value with the maximum
+AUC within one standard error of the maximum, for the left and right lines respectively.
+Let's review what those actual lambda values are:
+> ridge$lambda.min
+[1] 0.01216653
+> ridge$lambda.1se
+[1] 0.04475312
+Recall that, if lambda were equal to zero, there would be no regularization penalty at all.
+To see the coefficients, run this code:
+> coef(ridge, s = "lambda.1se")
+17 x 1 sparse Matrix of class "dgCMatrix"
+                       1
+(Intercept) 0.535798579
+TwoFactor1 -0.541881256
+TwoFactor2  0.530637287
+Linear1    -0.005472570
+Linear2    -0.506143897
+Linear3     0.454702486
+Linear4    -0.316847306
+Linear5     0.182733133
+Linear6     0.070036471
+Nonlinear1  0.354214422
+Nonlinear2  0.238778841
+Nonlinear3  0.322499067
+Noise1     -0.028226796
+Noise2      0.002973271
+Noise3      0.014767631
+Noise4      0.038038078
+random1    -0.237527142
+To convert the logistic regression coefficients, called logits, into a
+probability, do the following:
+Calculate the odds by exponentiation, for example, exp(coef)
+1.
+Calculate the probability with the formula, probability = odds / 1+
+2.
+odds
+
+=== p.98 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 88 ]
+Notice that the noise features and Linear1, which are irrelevant to making a prediction,
+are close, but not equal to, zero. The algorithm puts a larger coefficient on Linear5 versus
+Linear6. By the way, those features are on the same scale, so a direct comparison is
+possible. To predict the probabilities with a glmnet model, be sure to specify type =
+"response" and which lambda value to use. I recommend starting with using the
+lambda.1se value to prevent overfitting. But you can experiment accordingly:
+> ridge_pred <-
+    data.frame(predict(ridge, newx = x, type = "response", s =
+"lambda.1se"))
+Like in the previous chapter on logistic regression, a plot of the probability distributions by
+class is in order:
+> classifierplots::density_plot(y, ridge_pred$X1)
+The output of the preceding code is as follows:
+There seems to be an excellent separation in the probabilities above 50%.
+Let's see the AUC:
+> Metrics::auc(y, ridge_pred$X1)
+[1] 0.8632982
+
+=== p.99 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 89 ]
+The AUC is above 0.86. This brings us to the question of whether or not this will remain
+consistent on the test data:
+> ridge_test <-
+    data.frame(predict(ridge, newx = as.matrix(test[, -17]),
+    type = 'response'), s = "lambda.1se")
+> Metrics::auc(test$y, ridge_test$X1)
+[1] 0.8706708
+> Metrics::logLoss(test$y, ridge_test$X1)
+[1] 0.4307592
+> classifierplots::density_plot(test$y, ridge_test$X1)
+The output of the preceding code is as follows:
+There's very consistent performance between the train and test data. The AUC is now
+above 0.87, and we have a benchmark log-loss of 0.4307592. You can try different k-folds, a
+different loss function, and even different random seeds to see how the model changes. For
+now, we need to move on to the next algorithm, LASSO.
+
+=== p.100 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 90 ]
+LASSO
+It's a simple matter to update the code we used for ridge regression to accommodate
+LASSO. I'm going to change just two things: the random seed and I'll set alpha to 1:
+> set.seed(1876)
+> lasso <- glmnet::cv.glmnet(
+    x,
+    y,
+    nfolds = 5,
+    type.measure = "auc",
+    alpha = 1,
+    family = "binomial"
+ )
+The plot of the model is quite interesting:
+> plot(lasso)
+The output of the preceding code is as follows:
+You can now see the number of non-zero features as the Lambda changes. The number of
+features included at one standard error is just eight!
+
+=== p.101 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 91 ]
+Let's have a gander at those coefficients:
+> coef(lasso, s = "lambda.1se")
+17 x 1 sparse Matrix of class "dgCMatrix"
+                      1
+(Intercept) -0.30046007
+TwoFactor1  -0.53307368
+TwoFactor2   0.52110703
+Linear1       .
+Linear2     -0.42669146
+Linear3      0.35514853
+Linear4     -0.20726177
+Linear5      0.10381320
+Linear6       .
+Nonlinear1   0.10478862
+Nonlinear2    .
+Nonlinear3    .
+Noise1        .
+Noise2        .
+Noise3        .
+Noise4        .
+random1     -0.06581589
+Now, this looks much better. LASSO threw out those nonsense noise features and Linear1.
+However, before we start congratulating ourselves, look at how Linear6 was constrained
+to zero. Does it need to be in the model or not? We could undoubtedly adjust the lambda
+value and see where it enters and what effect it makes. 
+It's time to check how it does on the training data:
+> lasso_pred <-
+    data.frame(predict(
+    lasso,
+    newx = x,
+    type = "response",
+    s = "lambda.1se"
+  ))
+> Metrics::auc(y, lasso_pred$X1)
+[1] 0.8621664
+> classifierplots::density_plot(y, lasso_pred$X1)
+
+=== p.102 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 92 ]
+The output of the preceding code is as follows:
+These are quite similar results to those with ridge regression. Correct evaluation, however,
+is done on the test data:
+> lasso_test <-
+    data.frame(predict(lasso, newx = as.matrix(test[, -17]), type =
+'response'),
+    s = "lambda.1se")
+> Metrics::auc(test$y, lasso_test$X1)
+[1] 0.8684276
+> Metrics::logLoss(test$y, lasso_test$X1)
+[1] 0.4512764
+> classifierplots::density_plot(test$y, lasso_test$X1)
+
+=== p.103 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 93 ]
+The output of the preceding code is as follows:
+The LASSO model does have a slightly lower AUC and marginally higher log-loss (0.45
+versus 0.43). In the real world, I'm not sure that would be meaningful given that we have a
+more parsimonious model with LASSO. I guess that's another dimension alongside bias-
+variance, predictive power versus complexity.
+Speaking of complexity, let's move on to elastic net.
+Elastic net
+For our purposes here, we want to focus on finding the optimal mix of lambda and our
+elastic net mixing parameter, alpha. This is done using the following simple three-step
+process:
+Use the expand.grid() function in base R to create a vector of all of the possible
+1.
+combinations of alpha and lambda that we want to investigate.
+Use the trainControl() function from the caret package to determine the
+2.
+resampling method; we'll use 5-fold cross-validation again.
+
+=== p.104 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 94 ]
+Train a model to select our alpha and lambda parameters using glmnet() in
+3.
+caret's train() function.
+Once we've selected our parameters, we'll apply them to the test data in the same way as
+we did with ridge regression and LASSO.
+Our grid of combinations should be large enough to capture the best
+model but not so large that it becomes computationally unfeasible. That
+won't be a problem with this big a dataset, but keep this in mind for future
+reference.
+The following are the hyperparameters values we'll try:
+Alpha from 0 to 1 by 0.2 increments; remember that this is bound by 0 and 1
+Lambda from 0.01 to 0.03 in steps of 0.002
+You can create this matrix by using the expand.grid() function and building a sequence
+of numbers that the caret package will automatically use. The caret package will take the
+values for alpha and lambda with the following code:
+> grid <-
+    expand.grid(.alpha = seq(0, 1, by = .2),
+    .lambda = seq(0.01, 0.03, by = 0.002))
+> head(grid)
+  .alpha .lambda
+1    0.0    0.01
+2    0.2    0.01
+3    0.4    0.01
+4    0.6    0.01
+5    0.8    0.01
+6    1.0    0.01
+There are 66 different models to be built, compared, and selected. The preceding list shows
+the various combinations with all of the possible alpha parameters for a lambda of 0.01.
+Now, we set up an object to specify we want to do 5-fold cross-validation:
+> control <- caret::trainControl(method = 'cv', number = 5)
+
+=== p.105 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 95 ]
+Training the model with caret in this instance requires y to be a factor, which we've
+already done. It also requires the specification of train control or passing an object as we
+just did. There're a couple of different selection metrics you can choose from for a
+classification problem: accuracy or Kappa. Well, we covered this in the previous chapter, in
+a class imbalance situation; I think Kappa is preferred. Refer to the previous chapter if you
+need to refresh your understanding of Kappa. The following is the relevant code:
+> set.seed(2222)
+> enet <- caret::train(x,
+                     y,
+                     method = "glmnet",
+                     trControl = control,
+                     tuneGrid = grid,
+                     metric = "Kappa")
+To find the best overall model according to Kappa, we call the best-tuned version:
+> enet$bestTune
+   alpha lambda
+23   0.4   0.01
+The best model is alpha 0.4 and lambda 0.01. To see how it affects the coefficients (logits),
+we will run them through glmnet without cross-validation:
+> best_enet <- glmnet::glmnet(x,
+    y,
+    alpha = 0.4,
+    lambda = 0.01,
+    family = "binomial")
+> coef(best_enet)
+17 x 1 sparse Matrix of class "dgCMatrix"
+                      s0
+(Intercept)  1.310419410
+TwoFactor1  -0.933300729
+TwoFactor2   0.917877320
+Linear1       .
+Linear2     -0.689547039
+Linear3      0.619432149
+Linear4     -0.416603510
+Linear5      0.315207408
+Linear6      0.002005802
+Nonlinear1   0.454620511
+Nonlinear2   0.224564104
+Nonlinear3   0.343687158
+Noise1      -0.009290811
+Noise2        .
+
+=== p.106 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 96 ]
+Noise3        .
+Noise4       0.014674805
+random1     -0.261039240
+With alpha at 0.4, three features are forced to zero. Examining the metrics on training data
+comes next:
+> enet_pred <- predict(enet, train, type = "prob")
+> Metrics::auc(y, enet_pred$`1`)
+[1] 0.8684076
+> classifierplots::density_plot(y, enet_pred$`1`)
+The output of the preceding code is as follows:
+The probability skew for labels of 1 seems higher than the previous models as well as for
+labels of 0. The AUC is in line with the other models as well. The proof will lie in predicting
+the test data:
+> enet_test <-
+    predict(enet, test, type = "prob")
+> Metrics::auc(test$y, enet_test$`1`)
+[1] 0.8748963
+> Metrics::logLoss(test$y, enet_test$`1`)
+
+=== p.107 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 97 ]
+[1] 0.3977438
+> classifierplots::density_plot(test$y, enet_test$`1`)
+The output of the preceding code is as follows:
+There's a consistent skew in the distributions and a superior AUC and log-loss versus the
+other two models, so it seems our elastic net version is the best. We can confirm this by
+looking at the ROC plots of all three models, using a similar technique to evaluate the
+classifiers visually, as in the previous chapter:
+pred.ridge <- ROCR::prediction(ridge_test$X1, test$y)
+perf.ridge <- ROCR::performance(pred.ridge, "tpr", "fpr")
+ROCR::plot(perf.ridge, main = "ROC", col = 1)
+pred.lasso <- ROCR::prediction(lasso_test$X1, test$y)
+perf.lasso <- ROCR::performance(pred.lasso, "tpr", "fpr")
+ROCR::plot(perf.lasso, col = 2, add = TRUE)
+pred.enet <- ROCR::prediction(enet_test$'1', test$y)
+perf.enet <- ROCR::performance(pred.enet, "tpr", "fpr")
+
+=== p.108 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 98 ]
+ROCR::plot(perf.enet, col = 3, add = TRUE)
+legend(0.6, 0.6, c("Ridge", "LASSO", "ENET"), 1:3)
+The output of the preceding code is as follows:
+I think, as we would expect, the elastic net is just ever so slightly better than the other two.
+Which model goes into production is a matter for you and your business partners to decide
+as you balance complexity and performance.
+
+=== p.109 ===
+Advanced Feature Selection in Linear Models
+Chapter 4
+[ 99 ]
+Summary
+In this chapter, the goal was to use a simulated dataset to provide an introduction to
+learning how to apply advanced feature selection for linear and generalized linear models.
+We used the glmnet package to predict class probabilities for a binary classification
+problem using logistic regression. These methods can be adapted to linear regression and
+multinomial classifications. An introduction to regularization and the three techniques that
+incorporate it was provided and utilized to build and compare models. Regularization is a
+powerful technique to improve computational efficiency and to possibly extract more
+meaningful features when compared to the other modeling techniques. We saw how to use
+various performance metrics to compare and select the most appropriate model. 
+Up to this point, we've been purely talking about linear and generalized linear models. In
+the next couple of chapters, we'll begin to use more complex nonlinear models for both
+classification and regression problems we'll encounter in further chapters.
+
+=== p.110 ===
+5
+K-Nearest Neighbors and
+Support Vector Machines
+"Statistical thinking will one day be as necessary for efficient citizenship as the ability to read
+and write."
+–H.G. Wells
+In Chapter 3, Logistic Regression, we discussed using generalized linear models to
+determine the probability that a predicted observation belongs to a categorical response
+what we refer to as a classification problem. That was just the beginning of classification
+methods, with many techniques that we can use to try and improve our predictions.
+In this chapter, we'll delve into two nonlinear techniques: K-Nearest Neighbors (KNN) and
+Support Vector Machines (SVMs). These techniques are more sophisticated than those we
+discussed earlier because the assumptions on linearity can be relaxed, which means a linear
+combination of the features to define the decision boundary isn't needed. Be forewarned,
+though, that this doesn't always equal superior predictive ability. Additionally, these
+models can be a bit problematic to interpret for business partners, and they can be
+computationally inefficient. When used wisely, they provide a powerful complement to the
+other tools and techniques discussed in this book. They can be used for continuous
+outcomes in addition to classification problems; however, for this chapter, we'll focus only
+on the latter.
+
+=== p.111 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 101 ]
+After a high-level background on the techniques, we'll put both of them to the test, starting
+with KNN.
+Following are the topics that we'll be covering in this chapter:
+K-nearest neighbors
+Support vector machines
+Manipulating data
+Modeling and evaluation
+K-nearest neighbors
+In our previous efforts, we built models that had coefficients or, to put it in another way,
+parameter estimates for each of our included features. With KNN, we have no parameters
+as the learning method is so-called instance-based learning. In short, labeled examples (inputs
+and corresponding output labels) are stored, and no action is taken until a new input pattern
+demands an output value (Battiti and Brunato, 2014, p. 11). This method is commonly called
+lazy learning, as no specific model parameters are produced. The train instances
+themselves represent the knowledge. For the prediction of any new instance (a new data
+point), the training data is searched for an instance that most resembles the new instance
+in question. KNN does this for a classification problem by looking at the closest points—the
+nearest neighbors—to determine the proper class. The k comes into play by deciding how
+many neighbors should be examined by the algorithm, so if k=5, it will consider the five
+nearest points. A weakness of this method is that all five points are given equal weight in
+the algorithm even if they're less relevant in learning. We'll look at methods using R and try
+to alleviate this issue.
+The best way to understand how this works is with a simple visual example of a binary
+classification learning problem. In the following screenshot, we have a plot showing
+whether a tumor is benign or malignant based on two predictive features. The X in the plot
+indicates a new observation that we would like to predict. If our algorithm considers K=3,
+the circle encompasses the three observations that are nearest to the one that we want to
+score. As the most commonly occurring classifications are malignant, the X data point is
+classified as malignant, as shown in the following screenshot:
+
+=== p.112 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 102 ]
+Even from this simple example, it's clear that the selection of k for the nearest neighbors is
+critical. If k is too small, you may have a high variance on the test set observations even
+though you have a low bias. On the other hand, as k grows, you may decrease your
+variance, but the bias may be unacceptable. Cross-validation is necessary to determine the
+proper k. 
+It's also important to point out the calculation of the distance or the nearness of the data
+points in our feature space. The default distance is Euclidean distance. This is merely the
+straight-line distance from point A to point B—as the crow flies—or you can utilize the
+formula that states it's equivalent to the square root of the sum of the squared differences
+between the corresponding points. The formula for Euclidean distance, given point A and B
+with coordinates p1, p2, ... pn and q1, q2, ... qn respectively, would be as follows:
+This distance is highly dependent on the scale that the features were measured on, so it's
+critical to standardize them. Other distance calculations as well as weights can be used,
+depending on the distance. We'll explore this in the upcoming example.
+Support vector machines
+The first time I heard of support vector machines, I have to admit that I was scratching my
+head, thinking that this was some form of academic obfuscation or inside joke. However,
+my fair review of SVM has replaced this natural skepticism with a healthy respect for the
+technique.
+
+=== p.113 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 103 ]
+SVMs have been shown to perform well in a variety of settings and are often considered one of the
+best out-of-the-box classifiers (James, G., 2013). To get a practical grasp of the subject, let's look
+at another simple visual example. In the following screenshot, you'll see that the
+classification task is linearly separable. However, the dotted line and solid line are just two
+among an infinite number of possible linear solutions.
+You would have separating hyperplanes in a problem that has more than two dimensions:
+So many solutions can be problematic for generalization because, whatever solution you
+choose, any new observation to the right of the line will be classified as benign, and to the
+left of the line, it'll be classified as malignant. Therefore, either line has no bias on the
+train data but may have a widely divergent error on any data to test. This is where the
+support vectors come into play. The probability that a point falls on the wrong side of the
+linear separator is higher for the dotted line than the solid line, which means that the solid
+line has a higher margin of safety for classification. Therefore, as Battiti and Brunato say,
+SVMs are linear separators with the largest possible margin and the support vectors the ones
+touching the safety margin region on both sides.
+The following screenshot illustrates this idea. The thin solid line is the optimal linear
+separator to create the aforementioned largest possible margin, hence increasing the
+probability that a new observation will fall on the correct side of the separator. The thicker
+black lines correspond to the safety margin, and the shaded data points constitute the
+support vectors. If the support vectors were to move, then the margin and, subsequently,
+the decision boundary would change. The distance between the separators is known as the
+margin:
+
+=== p.114 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 104 ]
+This is all fine and dandy, but real-world problems aren't so clear-cut.
+In data that isn't linearly separable, many observations will fall on the
+wrong side of the margin (these are so-called slack variables), which is a
+misclassification. The key to building an SVM algorithm is to solve for the
+optimal number of support vectors via cross-validation. Any observation
+that lies directly on the wrong side of the margin for its class is known as a
+support vector.
+If the tuning parameter for the number of errors is too large, which means that you have
+many support vectors, you'll suffer from a high bias and low variance. On the other hand, if
+the tuning parameter is too small, the opposite might occur. According to James et al., who
+refer to the tuning parameter as C, as C decreases, the tolerance for observations being on
+the wrong side of the margin decreases and the margin narrows. This C, or rather, the cost
+function, allows for observations to be on the wrong side of the margin. If C were set to
+zero, then we would prohibit a solution where any observation violates the margin. This is
+a hyperparameter you can tune to optimize bias/variance.
+Another essential aspect of SVM is the ability to model nonlinearity with quadratic or
+higher order polynomials of the input features. In SVMs, this is known as the kernel trick.
+These can be estimated and selected with cross-validation. In the example, we'll look at the
+alternatives.
+As with any model, you can expand the number of features using polynomials to various
+degrees, interaction terms, or other derivations. In large datasets, the possibilities can
+quickly get out of control. The kernel trick with SVMs allows us to efficiently expand the
+feature space, with the goal that you achieve an approximate linear separation.
+
+=== p.115 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 105 ]
+To check out how this is done, let's first look at the SVM optimization problem and its
+constraints. We're trying to achieve the following:
+Creating weights that maximize the margin
+Subject to the constraints, no (or as few as possible) data points should lie within
+that margin
+Now, unlike linear regression, where each observation is multiplied by a weight, in SVM,
+the weights are applied to the inner products of just the support vector observations.
+What does this mean? Well, an inner product for two vectors is just the sum of the paired
+observations' product. For example, if vector one is 3, 4, and 2 and vector two is 1, 2, and 3,
+then you end up with (3x1) + (4x2) + (2x3) or 17. With SVMs, if we take a possibility that an
+inner product of each observation has an inner product of every other observation, this
+amounts to the formula that there would be n(n-1)/2 combinations, where n is the number
+of observations. With just 10 observations, we end up with 45 inner products. However,
+SVM only concerns itself with the support vectors' observations and their corresponding
+weights. For a linear SVM classifier, the formula is as follows:
+Here, (x, xi) are the inner products of the support vectors, as α is non-zero only when an
+observation is a support vector.
+This leads to far fewer terms in the classification algorithm and allows the use of the
+kernel function, commonly referred to as the kernel trick.
+The trick in this is that the kernel function mathematically summarizes the transformation
+of the features in higher dimensions instead of creating them explicitly. In a simplistic
+sense, a kernel function computes a dot product between two vectors. This has the benefit
+of creating the higher dimensional, nonlinear space, and decision boundary while keeping
+the optimization problem computationally efficient. The kernel functions compute the
+inner product in a higher dimensional space without transforming them into the higher
+dimensional space.
+The notation for popular kernels is expressed as the inner (dot) product of the features,
+with xi and xj representing vectors, gamma, and c parameters, as follows:
+
+=== p.116 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 106 ]
+As for the selection of the nonlinear techniques, they require some trial and error, but we'll
+walk through the various selection techniques.
+Manipulating data
+In the upcoming case study, we'll apply KNN and SVM to the same dataset. This will allow
+us to compare R code and learning methods on the same problem, starting with KNN. We'll
+also spend time drilling down into new ways of comparing different classifiers on the same
+data.
+Dataset creation
+The data we use in this chapter can be downloaded from any source on the internet or from
+GitHub at this link: https:/​/​github.​com/​datameister66/​MMLR3rd/​blob/​master/​chapter5.
+I found this data on a website dedicated to providing datasets for support vector machine
+analysis. You can follow the following link to find numerous sets to test your learning
+methods: https:/​/​www.​csie.​ntu.​edu.​tw/​~cjlin/​libsvmtools/​datasets/​.
+The authors have asked to cite their work, which I will abide by:
+Chih-Chung Chang and Chih-Jen Lin, LIBSVM: a library for support vector machines. ACM
+Transactions on Intelligent Systems and Technology, 2:27:1--27:27, 2011
+The data we're using is named a5a, consisting of the training data with 6414 observations.
+This is a sufficient size dataset for the interest of facilitating learning, and not causing
+computational speed issues. Also, when doing KNN or SVM, you need to center/scale or
+normalize your data to 0/1 if the input features are of different scales. Well, this data's input
+features are of just two levels, 0 or 1, so we can forgo any normalization efforts.
+
+=== p.117 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 107 ]
+I'll show you how to load this data into R, and you can replicate that process on any data
+you desire to use.
+While we're at it, we may as well load all of the packages needed for this chapter:
+> library(magrittr)
+> install.packages("ggthemes")
+> install.packages("caret")
+> install.packages("classifierplots")
+> install.packages("DataExplorer")
+> install.packages("e1071")
+> install.packages("InformationValue")
+> install.packages("kknn")
+> install.packages("Matrix")
+> install.packages("Metrics")
+> install.packages("plm")
+> install.packages("ROCR")
+> install.packages("tidyverse")
+> options(scipen=999)
+It's a simple matter to access this data using R's download.file() function. You need to
+provide the link and give the file a name:
+>
+download.file('https://www.csie.ntu.edu.tw/~cjlin/libsvmtools/datasets/bina
+ry/
+   a5a', 'chap5')
+
+=== p.118 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 108 ]
+What's rather interesting now is that you can put this downloaded file into a usable format
+with a function created explicitly for this data from the e1071 library:
+> df <- e1071::read.matrix.csr("chap5")
+The df object is now an extensive list of input features, and the response labels structured
+as a factor with two levels (-1 and +1). This list is what is saved on GitHub in an R data file
+like this:
+> saveRDS(df, file = "chapter5")
+Let's look at how to turn this list into something usable, assuming we need to start by
+loading it into your environment:
+> df <- readRDS("chapter5")
+We'll create the classification labels in an object called y, and turn -1 into 0, and +1 into 1:
+> y <- df$y
+> y <- ifelse(y == "+1", 1, 0)
+> table(y)
+y
+   0    1
+4845 1569
+The table shows us that just under 25% of the labels are considered an event. What event?
+It doesn't matter for our purposes, so we can move on and produce a dataframe of the
+predictors called x. I tried a number of ways to put the sparse matrix into a dataframe, and
+it seems that the following code is the easiest, using a function from the Matrix package:
+> x <- Matrix::as.matrix(df$x)
+> x <- as.data.frame(x)
+> dim(x)
+[1] 6414 122
+We now have our dataframe of 6,414 observations and 122 input features. Next, we'll create
+train/test sets and explore the features.
+
+=== p.119 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 109 ]
+Data preparation
+What we should do now is create our training and test data using a 70/30 split. Then, we
+should subject it to the standard feature exploration we started discussing in Chapter 1,
+Preparing and Understanding Data, with these tasks in mind:
+Eliminate low variance features
+Identify and remove linear dependencies
+Explore highly correlated features
+The first thing then is for us to turn the numeric outcome into a factor to be used for
+creating a stratified data index, like so:
+> y_factor <- as.factor(y)
+> set.seed(1492)
+> index <- caret::createDataPartition(y_factor, p = 0.7, list = F)
+Using the index, we create train/test input features and labels:
+> train <- x[index, ]
+> train_y <- y_factor[index]
+> test <- x[-index, ]
+> test_y <- y_factor[-index]
+With our training data in hand, let's find and eliminate the low variance features, which I
+can state in advance are quite a few:
+> train_NZV <- caret::nearZeroVar(train, saveMetrics = TRUE)
+> table(train_NZV$nzv)
+FALSE TRUE
+   48   74
+> table(train_NZV$zeroVar)
+FALSE TRUE
+  121    1
+
+=== p.120 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 110 ]
+We see that 74 features are low variance, and one of those is zero variance. Let's rid
+ourselves of these pesky features:
+> train_r <- train[train_NZV$nzv == FALSE]
+Given our new dataframe of reduced features, we now identify and eliminate linear
+dependency combinations:
+> linear_combos <- caret::findLinearCombos(x = train_r)
+> linear_combos
+$`linearCombos`
+$`linearCombos`[[1]]
+ [1] 13 1 2 3 4 5 9 10 11 12
+$`linearCombos`[[2]]
+[1] 19 16
+$`linearCombos`[[3]]
+[1] 20 15
+$`linearCombos`[[4]]
+ [1] 22 1 2 3 4 5 15 16 18 21
+$`linearCombos`[[5]]
+[1] 40 1 2 3 4 5 39
+$`linearCombos`[[6]]
+[1] 42 1 2 3 4 5 41
+$`linearCombos`[[7]]
+ [1] 47 1 2 3 4 5 43 44 45 46
+$remove
+[1] 13 19 20 22 40 42 47
+The output provides a list of 7 linear dependencies and recommends the removal of 7
+features. The number in $remove corresponds to the column index number in the
+dataframe. For example, in combination number 2, the indices would be indicative of the
+column names, V36 and V22. Here's a table of these two features for demonstration
+purposes:
+> table(train_r$V36, train_r$V22)
+       0    1
+  0 3032    0
+  1    0 1459
+
+=== p.121 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 111 ]
+It's clear these two features are measuring the same thing. We'll remove those
+recommended, but there's one more thing to discuss. When doing cross-validation during
+the modeling process, you may run into warnings that linear dependencies exist even
+though you ran this methodology. I found that to be the case with this dataset in the
+modeling exercises that follow. After some exploration of features V1 through V5, I found
+that, by dropping V5, this was no longer a problem. Let's proceed with that in mind:
+> train_r <- train_r[, -linear_combos$remove]
+> train_r <- train_r[, -5]
+> plm::detect_lin_dep(train_r)
+[1] "No linear dependent column(s) detected."
+Here we can check if there're any correlations over 0.7, and remove a feature if it's highly
+correlated with another:
+> high_corr <- caret::findCorrelation(my_data_cor, cutoff = 0.7)
+> high_corr
+[1] 29
+> train_df <- train_r[, -high_corr]
+The code found and removed the feature with a column index of 30 and 34. We now have a
+dataframe ready for modeling. If you want to look at a correlation heatmap, then run this
+handy function from the DataExplorer package:
+> DataExplorer::plot_correlation(train_df)
+The output of the preceding code is as follows:
+Notice that features V67 and V71 are highly correlated. In a real-world setting, this would
+probably warrant further investigation, but we'll feed both into our learning algorithms, as
+no subject matter expert can tell us otherwise.
+We can now proceed with our model training, starting with KNN, then SVM, and
+comparing their performance.
+
+=== p.122 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 112 ]
+Modeling and evaluation
+Now we'll discuss various aspects of modeling and assessment. In both the KNN and SVM
+cases, we'll do feature selection using a technique known as Recursive Feature Elimination
+(RFE) in conjunction with cross-validation. As with all feature reduction and selection, this
+will help to prevent overfitting the model.
+KNN modeling
+As stated previously, we'll begin with feature selection. The caret package helps out in
+this matter. In RFE, a model is built using all features, and a feature importance value is
+assigned. Then the features are recursively pruned and an optimal number of features
+selected based on a performance metric such as accuracy. In short, it's a type of backward
+feature elimination.
+To do this, we'll need to set the random seed, specify the cross-validation method in caret's
+rfeControl() function, perform a recursive feature selection with the rfe() function,
+and then test how the model performs on the test set. In rfeControl(), you'll need to
+specify the function based on the model being used. There are several different functions
+that you can use. Here we'll need lrFuncs. To see a list of the available functions, your best
+bet is to explore the documentation with ?rfeControl and ?caretFuncs. The metric we'll
+use is Cohen's Kappa statistic, which we used and explained in a prior chapter.
+To recap, the Kappa statistic is commonly used to provide a measure of how well two
+evaluators can classify an observation correctly. It gives an insight into this problem by
+adjusting the accuracy scores, which is done by accounting for the evaluators being entirely
+correct by mere chance. The formula for the statistic is: Kappa = (percent of agreement - percent
+of chance agreement) / (1 - percent of chance agreement).
+The percent of agreement is the rate that the evaluators agreed on for the class (accuracy),
+and percent of chance agreement is the rate that the evaluators randomly agreed on. The
+higher the statistic, the better they performed, with the maximum agreement being one. 
+
+=== p.123 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 113 ]
+Altman (1991) provides a heuristic to assist us in the interpretation of the statistic, which is
+shown in the following table:
+Value of K
+Strength of Agreement
+<0.20
+Poor
+0.21-0.40
+Fair
+0.41-0.60
+Moderate
+0.61-0.80
+Good
+0.81-1.00
+Very good
+The following code gets our control function established:
+> ctrl <- caret::rfeControl(
+    functions = caret::lrFuncs,
+    method = "cv",
+    number = 10,
+    verbose = TRUE
+ )
+I now specify the number of feature subsets for consideration between 25 and 35. After
+setting the random seed, we can run the RFE using a KNN algorithm. With verbose =
+TRUE, the status of training is displayed in the console. Of course, setting that to FALSE will
+hide it:
+> subsets <- c(25:35)
+> set.seed(1863)
+> knnProfile <- caret::rfe(
+    train_df,
+    train_y,
+    sizes = subsets,
+    rfeControl = ctrl,
+    method = "knn",
+    metric = "Kappa"
+ )
+Calling the knnProfile object tells us what we need to know:
+> knnProfile #33
+Recursive feature selection
+Outer resampling method: Cross-Validated (10 fold)
+Resampling performance over subset size:
+ Variables Accuracy  Kappa AccuracySD KappaSD Selected
+        25   0.8377 0.5265    0.01524 0.05107
+
+=== p.124 ===
+K-Nearest Neighbors and Support Vector Machines
+Chapter 5
+[ 114 ]
+        26   0.8383 0.5276    0.01594 0.05359 *
+        27   0.8377 0.5271    0.01616 0.05462
+        28   0.8375 0.5257    0.01612 0.05416
+        29   0.8370 0.5247    0.01668 0.05503
+        30   0.8370 0.5241    0.01654 0.05464
+        31   0.8381 0.5272    0.01649 0.05465
+        32   0.8368 0.5233    0.01727 0.05623
+        33   0.8361 0.5212    0.01623 0.05393
+        34   0.8366 0.5231    0.01676 0.05525
+        35   0.8361 0.5218    0.01644 0.05487
+        39   0.8361 0.5217    0.01705 0.05660
+The top 5 variables (out of 26):
+   V74, V35, V22, V78, V20
+The results state that 26 features provide the highest Kappa statistic of 0.5276 (moderate
+strength), and it offers the highest accuracy rate of 83.83%. The output also gives us the top
+5 features based on importance score. If you want, you can plot the results by putting it into
+a dataframe and passing it to ggplot:
+> knn_results <- knnProfile$results
+> ggplot2::ggplot(knn_results, aes(Variables, Kappa)) +
+    ggplot2::geom_line(color = 'darkred', size = 2) +
+    ggthemes::theme_economist()
+The output of the preceding code is as follows:

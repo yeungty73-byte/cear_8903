@@ -1,0 +1,2239 @@
+
+=== p.265 ===
+A* proceeds in an almost identical fashion to Dijkstra’s search algo-
+rithm. The only difference is in the calculation of the costs of the nodes on
+the search frontier. The adjusted cost, F, to the node when positioned on the
+priority queue (the search frontier), is calculated as:
+(5.3)
+where G is the cumulative cost to reach a node and H is the heuristic esti-
+mate of the distance to the target. For an edge E that has just come off the
+frontier and been added to the SPT, the pseudocode to calculate the cost to
+its destination node looks like this:
+Cost = AccumulativeCostTo(E.From) + E.Cost + CostTo(Target)
+Utilizing a heuristic in this way, the modified costs direct the search toward
+the target node instead of radiating outward equally in all directions. This
+results in fewer edges needing to be examined, thereby speeding up the
+search and is the primary difference between A* and Dijkstra’s algorithm.
+ NOTE
+If you set the heuristic cost to zero in A*, the resulting search behaves
+exactly the same as Dijkstra’s algorithm.
+Let’s take a peek at how A* operates on the problem graphs used in the
+PathFinder program.
+A* in Action
+Screenshot 5.8 shows the result of A* operating on the simple source-target
+example problem. As you can see, no extraneous edges have been consid-
+ered, and the path leads directly to the target. The heuristic function used is
+the straight-line distance between two nodes.
+242 |
+Chapter 5
+Graph Search Algorithms
+Screenshot 5.8. Do not pass Go, do not collect £200.
+F
+G
+H
+
+
+TLFeBOOK
+
+=== p.266 ===
+Screen shot 5.9 is just as impressive. Observe how few edges the A* algo-
+rithm had to consider before finding the target. As a consequence of this,
+the time taken to perform the search is considerably less than for any of the
+other searches (even though an evil square root is required to calculate the
+heuristic cost).
+ NOTE
+A* is proven to be optimally efficient. In other words, no other search
+algorithm will expand fewer nodes in the quest for the least cost path between
+source and target.
+Implementing A*
+The A* class is very similar to Graph_SearchDijkstra. The implementation
+of the search requires that two std::vectors of costs are maintained: one
+for the F cost to each node, which is indexed into by the priority queue,
+and one for the G cost to each node. In addition, when creating an instance
+of this class you must specify, as a template parameter, the heuristic to be
+used. This design makes it easy for custom-built heuristics to be used with
+the class, like the Manhattan distance heuristic mentioned toward the end
+of this chapter.
+Here’s the class declaration for you to peruse:
+template <class graph_type, class heuristic>
+class Graph_SearchAStar
+{
+private:
+//create a typedef for the edge type used by the graph
+typedef typename graph_type::EdgeType Edge;
+private:
+The Secret Life of Graphs | 243
+Graph Search Algorithms
+Screen shot 5.9
+TLFeBOOK
+
+=== p.267 ===
+const graph_type&
+m_Graph;
+//indexed into by node. Contains the "real" cumulative cost to that node
+std::vector<double>
+m_GCosts;
+//indexed into by node. Contains the cost from adding m_GCosts[n] to
+//the heuristic cost from n to the target node. This is the vector the
+//iPQ indexes into.
+std::vector<double>
+m_FCosts;
+std::vector<const Edge*>
+m_ShortestPathTree;
+std::vector<const Edge*>
+m_SearchFrontier;
+int
+m_iSource;
+int
+m_iTarget;
+//the A* search algorithm
+void Search();
+public:
+Graph_SearchAStar(graph_type& graph,
+int
+source,
+int
+target):m_Graph(graph),
+m_ShortestPathTree(graph.NumNodes()),
+m_SearchFrontier(graph.NumNodes()),
+m_GCosts(graph.NumNodes(), 0.0),
+m_FCosts(graph.NumNodes(), 0.0),
+m_iSource(source),
+m_iTarget(target)
+{
+Search();
+}
+//returns the vector of edges that the algorithm has examined
+std::vector<const Edge*> GetSPT()const;
+//returns a vector of node indexes that comprise the shortest path
+//from the source to the target
+std::list<int>
+GetPathToTarget()const;
+//returns the total cost to the target
+double
+GetCostToTarget()const;
+};
+Heuristic policies for use with this class must provide a static Calculate
+method with the following signature:
+//calculate the heuristic cost from node nd1 to node nd2
+static double Calculate(const graph_type& G, int nd1, int nd2);
+Since the graph used by the PathFinder demo represents spatial informa-
+tion, the heuristic cost is calculated to be the straight-line distance (also
+known as the Euclidean distance) to the target node from each node under
+consideration. The following code shows how such a heuristic is
+244 |
+Chapter 5
+Graph Search Algorithms
+TLFeBOOK
+
+=== p.268 ===
+implemented as a class that can be used as a template parameter for
+Graph_SearchAStar.
+class Heuristic_Euclid
+{
+public:
+Heuristic_Euclid(){}
+//calculate the straight-line distance from node nd1 to node nd2
+template <class graph_type>
+static double Calculate(const graph_type& G, int nd1, int nd2)
+{
+return Vec2DDistance(G.GetNode(nd1).Position, G.GetNode(nd2).Position);
+}
+};
+The heuristic type is passed as a template parameter when an instance of
+the A* search class is created. Here is how the PathFinder demo program
+creates an instance of the A* search using the Euclidean heuristic:
+//create a couple of typedefs so the code will sit comfortably on the page
+typedef SparseGraph<NavGraphNode<>, GraphEdge>
+NavGraph;
+typedef Graph_SearchAStar<NavGraph, Heuristic_Euclid> AStarSearch;
+//create an instance of the A* search using the Euclidean heuristic
+AStarSearch AStar(*m_pGraph, m_iSourceCell, m_iTargetCell);
+The implementation of the A* Search method is almost identical to that
+used for Dijkstra’s shortest path algorithm. The only exception is that the
+cost to reach a specific node before it is put on the frontier is now calcu-
+lated as G + H (instead of just G). The value of H is determined by calling
+the static method of the heuristic policy class.
+template <class graph_type, class heuristic>
+void Graph_SearchAStar<graph_type, heuristic>::Search()
+{
+//create an indexed priority queue of nodes. The queue will give priority
+//to nodes with low F costs. (F=G+H)
+IndexedPriorityQLow<double> pq(m_FCosts, m_Graph.NumNodes());
+//put the source node on the queue
+pq.insert(m_iSource);
+//while the queue is not empty
+while(!pq.empty())
+{
+//get lowest cost node from the queue
+int NextClosestNode = pq.Pop();
+//move this node from the frontier to the spanning tree
+m_ShortestPathTree[NextClosestNode] = m_SearchFrontier[NextClosestNode];
+//if the target has been found exit
+if (NextClosestNode == m_iTarget) return;
+The Secret Life of Graphs | 245
+Graph Search Algorithms
+TLFeBOOK
+
+=== p.269 ===
+//now to test all the edges attached to this node
+graph_type::ConstEdgeIterator ConstEdgeItr(m_Graph, NextClosestNode);
+for (const Edge* pE=ConstEdgeItr.begin();
+!ConstEdgeItr.end();
+pE=ConstEdgeItr.next())
+{
+//calculate the heuristic cost from this node to the target (H)
+double HCost = heuristic::Calculate(m_Graph, m_iTarget, pE->To());
+//calculate the "real" cost to this node from the source (G)
+double GCost = m_GCosts[NextClosestNode] + pE->Cost();
+//if the node has not been added to the frontier, add it and update
+//the G and F costs
+if (m_SearchFrontier[pE->To()] == NULL)
+{
+m_FCosts[pE->T()] = GCost + HCost;
+m_GCosts[pE->To()] = GCost;
+pq.insert(pE->To());
+m_SearchFrontier[pE->To()] = pE;
+}
+//if this node is already on the frontier but the cost to get here this
+//way is cheaper than has been found previously, update the node costs
+//and frontier accordingly.
+else if ((GCost < m_GCosts[pE->To()]) &&
+(m_ShortestPathTree[pE->To()]==NULL))
+{
+m_FCosts[pE->To()] = GCost + HCost;
+m_GCosts[pE->To()] = GCost;
+pq.ChangePriority(pE->To());
+m_SearchFrontier[pE->To()] = pE;
+}
+}
+}
+}
+ TIP
+If you are working with strict memory requirements you can curb the
+amount of memory the A* or Dijkstra’s search uses by limiting the number of
+nodes put on the priority queue. In other words, only the n best nodes are kept
+on the queue. This has become known as a beam search.
+The Manhattan Distance Heuristic
+You have seen how the A* search algorithm class can be used with the
+Euclidean (straight-line distance) heuristic. Another heuristic function pop-
+ular with programmers of games that have navgraphs with grid-like
+topology, such as tile-based war games, is the Manhattan distance between
+two nodes: the sum of the displacement in tiles vertically and horizontally.
+246 |
+Chapter 5
+Graph Search Algorithms
+TLFeBOOK
+
+=== p.270 ===
+For example, the Manhattan distance between the nodes v and w in Figure
+5.39 is 10 (6 + 4).
+The Manhattan distance gives a speed increase over the Euclidean heuristic
+because no square root is required for the calculation.
+Summing Up
+You should now have a decent understanding of graphs and of the algo-
+rithms you can use to search them. As with most AI techniques, your
+understanding will grow enormously through practical experience, so I
+urge you to attempt at least some of the following problems.
+Practice Makes Perfect
+1. Using a pencil and paper, trace out the DFS, BFS, and Dijkstra’s algo-
+rithm for the following graph. Use a different start and finish node for
+each search. Extra points will be awarded for use of style and color.
+The Secret Life of Graphs | 247
+Summing Up
+Figure 5.39. Calculating the Manhattan distance between two nodes
+TLFeBOOK
+
+=== p.271 ===
+2. Create a Manhattan distance heuristic policy class to estimate the dis-
+tance between a node and the target in a navigation graph. Try the
+heuristic out with different graphs. Is it better or worse than the
+Euclidean heuristic for grid-based graphs?
+3. The Euclidean heuristic calculates the straight-line distance between
+nodes. This calculation requires the use of a square root. Create a heu-
+ristic that works in distance-squared space and note the shape of the
+paths it creates.
+4. Create a program to find the best solution to the n-disk Towers of
+Hanoi puzzle where n can be any positive integer. To do this you must
+rewrite the BFS algorithm so that nodes and edges are added to the
+state graph as the search proceeds. This is an excellent way to test
+your understanding of the material presented in this chapter.
+5. Now modify the algorithm you created in 4 to search for the best solu-
+tion using iterative deepening DFS. How does it compare?
+6. Use the A* algorithm to solve a shuffled Rubik’s Cube. Give much
+consideration to the design of the heuristic function. This is a difficult
+problem, searching a potentially enormous search space, so first try
+your algorithm on a cube that is only one rotation away from a solu-
+tion, then two, and so on. (Tip: If you are having difficulty designing a
+heuristic, do a search on the Internet… there are several interesting
+papers and articles on the subject.)
+248 |
+Chapter 5
+Summing Up
+Figure 5.40
+TLFeBOOK
+
+=== p.272 ===
+Chapter 6
+To Script, or Not to Script,
+That Is the Question
+S
+cripting languages are rapidly gaining popularity with game develop-
+ers. You only have to listen to the buzz at developer conferences or see
+the amount of discussion regarding scripting on the Internet developer
+forums to know what a hot topic they have become. Several big-name
+developers have started to use scripting extensively in their titles. Epic
+Games’ Unreal Tournament series, BioWare’s Neverwinter Nights, and
+Crytek’s Far Cry all utilize scripting languages.
+To appreciate what all the fuss is about you need to know what a scripting
+language is before you understand how a game can benefit from using one.
+Just What Is a Scripting Language?
+As projects grow in size, the time required to compile the source code
+increases. As we all know, this can be a real pain in the backside. Changing
+just a couple of constants can result in a lengthy rebuild. For this reason,
+249
+Screenshot 6.1. Unreal Tournament 2003
+ Epic Games, Inc.
+TLFeBOOK
+
+=== p.273 ===
+it’s common practice to place many of the constants in a separate initializa-
+tion file and create code to read and parse that file. This way, if you want to
+change some values, you don’t need to recompile the project; you only
+have to change the values in the initialization/configuration file — usually
+a simple text file. You may be surprised to know the use of an initialization
+file like this is a rudimentary form of scripting and the text the initialization
+file contains is a very basic scripting language.
+A more advanced scripting language increases the interaction between
+the script and the executable, enabling you to not only initialize variables
+but to create game logic or even game objects, all from one or more script
+files. These script files are run from within your program by something
+called a virtual machine, or VM for short. I’m not going to go into the
+details of virtual machines in this book — it’s too low level and I don’t
+think it’s appropriate — but it helps to think of a VM as an emulated CPU
+sitting snugly inside your game’s executable (your web browser, for exam-
+ple, uses a virtual machine to run Java code). You write functions in the
+syntax of the scripting language, which are read and then run inside the
+virtual machine. The beauty of scripting is that the virtual machine can
+communicate with the language inside which it resides (in our case C++),
+enabling data to easily be passed back and forth.
+Scripts can either be interpreted or compiled. An interpreted script exists
+in the same format in which it is written — the human readable scripting
+language itself — and is read, parsed, and executed line by line by some-
+thing called an interpreter. As this can be a slow process to do on-the-fly,
+some interpreted scripting languages automatically compile the script
+before it’s executed. Another problem with interpreted scripts is that they
+can easily be understood and edited by game players who like nothing
+better than to give themselves an unfair advantage.
+250 |
+Chapter 6
+Just What Is a Scripting Language?
+Screenshot 6.2. Black & White
+ Lionhead Studios Limited
+TLFeBOOK
+
+=== p.274 ===
+Compiled scripts are scripts that have been converted by the scripting lan-
+guage’s compiler into a form of machine code the VM can execute directly.
+This machine code, or byte code, is completely platform independent
+because it’s not been compiled to run on a type of machine, it’s been com-
+piled to run inside the virtual machine. Compiled scripts run faster, are
+smaller in size, and are therefore quicker to load. An additional benefit is
+that byte code is illegible to humans and therefore less prone to misuse by
+the end user.
+What a Scripting Language Can Do for You
+Scripting languages can assist the development process in many ways:
+They can be used as a quick and easy way of reading variables and
+game data from initialization files. There’s no need to write a parser of
+your own — just plug in the scripting language and off you go. And
+although this is a little like using a snowplow instead of a shovel to shift
+the snow from your driveway, it makes the job quick and easy and you
+don’t get blisters on your hands.
+They can save time and increase productivity. As game projects grow
+in size, so too does the time required to build them. Full engine compiles
+frequently take several minutes to complete and in some instances, well
+over an hour. This can be a nightmare for the AI programmer who has just
+implemented his latest brainwave and needs to test its performance before
+moving on to the next stage of his master plan. The last thing you want to
+do is sit around drinking yet another coffee, drumming the rhythm to the
+“Ace of Spades” on your thighs while your machine chugs away. However,
+if some of the AI logic is transferred from C++ to a script, changes can be
+made easily and quickly without need for recompilation. In projects where
+To Script, or Not to Script, That Is the Question | 251
+What a Scripting Language Can Do for You
+Screenshot 6.3. Impossible Creatures
+ Relic Entertainment, Inc.
+TLFeBOOK
+
+=== p.275 ===
+you know in advance that compile times are going to be a daily thorn in
+your side, it’s worth considering scripting the majority of the AI decision
+logic while the game is in development, and then transferring the speed-
+critical stuff back to C++ prior to shipping. This keeps your productivity
+and cranial juices flowing while simultaneously reducing caffeine jitters to
+a minimum, which means it’s good for the heart as well as the cash flow.
+They can increase creativity. Scripting languages usually operate at a
+higher level than languages such as C++ and utilize syntax that is more
+intuitive to non-programmers. This is advantageous because it allows other
+members of the development team like level designers, artists, and produc-
+ers to make adjustments to the gameplay (or any other aspect of the design)
+without having to pester you every few minutes. They are able to do this
+from the comfort of their own workstations, making as many adjustments
+as they like to the exposed functionality of the AI without any need for
+major rebuilds. This is beneficial to both productivity and creativity. The
+former promotes experimentation and the latter enables you, the program-
+mer, to work uninterrupted. Since this ability to play with the engine allows
+any interested members of the development team to get their hands dirty
+and fool around with the gameplay, giving them a greater sense of involve-
+ment in the final product, it’s also good for morale.
+They provide extensibility. In recent years there has been an upsurge in
+players customizing games to create “mods.” Some of these mods are
+unrecognizable from the original game because just about everything has
+changed. The maps are different, the textures are unique, the weapons more
+kick-ass, and the bad guys badder. Using a scripting language, it’s possible
+to expose as much or as little of your game engine as you like, putting its
+power directly into the hands of the mod makers. Increasingly, game devel-
+opers are electing to give game players the opportunity to tinker with their
+252 |
+Chapter 6
+What a Scripting Language Can Do for You
+Screenshot 6.4. Neverwinter Nights
+ Atari/BioWare
+TLFeBOOK
+
+=== p.276 ===
+products, and this trend is likely to continue well into the future. This has
+become a big selling point for many games. Probably the two best known
+examples in recent times are Epic Games’ Unreal Tournament 2004 (and
+UT2003) and BioWare’s Neverwinter Nights. Both provide the gamer with
+a powerful scripting engine, enabling individuals and teams to create rich,
+custom-built scenarios.
+Now that you’ve seen some of the advantages of using scripting in your
+games, let’s take a look at some specific examples of how scripting lan-
+guages have been used by game developers.
+Dialogue Flow
+One of the simplest and earliest uses of scripting languages in games is to
+manage the vast amounts of dialogue found in RPG type games. In these,
+scripts are used to control the flow of dialogue between a character and the
+player. A typical script might look something like this:
+** Dialogue script 1 for Eric the Gross Nosed **
+FUNCTION DialogueWithGrossNosedEric(Player plyr)
+Speak(“Welcome stranger. What brings thee amongst us gentle folk?”)
+int reply = plyr.SpeakOption(1, “Yo dude, wazzup?”,
+2, “I want your money, your woman, and that chicken”)
+IF reply == 1 THEN
+Speak(“Wazzuuuuuup!”)
+ELSE IF reply == 2 THEN
+Speak( “Well, well. A fight ye wants, is it? Ye can’t just go around these parts demandin’ chickens
+from folk. Yer likely to get that ugly face smashed in. Be off with thee!”)
+END IF
+END FUNCTION
+This sort of script would be called by the main game code on the occur-
+rence of a specific event. In this example, it would be the player entering
+the vicinity of Eric the Gross Nosed. Utilizing scripts in this way makes it
+easy for game designers to write humongous amounts of dialogue quickly
+and easily.
+There’s no need to stop at just dialogue. Scripts can be written to control
+a character’s actions and the camera positioning, and handle sounds and
+animation, providing a kind of…
+To Script, or Not to Script, That Is the Question | 253
+What a Scripting Language Can Do for You
+TLFeBOOK
+
+=== p.277 ===
+Stage Direction
+Stage direction is probably the most common utilization of scripting in
+games at the time of this book’s publication. These types of scripts turn the
+common or garden-variety game designer into a virtual film director, a ver-
+itable cyber-Spielberg capable of manipulating the actions of the game
+characters and environments at will, enabling the designer to create
+immersive and entertaining game scenarios without so much as a whisper
+in the AI or engine programmer’s ear. These type of scripts open up the
+guts of the game engine to the wannabe Scorseses on your development
+team, allowing game objects and events to be easily handled and created.
+Here’s how such a script might look:
+FUNCTION script_castle_guard (player)
+** create a guard situated at the castle’s drawbridge
+guard = Guard(GetPos(Drawbridge))
+**focus and lock the camera on the guard
+LockCamera(guard)
+**move the guard toward the player
+guard.Move(GetPos(player))
+IF Player.Has(GetFlag(AUTHORIZATION_FROM_KING)) THEN
+**welcome the player and escort him to the king
+guard.Speak(“Good Evening” + player.Name()+” His Majesty is expecting you. Come this way”)
+guard.Move(GetPos(Throne_Room))
+player.Follow(guard)
+ELSE
+**give the player some verbal abuse, then dump him in the dungeon
+guard.Speak(“OI! Wot are you doin’ on my bridge! You are coming with me, my son!”)
+guard.Move(GetPos(Dungeon))
+player.Follow(guard)
+END IF
+**move guard back to drawbridge
+guard.Move(GetPos(Drawbridge))
+END FUNCTION
+Used correctly, scripted sequences enhance the game playing experience
+and are an ideal vehicle to move a story line forward. Lionhead’s Black &
+White made great use of this type of stage direction to control the game’s
+quests.
+254 |
+Chapter 6
+What a Scripting Language Can Do for You
+TLFeBOOK
+
+=== p.278 ===
+AI Logic
+Tweaking the AI of game characters is a big part of an AI programmer’s
+job. If the project is particularly large, this can prove to be a very frustrat-
+ing experience as each change to the code may involve a lengthy
+recompile. Fortunately, this can be avoided by utilizing a scripting lan-
+guage. I don’t mean by this that scripting languages should be used to write
+speed-critical portions of AI code — such as the code required to do a
+graph search, for example — but that scripts may be used to write the deci-
+sion logic of your game agents. For example, if your agent uses a finite
+state machine, rather than hard-coding the states, you can expose the inter-
+face of your agent class (and any other relevant classes) to the scripting
+language and write scripts for each state, enabling the agent’s flow of logic
+to be easily adjusted. This means you can tweak until your heart bursts
+without any of the usual inconvenience of sitting around waiting for
+recompiles. Far Cry and Unreal Tournament are a couple of examples of
+games that use scripts in this way.
+Scripting in Lua
+Over the last five years a scripting language called Lua has increased in
+popularity with game developers and has been used to provide scripting for
+many notable games including:
+ Escape from Monkey Island
+ MDK 2
+ Grim Fandango
+ Baldur’s Gate
+ Impossible Creatures
+To Script, or Not to Script, That Is the Question | 255
+Scripting in Lua
+Screenshot 6.5. Black & White
+ Lionhead Studios Limited
+TLFeBOOK
+
+=== p.279 ===
+ Homeworld 2
+ Far Cry
+Lua has gained this popularity because it’s extremely powerful and fast (for
+a scripting language), yet lightweight and simple to use. The icing on the
+cake is that it’s also very portable, free, and open-source.
+It’s impossible within the space of one chapter to describe all the features
+of Lua, but I can provide you with a decent introduction, certainly enough
+to whet your appetite and to show you how Lua can be used effectively in
+your own games.
+Let’s get started then…
+Setting Up Your Compiler to Work with Lua
+The Lua headers and libraries can be found in the common/lua-5.0 folder
+in the downloadable files. You must direct your compiler to search for the
+Lua header files in the common/lua-5.0/include folder, and for the lua
+libraries in the common/lua-5.0/lib folder. When you create a project, make
+sure you add the Lua libraries: lua.lib, lualib.lib, and lauxlib.lib.
+Getting Started
+Before you learn how to interface your C/C++ programs with Lua, you
+need to know how to program using the Lua programming language. With
+this in mind, the next few pages will be spent giving you a tour of Lua to
+familiarize you with the data types and syntax. Fortunately, Lua is very
+easy to learn and it will only take you a short while before you feel compe-
+tent enough to start writing your own scripts. Once you are familiar with
+256 |
+Chapter 6
+Scripting in Lua
+Screenshot 6.6. Impossible Creatures
+ Relic Entertainment, Inc.
+TLFeBOOK
+
+=== p.280 ===
+the language, I’ll demonstrate how Lua variables and functions can be
+accessed from within C++ and vice versa. We’ll then spend some time
+examining how C++ classes can be exposed to Lua before moving on to a
+little project that ties everything together.
+ NOTE
+Although this chapter will show you enough to get you started, it’s
+impossible to do the language justice in just one chapter. Therefore, I highly rec-
+ommend you read the Lua documentation and visit the Lua user’s wiki online at
+http://lua-users.org/wiki/.
+Lua comes with an interactive interpreter (common/lua-5.0/bin/lua.exe)
+you can use to try out little snippets of code by typing them directly into
+the console at the command prompt, but for anything more than a couple of
+lines you may find this tedious. I think the best way to start your journey
+into Lua is by showing you how to run a script using the C/C++ Lua API.
+This way you can use the familiar environment of your compiler’s IDE to
+write and run scripts.
+Let me talk you through the code required to run a Lua script from a
+C/C++ program.
+extern "C"
+{
+#include <lua.h>
+#include <lualib.h>
+#include <lauxlib.h>
+}
+First you have to include the relevant header files. Since Lua is a pure C
+library, you must let the compiler know this explicitly or you’ll experience
+problems. This is done by encasing the #includes with extern “C”.
+//include the lua libraries. If your compiler doesn't support this pragma
+//then don't forget to add the libraries in your project settings!
+#pragma comment(lib, "lua.lib")
+#pragma comment(lib, "lualib.lib")
+#include <iostream>
+int main()
+{
+//create a lua state
+lua_State* pL = lua_open();
+Each script file you run will be executed in a dynamically allocated struc-
+ture called a lua_State. Every function in the Lua library requires that a
+pointer to a lua_State be passed to it as a parameter. Therefore, before run-
+ning a script file you must create a Lua state by calling lua_open.
+//enable access to the standard libraries
+luaopen_base(pL);
+luaopen_string(pL);
+luaopen_table(pL);
+To Script, or Not to Script, That Is the Question | 257
+Scripting in Lua
+TLFeBOOK
+
+=== p.281 ===
+luaopen_math(pL);
+luaopen_io(pL);
+Lua comes with several standard libraries. They provide input/output,
+mathematical, and string manipulation functions, among other things.
+These lines of code make sure the library commands can be called from
+within your Lua script. Of course, if your Lua scripts don’t use these
+library functions, they may be omitted. For now though, let’s include all of
+them.
+if (int error = lua_dofile(pL, "your_first_lua_script.lua") != 0)
+{
+std::cout << "\n[C++]: ERROR(" << error << "): Problem with lua"
+<< "script file!\n\n" << std::endl;
+return 0;
+}
+The command lua_dofile loads, compiles, and executes a Lua script. If
+there is a problem with running the script the function returns an error
+code.
+It is also possible to precompile a Lua script using luac.exe, which you
+can find in the common/lua-5.0/bin folder. As mentioned earlier, compiled
+scripts load quicker and are effectively sealed from the eyes of the end
+user. Precompiled scripts are loaded into your program in the same way as
+regular scripts.
+//tidy up
+lua_close(pL);
+To tidy up, lua_close must be called. This function destroys all the objects
+in the Lua state and frees up any dynamically allocated memory.
+return 0;
+}
+If you boot up the project StartHere, you can try out your own Lua pro-
+grams as you work your way through the first section of this chapter by
+typing them out in the your_first_lua_script.lua file and then hitting the run
+button.
+Lua Variables
+Lua is a dynamically typed language. This means that unlike C/C++, vari-
+ables can be assigned any type. In other words, you can do stuff like this:
+--start lua script
+--assign the string “Bilbo Baggins” to the variable ‘name’
+name = “Bilbo Baggins”
+print (“name = “..name)
+258 |
+Chapter 6
+Scripting in Lua
+TLFeBOOK
+
+=== p.282 ===
+--now assign the floating-point number 3.14159 to the variable pi
+pi = 3.14159
+--assigning pi to name is also valid
+name = pi
+--as is this
+pi = false
+Notice that comments in Lua are proceeded by -- instead of the double
+slash or /* … */ used for C++/C comments. You can also write comments
+over multiple lines using the following syntax:
+--[[this is an extremely long
+comment separated
+over several lines]]
+Although statements spread over multiple lines must be terminated with a
+semicolon, this is not mandatory for single line statements. Consequently,
+all the following statements are correct syntax:
+A = 10
+B = 10; A = 10;
+B = 10; A = 10
+B = 10 A = 10
+print (
+“It is possible to span over multiple lines”
+);
+If the semicolon at the end of the print statement had not been present, it
+would have given an error.
+It’s also possible to assign values to several variables simultaneously.
+For example, you can do stuff like this:
+a, b, c, d = 1, 2, 3, 4
+x, y, z = a, b, c
+If the number of variables on the left-hand side is greater than the number
+on the right, then the nil value is applied to the extraneous variables. nil is
+a special Lua type and indicates the absence of meaning. For example:
+x, y, z = 1, 2
+print (x, y, z)
+gives the output:
+1
+2
+nil
+To Script, or Not to Script, That Is the Question | 259
+Scripting in Lua
+TLFeBOOK
+
+=== p.283 ===
+If the number of terms on the right-hand side is greater, then the additional
+values are simply discarded. For example:
+x, y, z = 1, 2, 3, 4, 5
+print (x, y, z)
+gives the output:
+1
+2
+3
+There are three different kinds of variables in Lua: global, local, and table
+fields. Variables are considered to be global unless they are explicitly
+defined as local using the local keyword, like so:
+local name = “sally”
+Before a value is assigned to a variable its value is nil.
+I’m starting to get a little ahead of myself here, so let me break off and
+discuss the Lua variable types in detail.
+Lua Types
+Lua uses eight basic types. They are as follows:
+Nil
+nil has been defined to be distinct from any other value and is used to rep-
+resent the absence of meaning. Once you have created a variable, it’s
+possible to “delete” it by assigning the nil type to it. The nil type is Lua’s
+magic wand: If a variable is assigned this value, it vanishes as though it
+never existed. Poof!
+Number
+The number type is used to represent floating-point numbers. Internally,
+this value is treated as a double. Therefore, when you pass numbers to your
+C/C++ program, you must remember to cast them to the correct type.
+String
+The string type is an array of 8-bit characters. You can join strings together
+using the concatenation operator .. (two dots). If either side of the .. opera-
+tor is not a string, then it is converted prior to concatenation. Therefore:
+age = 25
+print (“I am “..age..” years of age”)
+gives the output:
+I am 25 years of age
+Boolean
+This represents a true or false value. A zero or nil signifies a false value,
+and anything else, true.
+260 |
+Chapter 6
+Scripting in Lua
+TLFeBOOK
+
+=== p.284 ===
+Functions
+Functions in Lua are also a type and can be assigned to variables. The
+function can then be called using that variable’s name. Because Lua is
+typeless, no types have to be specified either in the parameter list or as a
+return value. Here’s an example of a simple function to add two numbers
+together. Note how the function block ends with the end keyword.
+add = function(a, b)
+return a+b
+end
+This syntax is a little unfamiliar to us, so Lua provides another way of
+declaring a function, which looks a little more like C++:
+function add(a, b)
+return a+b
+end
+Unlike C++, Lua functions can return several variables at once, so the fol-
+lowing is perfectly acceptable:
+function IncrementTwoValues(a, b)
+return a+1, b+1
+end
+a = 2; b = 10;
+print (a, b)
+a, b = IncrementTwoValues(a, b);
+print (a, b)
+The output from this script is:
+2
+10
+3
+11
+Tables
+A table is a very powerful data type. You can think of a table as a kind of
+associative array or hash table, which means not only can you index a table
+with integers, but you can also index into a table using any type of key. In
+addition, Lua tables are heterogeneous — they can mix data types.
+To Script, or Not to Script, That Is the Question | 261
+Scripting in Lua
+TLFeBOOK
+
+=== p.285 ===
+A C/C++ style syntax is used to access tables. Here are some examples
+using integers as indexes:
+--create a table
+test_table = {}
+--assign some values to it
+test_table[1] = 4
+test_table[2] = 5.6
+test_table[3] = "Hello World"
+It’s also possible to construct the same table using this syntax:
+test_table = {4, 5.6, "Hello World"}
+Now let’s add a couple of associative indices:
+test_table["eight"] = 8
+test_table[3.141] = "Pi"
+n-dimensional tables are easy also. Let’s say you want to create a lookup
+table to decide who wins the game of rock-paper-scissors as shown in Fig-
+ure 6.1.
+The table tells us a rock played against scissors is a win, paper played
+against paper is a draw, and so on. This is how the table can be reproduced
+as a Lua table:
+lookup = {}
+lookup["rock"] = {}
+lookup["rock"]["rock"]
+= “draw”
+lookup["rock"]["paper"]
+= “lose”
+lookup["rock"]["scissors"] = “win”
+lookup["paper"] = {}
+lookup["paper"]["rock"]
+= “win”
+lookup["paper"]["paper"]
+= “draw”
+lookup["paper"]["scissors"] = “lose”
+lookup["scissors"] = {}
+lookup["scissors"]["rock"]
+= “lose”
+262 |
+Chapter 6
+Scripting in Lua
+Figure 6.1
+TLFeBOOK
+
+=== p.286 ===
+lookup["scissors"]["paper"]
+= “win”
+lookup["scissors"]["scissors"] = “draw”
+Fortunately, this can be reduced in size to something more pleasing to the
+eye:
+lookup = {}
+lookup["rock"] = {rock = “draw”, paper = “lose”, scissors = “win”}
+lookup["paper"] = {rock = “win”, paper = “draw”, scissors = “lose”}
+lookup["scissors"] = {rock = “lose”, paper = “win”, scissors = “draw”}
+In addition to using the square brackets ([]) to retrieve a value, the access
+operator (.) may also be used, like so:
+test_table.eight = 8
+Functions can also be assigned to tables, so you can do stuff like this:
+function add(a, b)
+return a+b
+end
+op = {}
+op["add"] = add
+print(op.add(4, 7));
+UserData
+The userdata type is provided to allow Lua variables to store custom
+C/C++ data. A variable of the type userdata cannot be created or modified
+inside Lua, only through the C/C++ interface. Because userdata corre-
+sponds to a raw block of memory, there are no predefined operations (other
+than assignment and an identity test), but it is possible to define operations
+using metatables.
+ NOTE
+A metatable may be assigned to Lua userdata or table types and can
+be used to define the behavior of the type it is attached to. Each metatable is a
+table in its own right and defines the behavior for the type it is attached to for
+specific operations such as +, ==, or concatenate. You use them in a similar
+way to operator overloading in C++. Please see the Lua documentation for
+some good examples of how you may use metatables.
+Threads
+The thread type enables individual threads of execution to be spawned.
+Logical Operators
+Lua has three logical operators: and, or, and not. They operate very much
+like their C++ counterparts &&, ||, and !. Like C++, they only evaluate the
+second term if necessary. The values False and nil are false; everything
+else is considered to be true.
+To Script, or Not to Script, That Is the Question | 263
+Scripting in Lua
+TLFeBOOK
+
+=== p.287 ===
+Conditional Structures
+Lua provides the conditional structures if, while, repeat, and for. Lua’s ver-
+sions of the if and while control structures are very similar to those used in
+C/C++, except the conditions are not required to be supplied inside paren-
+theses. Here is an example of the former:
+if a == 4 then
+print ("yup")
+else
+print ("nope")
+end
+And here is an example of a while loop:
+while a > 1 do
+a = a - 1
+end
+Notice how both the if and while structures end their blocks with the end
+keyword.
+repeat’s dancing partner is until. They work together like this:
+repeat
+a = a - 1
+print (a)
+until a == 0
+There are two versions of the familiar for structure. One is numeric and the
+other is used with tables. The numeric for has the syntax:
+for var = lower_value, upper_value, step do
+something()
+end
+This means the loop will be executed for each value of var between
+lower_value and upper_value in increments of step. Therefore, the code:
+for a = 10, 14, 2 do
+print (a)
+end
+264 |
+Chapter 6
+Scripting in Lua
+TLFeBOOK
+
+=== p.288 ===
+gives the output of:
+10
+12
+14
+The variable a is automatically declared as a local variable and is only visi-
+ble within the loop. For loops may be exited using the break keyword.
+The other type of for loop is used to traverse tables. This has a different
+syntax.
+for k, v in t do
+something()
+end
+The k and v refer to the table t’s key-value pair. Here’s an example to clarify
+how it works:
+data = {a=1, b=2, c=3}
+for k, v in data do
+print (k, v)
+end
+Running this snippet of code produces the output:
+a
+1
+c
+3
+b
+2
+As you can see, the values are not listed in the expected order. This is
+because the order is undefined in Lua; it depends on how the table has been
+stored internally.
+Rock-Paper-Scissors in Lua
+As a simple example to demonstrate some of the syntax of the Lua pro-
+gramming language, here’s some simple code that plays the game
+rock-paper-scissors. (The AI is extremely dumb; it just picks randomly.)
+-------------------------------------------------------------------------------
+--Name: rock_paper_scissors2.lua
+--Author: Mat Buckland
+--Desc: lua script to implement a rock-paper-scissors game
+-------------------------------------------------------------------------------
+--[[seed the random number generator]]
+To Script, or Not to Script, That Is the Question | 265
+Scripting in Lua
+TLFeBOOK
+
+=== p.289 ===
+math.randomseed(os.time())
+--[[these global variables will hold the scores of the player
+and the computer]]
+user_score = 0
+comp_score = 0
+--[[ this table is used to determine who wins which round ]]
+lookup = {};
+lookup["rock"] = {rock = ”draw”, paper = “lose”, scissors = “win” }
+lookup["paper"] = {rock = “win”, paper = ”draw”, scissors = “lose”}
+lookup["scissors"] = {rock = “lose”, paper = “win”, scissors = ”draw”}
+--[[this function returns the computer's best guess]]
+function GetAIMove()
+--create a table so we can convert an integer to a play string
+local int_to_name = {"scissors", "rock", "paper"}
+--get a random integer in the range 1-3 and use it as an index
+--into the table we've just made so that the function can return
+--a random play
+return int_to_name[math.random(3)]
+end
+--[[this function uses the lookup table to decide the winner and
+allocates scores accordingly]]
+function EvaluateTheGuesses(user_guess, comp_guess)
+print ("user guess... "..user_guess.." comp guess... "..comp_guess)
+if (lookup[user_guess][comp_guess] == “win”) then
+print ("You Win the Round!")
+user_score = user_score + 1
+elseif (lookup[user_guess][comp_guess] == “lose”) then
+print ("Computer Wins the Round")
+comp_score = comp_score + 1
+266 |
+Chapter 6
+Scripting in Lua
+TLFeBOOK
+
+=== p.290 ===
+else
+print ("Draw!")
+print (lookup[user_guess][comp_guess])
+end
+end
+--[[
+main game loop
+]]
+print ("Enter q to quit game");
+print()
+loop = true
+while loop == true do
+--let the user know the current score
+print("User: "..user_score.." Computer: "..comp_score)
+--grab input from the user via the keyboard
+user_guess = io.stdin:read '*l'
+--[[declare a table to convert the user's input into a string]]
+local letter_to_string = {s = "scissors", r = "rock", p = "paper"}
+if user_guess == "q" then
+loop = false --quit the game if user enters 'q'
+elseif (user_guess == "r") or (user_guess == "p") or (user_guess == "s") then
+comp_guess = GetAIMove()
+EvaluateTheGuesses(letter_to_string[user_guess], comp_guess)
+else
+print ("Invalid input, try again")
+end
+end
+Now that you’ve got a feel for the Lua language, let’s get on with what you
+really want to know: how to interface Lua with your C/C++ programs.
+To Script, or Not to Script, That Is the Question | 267
+Scripting in Lua
+TLFeBOOK
+
+=== p.291 ===
+ TIP
+When compiling you may get a whole load of linker errors with this
+signature:
+libcmt.lib(blahblah.obj) : error LNK2005: __blahblah already defined in LIBCD.lib
+or the warning:
+defaultlib "LIBCMT" conflicts with use of other libs; use /NODEFAULTLIB:library
+This is because the Lua libraries will have been compiled with a different set of
+runtime libraries than your application. In 99% of cases you can remove these
+by telling your compiler to ignore the libcmt library. (In VC6 go to Project Set-
+tings -> Link -> Input, then enter libcmt in the Ignore Libraries field.) If this
+doesn’t work then you will need to create the Lua libraries yourself with the cor-
+rect settings (see the docs).
+Interfacing with C/C++
+C++ and Lua use different syntax and data types, so it’s impossible for
+them to “talk” directly to one another. You can view this conceptually as
+two pirates shipwrecked on separate islands situated too far apart for them
+to be able to converse with each other, no matter how loudly they shout.
+Fortunately, one of the pirates owns a very vocal parrot named Bernie.
+Bernie remembers and repeats the last thing said to him and regularly flies
+between the islands in search of food. The pirates quickly realize Bernie
+can be used as a means of communicating with each other. If Pirate One
+wants to know Pirate Two’s name, he can say to Bernie “Ahoy there
+matey! Who be I speakin’ to?” and wait for the parrot to fly across the
+waters. When he returns, Bernie will speak the last thing Pirate Two
+uttered: “I be Black Beard. Arrr, harrr. Yes I be.”
+In the same way the pirates use Bernie to route their conversation, Lua
+and C++ are able to communicate using a virtual stack, which grows and
+shrinks according to the demands of the script. As a quick example, let’s
+say the string “Captain Hook” has been assigned to the variable
+Pirates_Name in a Lua script file.
+Pirates_Name = “Captain Hook”
+A C++ function can access this variable by following these steps:
+1. The C++ function puts the string Pirates_Name on the Lua stack.
+2. Lua reads the stack and finds the string Pirates_Name.
+3. Lua looks up the value of Pirates_Name in its global table and places
+whatever is assigned to it — “Captain Hook” — on the stack.
+4. The C++ function grabs the string Captain Hook from the top of the
+stack.
+Presto! Lua and C++ have just passed data between each other. Of course,
+when passing data back and forth for arrays and function calls and so forth,
+this process becomes much more complicated but is still essentially the
+same.
+268 |
+Chapter 6
+Scripting in Lua
+TLFeBOOK
+
+=== p.292 ===
+In customary stack implementations elements
+can only be “popped” and “pushed” on or off the
+stack, but with Lua the stack is also accessible by
+index. If n is the number of elements in the stack,
+then the elements are numbered from 1 to n, from
+the bottom (first in) of the stack upward. It’s also
+possible to index into the stack using the negative
+integers: –1 to –n. In this case, the elements are
+counted from the top (last in) downward to –n. See
+Figure 6.2.
+In the figure, “e” can be said to be at position 5
+or at position –3. In Lua, either value is correct.
+Many programmers prefer to work with negative
+indices because that way you don’t need to know
+the exact size of the stack and only need to keep track of any recent values
+pushed onto it.
+Don’t be concerned if you feel a little confused right now. You’ll see
+many examples of exactly how the Lua stack is used in the following pages
+and soon it will become second nature.
+ NOTE
+The default stack size LUA_MINSTACK is defined in lua.h as 20. You
+don’t need to worry about adjusting this unless you create functions that push
+lots of values onto the stack (like recursive functions).
+Accessing Lua Global Variables from within Your C++ Program
+Let’s say you have a Lua script file that has the global variables name and
+age defined and you’d like to access those values in your C++ program.
+--global string and number types
+name = "Spiderman"
+age = 29
+To be able to access those variables you must first put them on the Lua
+stack. You can do this by passing a pointer to the Lua state they have been
+defined in, and their name to the API function lua_getglobal. First of all
+though, it’s wise to make sure the stack’s top is set to index 0 (0 is empty)
+by using the function lua_settop. Here’s the C++ code to do just that:
+//reset the stack index
+lua_settop(pL, 0);
+And here’s the code to put the variables we want to access on the stack:
+//put the lua global variables "age" and "name" on the stack.
+lua_getglobal(pL, "age");
+lua_getglobal(pL, "name");
+To Script, or Not to Script, That Is the Question | 269
+Scripting in Lua
+Figure 6.2. A Lua virtual
+stack containing the
+characters “a” to “g”
+TLFeBOOK
+
+=== p.293 ===
+Now they are at our mercy! Before the C++ code grabs them, however, it’s
+wise to make sure the values you think are on the top of the stack are actu-
+ally at the top. This is done using one of the following:
+int lua_type (lua_State *L, int index);
+int lua_isnil (lua_State *L, int index);
+int lua_isboolean (lua_State *L, int index);
+int lua_isnumber (lua_State *L, int index);
+int lua_isstring (lua_State *L, int index);
+int lua_istable (lua_State *L, int index);
+int lua_isfunction (lua_State *L, int index);
+int lua_iscfunction (lua_State *L, int index);
+int lua_isuserdata (lua_State *L, int index);
+where index is the stack index you’d like to check. In our small example,
+we want to make sure the two values at positions 1 and 2 in the stack are a
+number and string respectively. Here’s the code to do just that:
+//check that the variables are the correct type. (notice how the
+//stack index starts at 1, not 0)
+if (!lua_isnumber(pL, 1) || !lua_isstring(pL, 2))
+{
+cout << "\n[C++]: ERROR: Invalid type!";
+}
+At this point we know that values of the correct type are where they should
+be in the stack so it’s time for C++ to grab them. However, because the val-
+ues on the stack are Lua types, they need to be converted to C++ types.
+This is done using one of the following Lua API functions:
+int
+lua_toboolean (lua_State *L, int index);
+lua_Number
+lua_tonumber (lua_State *L, int index);
+const char*
+lua_tostring (lua_State *L, int index);
+size_t
+lua_strlen (lua_State *L, int index);
+lua_CFunction lua_tocfunction (lua_State *L, int index);
+void*
+lua_touserdata (lua_State *L, int index);
+lua_State*
+lua_tothread (lua_State *L, int index);
+void*
+lua_topointer (lua_State *L, int index);
+This is how the appropriate conversion function is used to retrieve the val-
+ues of age and name from the stack.
+//now assign the values to C++ variables
+string name = lua_tostring(pL, 2);
+//notice the cast to int with this.
+int
+age = (int)lua_tonumber(pL, 1);
+Notice how the number had to be cast to the correct type. This is because
+all numbers in Lua are treated as doubles.
+Obviously, going through all these calls to grab just one variable can get
+extremely tedious very quickly, so it’s best if you create your own func-
+tions to speed this process up. Here’s an example of a function template to
+grab a number from the stack:
+270 |
+Chapter 6
+Scripting in Lua
+TLFeBOOK
+
+=== p.294 ===
+template <class T>
+inline T PopLuaNumber(lua_State* pL, const char* name)
+{
+lua_settop(pL, 0);
+lua_getglobal(pL, name);
+//check that the variable is the correct type.
+if (!lua_isnumber(pL, 1))
+{
+cout << "\n[C++]: ERROR: Invalid type!";
+}
+//grab the value, cast to the correct type, and return
+T val = (T)lua_tonumber(pL, 1);
+//remove the value from the stack
+lua_pop(pL, 1);
+return val;
+}
+Okay, that was easy. Let’s move on to something a little more complicated.
+ TIP
+Because it’s so easy to retrieve values from a script file, and because the
+Lua code itself is so lightweight, Lua provides a quick and simple way to create
+your game’s initialization/configuration files.
+Accessing a Lua Table from within Your C++ Program
+Accessing a Lua table is a little more involved because there is a key asso-
+ciated with each element. Let’s take a look at the simple table defined in
+the following Lua script.
+--global table creation
+simple_table = {name="Dan Dare", age=20}
+To retrieve one or more of the elements, first of all simple_table must be
+added to the stack. This is done in a similar way to what you’ve already
+seen, by using lua_getglobal.
+//reset the stack index
+lua_settop(pL, 0);
+//put the table on the stack
+lua_getglobal(pL, "simple_table");
+Next a check is made to ensure the correct type is in the expected position.
+if (!lua_istable(pL, 1))
+{
+cout << "\n[C++]: ERROR: simple_table is not a valid table";
+}
+To Script, or Not to Script, That Is the Question | 271
+Scripting in Lua
+TLFeBOOK
+
+=== p.295 ===
+else
+{
+Now to retrieve the element indexed into by the key “name.” To do that,
+the key must be pushed onto the stack so Lua knows what it’s looking for.
+You can push values from C/C++ onto the stack using one of these API
+calls:
+void lua_pushboolean (lua_State *L, int b);
+void lua_pushnumber (lua_State *L, lua_Number n);
+void lua_pushlstring (lua_State *L, const char *s, size_t len);
+void lua_pushstring (lua_State *L, const char *s);
+void lua_pushnil (lua_State *L);
+void lua_pushcfunction (lua_State *L, lua_CFunction f);
+void lua_pushlightuserdata (lua_State *L, void *p);
+The keys in this example are strings, so lua_pushstring is used to push
+“name” onto the stack.
+//push the key onto the stack
+lua_pushstring(pL, "name");
+lua_gettable is a function that pops the key off the stack, grabs the corre-
+sponding element, and puts it back on the stack. Notice how I’ve used
+negative indices to index backward from the top of the stack (–1 is the top,
+remember).
+//table is now at -2 (key is at -1). lua_gettable now pops the key off
+//the stack and then puts the data found at the key location on the stack
+lua_gettable(pL, -2);
+Once the desired element is on the top of the stack, as before, it’s a good
+idea to ensure it is of the correct type.
+//check that element is the correct type
+if (!lua_isstring(pL, -1))
+{
+cout << "\n[C++]: ERROR: invalid type";
+}
+Finally, grab the data.
+//grab the data
+name = lua_tostring(pL, -1);
+cout << "\n\n[C++]: name = " << name;
+And remove it from the stack.
+lua_pop(pL, 1);
+}
+By now you should be getting a feel for how the stack is used, so let’s
+move on to accessing functions defined in Lua from within a C++ program.
+272 |
+Chapter 6
+Scripting in Lua
+TLFeBOOK
+
+=== p.296 ===
+Accessing a Lua Function from within C++
+Using a similar process to that used in the last two sections, you can allow
+your C/C++ program to access Lua functions. Let’s use the simple function
+add as an example:
+--function to add two numbers together and return the result
+function add(a, b)
+return (a + b)
+end;
+A Lua function is a type just like a number, string, or table, so the process
+for accessing one is familiar. First, place the function on the stack and
+make sure what’s there is what you are expecting.
+//get the function from the global table and push it on the stack
+lua_getglobal(pL, "add");
+//check that it is there
+if (!lua_isfunction(pL, -1))
+{
+cout << "\n\n[C++]: Oops! The lua function 'add' has not been defined";
+}
+Next the parameters are pushed onto the stack. The first parameter is
+pushed first, followed by any others. The add function takes two parame-
+ters, so the following code pushes the numbers 5 and 8 onto the stack.
+//push some variables onto the lua stack
+lua_pushnumber(pL, 5);
+lua_pushnumber(pL, 8);
+At this point the Lua stack contains all the information required to call the
+function: the function name and the parameters we want to pass to it. The
+function is called using the API function lua_call. Its prototype looks like
+this:
+void lua_call (lua_State *L, int nargs, int nresults);
+nargs is the number of parameters that have been pushed onto the stack,
+and nresults is the number of parameters the function will return. The
+parameters are returned in direct order, so the last parameter returned will
+be on the top of the stack.
+Here’s how lua_call is used to call the add function.
+//calling the function with parameters to set the number of parameters in
+//the lua func and how many return values it returns. Puts the result at
+//the top of the stack.
+lua_call(pL, 2, 1);
+To Script, or Not to Script, That Is the Question | 273
+Scripting in Lua
+TLFeBOOK
+
+=== p.297 ===
+Finally the result is retrieved and removed from the top of the stack.
+//grab the result from the top of the stack
+int result = lua_tonumber(pL, -1);
+lua_pop(pL, 1);
+All these examples can be found in the project cpp_using_lua.
+ NOTE
+Most of the Lua API “functions” mentioned in this chapter are actually
+#defines. I recommend you check them out at some point by examining the
+lua.h, lualib.h, and lauxlib.lib files.
+Exposing a C/C++ Function to Lua
+To call a C/C++ function from a Lua script it must be of the type
+lua_CFunction, which is defined as:
+int (lua_CFunction*) (lua_State*)
+In other words, you must make sure your C/C++ function takes the form:
+int function_name(lua_State*)
+Let’s take a look at an example. I’m going to alter the rock-paper-scissors
+example shown earlier so that some of the functions are written in C++ and
+are called from within the Lua script. You can find the project file under
+the name lua_using_cpp.
+In the RockPaperScissors.h file you’ll see a C++ function called
+EvaluateTheGuesses, which has the prototype:
+void EvaluateTheGuesses(std::string
+user_guess,
+std::string
+comp_guess,
+int&
+user_score,
+int&
+comp_score);
+To be able to call this function from Lua, the prototype has to be changed
+to conform to the correct signature. This is easy to do by wrapping it inside
+another function that has the required footprint. Inside the wrapper, any
+parameters are retrieved from the stack as before and used to call the func-
+tion proper. Any return values are then pushed onto the stack.
+Let me demonstrate by showing you how the EvaluateTheGuesses func-
+tion is wrapped. First we create a similarly named function with the correct
+footprint.
+int cpp_EvaluateTheGuesses(lua_State* pL)
+{
+lua_gettop is then used to return the index of the top element of the stack.
+When a function call is made from Lua, the top of the stack is reset and
+then any parameters are pushed onto the stack. Therefore, the value
+lua_gettop returns is equal to the number of parameters Lua is attempting
+to pass.
+//get the number of parameters passed to this function from the lua
+//stack and make sure it is equal to the correct number of parameters
+274 |
+Chapter 6
+Scripting in Lua
+TLFeBOOK
+
+=== p.298 ===
+//for EvaluateTheGuesses.
+int n = lua_gettop(pL);
+It’s always a good idea at this point to confirm that the number of parame-
+ters Lua is passing is correct.
+if (n!=4)
+{
+std::cout << "\n[C++]: Wrong number of arguments for"
+<< " cpp_EvaluateTheGuesses";
+return 0;
+}
+And that the parameters are of the correct type.
+//check that the parameters are of the correct type.
+if (!lua_isstring(pL, 1) || !lua_isstring(pL, 2) ||
+!lua_isnumber(pL, 3) || !lua_isnumber(pL, 4))
+{
+std::cout << "\n[C++]: ERROR: Invalid types passed to"
+<< " cpp_EvaluateTheGuesses";
+}
+At this point we know we have the correct amount of parameters and that
+they are of the correct type, so we can proceed by grabbing them from the
+stack and calling the function proper.
+//grab the parameters off the stack
+std::string user_guess = lua_tostring(pL, 1);
+std::string comp_guess = lua_tostring(pL, 2);
+int
+user_score = (int)lua_tonumber(pL, 3);
+int
+comp_score = (int)lua_tonumber(pL, 4);
+//call the C++ function proper
+EvaluateTheGuesses(user_guess, comp_guess, user_score, comp_score);
+user_score and comp_score have been updated, so it’s time to pass them
+back to Lua.
+//now push the updated scores onto the stack
+lua_pushnumber(pL, user_score);
+lua_pushnumber(pL, comp_score);
+//return the number of values pushed onto the stack
+return 2;
+}
+Once your C/C++ function has been wrapped, you must register it with Lua
+using the API function lua_register before your Lua script attempts to use
+it. lua_register takes as parameters a pointer to a Lua state, a string defin-
+ing the name of the function, and a pointer to the function, like so:
+lua_register(pL, "cpp_EvaluateTheGuesses", cpp_EvaluateTheGuesses);
+Once a function has been registered with Lua it can be called from a Lua
+script as normal.
+To Script, or Not to Script, That Is the Question | 275
+Scripting in Lua
+TLFeBOOK
+
+=== p.299 ===
+ NOTE
+Unlike C++, Lua handles memory management automatically. It uses
+something called a garbage collector to periodically delete all the dead objects.
+The performance of the garbage collector can be customized to your taste,
+ranging from immediate deletion of dead objects to no deletion. See the Lua
+documentation for further details.
+Exposing a C/C++ Class to Lua
+This is where things start to get tricky! Exposing a C++ class to a Lua
+script can be pretty gnarly. You basically have to create a Lua table that has
+as its elements the class data and methods you require to expose. You may
+also have to create a metatable that defines how your class behaves with
+any appropriate operators such as == or *. As you have seen, simply expos-
+ing a C-like function to Lua can get longwinded, so you can imagine the
+amount of work required to expose a C++ class. Fortunately, someone has
+already done the hard work for us and created an API allowing for
+pain-free class (and function) registration. It’s called Luabind, and just like
+Lua it’s free, open-source, and easy to use and understand.
+Luabind to the Rescue!
+Luabind is a library for creating bindings between Lua and C++. It is
+implemented using the magic of template meta-programming so the source
+code is not for the faint hearted, but it makes exposing your C/C++ classes
+and functions a cinch. It handles inheritance and templated classes and you
+can even use it to create classes in Lua. It’s still in the early days of devel-
+opment, so it is not without its problems, but these are few and the
+developers, Daniel Wallin and Arvid Norberg, have put in a lot of time to
+iron out the bugs and to provide fast and helpful support should you need
+it.
+Setting Up Luabind
+Before you can use Luabind you must set up your compiler correctly.
+Luabind (6.0) requires you to have the Boost library 1.30.0 or later headers
+installed. You can download Boost from www.boost.org. Unzip and add the
+boost header folder to your compiler’s include paths.
+The required files for Luabind are in the folder common/luabind. You
+must set this path in your compiler for the Luabind headers, and the path
+common/luabind/src for the source files. Although you can build the
+Luabind libraries, it’s much easier (unless you are using UNIX) to just
+include all the files found in common/luabind/src in your project.
+ TIP
+For those of you who use .NET, there is a Lua and Luabind .NET wrapper
+called LuaDotNet available from codeproject. You can grab it from:
+http://www.codeproject.com/managedcpp/luanetwrapper.asp.
+276 |
+Chapter 6
+Scripting in Lua
+TLFeBOOK
+
+=== p.300 ===
+To use Luabind you must include the Luabind header along with the Lua
+files, and then call the function luabind::open(lua_State*). This registers
+all the functions Luabind uses to expose your classes and functions.
+You eventually end up with code that flows like this:
+extern "C"
+{
+#include <lua.h>
+#include <lualib.h>
+#include <lauxlib.h>
+}
+#include <luabind/luabind.hpp>
+int main()
+{
+//create a lua state
+lua_State* pLua = lua_open();
+//open luabind
+luabind::open(pLua);
+/* Register functions and classes with luabind here */
+/* load and run the script here */
+//tidy up
+lua_close(pLua);
+return 0;
+}
+Now let me show you how easy Luabind is to use.
+Scopes
+Any function or class you register using Luabind must be registered in a
+scope. This can be either a namespace of your choice or in the global
+scope, which Luabind calls module. To create a scope you use
+luabind::module. It is used like this:
+luabind::module(pL)
+[
+//register stuff here
+];
+This will register functions and classes in the global scope. To place your
+functions or classes in a namespace, you call luabind::module using the
+desired name like so:
+luabind::module(pL, "MyNamespace")
+[
+//register stuff here
+];
+To Script, or Not to Script, That Is the Question | 277
+Scripting in Lua
+TLFeBOOK
+
+=== p.301 ===
+Luabind represents namespaces using a table, so in this example, all the
+functions and classes registered will be put into the table MyNameSpace.
+Exposing C/C++ Functions Using Luabind
+To expose a C/C++ function to Lua use the luabind::def function. As an
+example, let’s take two simple functions, add and HelloWorld, and bind
+them to Lua. Here are the functions:
+void HelloWorld()
+{
+cout << "\n[C++]: Hello World!" << endl;
+}
+int add(int a, int b)
+{
+return a + b;
+}
+And here’s how you bind them:
+module(pL)
+[
+def("HelloWorld", &HelloWorld),
+def("add", &add)
+];
+How easy is that! Following is a Lua script file that calls the exposed
+functions.
+--lua script to demonstrate exposing C++ functions to Lua using luabind
+print("[lua]: About to call the C++ HelloWorld() function")
+HelloWorld()
+print("\n[lua]: About to call the C++ add() function")
+a = 10
+b = 5
+print ("\n[lua]: "..a.." + "..b.." = "..add(a, b))
+Running this script gives the output:
+[lua]: About to call the C++ HelloWorld() function
+[C++]: HelloWorld!
+[lua]: About to call the C++ add() function
+[lua]: 10 + 5 = 15
+The project file containing this script is called ExposingCPPFunctions-
+ToLua.
+278 |
+Chapter 6
+Scripting in Lua
+TLFeBOOK
+
+=== p.302 ===
+If you have overloaded functions then you must explicitly give their sig-
+nature when you register them. So if you have the functions:
+int
+MyFunc(int);
+void MyFunc(double);
+they should be registered as:
+module(pLua)
+[
+def("MyFunc", (int (*)(int)) &MyFunc),
+def("MyFunc", (void (*)(double)) &MyFunc),
+];
+ NOTE
+When using Luabind, your compiler may complain that its internal
+heap limit has been exceeded. In MSVC 6.0 you can increase the limit by going
+to Project Settings, clicking on the C++ tab, and adding /ZmXXX to the end of
+the options string where XXX is a value between 100 and 2000. The default
+value is 100, so just increase it a little. Make sure you add /Zm in both the
+debug and release versions.
+Exposing C/C++ Classes Using Luabind
+Binding classes to Lua is not much more complicated. It’s done using the
+class template class_ and one of its methods, def, to register any construc-
+tors, methods, member variables, and destructors. class_::def returns a
+this pointer to enable chaining. The following show how you use it.
+The class Animal:
+class Animal
+{
+private:
+int
+m_iNumLegs;
+std::string
+m_NoiseEmitted;
+public:
+Animal(std::string NoiseEmitted,
+int
+NumLegs):m_iNumLegs(NumLegs),
+m_NoiseEmitted(NoiseEmitted)
+{}
+virtual ~Animal(){}
+virtual void Speak()const
+{std::cout << "\n[C++]: " << m_NoiseEmitted << std::endl;}
+int
+NumLegs()const{return m_iNumLegs;}
+};
+To Script, or Not to Script, That Is the Question | 279
+Scripting in Lua
+TLFeBOOK
+
+=== p.303 ===
+is registered like so:
+module(pLua)
+[
+class_<Animal>("Animal")
+.def(constructor<string, int>())
+.def("Speak", &Animal::Speak)
+.def("NumLegs", &Animal::NumLegs)
+];
+Once registered, it’s possible to create an instance of the class inside a Lua
+script. Here’s an example:
+--create an animal object and call its methods
+cat = Animal("Meow", 4);
+print ("\n[Lua]: A cat has "..cat:NumLegs().. " legs.");
+cat:Speak();
+Notice how the : operator is used to call the methods. This is a shorthand
+way of writing cat.Speak(cat). Methods must be called this way because
+classes in Lua are represented by tables. Each element of the table repre-
+sents a class member variable or method.
+It’s almost as easy to bind a derived class. Here’s an example of a class
+derived from the Animal class.
+class Pet : public Animal
+{
+private:
+std::string
+m_Name;
+public:
+Pet(std::string name,
+std::string noise,
+int
+NumLegs):Animal(noise, NumLegs),
+m_Name(name)
+{}
+std::string GetName()const{return m_Name;}
+};
+Using Luabind, the Pet class is exposed to Lua, making use of the template
+parameter bases<base class> to specify its base class. Here’s how:
+module(pLua)
+[
+class_<Pet, bases<Animal> >("Pet")
+.def(constructor<string, string, int>())
+.def("GetName", &Pet::GetName)
+];
+280 |
+Chapter 6
+Scripting in Lua
+TLFeBOOK
+
+=== p.304 ===
+If your class is derived from multiple classes, each base class must be
+named with bases<> and separated by commas, like this:
+class_<Derived, bases<Base1, Base2, Base3> >("Derived")
+Creating Classes in Lua Using LuaBind
+It’s also possible to define classes within your Lua scripts using Luabind.
+Here’s how you would go about creating a class similar to Animal.
+--Lua script to define the class: Animal
+class 'Animal'
+function Animal:__init(num_legs, noise_made)
+self.NoiseMade = noise_made
+self.NumLegs = num_legs
+end
+function Animal:Speak()
+print(self.NoiseMade)
+end
+function Animal:GetNumLegs()
+return self.NumLegs
+end
+The self keyword is like the this keyword in C++. Here’s an example of the
+Animal class being used:
+--example of use
+cat = Animal(4, "meow")
+cat:Speak()
+print ("a cat has "..cat:GetNumLegs().." legs")
+When this Lua script is executed the output is:
+meow
+a cat has 4 legs
+It’s also possible to use inheritance with Luabind classes. Here’s how a Pet
+class — derived from an Animal — is defined:
+class 'Pet' (Animal)
+function Pet:__init(name, num_legs, noise_made) super(num_legs, noise_made)
+To Script, or Not to Script, That Is the Question | 281
+Scripting in Lua
+TLFeBOOK
+
+=== p.305 ===
+self.Name = name
+end
+function Pet:GetName()
+return self.Name
+end
+Notice how the super keyword is used to call the constructor of the base
+class before initializing any of the derived class’s data members. Here’s a
+short script that demonstrates the use of a Pet:
+dog = Pet("Albert", 4, "woof")
+dog:Speak()
+print ("my dog’s name is "..dog:GetName())
+Running this script gives the output:
+woof
+my dog’s name is Albert
+The project CreatingClassesUsingLuabind demonstrates the use of Luabind
+to create classes.
+luabind::object
+To facilitate passing Lua types to your C++ functions and objects, Luabind
+provides a class named object. This class has the ability to represent any
+Lua type and comes in very handy indeed. Here’s the prototype cut and
+pasted straight from the Luabind docs. Have a good look at it and then I’ll
+talk you through some of the member functions.
+class object
+{
+public:
+class iterator;
+class raw_iterator;
+class array_iterator;
+template<class T>
+object(lua_State*, const T& value);
+object(const object&);
+object(lua_State*);
+object();
+~object();
+iterator begin() const;
+iterator end() const;
+raw_iterator raw_begin() const;
+282 |
+Chapter 6
+Scripting in Lua
+TLFeBOOK
+
+=== p.306 ===
+raw_iterator raw_end() const;
+array_iterator abegin() const;
+array_iterator aend() const;
+void set();
+lua_State* lua_state() const;
+void pushvalue() const;
+bool is_valid() const;
+operator bool() const;
+template<class Key>
+<implementation-defined> operator[](const Key&);
+template<class Key>
+object at(const Key&) const;
+template<class Key>
+object raw_at(const Key&) const;
+template<class T>
+object& operator=(const T&);
+object& operator=(const object&);
+template<class T>
+bool operator==(const T&) const;
+bool operator==(const object&) const;
+bool operator<(const object&) const;
+bool operator<=(const object&) const;
+bool operator>(const object&) const;
+bool operator>=(const object&) const;
+bool operator!=(const object&) const;
+void swap(object&);
+int type() const;
+<implementation-defined> operator()();
+template<class A0>
+<implementation-defined> operator()(const A0& a0);
+template<class A0, class A1>
+<implementation-defined> operator()(const A0& a0, const A1& a1);
+/* ... */
+};
+at() and []
+Once a Lua type is assigned to a luabind::object you can use the [] opera-
+tor or the at() method to access the data. at() provides read-only access
+and [] read and write access. The parameter passed to [] or at() must be a
+Lua type name in the global scope. (Remember, all Lua variables are
+defined in the global scope unless explicitly declared local.) To convert a
+luabind::object to a C++ type you must use luabind::object_cast.
+To Script, or Not to Script, That Is the Question | 283
+Scripting in Lua
+TLFeBOOK
+
+=== p.307 ===
+For example, let’s say a Lua script defines some values like this:
+Mat = 37
+Sharon = 15
+Scooter = 1.5
+The Lua global table, in which those values reside, can be assigned to a
+luabind::object using get_globals, like this:
+luabind::object global_table = get_globals(pLua);
+The data can now be retrieved from the luabind::object like this:
+float scooter = luabind::object_cast<float>(global_table.at("Scooter"));
+Or changed like this:
+global_table["Mat"] = 10;
+One of the more useful things possible with a luabind::object is to use it
+to call functions defined in Lua. You can even include luabind::objects as
+member variables of a C++ class, enabling the functionality of that class to
+be changed whenever you want by reassigning different Lua functions to
+the objects. You’ll see an example of this later in the chapter when I show
+you how to design a scripted finite state machine class.
+is_valid and bool
+is_valid and operator bool provide a way of checking that a
+luabind::object contains a valid type. For example:
+//assign the Lua global environment to a luabind::object
+luabind::object MyObject = get_globals(pLua);
+//check if the object is valid and if so do something with the value indexed
+//into by "key"
+if (MyObject.is_valid())
+{
+DoSomething(MyObject[key]);
+}
+This can also be written as:
+if (MyObject)
+{
+DoSomething(MyObject[key]);
+}
+A luabind::object is invalid when it has been created using the default
+constructor and has not yet been assigned a value.
+Object Iterators
+The methods end() and begin() return luabind::iterator objects. These
+iterators work in the forward direction only and can be used to step through
+the elements of any table the luabind::object is holding.
+284 |
+Chapter 6
+Scripting in Lua
+TLFeBOOK
+
+=== p.308 ===
+ TIP
+In addition to luabind::object, Luabind also provides luabind::func-
+tor, which is a more lightweight object you can use if you only need to store
+functions. See the Luabind documentation for more details.
+Creating a Scripted Finite State Machine
+To end the chapter I’m going to demonstrate how Lua, together with
+Luabind, can be used to create a scripted finite state machine class. This
+class is used in a similar way to the state machine class you’ve already seen
+described in this book, except now the game agent’s state logic can be writ-
+ten in the Lua scripting language. Not only will this be a demonstration of
+the power of scripting languages, but it will help consolidate everything
+you have learned in this chapter.
+As we have discussed, a scripted FSM has many advantages over a
+hard-coded state machine. Because any new logic can immediately be
+tested without recompiling the source, the frustration of the testing and
+tweaking phases of an agent’s AI is reduced, resulting in faster develop-
+ment cycles. Additionally, once the AI framework has been exposed to a
+scripting language, you can hand your designer, artists, or whoever a copy
+of the compiled game, together with a little documentation, and they can
+fool around with the AI to their heart’s content without having to pester
+you any further. Well, okay, you may have to work on the interface a little
+until everyone is happy, but that’s about all. When the game is released you
+can choose to either compile the script files, effectively encrypting them
+from the prying eyes of the game player, or leave the scripts as they are,
+provide a little documentation, and put the power of your engine into the
+game player’s hands.
+ NOTE
+Luabind can be a great tool but, because it relies heavily on template
+programming, the addition of it to a project will result in increased compile
+times. This, alas, is the price we have to pay for its functionality.
+How It Works
+To be able to write state logic within a script file, the scripting language
+must be able to access the interfaces of the relevant C++ objects. For this
+example, I’m going to show you how the WestWorld demo from Chapter 1
+can be converted to use a scripted state machine. As a result, the relevant
+classes to expose to Lua will be Miner and Entity. In addition, the methods
+of the scripted state machine class itself must also be exposed to enable
+state changes to be made from within a script.
+The StateMachine class used up to now has made use of the state design
+pattern to implement its functionality. The StateMachine class has a data
+member of base class type State, representing the current state of the
+agent. This member variable can be exchanged at any time with any other
+derived type of State in order to change the functionality of the class. To
+To Script, or Not to Script, That Is the Question | 285
+Creating a Scripted Finite State Machine
+TLFeBOOK
+
+=== p.309 ===
+provide similar behavior, the scripted state machine class has a member
+variable of type luabind::object, which represents the current state of the
+agent. The states are created in Lua as Lua tables. Each table contains three
+functions, providing the logic for the Enter, Execute, and Exit phases of the
+state. This is easier to show than to describe. A Lua table providing similar
+functionality to a C++ State class is created like this:
+--create a table to represent the state
+State_DoSomething = {}
+--now create the Enter, Execute, and Exit methods
+State_DoSomething[“Enter”] = function(pAgent)
+--logic goes here
+end
+State_DoSomething[“Execute”] = function(pAgent)
+--logic goes here
+end
+State_DoSomething[“Exit”] = function(pAgent)
+--logic goes here
+end
+You’ll see some concrete examples of Miner states in a moment, but for
+now it is enough to know that a Lua table like this can be assigned to a
+luabind::object. Once assigned, it is a straightforward matter to call the
+appropriate function using the luabind::object::at() method.
+Let’s take a look at the ScriptedStateMachine class to see how these
+ideas are put together. Check out the following code carefully. Notice how
+the m_CurrentState member variable acts as the holder for the current state
+and how it is changed by passing a luabind::object type to the
+ChangeState method. Other than a few small alterations, the class looks
+very similar to its C++ StateMachine cousin — and so it should because it
+provides the same functionality.
+template <class entity_type>
+class ScriptedStateMachine
+{
+private:
+//pointer to the agent that owns this instance
+entity_type*
+m_pOwner;
+//the current state is a Lua table of Lua functions. A table may be
+//represented in C++ using a luabind::object
+luabind::object
+m_CurrentState;
+public:
+ScriptedStateMachine(entity_type* owner):m_pOwner(owner){}
+//this method assigns a state to the FSM
+286 |
+Chapter 6
+Creating a Scripted Finite State Machine
+TLFeBOOK
+
+=== p.310 ===
+void SetCurrentState(const luabind::object& s){m_CurrentState = s;}
+//this method makes sure the current state object is valid before calling
+// the Execute function of the Lua table it represents
+void
+UpdateScriptedStateMachine()
+{
+//make sure the state is valid before calling its Execute "method"
+if (m_CurrentState.is_valid())
+{
+m_CurrentState.at("Execute")(m_pOwner);
+}
+}
+//change to a new state
+void
+ChangeState(const luabind::object& new_state)
+{
+//call the Exit method of the existing state
+m_CurrentState.at("Exit")(m_pOwner);
+//change state to the new state
+m_CurrentState = new_state;
+//call the Entry method of the new state
+m_CurrentState.at("Enter")(m_pOwner);
+}
+//retrieve the current state
+const luabind::object&
+CurrentState()const{return m_CurrentState;}
+};
+The state logic contained within the Lua scripts must be able to call some
+of the methods of ScriptedStateMachine to permit state transitions. Conse-
+quently, Luabind is used to expose the relevant member functions like this:
+void RegisterScriptedStateMachineWithLua(lua_State* pLua)
+{
+luabind::module(pLua)
+[
+class_<ScriptedStateMachine<Miner> >("ScriptedStateMachine")
+.def("ChangeState", &ScriptedStateMachine<Miner>::ChangeState)
+.def("CurrentState", &ScriptedStateMachine<Miner>::CurrentState)
+.def("SetCurrentState", &ScriptedStateMachine<Miner>::SetCurrentState)
+];
+}
+Notice how only the methods required by the state logic are exposed.
+There’s no point exposing UpdateScriptedStateMachine because, in this
+example, it should never be called from within a script.
+Following are listings of the Entity class, the Miner class, and the func-
+tions that are called to bind them. You needn’t dwell on these listings as the
+classes will be familiar in structure, but be sure to observe how the perti-
+nent methods are registered with Lua.
+To Script, or Not to Script, That Is the Question | 287
+Creating a Scripted Finite State Machine
+TLFeBOOK
+
+=== p.311 ===
+Here’s the Entity class declaration:
+class Entity
+{
+private:
+int
+m_ID;
+std::string
+m_Name;
+//used by the constructor to give each entity a unique ID
+int NextValidID(){static int NextID = 0; return NextID++;}
+public:
+Entity(std::string name = "NoName"):m_ID(NextValidID()), m_Name(name){}
+virtual ~Entity(){}
+//all entities must implement an update function
+virtual void
+Update()=0;
+//accessors
+int
+ID()const{return m_ID;}
+std::string Name()const{return m_Name;}
+};
+And here’s the function that registers the class with Lua:
+void RegisterEntityWithLua(lua_State* pLua)
+{
+module(pLua)
+[
+class_<Entity>("Entity")
+.def("Name", &Entity::Name)
+.def("ID", &Entity::ID)
+];
+}
+The Miner class is a cut-down version of the one from Chapter 2. It looks
+like this:
+class Miner : public Entity
+{
+private:
+ScriptedStateMachine<Miner>* m_pStateMachine;
+//how many nuggets the miner has in his pockets
+int
+m_iGoldCarried;
+//the higher the value, the more tired the miner
+int
+m_iFatigue;
+288 |
+Chapter 6
+Creating a Scripted Finite State Machine
+TLFeBOOK
+
+=== p.312 ===
+public:
+Miner(std::string name);
+~Miner(){delete m_pStateMachine;}
+//this must be implemented
+void Update();
+int
+GoldCarried()const{return m_iGoldCarried;}
+void
+SetGoldCarried(int val){m_iGoldCarried = val;}
+void
+AddToGoldCarried(int val);
+bool
+Fatigued()const;
+void
+DecreaseFatigue(){m_iFatigue -= 1;}
+void
+IncreaseFatigue(){m_iFatigue += 1;}
+ScriptedStateMachine<Miner>* GetFSM()const{return m_pStateMachine;}
+};
+Here’s how the Miner class is registered. Note how the bases<> parameter is
+used to specify the Miner’s base class.
+void RegisterMinerWithLua(lua_State* pLua)
+{
+module(pLua)
+[
+class_<Miner, bases<Entity>
+>("Miner")
+.def("GoldCarried", &Miner::GoldCarried)
+.def("SetGoldCarried", &Miner::SetGoldCarried)
+.def("AddToGoldCarried", &Miner::AddToGoldCarried)
+.def("Fatigued", &Miner::Fatigued)
+.def("DecreaseFatigue", &Miner::DecreaseFatigue)
+.def("IncreaseFatigue", &Miner::IncreaseFatigue)
+.def("GetFSM", &Miner::GetFSM)
+];
+}
+Now that it’s possible to access the Miner, Entity, and ScriptedState-
+Machine interfaces from within a Lua script, we can write the AI logic for
+each state.
+The States
+As discussed previously, the Miner states will be written in the Lua script-
+ing language. Instead of a C++ class, each state is represented by a Lua
+table that has elements containing Enter, Execute, and Exit functions.
+To keep it simple and concise there are only three states implemented
+for a Miner — GoHome, Sleep, and GoToMine — but this will be sufficient to
+demonstrate the idea.
+Here’s how the three states are implemented:
+To Script, or Not to Script, That Is the Question | 289
+Creating a Scripted Finite State Machine
+TLFeBOOK
+
+=== p.313 ===
+GoHome
+State_GoHome = {}
+State_GoHome["Enter"] = function(miner)
+print ("[Lua]: Walkin' home in the hot n' thusty heat of the desert")
+end
+State_GoHome["Execute"] = function(miner)
+print ("[Lua]: Back at the shack. Yes siree!")
+if miner:Fatigued() then
+miner:GetFSM():ChangeState(State_Sleep)
+else
+miner:GetFSM():ChangeState(State_GoToMine)
+end
+end
+State_GoHome["Exit"] = function(miner)
+print ("[Lua]: Puttin' mah boots on n' gettin' ready for a day at the mine")
+end
+Sleep
+State_Sleep = {}
+State_Sleep["Enter"] = function(miner)
+print ("[Lua]: Miner "..miner:Name().." is dozin' off")
+end
+State_Sleep["Execute"] = function(miner)
+if miner:Fatigued() then
+print ("[Lua]: ZZZZZZ... ")
+miner:DecreaseFatigue()
+290 |
+Chapter 6
+Creating a Scripted Finite State Machine
+TLFeBOOK
+
+=== p.314 ===
+else
+miner:GetFSM():ChangeState(State_GoToMine)
+end
+end
+State_Sleep["Exit"] = function(miner)
+print ("[Lua]: Miner "..miner:Name().." is feelin' mighty refreshed!")
+end
+GoToMine
+State_GoToMine = {}
+State_GoToMine["Enter"] = function(miner)
+print ("[Lua]: Miner "..miner:Name().." enters gold mine")
+end
+State_GoToMine["Execute"] = function(miner)
+miner:IncreaseFatigue()
+miner:AddToGoldCarried(2)
+print ("[Lua]: Miner "..miner:Name().." has got "..miner:GoldCarried().." nuggets")
+if miner:GoldCarried() > 4 then
+print ("[Lua]: Miner "..miner:Name().." decides to go home, with his pockets full of nuggets")
+miner:GetFSM():ChangeState(State_GoHome)
+end
+end
+State_GoToMine["Exit"] = function(miner)
+print ("[Lua]: Miner "..miner:Name().." exits gold mine")
+end
+And that’s it. The scripted state machine class calls the relevant functions
+of each table to give the Enter, Execute, and Exit behavior of each state.
+To Script, or Not to Script, That Is the Question | 291
+Creating a Scripted Finite State Machine
+TLFeBOOK
+
+=== p.315 ===
+State changes are made by switching the table the luabind::object
+m_CurrentState points to.
+You can check out firsthand how everything works by compiling the
+ScriptedStateMachine project. Fool around with it a little, add some addi-
+tional states, and play around for a while to get a feel for how everything
+integrates.
+Useful URLS
+If you start to use Lua and Luabind seriously, you will probably run into
+many problems requiring assistance. Fortunately, you can find a lot of sup-
+port on the Internet. The following is a list of some of the more useful
+resources available to help you out of difficulty:
+ http://www.lua.org/
+The home page of Lua and the place where you can subscribe to the
+Lua mailing list
+ http://lua-users.org/wiki/LuaDirectory
+This is the Lua wiki. It has many useful articles and links to help you
+out.
+ http://lua-users.org/lists/lua-l/
+This is a searchable database of the Lua mailing list.
+ http://luabind.sourceforge.net/
+The home of Luabind. Luabind also has a mailing list you can sub-
+scribe to.
+It Doesn’t All Smell of Roses
+By now, I bet you’re thinking that scripting languages are the code equiva-
+lent of a trip to Willy Wonka’s chocolate factory. Everything you want and
+more, all wrapped up in pretty ribbons. Well, I have to give it to you
+straight… it’s not. There are a few downsides. For starters, all those lovely
+helper apps you’ve come to know and love aren’t going to help you when
+you type your scripts (not without modification, anyway). Say farewell to
+auto-complete and a teary adieu to those lovely little info boxes that appear
+when your mouse hovers over a variable. Oh boy! Like electricity or
+doughnuts, you don’t realize how much you rely on these things until you
+have to make do without.
+ TIP
+There are a number of editors available that are useful for writing scripts
+(providing colored syntax and auto indent, for example). Two of the best free
+editors are SciTE (www.scintilla.org/SciTE.html) and Crimson Editor
+(www.crimsoneditor.com).
+292 |
+Chapter 6
+Useful URLS
+TLFeBOOK
+
+=== p.316 ===
+In addition, debugging a script can be hell. Languages such as C/C++ have
+matured over many years and your typical development environment
+comes with a powerful suite of debugging utilities. You can step through
+code a line at a time, break into the code at will, and create watches to track
+the peskier of your variables. Programmers have never had it so easy. How-
+ever, when you start to use scripting languages, the simplest of bugs can
+take an age to track down. Even a plain old syntactical error can seem like
+a bug from hell.
+Of course, the level of evil inherent in scripting languages varies tre-
+mendously. Some languages provide no assistance whatsoever, while
+others (Lua for example) provide a few error codes, may throw exceptions,
+and can halt the script before too much damage is done. Very few, however,
+provide the sort of facilities you are used to, so most of the time you will
+end up writing your own.
+Summing Up
+Scripting is such an enormous topic that it is impossible to teach everything
+about it in just one chapter. However, by now you should know enough to
+be able to create reasonably complex scripts using the Lua scripting lan-
+guage and integrate them seamlessly in your own games and applications.
+If this chapter has got you excited about the possibilities provided by Lua
+and Luabind, then I strongly recommend you put a day or two aside and
+read the documentation from cover to cover. It’s also a good idea to visit
+some of the URLs I’ve mentioned and browse through the mailing list
+archives. You’ll find all sorts of unusual and interesting ways of using the
+Lua language.
+Happy scripting!
+To Script, or Not to Script, That Is the Question | 293
+Summing Up
+TLFeBOOK
+
+=== p.317 ===
+This page intentionally left blank.
+TLFeBOOK
+
+=== p.318 ===
+Chapter 7
+Raven: An Overview
+T
+his chapter will present an overview of a game named Raven. Raven
+will be used as the framework within which all the remaining tech-
+niques described in this book will be implemented (in addition to most of
+the ones you’ve already learned). First, some time will be spent familiariz-
+ing you with the game architecture before concluding with an outline of the
+components that make up the AI. Full descriptions of some of these com-
+ponents will be provided within this chapter. Others will have entire
+chapters dedicated to them.
+The Game
+Raven is a top-down 2D game environment that is simple, yet complex
+enough to adequately demonstrate the techniques described in this book. A
+typical Raven map consists of a number of rooms and corridors, several
+spawn points from which the agents (“bots”) are generated, and items such
+as health packs or weapons the bots can pick up and use. See Screenshot
+7.1.
+295
+Screenshot 7.1. This looks better in motion. Honest!
+TLFeBOOK
+
+=== p.319 ===
+The gameplay is similar to a Quake-style deathmatch. When commenc-
+ing a game, several AI controlled bots are spawned that run around the map
+attempting to make as many kills as possible and picking up weapons and
+health as needed. If a bot is killed, it immediately respawns with full health
+from a random spawn point and the position where it was killed is marked
+by a “grave” for several seconds.
+A bot can be selected by right-clicking on it once. When selected, a red
+circle will be drawn around the bot and additional AI-related information
+will be drawn to the screen depending on what options are set in the menu.
+Right-click on a selected bot, and you will “possess” it — it will be
+under your control. A possessed bot is encircled in blue and can be moved
+by right-clicking on the part of the map you’d like it to travel to. The navi-
+gation AI of the bot will automatically provide assistance by planning the
+shortest path to the chosen location. The aim of the bot is controlled by the
+mouse. Because a bot is able to aim independently of the direction of its
+movement, a possessed bot will always face in the direction of the mouse
+cursor. A left click will fire the bot’s current weapon in the direction of the
+mouse cursor. (For ranged weapons, such as the rocket launcher, the target
+is the cursor position.) You can change weapons (provided the bot is carry-
+ing more than one) by pressing the keys “1” to “4”. A bot is released from
+your control by right-clicking on a different bot or by pressing the “X” key.
+ NOTE
+Although when you play the game you can see all the other bots
+clearly, each bot’s AI is only able to see other bots that are within its field of
+view and not obscured by walls. This makes the design of the AI much more
+interesting. The FOV is set in the Raven/params.lua file.
+Overview of the Game Architecture
+In this section we’ll examine the key classes that comprise the game frame-
+work. Figure 7.1 shows an overview of how the high-level objects
+interrelate.
+296 |
+Chapter 7
+Overview of the Game Architecture
+TLFeBOOK

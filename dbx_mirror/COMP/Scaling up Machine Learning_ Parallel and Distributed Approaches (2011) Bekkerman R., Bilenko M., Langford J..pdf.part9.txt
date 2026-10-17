@@ -1,0 +1,1814 @@
+
+=== p.280 ===
+13 parallelizing information-theoretic clustering methods
+263
+highly unbalanced clustering (i.e., one huge cluster and a few tiny ones).1 In this chap-
+ter, we go beyond parallelizing k-means. We focus on two families of data clustering
+methods:
+r Multi-modal (or multivariate) clustering is a framework for simultaneously clustering
+a few interacting types (or modalities) of the data. Example: construct a clustering of
+web pages, while constructing a clustering of words from those pages, as well as a
+clustering of URLs hyperlinked from those pages. It is commonly believed that multi-
+modal clustering is able to achieve better performance than traditional, unimodal methods.
+The two-modal case (often called co-clustering, bi-clustering, or double clustering) has
+been widely explored in the literature (see, e.g., El-Yaniv and Souroujon, 2001; Dhillon,
+Mallela, and Modha, 2003), whereas a more general m-modal case has recently attracted
+close attention of the research community (Gao et al., 2005; Bekkerman, El-Yaniv, and
+McCallum, 2005, and others).
+r Information-theoretic clustering (ITC) (see, e.g., Slonim, Friedman, and Tishby, 2002)
+is an adequate solution to the problem of clustering highly multi-dimensional data, such as
+documents or genes. ITC methods optimize an information-theoretic objective function.
+One of the strict advantages of ITC methods is that they are not limited to take a
+data afﬁnity matrix as their input. Afﬁnity matrices are quadratic in the number of data
+instances (and therefore prohibitively large for the tasks we are concerned with). ITC
+methods operate in a sub-quadratic space, which makes them attractive for large-scale
+tasks. For the deﬁnition and discussion of ITC, see Section 13.1.
+We distinguish between stepwise and sequential clustering methods. Stepwise meth-
+ods, such as k-means, ﬁrst accumulate all data points that are candidates for reassign-
+ment from clusters to clusters, and then actually reassign all the candidates at once. In
+contrast, sequential methods reassign a data point as soon as a better assignment has
+been found for it. Stepwise methods suffer from a tribe effect: a group of data points
+can be candidates for moving into a cluster ˜x because they are similar to a group of ˜x’s
+members that are candidates for moving out of ˜x. Once the reassignment is done, the
+two similar groups are still not in the same cluster. This would not happen in sequen-
+tial clustering, where data points are reassigned one after another. Although stepwise
+methods are intuitively less accurate than sequential methods, they are often easier to
+parallelize.
+One of the most popular ITC methods, information-theoretic co-clustering (IT-CC)
+proposed by Dhillon et al. (2003), belongs to the family of stepwise clustering methods.
+In Section 13.2.1, we show a fairly straightforward method for its parallelization. The
+IT-CC algorithm turns out to be conservative in optimizing the clustering objective,
+that is, it often gets stuck in local optima. In Section 13.3, we discuss the sequential
+1 The traditional k-means assigns instances to clusters based on the Euclidean distances between data points and
+centroids. Because text is usually sparse and high-dimensional, documents typically have only few terms in
+common. As a consequence, the l2 norms of terms and centroids often dominate in the calculation of their
+Euclidean distances. Because the l2 norms of centroids naturally decrease with increasing the cluster size,
+instances tend to be reassigned to clusters that are already large, and smaller clusters disappear over time.
+
+=== p.281 ===
+264
+13 parallelizing information-theoretic clustering methods
+co-clustering (SCC) method and show analytically that it is more aggressive in opti-
+mizing the objective.
+In Section 13.4, we present a scheme for parallelizing sequential clustering meth-
+ods, called data weaving (Bekkerman and Scholz, 2008). It works like a loom: it
+propagates data clusters through a rack of processors, at each of which two clusters
+meet and make a “knot”. This way, k
+2 cluster knots are made in parallel (where k is
+the number of clusters). At the next step, k
+2 other cluster knots are made, and so on.
+We apply this mechanism to parallelizing the SCC method, which leads to construct-
+ing a highly scalable, information-theoretic, multi-modal clustering algorithm, called
+DataLoom.
+In the experimentation part of this chapter (Section 13.5) we ﬁrst compare DataLoom
+with its original, non-parallel version (SCC), as well as with IT-CC and two more
+baseline methods on four small datasets (including the benchmark 20 Newsgroups).
+We show that the use of parallelization does not compromise the clustering quality.
+Finally, we apply DataLoom to two large datasets: RCV1 (Lewis et al., 2004), where
+we cluster documents and words, and Netﬂix KDD’07 Cup data,2 where we cluster
+customers and movies. If represented as contingency tables, both datasets contain
+billions of entries. On both of them, DataLoom signiﬁcantly outperforms parallelized
+IT-CC.
+13.1 Information-Theoretic Clustering
+Over the past decade, information-theoretic clustering methods have proven them-
+selves to be the state-of-the-art in clustering highly multi-dimensional data. In this
+chapter, we focus on hard clustering (a many-to-one mapping of data points to cluster
+identities), as opposed to soft clustering (a many-to-many mapping, where each data
+point is assigned a probability distribution over cluster identities). Hard clustering can
+be viewed as a lossy compression scheme – this observation opens a path to applying
+various information-theoretic methods to clustering. Examples include the application
+of the minimum description length principle (B¨ohm et al., 2006), compression dis-
+tances (Cilibrasi and Vit´anyi, 2005), and rate-distortion theory (Tishby, Pereira, and
+Bialek, 1999; Crammer, Talukdar, and Pereira, 2008).
+The pioneering work on information-theoretic clustering was done by Tishby et al.
+(1999), who proposed the powerful Information Bottleneck (IB) principle, which then
+led to dozens of extensions. In Information Bottleneck, the data is modeled as a random
+variable X, which is clustered with respect to an interacting variable Y: the clustering
+˜X is represented as a low-bandwidth channel (a bottleneck) X ↔˜X ↔Y between
+the input signal X and the output signal Y. This channel is constructed to minimize
+communication error while maximizing compression:
+max
+˜X
++
+I( ˜X;Y ) −βI( ˜X; X)
+,
+,
+(13.1)
+2 http://cs.uic.edu/∼liub/Netﬂix-KDD-Cup-2007.html.
+
+=== p.282 ===
+13.1 information-theoretic clustering
+265
+where I is Mutual Information (MI),3 and β is a Lagrange multiplier. A variety of
+optimization procedures have been derived for the Information Bottleneck principle,
+including agglomerative (Slonim and Tishby, 2000), divisive (Bekkerman et al., 2001),
+and sequential (Slonim et al., 2002).
+To illustrate the intuition behind Information Bottleneck, let us consider the follow-
+ing example. We are given a set of documents X, over which a multinomial (empirical)
+random variable X is deﬁned. We deﬁne a multinomial Y over the set of words that
+occur in those documents. The clustering objective is to construct a random variable
+˜X (deﬁned over disjoint subsets of X, such that p(˜x) = 
+x∈˜x p(x)) by maximizing
+mutual information I( ˜X;Y ), while keeping mutual information I( ˜X; X) as low as
+possible. Maximizing I( ˜X;Y ) will guarantee that the constructed clustering ˜X con-
+tains topically coherent clusters (as words bear documents’ topicality); minimizing
+I( ˜X; X) leads to maximizing compression (i.e., to constructing a small number of large
+clusters).4
+Friedman et al. (2001) generalize the IB principle to the multivariate case. In
+its simplest form of clustering two variables X and Y, the generalization is rela-
+tively straightforward: a channel X ↔˜X ↔˜Y ↔Y is constructed to optimize the
+objective
+max
+˜X,˜Y
++
+I( ˜X; ˜Y ) −β1I( ˜X; X) −β2I( ˜Y;Y )
+,
+.
+(13.2)
+Following our previous example, this optimization performs co-clustering of docu-
+ments and their words. When more than two variables are clustered (e.g., documents,
+words, and authors of the documents), the mutual information I( ˜X; ˜Y ) is generalized
+into its multivariate version, called multi-information. The complexity of computing
+multi-information grows exponentially while adding more variables, and is therefore
+restrictive in practice.
+Information-theoretic co-clustering (IT-CC) was proposed by Dhillon et al. (2003) as
+an alternative to multivariate IB, for the two-variate case when the numbers of clusters
+| ˜X| and |˜Y| are ﬁxed. In this case, it is quite natural to drop the compression constraints
+I( ˜X; X) and I( ˜Y;Y ) in Equation 13.2, and directly minimize the information loss:
+min
+˜X,˜Y
++
+I(X;Y ) −I( ˜X; ˜Y )
+,
+= max
+˜X, ˜Y
+I( ˜X; ˜Y ),
+(13.3)
+as I(X;Y ) is a constant for a given dataset. To optimize this objective, Dhillon et al. pro-
+posed an elegant optimization method that resembles the traditional k-means.
+3 Mutual Information between two random variables Z1 and Z2 is the amount of information each variable
+provides on the other:
+I(Z1; Z2) =
+
+z1,z2
+p(z1, z2) log
+p(z1, z2)
+p(z1)p(z2) .
+4 Note that without the compression constraint, this optimization would lead to a trivial solution of one document
+per cluster.
+
+=== p.283 ===
+266
+13 parallelizing information-theoretic clustering methods
+X
+Y
+Z
+Y
+X
+Z
+Y
+X
+Z
+Y
+X
+Z
+Y
+X
+Z
+Y
+X
+Z
+Figure 13.1 Difference between ICM (upper) and CWO (lower) optimization methods (nodes
+that are being optimized are unshaded bold). ICM iterates over G’s nodes (in round-robin) and
+optimize each of them based on its Markov blanket. CWO iterates over cliques in G (edges,
+in the simplest case) and locally optimizes the corresponding model while ignoring the rest of
+the interaction graph.
+Bekkerman et al. (2005) generalize IT-CC to the multivariate case, while avoiding
+the trap of multi-information, which is replaced with a (weighted) sum of pairwise MI
+terms:
+max
+˜X1,..., ˜Xm
+⎡
+⎣
+ei j∈E
+wijI( ˜Xi; ˜Xj)
+⎤
+⎦,
+where data variables X = {X1, . . . , Xm} are organized in an interaction graph G =
+(X, E),5 with edges eij corresponding to pairs of interacting variables (Xi, Xj). Weights
+wij are chosen to bring MI terms to the same scale. Bekkerman et al. propose a complex
+optimization method that utilizes Iterative Conditional Modes (ICM; see Besag, 1986)
+for traversing the graph G, and then performs a hybrid hierarchical/sequential clustering
+step for each of G’s nodes. An illustration of ICM is given in Figure 13.1 (upper).
+Bekkerman and Scholz (2008) propose an alternative to the ICM optimization that
+avoids extra parametrization (through weights wij): instead of iterating over nodes (as
+in ICM), one can iterate over edges eij and maximize only one MI term I( ˜Xi; ˜Xj)
+at a time (see the lower part of Figure 13.1). This method is called Clique-Wise
+Optimization (CWO) in analogy to pairwise training (Sutton and McCallum, 2005), a
+similar optimization scheme within the supervised learning framework.
+13.2 Parallel Clustering
+This chapter discusses scaling up information-theoretic clustering algorithms to the
+very large amounts of data, by parallelizing them over a “shared nothing” cluster of
+computers connected via a high-bandwidth local area network. Note that the clustering
+problem can be large-scale along several dimensions: not only can the number of data
+instances be very large, but data can also be very highly dimensional. For example,
+10,000 features is common even for small text corpora, easily reaching millions in
+larger collections. Whenever the task of clustering data collections requires capturing
+the underlying structure of a dataset at a ﬁne level, using a very large number of clusters
+is also common. Our goal is to reduce the total computational costs to a tractable level
+in order to obtain the best possible clustering results on very large data collections.
+5 Lauritzen (1996) deﬁnes an interaction graph as a generalization of a graphical model.
+
+=== p.284 ===
+13.2 parallel clustering
+267
+One of the early approaches explicitly addressing the clustering scalability problem
+along those three dimensions is Canopy (McCallum et al., 2000), a non-distributed
+clustering algorithm that avoids many expensive distance computations by aggregating
+objects at a coarse level; only objects in a common “canopy” are assumed to be
+close enough to potentially be in the same cluster. In Canopy, scaling up drastically
+may compromise the clustering quality. Also (unlike ITC), Canopy operates on the
+data afﬁnity matrix, which imposes limitations on its applicability to large data (see
+discussion in the chapter’s introduction).
+Several authors addressed the scalability issue of clustering by parallelizing spe-
+ciﬁc algorithms, most prominently k-means (Judd, McKinley, and Jain, 1998; Dhillon
+and Modha, 2000) and its generalizations (Forman and Zhang, 2000) that cover, for
+example, the EM algorithm. The parallelization strategies exploit the stepwise na-
+ture and mathematical properties of k-means that allow computing a global solu-
+tion from a set of local solutions, in the following manner. Each node is responsible
+for a subset of the data. It determines the closest cluster for each of its instances,
+computes the new local cluster means (or parameters for EM, respectively), com-
+municates these means to a master node that aggregates them, and distributes the
+aggregated centroids (or parameters) for the next iteration. This parallelization pro-
+cedure yields algorithms that obtain results identical to those of their non-parallel
+counterparts.
+On the technical side, the literature usually shows that these algorithms can be
+realized on top of a speciﬁc low-level communication framework (Forman and Zhang,
+2000; Dhillon and Modha, 2000; Hadjidoukas and Amsaleg, 2006) when running on
+a “shared nothing” cluster, but they are clearly not limited to this kind of architecture.
+It has recently been discussed that the same kind of parallelization works very well
+in combination with the popular MapReduce paradigm (Dean and Ghemawat, 2004).
+Parallelizing the clustering algorithms k-means and EM (mixture of Gaussians) via
+MapReduce is covered in Chu et al. (2006).
+So far, not much progress has been made on parallelizing clustering algorithms of
+a non-k-means nature. In this section, we show why parallelizing those algorithms is
+an important task. After a detailed discussion on IT-CC (Dhillon et al., 2003), which is
+an effective k-means-like algorithm, we prove that a sequential information-theoretic
+clustering algorithm outperforms IT-CC in optimizing the clustering objective and
+therefore is capable of obtaining better empirical results.
+13.2.1 Parallel IT-CC
+The information-theoretic co-clustering of Dhillon et al. is a k-means-style algorithm
+that locally optimizes the global information-theoretic objective function (13.3). We
+ﬁrst brieﬂy sketch the formal background of IT-CC, before proposing its parallelization.
+The goal of IT-CC is to approximate a given joint probability distribution p over two
+modalities X and Y with a “simpler” distribution q, where the statistical dependencies
+are captured in a lower-dimensional cluster space:
+q(x, y) := p(x) · p(y) ·
+p(˜x, ˜y)
+p(˜x) · p(˜y),
+(13.4)
+
+=== p.285 ===
+268
+13 parallelizing information-theoretic clustering methods
+where x ∈X, y ∈Y, p(x) and p(y) denote marginals; ˜x and ˜y are the corresponding
+clusters of x and y, respectively; and p(˜x) and p(˜y) are marginal probabilities of
+these clusters. Dhillon et al. show that optimization of the objective function 13.3 is
+equivalent to minimization of the KL divergence DKL(p(X,Y )||q(X,Y )) of the joint
+distribution p and its approximation q.
+Like many other co-clustering algorithms, IT-CC alternates iterations that update
+the clustering assignments ˜X and ˜Y. The IT-CC algorithm is a k-means-style algorithm
+in a sense that it ﬁrst assigns all data points to their closest clusters, and then it
+recomputes cluster representatives based on the data points that now belong to each
+cluster.
+Let us focus on a IT-CC iteration where the clustering ˜X is updated given the
+clustering ˜Y (the opposite case is symmetric). Unlike the traditional k-means that uses
+the Euclidean distance metric, IT-CC deﬁnes the proximity of a data point x to a
+cluster ˜x in terms of the KL divergence between p(Y|x) and q(Y|˜x), where the latter is
+computed using
+q(y|˜x) = q(y|˜y) · q(˜y|˜x).
+(13.5)
+During the data point assignment process, the conditionals q(Y|˜x) do not change,
+thus playing the role of the centroids. That is, when x is reassigned from one cluster to
+another, this does not automatically cause q(Y|˜x) to change. Only once the reassignment
+process is over is q(Y|˜x) recomputed.
+Dhillon et al. prove that the co-clustering strategy of assigning data points x to
+clusters ˜x by minimizing the local objective DKL(p(Y|x)||q(Y|˜x)), monotonically de-
+creases the global objective function, which guarantees the algorithm’s convergence.
+The following transformations illustrate how to simplify computations without chang-
+ing the optimization problem, that is, without changing the total order of its solutions.
+We remove terms that are constants in the context of optimizing cluster assignment ˜X
+and rewrite
+arg min
+˜x DKL(p(Y|x)||q(Y|˜x)) = arg min
+˜x
+
+y
+p(y|x) log p(y|x)
+q(y|˜x)
+(applying Equation (13.5) for q(y|˜x):)
+= arg max
+˜x
+
+y
+p(y|x) log(q(y|˜y)q(˜y|˜x)) = arg max
+˜x
+
+˜y
+p(˜y|x) log q(˜y|˜x)
+(using the fact that q ≡p in the space of clusters:)
+= arg max
+˜x
+
+˜y
+p(˜y|x) log p(˜y|˜x).
+(13.6)
+The preceding transformation shows that rather than computing the centroids q(Y|˜x),
+the algorithm only needs to compute q(˜x, ˜y) = p(˜x, ˜y) for each cluster pair (˜x, ˜y) at
+each iteration.
+We argue that the same simpliﬁcation allows selection of an optimal clustering
+˜Xopt from a set of candidate clusterings by only referring to cluster joints p(˜x, ˜y).
+
+=== p.286 ===
+13.3 sequential co-clustering
+269
+Let q( ˜X, ˜Y ) be the distribution q induced by a speciﬁc pair of clusterings ˜X and ˜Y. We
+have
+˜Xopt = arg min
+˜X
+DKL(p(X,Y )||q( ˜X,˜Y )(X,Y )) = arg min
+˜X
+
+x,y
+p(x, y) log
+p(x, y)
+q( ˜X, ˜Y )(x, y)
+= arg max
+˜X
+
+˜x
+p(˜x)
+
+˜y
+p(˜y|˜x) log q(˜y|˜x) = arg max
+˜X
+
+˜x
+p(˜x)
+
+˜y
+p(˜y|˜x) log p(˜y|˜x)
+as our new, equivalent formulation of the IT-CC optimization problem.
+Following the outline of parallel k-means and the preceding description, we can
+adapt IT-CC to the parallel case as follows. We alternate the optimization of ˜X and
+˜Y. During each of these optimizations, parallel processes hold disjoint subsets of the
+data. We will describe the case of computing a new clustering of X; clustering Y works
+analogously. Process i will be responsible for data instances X (i) ⊂X. All cluster
+“centroids” p(˜x, ˜y) are distributed to all nodes, where the new cluster assignments are
+computed based on the KL divergence 13.6. Given the new assignments, each process
+i computes the local joints q(i)(˜x, ˜y) = 
+x∈˜x∩X (i) p(x, ˜y) for each (new) cluster ˜x and
+transmits them to a master node. The master computes the new global “centroids”
+q(˜x, ˜y) = 
+i q(i)(˜x, ˜y). They can then be broadcasted back to the slave nodes to start
+the next round of reﬁning ˜X, or the algorithm can switch to clustering Y instead. Note
+that this process yields exactly the same results as in the non-parallelized case.
+We consider the parallel IT-CC algorithm as a strong baseline for the DataLoom
+algorithm proposed in Section 13.4. Before moving on, let us discuss the potential
+of DataLoom by taking a closer look at the difference between IT-CC and the (non-
+parallelized) sequential information bottleneck.
+13.3 Sequential Co-clustering
+DataLoom originates from a multi-modal version of the sequential Information Bot-
+tleneck (sIB) algorithm (Slonim et al., 2002). In sIB, at its initialization step, all data
+points are uniformly at random assigned into k clusters. The algorithm iterates over the
+data points chosen in a random order. Each data point is pulled out of its current cluster
+and probed into every cluster. It is ﬁnally assigned to the cluster such that the objective
+function 13.1 is maximized. The algorithm is executed until its full convergence.
+We focus on the multi-modal variation of sIB – we call it sequential co-clustering
+(SCC). The SCC algorithm iterates over the data modalities organized in an interaction
+graph (see Section 13.1). At each iteration, it applies the sIB’s optimization procedure
+to maximize the co-clustering objective (13.3). It improves clusterings by continuously
+updating cluster memberships of individual data points. To decide whether to change
+a cluster membership, it directly evaluates the objective (in its primal form).
+Theorem 13.1 The set of clustering pairs ( ˜X, ˜Y ) that are local optima of SCC
+are a subset of the clustering pairs that are local optima of IT-CC.
+It is sufﬁcient to show that whenever IT-CC reads a pair of clusterings ( ˜X, ˜Y ) and
+outputs a pair of clusterings ( ˜X′, ˜Y ′) with a higher score of the objective function,
+
+=== p.287 ===
+270
+13 parallelizing information-theoretic clustering methods
+Figure 13.2 An illustration to the difference between IT-CC and SCC optimization procedures,
+used in Theorem 13.2.
+SCC will improve the objective function on ( ˜X, ˜Y ) as well. See Bekkerman and Scholz
+(2008) for the proof.
+Theorem 13.2 The subset relationship proved in Theorem 13.1 is strict.
+proof
+We prove this by presenting an example where IT-CC gets stuck in a
+local optimum while SCC is able to overcome it. We look at three documents
+with the following sets of words: d1 = {w1}, d2 = {w2}, and d3 = {w1, w2, w3}.
+Initially, the ﬁrst two documents belong to cluster ˜d1, while the third document
+belongs to cluster ˜d2. For simplicity, we assume that each word sits in a separate
+cluster over the words’ modalityW. Figure 13.2 shows the joint probability matrix
+p (left) and the initial aggregation to clusters (middle). The conditional distri-
+butions are hence p( ˜W| ˜d1) = ( 1
+2, 1
+2, 0) (upper cluster) and p( ˜W| ˜d2) = ( 1
+3, 1
+3, 1
+3 )
+(lower cluster). It can be easily veriﬁed by applying Equation 13.6 that IT-CC
+will not modify any cluster. However, SCC will move either d1 or d2 into the sec-
+ond cluster (Figure 13.2 right). By applying this modiﬁcation, SCC will almost
+double the mutual information (13.3) from 0.171 (middle) to 0.322 (right).
+Theorems 13.1 and 13.2 reveal that IT-CC gets stuck in local minima more often
+than SCC. At the level of updating individual cluster memberships, IT-CC is more
+conservative. More speciﬁcally, this suggests that the sequential strategy might both
+converge faster (because at every iteration it will perform a few updates that IT-CC
+will miss) and to a better local optimum. We leave veriﬁcation of this conjecture to the
+empirical part of this chapter.
+13.4 The DataLoom Algorithm
+Intuitively, sequential co-clustering can be parallelized by simply moving multiple
+data points in parallel, while each move maximizes the SCC objective function I( ˜X; ˜Y )
+independently of the others. However, we can easily come up with examples where
+two advantageous moves will hurt the objective when done in parallel. In a sequential
+process, one of the two moves would make another one disadvantageous and thus
+would prevent it. Therefore, this naive parallelization scheme is not applicable to SCC.
+Our parallelization of SCC is based on the following fairly straightforward consid-
+eration: mutual information I( ˜X; ˜Y ) is additive over either of its arguments. That is,
+when SCC optimizes ˜X with respect to ˜Y and a data point x′ ∈˜x′ asks to move to cluster
+
+=== p.288 ===
+13.4 the dataloom algorithm
+271
+˜x∗, only the portion of the mutual information that corresponds to clusters ˜x′ and ˜x∗is
+affected. Indeed, by deﬁnition,
+I( ˜X; ˜Y ) =
+
+˜x
+
+˜y
+p(˜x, ˜y) log p(˜x, ˜y)
+p(˜x)p(˜y) =
+
+˜x̸=˜x′∧˜x̸=˜x∗
+
+˜y
+p(˜x, ˜y) log p(˜x, ˜y)
+p(˜x)p(˜y)
++
+
+˜y
+
+p(˜x′, ˜y) log p(˜x′, ˜y)
+p(˜x′)p(˜y) + p(˜x∗, ˜y) log p(˜x∗, ˜y)
+p(˜x∗)p(˜y)
+
+.
+To check whether or not moving x′ into ˜x∗increases our objective function, it is
+sufﬁcient to compute the delta between its value before the move and after the move.
+Again, only terms that correspond to ˜x′ and ˜x∗are involved in the delta computation.
+Also, the marginals p(˜y) cancel out:
+I( ˜X; ˜Y ) = Iafter( ˜X; ˜Y ) −Ibefore( ˜X; ˜Y )
+=
+
+˜y
+
+p
+
+˜x′ \ {x′}, ˜y
+
+log p
+
+˜x′ \ {x′}, ˜y
+
+p (˜x′ \ {x′}) + p
+
+˜x∗∪{x′}, ˜y
+
+log p
+
+˜x∗∪{x′}, ˜y
+
+p (˜x∗∪{x′})
+−p(˜x′, ˜y) log p(˜x′, ˜y)
+p(˜x′)
+−p(˜x∗, ˜y) log p(˜x∗, ˜y)
+p(˜x∗)
+
+.
+(13.7)
+This observation leads us to the idea that probing the moves x′ →˜x∗can be performed
+in parallel if all the clusters in ˜X are split into disjoint pairs.6 Each such probing can then
+be executed as a separate process. Because the communication is generally expensive,
+it is beneﬁcial to sequentially probe all data points in both ˜x′ and ˜x∗. If the probe
+shows that the objective can be increased, the data point is immediately moved from
+its cluster into the other. Once all the data points are probed (and some get moved),
+each process will be ready to “shufﬂe” another pair of clusters. Using this approach,
+we lose one ingredient of SCC: data points do not necessarily move into the cluster
+such that the objective function is maximized, but only increased. Despite the fact
+that intuitively such a loss might be crucial, Bekkerman, Sahami, and Learned-Miller,
+(2006) empirically show that both approaches perform comparably, as soon as the
+number of optimization steps is about the same. The latter can be achieved by iterating
+over all cluster pairs.
+The DataLoom system consists of a master process and ⌈k
+2⌉slave processes (where k
+is the number of clusters). The master’s algorithm is shown in Algorithm 40, the slave’s
+in Algorithm 41. After constructing the initial set of cluster pairs and sending them to
+the slave processes, the master node switches to the sleep state, while the slave processes
+work autonomously, communicating with each other. Each slave process receives two
+clusters and shufﬂes them while optimizing the objective. After the shufﬂing task is
+completed, each slave is ready to send and receive clusters to another slave process.
+It is enough to send (and receive) only one cluster of each pair – by which means the
+communication cost is kept at its minimum.
+In order to make each pair of clusters meet and get shufﬂed, we use a communi-
+cation protocol that is a variation of the round-robin tournament (see, e.g., Brent and
+Luk, 1985), optimized to minimize the communication cost. Round-robin tournament
+6 For example, a set of six clusters {˜x1, ˜x2, ˜x3, ˜x4, ˜x5, ˜x6} can be divided into three pairs {{˜x1, ˜x3}, {˜x2, ˜x6}, {˜x4, ˜x5}}.
+
+=== p.289 ===
+272
+13 parallelizing information-theoretic clustering methods
+Algorithm 40: Master Process
+Input: G – interaction graph of nodes {X1, . . . , Xm} and edges E
+p(Xi, Xj) – pairwise joint distributions, for each edge eij
+l – number of optimization iterations
+Output: Clusterings { ˜X (l)
+1 , . . . , ˜X (l)
+m }
+Initialization:
+For each node X do
+Assign values x to clusters ˜x uniformly at random
+Main loop:
+For each iteration t = (1, . . . , l) do
+For each edge eij = (Xi, Xj) do
+For each ordering (X,Y ) ∈{(Xi, Xj), (Xj, Xi)} do
+For each random restart do
+Randomly split the set of clusters to pairs (˜x, ˜x′)
+Assign each pair (˜x, ˜x′) to a slave process
+Prepare input {p(x, ˜Y )|x ∈(˜x, ˜x′)} for each slave
+Repeat
+Run slave processes
+Wait and monitor
+If system failure then kill all slave processes
+Until all slave processes successfully completed
+Compute I( ˜X; ˜Y )
+Choose clustering ˜X (t) = arg max ˜X I( ˜X; ˜Y ) among all random restarts
+Algorithm 41: Slave Process
+Input: (˜x, ˜x′) – two clusters from ˜X
+p(x, ˜Y ) – rows of probability table p(X, ˜Y ) for ∀x ∈(˜x, ˜x′)
+l – overall number of slave processes
+r ∈[0..(l −1)] – my process ID
+Output: New clusters (˜x, ˜x′)
+Main loop:
+For each iteration t = (1, . . . , l −1) do
+Build a random permutation  of all values x ∈(˜x, ˜x′)
+For each x ∈ do
+Move x from its cluster into another if this leads to I( ˜X; ˜Y ) > 0 (from
+Equation (13.7))
+If iteration number t is odd then
+If r == 0 then swap clusters ˜x and ˜x′
+Send cluster ˜x to process with ID (r + 1)%l
+Receive cluster ˜x from process with ID (l + r −1)%l
+Else
+Send cluster ˜x′ to process with ID (l + r −1)%l
+Receive cluster ˜x′ from process with ID (r + 1)%l
+Synchronize with all the other slave processes
+
+=== p.290 ===
+13.4 the dataloom algorithm
+273
+Figure 13.3 The DataLoom communication protocol.
+algorithms are based on the analogy with chess tournaments in which each player has to
+meet each other player once. Most round-robin tournament algorithms are not designed
+to minimize the communication cost (in a chess tournament, for example, it is not a
+problem if both players leave the table when the game is over). In our case, however,
+we make sure that only one player will leave the table. For now, let us assume that k
+is even, and then the parallel computation is performed over k
+2 slave processes that are
+organized in a list sorted by their IDs. After each process shufﬂes its pair of clusters
+(˜x, ˜x′), it sends ˜x to the next process in the list, shufﬂes the new pair, and sends ˜x′ to the
+previous process in the list. An exception is one cluster that never leaves its process –
+this cluster breaks the symmetric order in which clusters are sent and received and
+therefore enables the process to cover all the pairs.
+Figure 13.3 illustrates our communication protocol on eight clusters (handled by four
+slave processes). To cover all the pairs, seven parallel computing iterations should be
+performed. After one shufﬂing iteration, each process sends one cluster to the right. Af-
+ter another iteration, each process sends the “older” cluster to the left. Cluster 1 always
+staysat process1. Note that if the number of clustersk isodd, the onlychange that should
+be done to our communication protocol is to leave the “seat” of cluster 1 unoccupied.
+Theorem 13.3 The DataLoom communication protocol guarantees that every
+pair of clusters meets exactly once.
+See Bekkerman and Scholz (2008) for the proof.
+Theorem 13.4 The DataLoom communication protocol minimizes the commu-
+nication cost.7
+7 We assume that transmitting any cluster takes a unit of time.
+
+=== p.291 ===
+274
+13 parallelizing information-theoretic clustering methods
+The proof is straightforward: after each shufﬂe, a slave process has to send at
+least one cluster to another process (otherwise two clusters would meet twice, which
+contradicts the result of Theorem 13.3). Our protocol ensures that each process sends
+exactly one cluster.
+Together with the deterministic communication protocol described previously, we
+propose a stochastic protocol, in which, after the cluster shufﬂing is completed, a slave
+process sends one cluster to another process chosen randomly. The exact protocol is
+precomputed by the master and then distributed to the slaves. It keeps track of the cluster
+transfers such that at each point of time each slave node has two clusters to process.
+The stochastic protocol overcomes the problem of the deterministic protocol, which
+preserves the initial ordering of clusters that may presumably be disadvantageous.
+However, the stochastic protocol does not provide the completeness guarantee given
+in Theorem 13.3.
+The collection of slave processes operates as a loom, which uses the communication
+protocol as a shuttle. If a slave process fails, the communication protocol gets out
+of synchronization and the data weaving routine never completes. In that case, the
+master process wakes up on a timeout and restarts the routine. After the data weaving
+routine is successfully completed, the master process collects all the resulting clusters
+and switches to optimizing another modality (e.g., when clusters of documents are
+constructed, the algorithm switches to constructing clusters of words, and so forth).
+Our method can be generalized to handle any number of modalities organized in an
+interaction graph to be traversed by the master. The method’s complexity increases
+only linearly with increasing the number of edges in the interaction graph.
+The computational complexity of one DataLoom iteration is O(nk2m), where n is
+the size of the largest modality (n = maxi |Xi|); k is the maximum number of clusters
+(among clusterings of all modalities); and m is the number of modalities (which is
+typically a small number, such as 2 or 3). In the worst case (when a clustering is un-
+balanced, resulting in a few large clusters and many small ones), a slave process iterates
+over O(n) data points, while it takes O(km) time units to probe one data point. Each
+slave process runs O(k) times to ﬁnish one DataLoom iteration. Note that our objective
+function is designed to produce balanced clusterings, which in the best case makes
+the slave process iterate over O( n
+k ) data points only, and the overall complexity is then
+O(nkm).
+As far as only the computational complexity is concerned (without communication),
+the DataLoom algorithm is no more expensive than parallel k-means. At each iteration,
+each slave process probes each data point it holds – exactly once. Throughout the
+course of the algorithm, we probe each data point k −1 times; therefore we perform
+no more point-cluster probes than parallel k-means and parallel IT-CC do.
+13.5 Implementation and Experimentation
+In our implementation of the DataLoom algorithm, the communication is based on the
+Message Passing Interface (MPI) (Snir et al., 1998). We decided to apply MPI instead
+of the popular MapReduce scheme because an iterative application of MapReduce
+requires a disk access to back-propagate the data from a reducer to the next mapper,
+
+=== p.292 ===
+13.5 implementation and experimentation
+275
+which can be expensive in our setup. The DataLoom algorithm was deployed on a
+Hewlett-Packard XC Linux cluster system consisting of 62 eight-core machines with
+16GB RAM each.
+As a baseline for our large-scale experiments, together with the parallelized IT-CC
+algorithm, we used a parallelized version of the double k-means algorithm (see, e.g.,
+Rocci and Vichi, 2008). Double k-means is basically the IT-CC optimization procedure
+that minimizes the traditional k-means objective (the sum of Euclidean distances of data
+points to their centroids). We parallelized it analogously to the IT-CC parallelization
+(see Section 13.2.1).
+13.5.1 Comparison with Sequential Co-clustering
+Our ﬁrst objective is to show that the performance of the DataLoom algorithm is
+comparable to the performance of its sequential ancestor. To meet this objective, we
+replicate the experimental setup of Bekkerman et al. (2005), where ITC algorithms
+are tested on six relatively small textual datasets. Our evaluation measure is micro-
+averaged accuracy8 of document clustering, which is the portion of data points that
+belong to dominant categories. Formally, let C be the set of ground truth categories. For
+each cluster ˜x, let μC(˜x) be the maximal number of elements of ˜x that belong to one
+category, and let |˜x| be the size of cluster ˜x. We deﬁne the precision of ˜x with respect
+to C as Prec(˜x, C) = μC(˜x)/|˜x|. The micro-averaged precision of the entire clustering
+˜X is
+Prec( ˜X, C) =
+
+˜x μC(˜x)
+
+˜x |˜x|
+=
+
+˜x μC(˜x)
+|X|
+,
+(13.8)
+where |X| is the size of the dataset. If the number of clusters k is equal to the number of
+categories |C|, then Prec( ˜X, C) equals micro-averaged recall and thus equals clustering
+accuracy.
+For simplicity, we choose four of the six datasets used by Bekkerman et al. (2005) –
+those that have an even number of categories. Three of the datasets (acheyer, mgondek,
+and sanders-r) are small collections of 664, 297, and 1188 email messages, grouped
+into 38, 14, and 30 folders, respectively. The fourth dataset is the widely used bench-
+mark 20 Newsgroups (20NG) dataset, which consists of 19,997 postings submitted
+to 20 newsgroups. About 4.5% of the 20NG documents are duplications – we do not
+remove them, for better replicability. For all the four datasets, we simultaneously clus-
+ter documents and their words. For email datasets, we also cluster the third modality,
+which is the names of email correspondents. For the three-way clustering, we use our
+CWO optimization scheme (see Section 13.1).
+The summary of our results is given in Table 13.1. Besides comparing to SCC and IT-
+CC, we compared DataLoom against the standard unimodal k-means, as well as against
+Latent Dirichlet Allocation (LDA) (Blei, Ng, and Jordan, 2003) – a popular generative
+model for representing document collections. In LDA, each document is represented as
+a distribution of topics, and parameters of those distributions are learned from the data.
+Documents are then clustered based on their posterior distributions (given the topics).
+8 As used by Slonim et al. (2002), Dhillon et al. (2003), Bekkerman et al. (2005), and others.
+
+=== p.293 ===
+276
+13 parallelizing information-theoretic clustering methods
+Table 13.1. Clustering accuracy on small datasets. Standard error of the mean
+is shown after the ± sign.
+Algorithm
+acheyer
+mgondek
+sanders-r
+20NG
+k-means
+24.7
+37.0
+45.5
+16.1
+LDA
+44.3 ± 0.4
+68.0 ± 0.8
+63.8 ± 0.4
+56.7 ± 0.6
+IT-CC
+39.0 ± 0.6
+61.3 ± 1.5
+56.1 ± 0.7
+54.2 ± 0.7
+SCC
+46.1 ± 0.3
+63.4 ± 1.1
+60.2 ± 0.4
+57.7 ± 0.2
+2way DataLoom (deterministic)
+43.7 ± 0.5
+63.3 ± 1.8
+59.8 ± 0.9
+55.1 ± 0.7
+2way DataLoom (stochastic)
+42.4 ± 0.5
+64.6 ± 1.2
+61.3 ± 0.8
+55.6 ± 0.7
+3way DataLoom (stochastic)
+46.7 ± 0.3
+73.8 ± 1.7
+66.5 ± 0.2
+N/A
+We used Xuerui Wang’s LDA implementation (McCallum, Corrada-Emmanuel, and
+Wang, 2005) that applies Gibbs sampling with 10,000 sampling iterations.
+As we can see in the table, the empirical results approve our theoretical argumenta-
+tion from Section 13.3 – sequential co-clustering signiﬁcantly outperforms the IT-CC
+algorithm. Our two-way parallelized algorithm demonstrates very reasonable perfor-
+mance: only in two of the four cases is it inferior to the SCC. It is highly notable that
+our three-way DataLoom algorithm achieves the best results, outperforming by more
+than 5% (on the absolute scale) all its competitors on mgondek. When comparing the
+deterministic and stochastic communication protocols, we notice that they perform
+comparably. For the rest of our experiments, we use the stochastic version.
+13.5.2 The RCV1 Dataset
+The RCV1 (Lewis et al., 2004) dataset is one of the largest fully labeled benchmark text
+categorization datasets. It consists of 806,791 documents, each of which belongs to a
+hierarchy of categories. The top level of the hierarchy contains only 4 categories, while
+the second level contains 55 categories. In our experiment, we ignored the top level and
+mapped categories from all the lower levels onto their parents from the second level
+(using this scheme, 27,076 documents were not assigned into any category and therefore
+were always considered as wrongly categorized). We removed stopwords and low-
+frequency words (leaving 150,032 distinct words overall). Represented as a contingency
+table, the resulting data contains more than 120 billion entries. We built 800 document
+clusters and 800 word clusters. We plotted the clustering precision (Equation 13.8)
+over the clustering iterations and compared DataLoom with the parallelized IT-CC,
+as well as with parallelized double k-means. The results are presented in Figure 13.4
+(left), where DataLoom has a clear advantage over the other methods. We also plot
+the mutual information I( ˜X; ˜Y ) after each iteration and show that DataLoom is able to
+construct clusterings with 20% higher mutual information.
+13.5.3 The Netﬂix Dataset
+Another dataset we used in our experiments was taken from the Netﬂix challenge. It
+contains ratings of 17,770 movies given by 480,189 users. We did not consider the
+actual values of ratings, but wanted to predict for a number of given user–movie pairs
+whether or not this user rated this movie. This resembles one of the tasks of KDD’07
+Cup, and we used its evaluation set. We built 800 user clusters and 800 movie clusters.
+
+=== p.294 ===
+13.6 conclusion
+277
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+0.55
+0.6
+0.65
+0.7
+clustering iteration
+precision
+Clustering precision on RCV1
+IT−CC
+DataLoom
+double k−means
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+0.69
+0.7
+0.71
+0.72
+0.73
+clustering iteration
+AUC
+AUC on Netflix
+IT–CC
+DataLoom
+double k–means
+popularity
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+1.2
+1.4
+1.6
+1.8
+2
+clustering iteration
+Mutual Information
+Mutual Information on RCV1
+IT−CC
+DataLoom
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+0.3
+0.4
+0.5
+0.6
+clustering iteration
+Mutual Information
+Mutual Information on Netflix
+IT−CC
+DataLoom
+Figure 13.4 Clustering results on RCV1 (left) and Netﬂix (right).
+Our prediction method is directly based on the the natural approximation q (deﬁned
+in Equation 13.4) of our (normalized) Boolean movie–user rating matrix p. The quality
+of this approximation is prescribed by the quality of the co-clustering. The intuition
+behind our experiment is that capturing more of the structure underlying this data helps
+in better approximating the original matrix. We ranked all the movie–user pairs in the
+hold-out set with respect to the predicted probability of q. Then we computed the Area
+Under the ROC Curves (AUC) for the three co-clustering algorithms. To establish a
+lower bound, we also ranked the movie–user pairs based on the pure popularity score
+p(x)p(y). The results are shown in Figure 13.4 (right). In addition to that, as in the RCV1
+case, we directly compared the objective function values of the co-clusterings produced
+by DataLoom and IT-CC. Here again, DataLoom shows an impressive advantage over
+the other methods.
+13.6 Conclusion
+This chapter describes an attempt to dramatically scale up a strong data clustering
+method while applying parallelization. The resulting algorithm is applied to two large
+
+=== p.295 ===
+278
+13 parallelizing information-theoretic clustering methods
+labeled data corpora, RCV1 and Netﬂix, of hundreds of thousands of data instances
+each. The algorithm is by all means applicable to datasets orders of magnitude larger
+than that, but we decided on these two publicly available datasets for the sake of
+replicability only.
+As far as the speedup is concerned, on small datasets (see Section 13.5.1) the Dat-
+aLoom method is not gaining a particularly impressive advantage over non-parallelized
+methods. Naturally, small datasets can be clustered using sequential clustering as is.
+On large datasets, however, the parallelization is vital. Basically, SCC is not applicable
+to large datasets: on RCV1, for example, it would have run for months (assuming that it
+can ﬁt the RAM), whereas it completes within a few hours on a 400-core cluster.9 Thus,
+applying the data weaving parallelization makes real what would have been infeasible
+otherwise.
+References
+Bekkerman, R., and Scholz, M. 2008. Data Weaving: Scaling Up the State-of-the-Art in Data Clus-
+tering. Pages 1083–1092 of: Proceedings of CIKM-17.
+Bekkerman, R., El-Yaniv, R., Tishby, N., and Winter, Y. 2001. On Feature Distributional Clustering
+for Text Categorization. Pages 146–153 of: Proceedings of SIGIR.
+Bekkerman, R., El-Yaniv, R., and McCallum, A. 2005. Multi-Way Distributional Clustering via
+Pairwise Interactions. Pages 41–48 of: Proceedings of ICML-22.
+Bekkerman, R., Sahami, M., and Learned-Miller, E. 2006. Combinatorial Markov Random Fields.
+In: Proceedings of ECML-17.
+Besag, J. 1986. On the Statistical Analysis of Dirty Pictures. Journal of the Royal Statistical Society,
+48(3).
+Blei, D. M., Ng, A. Y., and Jordan, M. I. 2003. Latent Dirichlet Allocation. Journal of Machine
+Learning Research, 3, 993–1022.
+B¨ohm, C., Faloutsos, C., Pan, J.-Y., and Plant, C. 2006. Robust Information-Theoretic Clustering.
+Pages 65–75 of: Proceedings of ACM SIGKDD.
+Brent, R. P., and Luk, F. T. 1985. The Solution of Singular-Value and Symmetric Eigenvalue Problems
+on Multiprocessor Arrays. SIAM Journal on Scientiﬁc and Statistical Computing, 6, 69–84.
+Chu, C.-T., Kim, S. K., Lin, Y.-A., Yu, Y. Y., Bradski, G. R., Ng, A. Y., and Olukotun, K. 2006.
+MapReduce for Machine Learning on Multicore. In: Advances in Neural Information Processing
+Systems (NIPS).
+Cilibrasi, R., and Vit´anyi, P. 2005. Clustering by Compression. IEEE Transactions on Information
+Theory, 51(4), 1523–1545.
+Crammer, K., Talukdar, P., and Pereira, F. 2008. A Rate-Distortion One-Class Model and Its Appli-
+cations to Clustering. In: Proceedings of the 25st International Conference on Machine Learning.
+Dean, J., and Ghemawat, S. 2004. MapReduce: Simpliﬁed Data Processing on Large Clusters.
+Symposium on Operating System Design and Implementation (OSDI), 137–150.
+Dhillon, I. S., and Modha, D. S. 2000. A Data Clustering Algorithm on Distributed Memory Multi-
+processors. In: Large-Scale Parallel Data Mining. Lecture Notes in Artiﬁcial Intelligence,
+vol. 1759.
+9 One co-clustering iteration of DataLoom completes in about 50 minutes on the Netﬂix dataset and in about
+75 minutes on RCV1. As we can see from the bottom graphs in Figure 13.4, no more than three or four
+DataLoom iterations are necessary.
+
+=== p.296 ===
+references
+279
+Dhillon, I. S., Mallela, S., and Modha, D. S. 2003. Information-Theoretic Co-clustering. Pages 89–98
+of: Proceedings of SIGKDD-9.
+El-Yaniv, R., and Souroujon, O. 2001. Iterative Double Clustering for Unsupervised and Semi-
+supervised Learning. In: Advances in Neural Information Processing Systems (NIPS-14).
+Forman, G., and Zhang, B. 2000. Distributed Data Clustering Can Be Efﬁcient and Exact. SIGKDD
+Exploration Newsletter, 2(2), 34–38.
+Friedman, N., Mosenzon, O, Slonim, N., and Tishby, N. 2001. Multivariate Information Bottleneck.
+In: Proceedings of UAI-17.
+Gao, B., Liu, T.-Y., Zheng, X., Cheng, Q.-S., and Ma, W.-Y. 2005. Consistent Bipartite Graph Co-
+partitioning for Star-Structured High-Order Heterogeneous Data Co-clustering. In: Proceedings of
+ACM SIGKDD.
+Hadjidoukas, P. E., and Amsaleg, L. 2006. Parallelization of a Hierarchical Data Clustering Algorithm
+Using OpenMP. In: Proceedings of the International Workshop on OpenMP (IWOMP).
+Johnson, M., Liao, R. H., Rasmussen, A., Sridharan, R., Garcia, D., and Harvey, B. 2008. Infusing
+Parallelism into Introductory Computer Science using MapReduce. In: Proceedings of SIGCSE:
+Symposium on Computer Science Education.
+Judd, D., McKinley, P. K., and Jain, A. K. 1998. Large-Scale Parallel Data Clustering. IEEE Trans-
+actions on Pattern Analysis and Machine Intelligence, 20(8), 871–876.
+Lauritzen, S. L. 1996. Graphical Models. Oxford: Clarendon Press.
+Lewis, D. D., Yang, Y., Rose, T. G., and Li, F. 2004. RCV1: A New Benchmark Collection for Text
+Categorization Research. JMLR, 5, 361–397.
+McCallum, A., Nigam, K., and Ungar, L. H. 2000. Efﬁcient Clustering of High-dimensional Data
+Sets with Application to Reference Matching. Pages 169–178 of: Proceedings of ACM SIGKDD.
+McCallum, A., Corrada-Emmanuel, A., and Wang, X. 2005. Topic and Role Discovery in Social
+Networks. Pages 786–791 of: Proceedings of IJCAI-19.
+Rocci, R., and Vichi, M. 2008. Two-Mode Multi-partitioning. Computational Statistics and Data
+Analysis, 52(4).
+Slonim, N., and Tishby, N. 2000. Agglomerative Information Bottleneck. Pages 617–623 of: Advances
+in Neural Information Processing Systems 12 (NIPS).
+Slonim, N., Friedman, N., and Tishby, N. 2002. Unsupervised Document Classiﬁcation Using Se-
+quential Information Maximization. In: Proceedings of SIGIR-25.
+Snir, M., Otto, S. W., Huss-Lederman, S., Walker, D. W., and Dongarra, J. 1998. MPI – The Complete
+Reference: Volume 1, The MPI Core, 2nd ed. Cambridge, MA: MIT Press.
+Sutton, C., and McCallum, A. 2005. Piecewise Training of Undirected Models. In: Proceedings of
+UAI-21.
+Tilton, J. C., and Strong, J. P. 1984. Analyzing Remotely Sensed Data on the Massively Parallel
+Processor. Pages 398–400 of: Proceedings of 7th International Confecrence on Pattern Recognition.
+Tishby, N., Pereira, F., and Bialek, W. 1999. The Information Bottleneck Method. Invited paper to
+the 37th Annual Allerton Conference on Communication, Control, and Computing.
+
+=== p.297 ===
+
+=== p.298 ===
+PART THREE
+Alternative Learning
+Settings
+
+=== p.299 ===
+
+=== p.300 ===
+CHAPTER 14
+Parallel Online Learning
+Daniel Hsu, Nikos Karampatziakis, John Langford,
+and Alex J. Smola
+One well-known general approach to machine learning is to repeatedly greedily update
+a partially learned system using a single labeled data instance. A canonical example
+of this is provided by the perceptron algorithm (Rosenblatt, 1958), which modiﬁes a
+weight vector by adding or subtracting the features of a misclassiﬁed instance. More
+generally, typical methods compute the gradient of the prediction’s loss with respect
+to the weight vector’s parameters and then update the system according to the negative
+gradient. This basic approach has many variations and extensions, as well as at least two
+names. In the neural network literature, this approach is often called “stochastic gradient
+descent,” whereas in the learning theory literature it is typically called “online gradient
+descent”. For the training of complex nonlinear prediction systems, the stochastic
+gradient descent approach was described long ago and has been standard practice for
+at least two decades (Bryson and Ho, 1969; Rumelhart, Hinton, and Williams, 1986;
+Amari, 1967).
+Algorithm 42 describes the basic gradient descent algorithm we consider here. The
+core algorithm uses a differentiable loss function ℓ= ℓ(·, y) to measure the quality
+of a prediction ˆy with respect to a correct prediction y, and a sequence of learning
+rates (ηt). Qualitatively, a “learning rate” is the degree to which the weight parameters
+are adjusted to predict in accordance with a data instance. For example, a common
+choice is squared loss where ℓ(ˆy, y) = (y −ˆy)2 and a common learning rate sequence
+is ηt = 1/√t.
+There are several basic observations regarding efﬁciency of online learning ap-
+proaches.
+r At a high level, many learning system make a sequence of greedy improvements. For
+such systems, it is difﬁcult to reduce these improvements to one or only a few steps of
+greedy improvement, simply because the gradient provides local information relevant
+only to closely similar parameterizations, whereas successful prediction is a global
+property. This observation applies to higher order gradient information such as second
+derivatives as well. An implication of this observation is that multiple steps must be
+283
+
+=== p.301 ===
+284
+14 parallel online learning
+Algorithm 42: Gradient Descent
+input loss function l, learning rate schedule ηt
+initialize for all i ∈{1, . . . , n}, weight wi := 0
+For t = 1 to T do
+Get next feature vector x ∈Rn
+Compute prediction ˆy := ⟨w, x⟩
+Get corresponding label y
+For i ∈{1, . . . , n} compute gradient gi := ∂ℓ(ˆy,y)
+∂wi
+
+= ∂ℓ(⟨w,x⟩,y)
+∂wi
+
+For i ∈{1, . . . , n} update wi := wi −ηtgi
+taken, and the most efﬁcient way to make multiple steps is to take a step after each
+instance is observed.
+r If the same instance occurs twice in the data, it is useful to take advantage of data as
+it arrives. Take the extreme case where every instance is replicated n times. Here an
+optimization algorithm using fractions of 1/n of the data at a time would enjoy an n-fold
+speedup relative to an algorithm using full views of the data for optimization. Although
+in practice it is difﬁcult to ascertain these properties beforehand, it is highly desirable to
+have algorithms that can take advantage of redundancy and similarity as data arrives.
+r The process of taking a gradient step is generally amortized by prediction itself. For
+instance, with the square loss ℓ(ˆy, y) = 1
+2(ˆy −y)2, the gradient is given by (ˆy −y)xi for
+i ∈{1, . . . , n}, so the additional cost of the gradient step over the prediction is roughly
+a single multiply-and-store per feature. Similar amortization can also be achieved with
+complex nonlinear circuit-based functions, for instance, when they are compositions of
+linear predictors.
+r The process of prediction can often be represented in vectorial form such that highly
+optimized linear algebra routines can be applied to yield an additional performance
+improvement.
+Both the practice of machine learning and the basic preceding observations suggest
+that gradient descent learning techniques are well suited to address large-scale machine
+learning problems. Indeed, the techniques are so effective, and modern computers are
+so fast, that we might imagine no challenge remains. After all, a modern computer
+might have eight cores operating at 3GHz, each core capable of four ﬂoating-point
+operations per clock cycle, providing a peak performance of 96GFlops. A large dataset
+by today’s standards is about webscale, perhaps 1010 instances, each 104 features in
+size. Taking the ratio, this suggests that a well-implemented learning algorithm might
+be able to process such a dataset in less than 20 minutes. Taking into account that
+GPUs are capable of delivering at least one order of magnitude more computation and
+that FPGAs might provide another order of magnitude, this suggests no serious effort
+should be required to scale up learning algorithms, at least for simple linear predictors.
+However, considering only ﬂoating-point performance is insufﬁcient to capture the
+constraints imposed by real systems: the limiting factor is not computation, but rather
+network limits on bandwidth and latency. This chapter is about dealing with these
+limits in the context of gradient descent learning algorithms. We take as our baseline
+gradient descent learning algorithm a simple linear predictor, which we typically train
+
+=== p.302 ===
+14.1 limits due to bandwidth and latency
+285
+to minimize squared loss. Nevertheless, we believe our ﬁndings with respect to these
+limitations qualitatively apply to many other learning algorithms operating according
+to gradient descent on large datasets.
+Another substantial limit is imposed by label information – it is difﬁcult in general
+to cover the cost of labeling 109 instances. For large datasets relevant to this work,
+it is typically the case that label information is derived in some automated fashion –
+for example, a canonical case is web advertisement, where we might have 1010 adver-
+tisements displayed per day, of which some are clicked on and some are not.
+14.1 Limits Due to Bandwidth and Latency
+The bandwidth limit is well illustrated by the Stochastic Gradient Descent (SGD) im-
+plementation (Bottou, 2008). L´eon Bottou released it as a reference implementation
+along with a classiﬁcation problem with 781K instances and 60M total (non-unique)
+features derived from RCV1 (Lewis et al., 2004). On this dataset, the SGD implemen-
+tation might take 20 seconds to load the dataset into memory and then learn a strong
+predictor in 0.4 seconds. This illustrates that the process of loading the data from disk
+at 15MB/s is clearly the core bottleneck.
+But even if that bottleneck were removed, we would still be far from peak perfor-
+mance: 0.4 seconds is about 100 times longer than expected given the peak compu-
+tational limits of a modern CPU. A substantial part of this slowdown is due to the
+nature of the data, which is sparse. With sparse features, each feature might incur the
+latency to access either cache or RAM (typically a 10× penalty), imposing many-cycle
+slowdowns on the computation. Thus, performance is sharply limited by bandwidth
+and latency constraints that in combination slow down learning substantially.
+Luckily, gradient-descent style algorithms do not require loading all data into mem-
+ory. Instead, one data instance can be loaded, a model updated, and then the instance
+discarded. A basic question is: can this be done rapidly enough to be an effective
+strategy? For example, a very reasonable fear is that the process of loading and pro-
+cessing instances one at a time induces too much latency, slowing the overall approach
+unacceptably.
+The Vowpal Wabbit (VW) software (Langford, Li, and Strehl, 2007) provides an
+existence proof that it is possible to have a fast fully online implementation that
+loads data as it learns. On the preceding dataset, VW can load and learn on the
+data simultaneously in about 3 seconds, an order of magnitude faster than SGD. A
+number of tricks are required to achieve this, including a good choice of cache format,
+asynchronous parsing, and pipelining of the computation. A very substantial side
+beneﬁt of this style of learning is that we are no longer limited to datasets that ﬁt into
+memory. A dataset can be streamed either from disk or over the network, implying that
+the primary bottleneck is bandwidth, and the learning algorithm can handle datasets
+with perhaps 1012 non-unique features in a few hours.
+The large discrepancy between bandwidth and available computation suggests that
+it should be possible to go beyond simple linear models without a signiﬁcant compu-
+tational penalty: we can compute nonlinear features of the data and build an extended
+linear model based on those features. For instance, we may use the random kitchen sink
+
+=== p.303 ===
+286
+14 parallel online learning
+features (Rahimi and Recht, 2008) to obtain prediction performance comparable with
+Gaussian RBF kernel classes. Furthermore, although general polynomial features are
+computationally infeasible, it is possible to obtain features based on the outer product
+of two sets of features efﬁciently by explicitly expanding such features on the ﬂy. These
+outer product features can model interaction between two sources of information; for
+example, the interaction of (query,result) feature pairs is often relevant in internet
+search settings.
+VW allows the implicit speciﬁcation of these outer product features via speciﬁcation
+of the elements of the pairs. The outer product features thus need not be read from
+disk, implying that the disk bandwidth limit is not imposed. Instead, a new limit
+arises based on random memory access latency and to a lesser extent on bandwidth
+constraints. This allows us to perform computation in a space of up to 1013 features
+with a throughput on the order of 108 features/second. Note that VW can additionally
+reduce the dimensionality of each instance using feature hashing (Shi et al., 2009;
+Weinberger et al., 2009) , which is essential when the (expanded) feature space is large,
+perhaps even exceeding memory size. The core idea here is to use a hash function, which
+sometimes collides features. The learning algorithm learns to deal with these collisions,
+and the overall learning and evaluation process happens much more efﬁciently because
+of substantial space savings.
+This quantity remains up to two orders of magnitude below the processing limit
+imposed by a modern CPU (we have up to 100 Flops available per random memory
+access). This means that there is plenty of room to use more sophisticated learning
+algorithms without substantially slowing the learning process. Nevertheless, it also
+remains well below the size of the largest datasets, implying that our pursuit of a very
+fast, efﬁcient algorithm is not yet complete.
+To make matters more concrete assume we have datasets of 10TB size (which is not
+uncommon for web applications). If we were to stream this data from disk, we cannot
+expect a data stream of more than 100MB/s per disk (high performance arrays might
+achieve up to 5× this throughput, albeit often at a signiﬁcant CPU utilization). This
+implies that we need to wait at least 105 seconds, that is, 30 hours, to process this data
+on a single computer. This is assuming an optimal learning algorithm that needs to see
+each instance only once and a storage subsystem that is capable of delivering sustained
+peak performance for over a day. Even with these unrealistic assumptions, this is often
+too slow.
+14.2 Parallelization Strategies
+Creating an online algorithm to process large amounts of data directly limits the designs
+possible. In particular, it suggests decomposition of the data either in terms of instances
+or in terms of features as depicted in Figure 14.1. Decomposition in terms of instances
+automatically reduces the load per computer because we need to process and store
+only a fraction of the data on each computer. We refer to this partitioning as “instance
+sharding”.1
+1 In the context of data, “shard” is typically used to deﬁne a partition without any particular structure other than
+size.
+
+=== p.304 ===
+14.2 parallelization strategies
+287
+Data
+Data
+Data
+Data
+C
+C
+C
+C
+C
+C
+C
+C
+Instance based sharding
+feature based sharding
+Figure 14.1 Two approaches to data splitting. Left: instance shards. Right: feature shards.
+An alternative is to decompose data in terms of its features. Although it does not
+reduce the number of instances per computer, it reduces the data per computer by
+reducing the number of features associated with an instance for each computer, thus
+increasing the potential throughput per computer.
+A typical instance shard scheme runs the learning algorithm on each shard, combines
+the results in some manner, and then runs a learning algorithm again (perhaps with
+a different initialization) on each piece of the data. An extreme case of the instance
+shard approach is given by parallelizing statistical query algorithms (Chu et al., 2007),
+which compute statistics for various queries over the entire dataset and then update the
+learned model based on these queries, but there are many other variants as well (Mann
+et al., 2009; McDonald, Hall, and Mann, 2010). The instance shard approach has a
+great virtue – it is straightforward and easy to program.
+A basic limitation of the instance shard approach is the “combination” operation,
+which does not scale well with model complexity. When a predictor is iteratively built
+based on statistics, it is easy enough to derive an aggregate statistic. When we use an
+online linear predictor for each instance shard, some averaging or weighted averaging
+style of operation is provably sensible. However, when a nonlinear predictor is learned,
+it is unclear how to combine the results. Indeed, when a nonlinear predictor has
+symmetries, and the symmetries are broken differently on different instance shards, a
+simple averaging approach might cancel the learning away. An example of a symmetry
+is provided by a two-layer neural network with two hidden nodes. By swapping the
+weights in the ﬁrst hidden node with the weights of the second hidden node and
+similarly swapping the weights in the output node, we can build a representationally
+different predictor with identical predictions. If these two neural networks then have
+their weights averaged, the resulting predictor can perform very poorly.
+We have found a feature shard approach more effective after the (admittedly sub-
+stantial) complexity of programming has been addressed. The essential idea in a feature
+shard approach is that a learning algorithm runs on a subset of the features of each
+instance, then the predictions on each shard are combined to make an overall prediction
+for each instance. In effect, the parameters of the global model are partitioned over
+different machines. One simple reason why the feature shard approach works well is
+due to caching effects – any learned model is distributed across multiple nodes and
+
+=== p.305 ===
+288
+14 parallel online learning
+hence better ﬁts into the cache of each node. This combination process can be a simple
+addition, or the predictions from each shard can be used as features for a ﬁnal prediction
+process, or the combination could even be carried out in a hierarchical fashion. After a
+prediction is made, a gradient-based update can be made to weights at each node in the
+process. Because we are concerned with datasets less than 1012 in size, the bandwidth
+required to pass a few bytes per instance around is not prohibitive.
+One inevitable side effect of either the instance shard or the feature shard approach
+is a delayed update, as explained later. Let m be the number of instances and n be the
+number of computation nodes. In the instance shard approach, the delay factor is equal
+to m/n, because m/n updates can occur before information from a previously seen
+instance is incorporated into the model. With the feature shard approach, the latency is
+generally smaller, but more dependent on the network architecture. In the asymptotic
+limit when keeping the bandwidth requirements of all nodes constant, the latency
+grows as O(log(n)) when the nodes are arranged in a binary tree hierarchy; in this
+case, the prediction and gradient computations are distributed in a divide-and-conquer
+fashion and are completed in time proportional to the depth of the recursion, which is
+O(log(n)). In the current implementation of VW, a maximum latency of 2048 instances
+is allowed. It turns out that any delay can degrade performance substantially, at least
+when instances arrive adversarially, as we outline next.
+14.3 Delayed Update Analysis
+We have argued that both instance sharding and feature sharding approaches require
+delayed updates in a parallel environment. Here we state some analysis of the impact of
+delay, as given by the delayed gradient descent algorithm in Algorithm 43. We assume
+that at time t we observe some instance x with associated label y. Given the instance
+x, we generate some prediction ⟨w, x⟩. Based on this, we incur a loss ℓ(⟨w, x⟩, y), such
+as 1
+2(y −⟨w, x⟩)2.
+Algorithm 43: Delayed Gradient Descent
+Input: Loss function l, learning rate ηt and delay τ ∈N
+initialize for all i ∈{1, . . . , n}, weight wi := 0
+Set x1 . . . , xτ := 0 and compute corresponding gt for ℓ(0, 0)
+For t = τ + 1 to T + τ do
+Get next feature vector x ∈Rn
+Compute prediction ˆy := ⟨w, x⟩
+Get corresponding label y
+For i ∈{1, . . . , n} compute gradient gt,i := ∂ℓ(ˆy,y)
+∂wi
+For i ∈{1, . . . , n} update wi := wi −ηtgt−τ,i
+Given this uniﬁed representation we consider the following optimization algorithm
+template. It differs from Algorithm 42 because the update is delayed by τ rounds.
+This aspect models the delay due to the parallelization strategy for implementing the
+gradient descent computation.
+
+=== p.306 ===
+14.3 delayed update analysis
+289
+14.3.1 Guarantees
+We focus on the impact of delay on the convergence rate of the weight vector learned by
+the algorithm. Convergence rate is a natural performance criterion for online learning
+algorithms, as it characterizes the trade-off between running time and learning accuracy
+(measured speciﬁcally in number of instances versus error rate).
+Introducing delay between data presentation and updates can lead to a substantial
+increase in error rate. Consider the case where we have a delay of τ between the time
+we see an instance and when we are able to update w based on the instance. If we are
+shown τ duplicates of the same data, that is, xt, . . . , xt+τ−1 = ¯x in sequence, we have
+no chance of responding to ¯x in time and the algorithm cannot converge to the best
+weight vector any faster than 1
+τ times the rate of an algorithm that is able to respond
+instantly. Note that this holds even if we are told beforehand that we will see the same
+instance τ times.
+This simple reasoning shows that for an adversarially chosen sequence of instances
+the regret (deﬁned later) induced by a delay of τ can never be better than that of the
+equivalent no-delay algorithm whose convergence speed is reduced by a factor of 1
+τ . It
+turns out that these are the very rates we are able to obtain in the adversarial setting.
+On the other hand, in the non-adversarial setting, we are able to obtain rates that match
+those of no-delay algorithms, albeit with a sizable additive constant that depends on
+the delay.
+The guarantees we provide are formulated in terms of a regret, that is, as a discrep-
+ancy relative to the best possible solution w∗deﬁned with knowledge of all events.
+Formally, we measure the performance of the algorithm in terms of
+Reg[w1, . . . , wT
+-
+./
+0
+=:W
+] :=
+T
+
+t=1
+1
+ℓ(ˆyt, yt) −ℓ(ˆy∗
+t , yt)
+2
+(14.1)
+where y∗
+t =
+3
+xt, arg min
+w
+T
+
+t′=1
+ℓ(ˆy, yt′)
+4
+Theorem 14.1 (Worst Case Guarantees for Delayed Updates; Langford,
+Smola, and Zinkevich, 2009) If ∥w∗∥≤R2 and the norms of the gradients
+∇wℓ(⟨w, x⟩, y) are bounded by L, then
+Reg[W] ≤4RL
+√
+τT
+(14.2)
+when we choose the learning rate ηt =
+R
+L
+√
+2τt . If, in addition, ℓ(⟨w, x⟩, y) is
+strongly convex with modulus of convexity c, we obtain the guarantee
+Reg[W] ≤L2
+c [τ + 0.5] log T + C(τ, L, c)
+with learning rate ηt =
+1
+c(t−τ ), where C is a function independent of T.
+In other words, the average error of the algorithm (as normalized by the number of
+seen instances) converges at rate O(√τ/T ) whenever the loss gradients are bounded
+and at rate O(τ log T/T ) whenever the loss function is strongly convex. This is exactly
+what we would expect in the worst case: an adversary may reorder instances so as
+
+=== p.307 ===
+290
+14 parallel online learning
+to maximally slow down progress. In this case a parallel algorithm is no faster than
+a sequential code. Although such extreme cases hardly occur in practice, we have
+observed experimentally that for sequentially correlated instances, delays can rapidly
+degrade learning.
+If subsequent instances are only weakly correlated or IID, it is possible to prove
+tighter bounds where the delay does not directly harm the update (Langford et al.,
+2009). The basic structure of these bounds is that they have a large delay-dependent
+initial regret after which the optimization essentially degenerates into an averaging
+process for which delay is immaterial. These bounds have many details, but a very
+crude alternate form of analysis can be done using sample complexity bounds. In
+particular, if we have a set H of predictors and at each timestep t choose the best
+predictor on the ﬁrst t −τ timesteps, we can bound the regret to the best predictor h
+according to the following:
+Theorem 14.2 (IID Case for delayed updates) If all losses are in {0, 1}, for
+all IID data distributions D over features and labels, for any δ in (0, 1), with
+probability 1 −δ
+min
+h∈H
+T
+
+t=1
+[ℓ(h(xt), yt) −ℓ(ht(xt), yt)] ≤τ +
+*
+T ln 3|H|T
+δ
++
+5
+T ln 3
+δ
+2
+.
+(14.3)
+proof
+The proof is a straightforward application of the Hoeffding bound.
+At every timestep t, we have t −τ labeled data instances. Applying the
+Hoeffding bound for every hypothesis h, we have that with probability
+2δ/3|H|T,
+ 1
+t−τ
+t−τ
+i=1 ℓ(h(xt), yt) −E(x,y)∼Dℓ(h(x), y)
+ ≤
+)
+ln 3|H|T/δ
+2(t−τ ) . Applying
+a union bound over all hypotheses and timesteps implies the same holds with
+probability at least 2δ/3. The algorithm that chooses the best predictor in hind-
+sight therefore chooses a predictor with expected loss at most
+)
+2 ln 3|H|T/δ
+t−τ
+worse
+than the best. Summing over T timesteps, we get: τ + √2 ln 3|H|T/δ T−τ
+t=1
+1
+√t ≤
+τ + √2T ln 3|H|T/δ. This is a bound on an expected regret. To get a bound on
+the actual regret, we can simply apply a Hoeffding bound again yielding the
+theorem result.
+14.4 Parallel Learning Algorithms
+We have argued that delay is generally bad when doing online learning (at least in an
+adversarial setting), and that it is also unavoidable when parallelizing. This places us in
+a bind: How can we create an effective parallel online learning algorithm? We discuss
+two approaches based on multicore and multinode parallelism.
+14.4.1 Multicore Feature Sharding
+A multicore processor consists of multiple CPUs that operate asynchronously in a
+shared memory space. It should be understood that because multicore parallelization
+
+=== p.308 ===
+14.4 parallel learning algorithms
+291
+does not address the primary bandwidth bottleneck, its usefulness is effectively limited
+to those datasets and learning algorithms that require substantial computation per raw
+instance used. In the current implementation, this implies the use of feature pairing,
+but there are many learning algorithms more complex than linear prediction where this
+trait may also hold.
+The ﬁrst version of Vowpal Wabbit used an instance sharding approach for multi-
+core learning, where the set of weights and the instance source were shared among
+multiple identical threads that each parsed the instance, made a prediction, and then
+did an update to the weights. This approach was effective for two threads, yielding
+a near factor-of-2 speedup because parsing of instances required substantial work.
+However, experiments with more threads on more cores yielded no further speedups
+because of lock contention. Before moving on to a feature sharding approach, we also
+experimented with a dangerous parallel programming technique: running with multiple
+threads that do not lock the weight vector. This did yield improved speed, but at a cost
+in reduced learning rate and nondeterminism that was unacceptable.
+The current implementation of Vowpal Wabbit uses an asynchronous parsing thread
+that prepares instances into the right format for learning threads, each of which com-
+putes a sparse-dense vector product on a disjoint subset of the features. The last thread
+completing this sparse-dense vector product adds together the results and computes
+an update, which is then sent to all learning threads to update their weights, and then
+the process repeats. Aside from index deﬁnition related to the core hashing represen-
+tation (Shi et al., 2009; Weinberger et al., 2009) Vowpal Wabbit employs, the resulting
+algorithm is identical to the single thread implementation. It should be noted that
+although processing of instances is fully synchronous, there is a small amount of non-
+determinism between runs due to order-of-addition ambiguities between threads. In all
+our tests, this method of multicore parallelization yielded virtually identical prediction
+performance with negligible overhead compared to non-threaded code and sometimes
+substantial speedups. For example, with four learning threads, about a factor of 3
+speedup is observed.
+We anticipate that this approach to multicore parallelization will not scale to large
+numbers of cores, because the very tight coupling of parallelization requires low
+latency between the different cores. Instead, we believe that multinode parallelization
+techniques will ultimately need to be used for multicore parallelization, motivating the
+next section.
+14.4.2 Multinode Feature Sharding
+The primary distinction between multicore and multinode parallelization is latency,
+with the latency between nodes many orders of magnitude larger than for cores. In
+particular, the latency between nodes is commonly much larger than the time to process
+an individual instance, implying that any per-instance blocking operation, as was used
+for multicore parallelization, is unacceptable.
+This latency also implies a many-instance delayed update that, as we have argued,
+incurs a risk of substantially degrading performance. In an experiment to avoid this
+risk, we investigated the use of updates based on information available to only one
+
+=== p.309 ===
+292
+14 parallel online learning
+node in the computation, where there is no delay. Somewhat surprisingly, this worked
+better than our original predictor.
+Tree Architectures
+Our strategy is to employ feature sharding across several nodes, each of which updates
+its parameters online as a single-node learning algorithm would. So, ignoring the
+overhead due to creating and distributing the feature shards (which can be minimized
+by reorganizing the dataset), we have so far fully decoupled the computation. The
+issue now is that we have n independent predictors, each using a subset of the features
+(where n is the number of feature shards), rather than a single predictor utilizing all
+of the features. We reconcile this in the following manner: (1) we require that each of
+these nodes compute and transmit a prediction to a master node after receiving each
+new instance (but before updating its parameters); and (2) we use the master node to
+treat these n predictions as features, from which the master node learns to predict the
+label in an otherwise symmetric manner. Note that the master node must also receive
+the label corresponding to each instance, but this can be handled in various ways with
+minimal overhead (e.g., it can be piggybacked with one of the subordinate node’s
+predictions). The end result, illustrated in Figure 14.2, is a two-layer architecture
+for online learning with reduced latency at each node and no delay in parameter
+updates.
+Naturally, the strategy described previously can be iterated to create multi-layered
+architectures that further reduce the latency at each node. At the extreme, the archi-
+tecture becomes a (complete) binary tree: each leaf node (at the bottom layer) predicts
+using a single feature, and each internal node predicts using the predictions of two
+subordinate nodes in the next lower layer as features (Figure 14.3). Note that each
+internal node may incur delay proportional to its fan-in (in-degree), so reducing fan-in
+is desirable; however, this comes at the cost of increased depth and thus prediction la-
+tency. Therefore, in practice the actual architecture that is deployed may be somewhere
+in between the binary tree and the two-layer scheme. Nevertheless, we will study the
+binary tree structure further because it illustrates the distinctions relative to a simple
+linear prediction architecture.
+xF1
+xF2
+xF3
+. . .
+xFn
+. . .
+ˆy1
+ˆy2
+ˆy3
+ˆyn
+ˆy
+Figure 14.2 Architecture for no-delay multinode feature sharding.
+
+=== p.310 ===
+14.4 parallel learning algorithms
+293
+x1
+x2
+x3
+x4
+w(0)
+1
+w(0)
+2
+w(0)
+3
+w(0)
+4
+w(1)
+1
+w(1)
+2
+w(1)
+3
+w(1)
+4
+w(2)
+12
+w(2)
+34
+Figure 14.3 Hierarchical architecture for no-delay multinode feature sharding. Each edge is
+associated with a weight learned by the node at the arrowhead.
+Convergence Time versus Representation Power
+The price of the speedup that comes with the no-delay approach (even with the two-
+layer architecture) is paid in representation power. That is, the no-delay approach
+learns restricted forms of linear predictors relative to what can be learned by ordinary
+(delayed) gradient descent. To illustrate this, we compare the resulting predictors from
+the no-delay approach with the binary tree architecture and the single-node linear
+architecture. Let x = (x1, . . . , xn) ∈Rn be a random vector (note that the subscripts
+now index the features) and y ∈R be a random variable. Gradient descent using a linear
+architecture converges toward the least-squares linear predictor of y from x, that is,
+w∗:= arg min
+w∈Rn E
+1
+2(⟨x, w⟩−y)2
+
+= −1b ∈Rn
+where
+ := E[xx⊤] ∈Rn×n
+and
+b := E[xy] ∈Rn,
+in time roughly linear in the number of features n (Haussler, Kivinen, and Warmuth,
+1995).
+The gradient descent strategy with the binary tree architecture, on the other hand,
+learns weights locally at each node; the weights at each node therefore converge to
+weights that are locally optimal for the input features supplied to the node. The ﬁnal
+predictor is linear in the input features but can differ from the least-squares solution.
+To see this, note ﬁrst that the leaf nodes learn weights w(0)
+1 , . . . , w(0)
+n , where
+w(0)
+i
+:= bi
+i,i
+∈R.
+Then, the (k + 1)th layer of nodes learns weights from the predictions of the kth layer;
+recursively, a node whose input features are the predictions of the ith and jth nodes
+from layer k learns the weights (w(k+1)
+i
+, w(k+1)
+j
+) ∈R2. By induction, the prediction of
+the ith node in layer k is linear in the subset Si of variables that are descendants of this
+
+=== p.311 ===
+294
+14 parallel online learning
+node in the binary tree. Let w(k)
+Si ∈R|Si| denote these weights and xSi ∈R|Si| denote the
+corresponding feature vector. Then (w(k+1)
+i
+, w(k+1)
+j
+) ∈R2 can be expressed as
+
+w(k+1)
+i
+w(k+1)
+j
+
+=
+⎡
+⎣
+6
+w(k)
+Si , Si,Siw(k)
+Si
+7 6
+w(k)
+Si , Si,Sjw(k)
+S j
+7
+6
+w(k)
+S j , S j,Siw(k)
+Si
+7 6
+w(k)
+S j , S j,Sjw(k)
+S j
+7
+⎤
+⎦
+−1 ⎡
+⎣
+6
+w(k)
+Si , bSi
+7
+6
+w(k)
+S j , bS j
+7
+⎤
+⎦
+where Si,Sj = E[xSix⊤
+S j] and bSi = E[xSiy]. Then, the prediction at this particular node
+in layer k + 1 is
+w(k+1)
+i
+6
+w(k)
+Si , xSi
+7
++ w(k+1)
+j
+6
+w(k)
+S j , xS j
+7
+,
+which is linear in (xSi, xS j). Therefore, the overall prediction is linear in x, with the
+weight attached to xi being a product of weights at the different levels. However, these
+weights can differ signiﬁcantly from w∗when the features are highly correlated, as
+the tree architecture only ever considers correlations between (say) xSi and xS j through
+the scalar summary
+6
+w(k)
+Si , Si,Sjw(k)
+S j
+7
+. Thus, the representational expressiveness of the
+binary tree architecture is constrained by the local training strategy.
+The tree predictor can represent solutions with complexities between Na¨ıve Bayes
+and a linear predictor. Na¨ıve Bayes learns weights identical to the bottom layer of the
+binary tree, but stops there and combines the n individual predictions with a trivial sum:
+w(0)
+1 x1 + · · · + w(0)
+n xn. The advantage of Na¨ıve Bayes is its convergence time: because
+the weights are learned independently, a union bound argument implies convergence
+in O(log n) time, which is exponentially faster than the O(n) convergence time using
+the linear architecture!
+The convergence time of gradient descent with the binary tree architecture is roughly
+O(log2 n). To see this, note that the kth layer converges in roughly O(log(n/2k))
+time because there are n/2k parameters that need to converge, plus the time for
+the (k −1)th layer to converge. Inductively, this is O(log n + log(n/2) + · · · +
+log(n/2k)) = O(k log n). Thus, all of the weights have converged by the time the ﬁnal
+layer (k = log2 n) converges; this gives an overall convergence time of O(log2 n). This
+is slightly slower than Na¨ıve Bayes, but still signiﬁcantly faster than the single-node
+linear architecture.
+The advantage of the binary tree architecture over Na¨ıve Bayes is that it can account
+for variability in the prediction power of various feature shards, as the following result
+demonstrates.
+Proposition 14.3 There exists a data distribution for which the binary tree
+architecture can represent the least-squares linear predictor but Na¨ıve Bayes
+cannot.
+proof
+Suppose the data comes from a uniform distribution over the following
+four points:
+
+=== p.312 ===
+14.4 parallel learning algorithms
+295
+x1
+x2
+x3
+y
+Point 1
++1
++1
+−1/2
++1
+Point 2
++1
+−1
+−1
+−1
+Point 3
+−1
+−1
+−1/2
++1
+Point 4
+−1
++1
++1
++1
+Na¨ıve Bayes yields the weights w = (−1/2, 1/2, 2/5), which incurs mean
+squared-error 0.8. On the other hand, gradient descent with the binary tree archi-
+tecture learns additional weights:
+x1
+x2
+x3
+−1
+2
+1
+2
+2
+5
+1
+1
+1
+3
+−5
+which ultimately yields an overall weight vector of
+(−1/2 · 1 · 3, 1/2 · 1 · 3, 2/5 · 1 · −5) = (−3/2, 3/2, −2)
+which has zero mean-squared error.
+In the proof example, the features are, individually, equally correlated with the
+label y. However, the feature x3 is correlated with the two individually uncorrelated
+features x1 and x2, but Na¨ıve Bayes is unable to discover this, whereas the binary tree
+architecture can compensate for it.
+Of course, as mentioned before, the binary tree architecture (and Na¨ıve Bayes)
+is weaker than the single-node linear architecture in expressive power because of its
+limited accounting of feature correlation.
+Proposition 14.4 There exists a data distribution for which neither the binary
+tree architecture nor Na¨ıve Bayes can represent the least-squares linear predictor.
+proof
+Suppose the data comes from a uniform distribution over the following
+four points:
+x1
+x2
+x3
+y
+Point 1
++1
+−1
+−1
+−1
+Point 2
+−1
++1
+−1
+−1
+Point 3
++1
++1
+−1
++1
+Point 4
++1
++1
+−1
++1
+
+=== p.313 ===
+296
+14 parallel online learning
+The optimal least-squares linear predictor is the all-ones vector w∗= (1, 1, 1) and
+incurs zero squared-error (because 1 · x1 + 1 · x2 + 1 · x3 = y for every point).
+However, both Na¨ıve Bayes and the binary tree architecture yield weight vectors
+in which zero weight is assigned to x3, because x3 is uncorrelated with y; any
+linear predictor that assigns zero weight to x3 has expected squared error at least
+1/2.
+14.4.3 Experiments
+Here, we detail experimental results conducted on a medium-sized proprietary ad dis-
+play dataset. The task associated with the dataset is to derive a good policy for choosing
+an ad given user, ad, and page display features. This is accomplished via pairwise train-
+ing concerning which of two ads was clicked on and element-wise evaluation with an
+ofﬂine policy evaluator (Langford, Strehl, and Wortman, 2008). There are several ways
+to measure the size of this dataset – it is about 100GB when gzip compressed, has
+around 10M instances, and has about 125G non-unique nonzero features. In the experi-
+ments, VW was run with 224 ≃16M weights, which is substantially smaller than the
+number of unique features. This discrepancy is accounted for by the use of a hashing
+function, with 224 being chosen because it is large enough such that a larger number of
+weights does not substantially improve results.
+In the experimental results, we report the ratio of progressive validation squared
+losses (Blum, Kalai, and Langford, 1999) and wall clock times to a multicore paral-
+lelized version of Vowpal Wabbit running on the same data and the same machines.
+Here, the progressive validation squared loss is the average over t of (yt −ˆyt)2 where
+critically, ˆyt is the prediction prior to an update. When data is independent, this metric
+has deviations similar to the average loss computed on held-out evaluation data.
+Every node has eight CPU cores and is connected via gigabit Ethernet. All learning
+results are obtained with single-pass learning on the dataset using learning parameters
+optimized to control progressive validation loss. The precise variant of the multinode
+architecture we experimented with is detailed in Figure 14.4. In particular, note that
+we worked with a ﬂat hierarchy using 1–8 feature shards (internal nodes). All code is
+available in the current Vowpal Wabbit open source code release.
+Results are reported in Figure 14.5. The ﬁrst thing to note in Figure 14.5a is that
+there is essentially no loss in time and precisely no loss in solution quality for using
+two machines (shard count = 1): one for a no-op shard (used only for sending data to
+the other nodes) and the other for learning. We also note that the running time does not
+decrease linearly in the number of shards, which is easily explained by saturation of
+the network by the no-op sharding node. Luckily, this is not a real bottleneck, because
+the process of sharding instances is stateless and (hence) completely parallelizable. As
+expected, the average solution quality across feature shards also clearly degrades with
+the shard count. This is because the increase in shard count implies a decrease in the
+number of features per nodes, which means each node is able to use less information
+on which to base its predictions.
+On examination of Figure 14.5b, we encounter a major surprise – the quality of the
+ﬁnal solution substantially improves over the single node solution because the relative
+squared loss is less than 1. We have carefully veriﬁed this. It is most stark when there

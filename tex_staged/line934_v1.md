@@ -1,0 +1,17 @@
+L926: og & 510107 Brampton & $352^\circ$ & 6.18 & 61 & $0.146$ & $[0.029,\ 0.293]$ & $0.107$ & $0.244$ & $[0.045,\ 0.526]$\\
+L927: og & 510129 I-516 & $353^\circ$ & 4.11 & 61 & $0.211$ & $[0.089,\ 0.375]$ & $0.152$ & $0.368$ & $[0.134,\ 0.597]$\\
+L928: wv & 510649 Louisville & $112^\circ$ & 2.04 & 0 & $0.121$ & $[-0.022,\ 0.279]$ & $0.045$ & $0.296$ & $[0.076,\ 0.497]$\\
+L929: wv & 510107 Brampton & $8^\circ$ & 2.73 & 58 & $0.147$ & $[-0.005,\ 0.344]$ & $0.089$ & $0.282$ & $[0.031,\ 0.605]$\\
+L930: wv & 510129 I-516 & $46^\circ$ & 0.96 & 20 & $0.133$ & $[-0.046,\ 0.329]$ & $0.064$ & $0.376$ & $[0.124,\ 0.750]$\\
+L931: hh & 510649 Louisville & $184^\circ$ & 1.01 & 0 & $0.037$ & $[-0.182,\ 0.259]$ & $0.037$ & $0.262$ & $[0.008,\ 0.560]$\\
+L932: hh & 510107 Brampton & $327^\circ$ & 2.94 & 53 & $0.021$ & $[-0.195,\ 0.261]$ & $0.027$ & $0.170$ & $[-0.085,\ 0.436]$\\
+L933: hh & 510129 I-516 & $288^\circ$ & 1.34 & 14 & $-0.070$ & $[-0.343,\ 0.169]$ & $-0.062$ & $0.084$ & $[-0.190,\ 0.427]$\\\bottomrule\end{tabular}\end{table*}
+L934: \begin{table*}[tp]\centering\scriptsize\caption{The dispersion test of the foundation panel, fixed before the run (\textsc{Rule} line of the foundation panel, \S\ref{sec:exact}). \Dref{2} is $\beta_{\mathrm{Up}}-\beta_{\mathrm{Down}}$ in the cones of \eqnref{eq:cone}; \Dref{3} is $\beta_{\mathrm{Up},0}-\beta_{\mathrm{Up},-3}$, the present-hour slope less the slope on traffic three hours later; \Dref{4} is $\beta_{\mathrm{Up}\mid\text{stable}}-\beta_{\mathrm{Up}\mid\text{unstable}}$ (stable: 20--05~h local with $u<3$~m\,s$^{-1}$; unstable: 10--15~h). Paired day-block bootstrap 95\%, $B=300$; wind direction from the KSAV column \texttt{drct}. Verdict: dispersion $:\Leftrightarrow$ \Dref{1} $\wedge$ \Dref{2} $\wedge$ \Dref{3}; timing only $:\Leftrightarrow$ \Dref{1} $\wedge\neg$\Dref{2}; none $:\Leftrightarrow\neg$\Dref{1}, with \Dref{1} as in \tabref{tab:coincide} (\repofile{hh_traffic_coincidence.py}; \repofile{traffic_coincidence_stdout_v1.txt}; \repofile{met/hh_traffic_coincidence_verdict_v1.csv}). \takeaway{No cell passes the direction test. At wv every station gives more PM$_{2.5}$ when it lies downwind than when it lies upwind, and at og traffic three hours later predicts the present hour as well as traffic now: the coincidence is a shared clock, not a plume.} \tabback{sec:exact}{7.5\ Local computations completed after the checks}}\label{tab:coincidetest}
+L935: \stripesmetx\setlength\tabcolsep{4pt}\begin{tabular}{@{}llcccl@{}}\toprule
+L936: \headrow receptor & station & \Dref{2}: Up $-$ Down & \Dref{3}: lag 0 $-$ lead 3 & \Dref{4}: stable $-$ unstable & verdict\\\midrule
+L937: og & 510649 Louisville & $+0.007\ [-0.305,\ 0.283]$ & $-0.067\ [-0.133,\ 0.000]$ & $-0.001\ [-0.304,\ 0.257]$ & timing only\\
+L938: og & 510107 Brampton & $+0.069\ [-0.138,\ 0.311]$ & $+0.046\ [-0.035,\ 0.140]$ & $+0.041\ [-0.297,\ 0.338]$ & timing only\\
+L939: og & 510129 I-516 & $+0.089\ [-0.158,\ 0.359]$ & $+0.060\ [-0.022,\ 0.153]$ & $-0.138\ [-0.425,\ 0.182]$ & timing only\\
+L940: wv & 510649 Louisville & $-0.225\ [-0.505,\ 0.037]$ & $-0.059\ [-0.140,\ 0.035]$ & $-0.114\ [-0.540,\ 0.284]$ & none\\
+L941: wv & 510107 Brampton & $-0.107\ [-0.626,\ 0.357]$ & $+0.039\ [-0.045,\ 0.117]$ & $+0.101\ [-0.178,\ 0.365]$ & none\\
+L942: wv & 510129 I-516 & $-0.154\ [-0.726,\ 0.266]$ & $+0.030\ [-0.057,\ 0.119]$ & $+0.032\ [-0.349,\ 0.538]$ & none\\

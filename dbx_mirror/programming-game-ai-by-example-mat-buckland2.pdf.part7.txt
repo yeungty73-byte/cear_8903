@@ -1,0 +1,2064 @@
+
+=== p.320 ===
+Let’s take a look at some of these classes in more detail.
+The Raven_Game Class
+The Raven_Game class is the project’s hub. This class owns an instance of a
+Raven_Map, a container of bots, and a container of any active projectiles
+(rockets, slugs, etc.). Among others, the Raven_Game class has methods for
+loading maps and their associated navigation graphs, updating and render-
+ing the game entities and geometry, querying the world with line-of-sight
+requests, and handling user input.
+Raven: An Overview | 297
+Overview of the Game Architecture
+Figure 7.1. The Raven architecture
+TLFeBOOK
+
+=== p.321 ===
+Following is a partial listing of the Raven_Game class declaration. Have a
+quick glance to familiarize yourself with it.
+class Raven_Game
+{
+private:
+Raven_Map*
+m_pMap;
+std::list<Raven_Bot*>
+m_Bots;
+//the user may select a bot to control manually. This member
+//holds a pointer to that bot
+Raven_Bot*
+m_pSelectedBot;
+//this list contains any active projectiles (slugs, rockets,
+//shotgun pellets, etc.)
+std::list<Raven_Projectile*>
+m_Projectiles;
+/* EXTRANEOUS DETAIL OMITTED FOR CLARITY */
+public:
+//the usual suspects
+void Render();
+void Update();
+//loads an environment from a file
+bool LoadMap(const std::string& FileName);
+//returns true if a bot of size BoundingRadius cannot move from A to B
+//without bumping into world geometry
+bool isPathObstructed(Vector2D A, Vector2D B, double BoundingRadius = 0)const;
+//returns a vector of pointers to bots in the FOV of the given bot
+std::vector<Raven_Bot*> GetAllBotsInFOV(const Raven_Bot* pBot)const;
+//returns true if the second bot is unobstructed by walls and in the field
+//of view of the first.
+bool
+isSecondVisibleToFirst(const Raven_Bot* pFirst,
+const Raven_Bot* pSecond)const;
+/* EXTRANEOUS DETAIL OMITTED FOR CLARITY */
+};
+ TIP
+Note that GetAllBotsInFOV does not limit the number of bots returned by
+the method. This is not necessary for the demo, but for games where there
+might frequently be dozens or even hundreds of other agents in view, it’s a
+good idea to cap the number to the n closest the agent can see.
+298 |
+Chapter 7
+Overview of the Game Architecture
+TLFeBOOK
+
+=== p.322 ===
+The Raven Map
+The Raven_Map class owns containers of all the objects that make up the
+game world geometry — walls, triggers, spawn points, etc. — and also
+owns an instance of the map’s navigation graph. These items are created
+when a file of the Raven map format is opened.
+When Raven is run, the default map (Raven_DM1) and its correspond-
+ing navigation graph are read from file. A number of Raven bots are then
+created at randomly selected, unoccupied spawn points.
+ NOTE
+The parameters for Raven are stored in the Lua script file params.lua.
+Access to the scripts is made convenient through the use of a singleton class
+Raven_Scriptor, which in turn is derived from the Scriptor class. This class
+is simply an encapsulation of all the commonly used methods for accessing Lua
+variables like LuaPopNumber and LuaPopString. If you need further clarifica-
+tion, check out the file common/script/Scriptor.h.
+Here is a partial listing of Raven_Map’s declaration.
+class Raven_Map
+{
+public:
+typedef NavGraphNode<GraphEdge, Trigger<Raven_Bot>*>
+GraphNode;
+typedef SparseGraph<GraphNode>
+NavGraph;
+typedef TriggerSystem<Trigger<Raven_Bot> >
+Trigger_System;
+private:
+//the walls that comprise the current map's architecture.
+std::vector<Wall2D*>
+m_Walls;
+//triggers are objects that define a region of space. When a raven bot
+//enters that area, it "triggers" an event. That event may be anything
+//from increasing a bot's health to opening a door or requesting a lift.
+Trigger_System
+m_TriggerSystem;
+//this holds a number of spawn positions. When a bot is instantiated
+//it will appear at a randomly selected point chosen from this vector.
+std::vector<Vector2D>
+m_SpawnPoints;
+//this map’s accompanying navigation graph
+NavGraph*
+m_pNavGraph;
+/* EXTRANEOUS DETAIL OMITTED */
+public:
+Raven_Map();
+~Raven_Map();
+void Render();
+//loads an environment from a file
+Raven: An Overview | 299
+Overview of the Game Architecture
+TLFeBOOK
+
+=== p.323 ===
+bool
+LoadMap(const std::string& FileName);
+void
+AddSoundTrigger(Raven_Bot* pSoundSource, double range);
+double
+CalculateCostToTravelBetweenNodes(unsigned int nd1,
+unsigned int nd2)const;
+void
+UpdateTriggerSystem(std::list<Raven_Bot*>& bots);
+/* EXTRANEOUS DETAIL OMITTED */
+};
+Raven map files are created in the editor that accompanies the project.
+Although simple, it is more than adequate for creating Raven maps and
+their accompanying navigation graphs. See the following sidebar.
+The Raven Map Editor
+I’ve coded a simple map editor to help create and edit Raven maps. See
+Screenshot 7.2.
+The editor is easy to use. Just click on the buttons at the bottom of the
+window to select the object you want to add, then click in the display
+window to add it. Save the map when it’s finished into the
+Raven/Maps folder. Further instructions are provided by the
+ReadMe.doc in the Map Editor folder.
+300 |
+Chapter 7
+Overview of the Game Architecture
+Screenshot 7.2. The Raven Map Editor
+TLFeBOOK
+
+=== p.324 ===
+Raven Weapons
+There are four weapons available. They are:
+ The Blaster: This is a bot’s default weapon. It fires green bolts of
+electricity at the rate of three per second. This weapon automatically
+recharges so it can never run out of ammo. It inflicts only one unit of
+damage per hit.
+ The Shotgun: A shotgun can only be fired once per second. Each
+cartridge contains ten balls of shot, which spread out as they leave
+the gun. This means the shotgun is far more accurate and deadly at
+close to medium distances than it is at long range. Each ball of shot
+inflicts one unit of damage.
+ The Rocket Launcher: The rocket launcher has a firing rate of 1.5
+rockets per second. The rockets travel fairly slowly and explode on
+impact. Any entity caught in a rocket’s blast radius will incur ten
+units of damage. Because rockets travel fairly slowly and can be eas-
+ily dodged, the rocket launcher is best used as a medium range
+weapon.
+ The Railgun: A railgun fires slugs at the rate of one per second. The
+slugs travel almost instantaneously to the target, making this weapon
+ideal for sniping and long-distance shots. (Railgun shots are only
+stopped by walls, so if several bots standing in a line are hit, the slug
+will penetrate all of them.)
+A Raven bot starts each game holding a blaster and gains possession of the
+other types of weapons by locating them on the map and running over
+them. If a bot already has a weapon of the type it has run over, only the
+weapon’s ammo is added to the inventory.
+Each of the weapon types inherit from the Raven_Weapon class. The pub-
+lic interface of the class looks like this:
+class Raven_Weapon
+{
+public:
+Raven_Weapon(unsigned int TypeOfGun
+unsigned int DefaultNumRounds,
+unsigned int MaxRoundsCarried,
+double
+RateOfFire,
+double
+IdealRange,
+double
+ProjectileSpeed,
+Raven_Bot*
+OwnerOfGun);
+virtual ~Raven_Weapon(){}
+//this method aims the weapon at the given target by rotating the weapon's
+//owner's facing direction (constrained by the bot's turning rate). It
+//returns true if the weapon is directly facing the target.
+Raven: An Overview | 301
+Overview of the Game Architecture
+TLFeBOOK
+
+=== p.325 ===
+bool
+AimAt(Vector2D target)const;
+//this discharges a projectile from the weapon at the given target position
+//(provided the weapon is ready to be discharged... every weapon has its
+//own rate of fire)
+virtual void
+ShootAt(Vector2D target) = 0;
+//each weapon has its own shape and color
+virtual void
+Render() = 0;
+//this method returns a value representing the desirability of using the
+//weapon. This is used by the AI to select the most suitable weapon for
+//a bot's current situation. This value is calculated using fuzzy logic.
+//(Fuzzy logic is covered in Chapter 10)
+virtual double GetDesirability(double DistToTarget)=0;
+//returns the maximum speed of the projectile this weapon fires
+double
+GetProjectileSpeed()const;
+int
+NumRoundsRemaining()const;
+void
+DecrementNumRounds();
+void
+IncrementRounds(int num);
+//returns an enumerated value representing the gun type
+unsigned int
+GetTypeOfGun()const;
+};
+Both AI and human players use this interface to aim and shoot weapons. If
+you are interested in seeing how each weapon type is implemented, please
+check out the relevant files in the Raven/Armory folder.
+Projectiles
+The projectiles (slugs, pellets, rockets, and bolts) fired by the weapons are
+derived from the Raven_Projectile class, which in turn inherits from the
+familiar MovingEntity class. The class hierarchy is shown in Figure 7.2.
+Each projectile is modeled as a point mass and obeys real-world physics.
+(This is overkill for this type of game, but given that a MovingEntity class
+had already been defined it was a piece of cake to implement.)
+When a weapon is fired, an instance of the correct type of projectile is
+created and added to Raven_Game::m_Projectiles. Once the projectile has
+impacted (and any animation sequence has terminated) it is removed from
+the list. Whenever a projectile intersects a bot, it sends it a message inform-
+ing it of who fired the shot and the amount of damage done.
+302 |
+Chapter 7
+Overview of the Game Architecture
+TLFeBOOK
+
+=== p.326 ===
+Triggers
+A trigger is an object that defines a condition, which, when satisfied by an
+agent, generates an action (it is triggered). Many of the triggers utilized in
+commercial games have the property that they are triggered when a game
+entity enters a trigger region: a predefined region of space that is attached
+to the trigger. These regions can be any arbitrary shape but are usually cir-
+cular or rectangular for 2D environments and spherical, cubic, or
+cylindrical for 3D environments.
+Triggers are a wonderfully useful tool for both game designers and AI
+programmers. You can use them to create all sorts of events and behaviors.
+For instance, triggers make doing stuff like this easy:
+ A game character wanders down a gloomy corridor. It steps onto a
+pressure-sensitive plate and triggers a mechanism that rams forty
+pointy sticks through its respiratory cavity. (This is one of the most
+obvious uses for a trigger.)
+ You shoot a guard. When it dies a trigger is added to the game that
+alerts other guards to the body if they wander within a specified dis-
+tance of it.
+ A game character shoots its gun. A trigger is added to the game that
+alerts any other character within a specified radius to the noise.
+ A lever on a wall is implemented as a trigger. If an agent pulls it, it
+opens a door.
+ You’ve implemented a puzzle in one corner of a room but you think
+a few players will have difficulty solving it. As an aid, you can
+Raven: An Overview | 303
+Overview of the Game Architecture
+Figure 7.2. UML class diagram showing the Raven projectile hierarchy
+TLFeBOOK
+
+=== p.327 ===
+attach a trigger to the puzzle that activates if the player stands near it
+more than three times. When activated, the trigger flashes up some
+kind of hint system to help the player solve the puzzle.
+ A troll whacks an ogre on its head with a spiky stick. The ogre runs
+off but is bleeding. As each drop of blood falls to the ground it
+leaves a trigger. The troll can then chase the ogre by following the
+trail of blood.
+Raven makes use of several types of triggers. The class hierarchy is given
+in Figure 7.3.
+It’s worthwhile spending some time examining each of these objects in
+detail. First let’s take a quick look at the TriggerRegion class.
+TriggerRegion
+The TriggerRegion class defines a method isTouching that all trigger
+regions must implement. isTouching returns true if an entity of the given
+size and position is overlapping the trigger region. Each trigger type owns
+304 |
+Chapter 7
+Overview of the Game Architecture
+Figure 7.3. The Trigger class hierarchy
+TLFeBOOK
+
+=== p.328 ===
+an instance of a TriggerRegion and utilizes the isTouching method to deter-
+mine when it should be triggered.
+Here is its declaration:
+class TriggerRegion
+{
+public:
+virtual ~TriggerRegion(){}
+virtual bool isTouching(Vector2D EntityPos, double EntityRadius)const = 0;
+};
+And here is an example of a concrete trigger region that defines a circular
+region of space:
+class TriggerRegion_Circle : public TriggerRegion
+{
+private:
+//the center of the region
+Vector2D m_vPos;
+//the radius of the region
+double
+m_dRadius;
+public:
+TriggerRegion_Circle(Vector2D pos,
+double
+radius):m_dRadius(radius),
+m_vPos(pos)
+{}
+bool isTouching(Vector2D pos, double EntityRadius)const
+{
+//distances calculated in squared-distance space
+return Vec2DDistanceSq(m_vPos, pos) <
+(EntityRadius + m_dRadius)*(EntityRadius + m_dRadius);
+}
+};
+As you can see, the method isTouching will return true as soon as the entity
+overlaps with the circle defined by the region.
+Trigger
+The Trigger class is a base class from which all other trigger types are
+derived. It has two methods that must be implemented by all child classes:
+Try and Update. These methods are called each iteration of the game’s
+update loop. Update updates a trigger’s internal state (if any). Try tests if the
+entity passed to it as a parameter is overlapping the trigger region and takes
+action appropriately.
+Raven: An Overview | 305
+Overview of the Game Architecture
+TLFeBOOK
+
+=== p.329 ===
+Trigger’s declaration is straightforward. Here’s the listing:
+template <class entity_type>
+class Trigger : public BaseGameEntity
+{
+private:
+//Every trigger owns a trigger region. If an entity comes within this
+//region the trigger is activated
+TriggerRegion* m_pRegionOfInfluence;
+//if this is true the trigger will be removed from the game on the
+//next update
+bool
+m_bRemoveFromGame;
+//it's convenient to be able to deactivate certain types of triggers
+//on an event. Therefore a trigger can only be triggered when this
+//value is true (respawning triggers make good use of this)
+bool
+m_bActive;
+//some types of triggers are twinned with a graph node. This enables
+//the pathfinding component of an AI to search a navgraph for a specific
+//type of trigger.
+int
+m_iGraphNodeIndex;
+protected:
+void SetGraphNodeIndex(int idx){m_iGraphNodeIndex = idx;}
+void SetToBeRemovedFromGame(){m_bRemoveFromGame = true;}
+void SetInactive(){m_bActive = false;}
+void SetActive(){m_bActive = true;}
+//returns true if the entity given by a position and bounding radius is
+//overlapping the trigger region
+bool isTouchingTrigger(Vector2D EntityPos, double EntityRadius)const;
+//child classes use one of these methods to add a trigger region
+void AddCircularTriggerRegion(Vector2D center, double radius);
+void AddRectangularTriggerRegion(Vector2D TopLeft, Vector2D BottomRight);
+public:
+Trigger(unsigned int id);
+virtual ~Trigger();
+//when this is called the trigger determines if the entity is within the
+//trigger's region of influence. If it is then the trigger will be
+//triggered and the appropriate action will be taken.
+virtual void
+Try(entity_type*) = 0;
+//called each update step of the game. This method updates any internal
+//state the trigger may have
+virtual void
+Update() = 0;
+306 |
+Chapter 7
+Overview of the Game Architecture
+TLFeBOOK
+
+=== p.330 ===
+int
+GraphNodeIndex()const{return m_iGraphNodeIndex;}
+bool isToBeRemoved()const{return m_bRemoveFromGame;}
+bool isActive(){return m_bActive;}
+};
+Triggers have the m_iGraphNodeIndex member variable because it’s occa-
+sionally useful to link certain types of triggers with a node of a navigation
+graph. For example, in Raven, item types such as health and weapons are
+implemented as a special type of trigger called giver-triggers. Because
+giver-triggers are linked with a graph node, the path planner is able to eas-
+ily search the navgraph for a particular item type, such as the closest
+instance of a health item when a bot is running low on health (Chapter 8
+will explain this in more detail).
+Respawning Triggers
+The Trigger_Respawning class is derived from Trigger and defines a trigger
+that becomes inactive for a certain period of time after it has been triggered
+by an entity. This type of trigger is utilized within Raven to implement item
+types a bot can “pick up,” such as health or weapons. In this way an item
+can be made to respawn (reappear) at its original location a period of time
+after it is picked up.
+template <class entity_type>
+class Trigger_Respawning : public Trigger<entity_type>
+{
+protected:
+//When a bot comes within this trigger's area of influence it is triggered
+//but then becomes inactive for a specified amount of time. These values
+//control the amount of time required to pass before the trigger becomes
+//active once more.
+int
+m_iNumUpdatesBetweenRespawns;
+int
+m_iNumUpdatesRemainingUntilRespawn;
+//sets the trigger to be inactive for m_iNumUpdatesBetweenRespawns
+//update steps
+void Deactivate()
+{
+SetInactive();
+m_iNumUpdatesRemainingUntilRespawn = m_iNumUpdatesBetweenRespawns;
+}
+public:
+Trigger_Respawning(int id);
+virtual ~Trigger_Respawning();
+//to be implemented by child classes
+virtual void
+Try(entity_type*) = 0;
+Raven: An Overview | 307
+Overview of the Game Architecture
+TLFeBOOK
+
+=== p.331 ===
+//this is called each game-tick to update the trigger's internal state
+virtual void Update()
+{
+if ( (--m_iNumUpdatesRemainingUntilRespawn <= 0) && !isActive())
+{
+SetActive();
+}
+}
+void SetRespawnDelay(unsigned int numTicks);
+};
+ NOTE
+Since Raven utilizes a fixed update rate, the triggers use update steps
+as their representation of time (each update step is one unit of time). If, how-
+ever, you choose to implement a variable update frequency for your trigger
+system, remember to program your trigger’s update method to use the time dif-
+ference between updates.
+Giver-Triggers
+The health and weapon items in Raven are implemented using a type of
+trigger called a giver-trigger. Whenever an entity enters a giver-trigger’s
+trigger region, it is “given” the corresponding item. Health givers obvi-
+ously increase a bot’s health and weapon givers provide a bot with an
+instance of the weapon type they represent. Another way of looking at it is
+that the bot “picks up” the item the trigger represents.
+To enable health and weapon items to respawn after they have been
+picked up by a bot, giver-triggers inherit from the Trigger_Respawning
+class.
+Weapon Givers
+Here is the declaration of the Trigger_WeaponGiver class.
+class Trigger_WeaponGiver : public Trigger_Respawning<Raven_Bot>
+{
+private:
+/* EXTRANEOUS DETAIL OMITTED */
+public:
+//this type of trigger is created when reading a map file
+Trigger_WeaponGiver(std::ifstream& datafile);
+//if triggered, this trigger will call the PickupWeapon method of the
+//bot. PickupWeapon will instantiate a weapon of the appropriate type.
+void Try(Raven_Bot*);
+//draws a symbol representing the weapon type at the trigger’s location
+void Render();
+/* EXTRANEOUS DETAIL OMITTED */
+};
+308 |
+Chapter 7
+Overview of the Game Architecture
+TLFeBOOK
+
+=== p.332 ===
+The Try method is implemented like so:
+void Trigger_WeaponGiver::Try(Raven_Bot* pBot)
+{
+if (isActive() && isTouchingTrigger(pBot->Pos(), pBot->BRadius()))
+{
+pBot->PickupWeapon( EntityType() );
+Deactivate();
+}
+}
+If the trigger is active and the bot is overlapping the trigger region, the
+Raven_Bot::PickupWeapon method is called. This method instantiates a
+weapon of the given type and adds it (or ammo only if already held) to the
+bot’s inventory. Finally, the logic deactivates the trigger. The trigger will
+remain deactivated for a specific amount of time before it reactivates.
+When deactivated, the trigger will not be rendered.
+Health Givers
+Health giver-triggers are implemented very similarly.
+void Trigger_HealthGiver::Try(Raven_Bot* pBot)
+{
+if (isActive() && isTouchingTrigger(pBot->Pos(), pBot->BRadius()))
+{
+pBot->IncreaseHealth(m_iHealthGiven);
+Deactivate();
+}
+}
+As you can see, this is almost the same code as used previously except this
+time the triggering bot’s health is increased.
+Limited Lifetime Triggers
+Occasionally a trigger with a fixed lifespan is needed — one that remains
+in the environment for a certain number of update steps before getting
+automatically removed. Trigger_LimitedLifetime provides such an object.
+template <class entity_type>
+class Trigger_LimitedLifetime : public Trigger<entity_type>
+{
+protected:
+//the lifetime of this trigger in update steps
+int m_iLifetime;
+public:
+Trigger_LimitedLifetime(int lifetime);
+virtual ~Trigger_LimitedLifetime(){}
+Raven: An Overview | 309
+Overview of the Game Architecture
+TLFeBOOK
+
+=== p.333 ===
+//children of this class should always make sure this is called from within
+//their own update method
+virtual void Update()
+{
+//if the lifetime counter expires set this trigger to be removed from
+//the game
+if (--m_iLifetime <= 0)
+{
+SetToBeRemovedFromGame();
+}
+}
+//to be implemented by child classes
+virtual void
+Try(entity_type*) = 0;
+};
+The sound notification trigger is a good example of how limited lifespan
+triggers are used.
+Sound Notification Triggers
+This type of trigger is used in Raven to notify other entities of gunshot
+sounds. Every time a weapon is fired a Trigger_SoundNotify is created and
+left at the position of the shot. This type of trigger has a circular trigger
+region with a radius proportional to the loudness of the weapon. It is
+derived from Trigger_LimitedLifetime and is designed to only be active
+for one bot trigger update. When a bot triggers this type of trigger, it sends
+a message to the bot notifying it which bot made the sound.
+class Trigger_SoundNotify : public Trigger_LimitedLifetime<Raven_Bot>
+{
+private:
+//a pointer to the bot that has made this sound
+Raven_Bot*
+m_pSoundSource;
+public:
+Trigger_SoundNotify(Raven_Bot* source, double range);
+void Trigger_SoundNotify::Try(Raven_Bot* pBot)
+{
+//is this bot within range of this sound
+if (isTouchingTrigger(pBot->Pos(), pBot->BRadius()))
+{
+Dispatcher->DispatchMsg(SEND_MSG_IMMEDIATELY,
+SENDER_ID_IRRELEVANT,
+pBot->ID(),
+Msg_GunshotSound,
+m_pSoundSource);
+}
+}
+};
+310 |
+Chapter 7
+Overview of the Game Architecture
+TLFeBOOK
+
+=== p.334 ===
+Managing Triggers: The TriggerSystem Class
+The TriggerSystem class is responsible for managing a collection of trig-
+gers. The Raven_Map class owns an instance of a TriggerSystem and
+registers each trigger with the system as it is created. The trigger system
+takes care of updating and rendering all registered triggers and removes
+triggers as their lifetime expires.
+Here’s the source for TriggerSystem. I’ve listed the method bodies of
+UpdateTriggers and TryTriggers so you can see exactly how they work.
+template <class trigger_type>
+class TriggerSystem
+{
+public:
+typedef std::list<trigger_type*> TriggerList;
+private:
+//a container of all the triggers
+TriggerList
+m_Triggers;
+//this method iterates through all the triggers present in the system and
+//calls their Update method in order that their internal state can be
+//updated if necessary. It also removes any triggers from the system that
+//have their m_bRemoveFromGame field set to true.
+void UpdateTriggers()
+{
+TriggerList::iterator curTrg = m_Triggers.begin();
+while (curTrg != m_Triggers.end())
+{
+//remove trigger if dead
+if ((*curTrg)->isToBeRemoved())
+{
+delete *curTrg;
+curTrg = m_Triggers.erase(curTrg);
+}
+else
+{
+//update this trigger
+(*curTrg)->Update();
+++curTrg;
+}
+}
+}
+//this method iterates through the container of entities passed as a
+//parameter and passes each one to the Try method of each trigger provided
+//the entity is alive and is ready for a trigger update.
+template <class ContainerOfEntities>
+Raven: An Overview | 311
+Overview of the Game Architecture
+TLFeBOOK
+
+=== p.335 ===
+void TryTriggers(ContainerOfEntities& entities)
+{
+//test each entity against the triggers
+ContainerOfEntities::iterator curEnt = entities.begin();
+for (curEnt; curEnt != entities.end(); ++curEnt)
+{
+//an entity must be ready for its next trigger update and it must be
+//alive before it is tested against each trigger.
+if ((*curEnt)->isReadyForTriggerUpdate() && (*curEnt)->isAlive())
+{
+TriggerList::const_iterator curTrg;
+for (curTrg = m_Triggers.begin(); curTrg != m_Triggers.end(); ++curTrg)
+{
+(*curTrg)->Try(*curEnt);
+}
+}
+}
+}
+public:
+~TriggerSystem()
+{
+Clear();
+}
+//this deletes any current triggers and empties the trigger list
+void Clear();
+//This method should be called each update step of the game. It will first
+//update the internal state of the triggers and then try each entity against
+//each active trigger to test if any should be triggered.
+template <class ContainerOfEntities>
+void Update(ContainerOfEntities& entities)
+{
+UpdateTriggers();
+TryTriggers(entities);
+}
+//this is used to register triggers with the TriggerSystem (the TriggerSystem
+//will take care of tidying up memory used by a trigger)
+void Register(trigger_type* trigger);
+//some triggers are required to be rendered (like giver-triggers for example)
+void Render();
+const TriggerList& GetTriggers()const{return m_Triggers;}
+};
+Okay, that should be enough insight into the Raven game framework. Let’s
+now take a look at the design of the bot AI.
+312 |
+Chapter 7
+Overview of the Game Architecture
+TLFeBOOK
+
+=== p.336 ===
+AI Design Considerations
+The design of the Raven bot AI is approached in the usual manner: We
+consider what behavior is required of the bots to be successful within their
+environment and decompose that behavior into a list of components we are
+able to implement and coordinate.
+I’m sure you have either played or watched someone play a Quake-like
+deathmatch game, so let’s mull over that experience and see what observa-
+tions can be made about how a human player plays this sort of game. Two
+obvious skills required are the ability to move around and the ability to aim
+and shoot a weapon at other players. What isn’t so immediately obvious is
+that if you watch experienced players you will notice that they are almost
+always aiming and shooting at an enemy (provided one is in their vicinity)
+whether they are attacking or defending, and regardless of the direction
+they are moving. For instance, they might be strafing from side to side or
+running away backward while laying down defensive fire. We’ll take a tip
+from this observation and implement the weapon handling and movement
+components of the AI so that they operate independently of each other.
+What sort of movement related skills will the AI need? It’s clear a bot
+should be able to move in any direction while avoiding walls and other
+bots. We can also see it’s necessary to implement some type of search algo-
+rithm to enable the AI to plan paths to specific locations or items.
+What about weapon handling? What kind of weapon related decisions
+does a player have to make? Well, first of all, a player has to decide which
+weapon is best suited for the current situation. In Raven there are four
+kinds of weapons: the blaster, the shotgun, the rocket launcher, and the
+railgun. Each of these weapons has pros and cons. For example, a shotgun
+is devastating when an enemy is close, but because of the way the shot
+spreads outward as it travels away from the gun muzzle it becomes much
+less effective with distance (see Figure 7.4). A rocket launcher is great at
+medium distance but is dangerous to use up close because of the
+splashback from the explosion. Any AI we implement must be able to
+weigh the pros and cons of each weapon and select one accordingly.
+A player also has to be able to aim his chosen weapon effectively. For
+weapons that fire high-velocity projectiles, such as the railgun and shotgun,
+a player must aim directly at an enemy’s position, but in the case of weap-
+ons that fire slower-moving projectiles, such as the blaster or rocket
+launcher, a player must be able to predict the enemy’s movement and aim
+accordingly. The bot AI must be able to do the same.
+Often in games of this sort a player will be pitted against multiple oppo-
+nents. If two or more enemies are visible, the player must decide which one
+to target. As a result, any AI we design must also be able to select a single
+target from a group. This brings us to another issue: that of perception.
+Human players select targets from the opponents perceived by their senses.
+Raven: An Overview | 313
+AI Design Considerations
+TLFeBOOK
+
+=== p.337 ===
+In Raven this includes visible opponents and opponents that are noisy
+enough to be heard. In addition, humans also use their short-term memory
+to keep track of any bots they have encountered recently; human players do
+not instantly forget about opponents that have recently moved out of their
+sensory range. For example, if a player is chasing a target that then disap-
+pears around a corner, he will keep chasing the target even though it cannot
+be seen. To be convincing, any bot AI must also exhibit similar sensory
+abilities.
+Of course, all the skills mentioned thus far operate at a fairly low level.
+For many games of this type, it’s simply not enough to run around a map at
+random, firing at enemies only when they’re stumbled upon. A decent AI
+must be able to reflect upon its own state and that of the world around it
+and choose actions it thinks will help improve its state. For example, a bot
+should be able to recognize when it is running low on health and formulate
+a plan to locate and navigate to a health item. If a bot is fighting an enemy
+but is short on ammo, it should be able to consider the possibility of break-
+ing off the fight in order to locate a few extra rockets. Therefore some type
+of high-level decision-making logic must be implemented.
+314 |
+Chapter 7
+AI Design Considerations
+Figure 7.4. Shotgun damage
+TLFeBOOK
+
+=== p.338 ===
+AI Implementation
+To imbue a bot with the illusion of intelligence we need to employ quite a
+list of skills and abilities. Let’s walk through them and discuss how each is
+implemented by the Raven bot AI.
+Decision Making
+For their decision-making processes Raven bots use an architecture based
+around the arbitration of goals. The behavior necessary for a bot to win a
+game is decomposed into several high-level goals such as “attack,” “find
+health,” or “chase target.” Goals can be nested and it’s common for
+high-level goals to be composed of two or more subgoals. For instance, the
+“find health” goal is composed of the subgoals “find path to closest active
+health item” and “follow path to item.” In turn, the goal “follow path” can
+be decomposed into several “move to position” type goals.
+Every time the decision-making component of a bot’s AI is updated,
+each of the high-level goals is evaluated for its suitability given the bot’s
+current status and the one with the highest score is selected as the current
+goal. The bot will then decompose this goal into its constituent subgoals
+and attempt to satisfy each one in turn.
+This type of decision-making architecture is covered in detail in
+Chapter 9.
+Movement
+For low-level movement the Raven bots make use of the steering behaviors
+seek, arrive, wander, wall avoidance, and separation. There is no colli-
+sion detection or response between the bots and world geometry; the bots
+rely entirely on wall avoidance and separation steering behaviors to nego-
+tiate their environment. (I’m not advocating that you should use this
+approach in your own projects — your game will probably require much
+stricter collision detection — but it’s adequate for the demos that accom-
+pany this book. It’s also a rather good demonstration of just how effective
+steering behaviors can be if used correctly.)
+Steering behaviors are implemented in the usual way described in previ-
+ous chapters. The Raven_Bot class inherits from a MovingEntity and
+instantiates its own instance of the familiar steering behavior object. AI
+components that influence a bot’s movement use the interface to this
+instance to control the movement of the bot.
+Path Planning
+The bots in Raven must be able to plan paths through their environment in
+order to move to a target location or toward an instance of a game item
+Raven: An Overview | 315
+AI Implementation
+TLFeBOOK
+
+=== p.339 ===
+such as a weapon or health. To facilitate this process, each bot owns a dedi-
+cated path planning class that its decision-making component can use to
+request paths.
+The evolution of the Raven path planner component is discussed in
+detail in Chapter 8.
+Perception
+For many game genres (but not all), modeling perception accurately is one
+of the keys to maintaining the illusion of intelligence since an agent’s
+awareness of its environment should be consistent with its embodiment. If
+a game character has two eyes and two ears situated on its head in a similar
+fashion to a human, then it should perceive its environment accordingly.
+This is not to say we have to model stereo vision and hearing, but it is para-
+mount that in a game of this type an agent’s decision logic is consistent
+with what it should and should not be able to perceive within its sensory
+horizon. If there is any inconsistency the player will grow disillusioned and
+his enjoyment of the game will be greatly diminished. For instance, I’m
+sure most of us have witnessed behavior similar to the following.
+ You approach a bot silently from the rear, but it immediately turns
+around (maybe it hears you blink) and fragments your intestines with
+a chaingun.
+ You run and hide. It’s impossible for your enemy to know you have
+shut yourself in a tiny storage room, but nevertheless it proceeds
+directly to your location, opens the door, and lobs a grenade inside.
+ You notice two guards in a guard tower. They sweep the ground with
+a powerful searchlight but you notice a path to the base of the tower
+that is always in darkness. You quietly and confidently crawl along
+your chosen route. The searchlight never goes near you, yet one of
+the guards shouts “Achtung” and pops a cap in your ass.
+These types of events occur because the programmer has given the AI total
+access to the game’s data, thereby bestowing the agents with the gift of
+sensory omnipotence. He’s done it because it was easier, or because he
+didn’t have time to separate out truth vs. perception, or perhaps just
+because he didn’t give it any thought. In any event, this is a big “no-no”
+with gamers. They will lose interest in the game because they will believe
+the AI is cheating (which, of course, it is).
+ NOTE
+This type of sensory modeling is not as important for RTS-type games
+where the CPU/memory overhead of implementing such a system for hundreds
+of agents will likely be prohibitive. It’s also doubtful that significant improve-
+ments in gameplay will be made from implementing such a system.
+To prevent these perceptual inconsistencies an agent’s sense of vision and
+hearing must be filtered to ensure consistency with its visual and aural
+capabilities. For example, in a game where each bot must exhibit similar
+316 |
+Chapter 7
+AI Implementation
+TLFeBOOK
+
+=== p.340 ===
+sensory capabilities to the human player, if a human player’s view is
+restricted to 90 degrees, the bots should share the same restriction. If a
+player’s sight is occluded by walls and obstacles, this should also apply to
+the bots. If a player cannot hear a character blink or hear sounds farther
+away than a certain range, then neither should the bots; and if light levels
+play an important part in the gameplay, a bot should not be able to see in
+the dark (unless it’s wearing night-vision goggles of course).
+Another type of perception related problem often seen in computer
+games is what I like to call selective sensory nescience: the inability of
+agents to sense specific types of events or entities. Here are some typical
+examples.
+ You enter a room. There are two trolls in the distance with their
+backs to you. They are close enough for you to make out their mut-
+tering. They are discussing lunch. An ogre leaps out from the dark-
+ness to your left, startling you. You slay the ogre by unleashing your
+largest and loudest spell: Death By Thunder Cannon. The ogre
+explodes magnificently in a rip-roaring explosion of apocalyptic
+magnitude yet the two trolls don’t hear it — they simply keep on dis-
+cussing the merits of mint sauce with roast lamb.
+ You stab a Nazi guard in the back. As he slumps to the floor you
+hear more guards approach, so you slink off into a dark corner. The
+guards enter the room and your mouse hand tenses, ready for the
+moment when they start looking around for the intruder. However,
+the guards do not see the body on the floor, even when they walk
+right over it.
+ You find yourself in a hack and slash fight with a ghostly warrior.
+Unfortunately, you have misjudged the situation and are on the
+receiving end of a serious kicking. In desperation you turn and run
+out the nearest doorway only to find that as soon as you are out of
+sight the warrior forgets all about you.
+Once again the illusion of intelligence is broken because the game charac-
+ters are not behaving consistently with what is expected from their
+perceptual capability. In these examples though, it’s not because the agents
+perceive too much information, but rather too little. The latter example is
+particularly interesting as it demonstrates how, in order to be convincing,
+an agent must also be bestowed with a mechanism for simulating
+short-term memory. Without short-term memory an agent is incapable of
+considering potential opponents that lie outside its sensory horizon. This
+can result in spectacularly stupid-looking behavior.
+In Figure 7.5, two opponents — Gnasher and Basher — are in Billy’s
+field of view and he selects one, Basher, to be his target. Billy then turns to
+face Basher and shoots him. See Figure 7.6.
+Raven: An Overview | 317
+AI Implementation
+TLFeBOOK
+
+=== p.341 ===
+Unfortunately for Billy, as his programmer has not bestowed him with any
+short-term memory, as soon as Gnasher leaves his field of view he is for-
+gotten. This gives Gnasher the opportunity to sneak up on Billy and bite his
+head off. See Figure 7.7.
+318 |
+Chapter 7
+AI Implementation
+Figure 7.5. Billy and two opponents. The dotted lines describe Billy’s field of view.
+Figure 7.6. Billy slays Basher.
+Figure 7.7. Billy loses his head.
+TLFeBOOK
+
+=== p.342 ===
+This type of sequence is easily avoided if agents are able to remember what
+they have recently sensed for a period of time.
+In Raven, the task of managing, filtering, and remembering sensory
+input is encapsulated by the class Raven_SensoryMemory, which each bot
+owns an instance of. This object manages a std::map of MemoryRecords,
+which is a simple data structure that looks like this:
+struct MemoryRecord
+{
+//records the time the opponent was last sensed (seen or heard). This
+//is used to determine if a bot can "remember" this record or not.
+//(if CurrentTime() - dTimeLastSensed is greater than the bot's
+//memory span, the data in this record is made unavailable to clients)
+double
+dTimeLastSensed;
+//it can be useful to know how long an opponent has been visible. This
+//variable is tagged with the current time whenever an opponent first becomes
+//visible. It's then a simple matter to calculate how long the opponent has
+//been in view (CurrentTime - dTimeBecameVisible)
+double
+dTimeBecameVisible;
+//it can also be useful to know the last time an opponent was seen
+double
+dTimeLastVisible;
+//a vector marking the position where the opponent was last sensed. This can
+// be used to help hunt down an opponent if it goes out of view
+Vector2D
+vLastSensedPosition;
+//set to true if opponent is within the field of view of the owner
+bool
+bWithinFOV;
+//set to true if there is no obstruction between the opponent and the owner,
+//permitting a shot.
+bool
+bShootable;
+};
+Each time a bot encounters a new opponent, an instance of a MemoryRecord
+is created and added to the memory map. Once a record has been made,
+whenever the corresponding opponent is heard or seen its record is updated
+with the relevant information. A bot is able to use this memory map to
+determine what opponents it has sensed recently and to react accordingly.
+In addition, because each memory record caches visibility information,
+many line-of-sight calculations can be avoided. Instead of requesting
+time-consuming line-of-sight requests from the game world object, a bot
+can simply and quickly retrieve the Boolean value stored in its memory
+map.
+The declaration of Raven_SensoryMemory is as follows:
+class Raven_SensoryMemory
+{
+private:
+Raven: An Overview | 319
+AI Implementation
+TLFeBOOK
+
+=== p.343 ===
+typedef std::map<Raven_Bot*, MemoryRecord> MemoryMap;
+private:
+//the owner of this instance
+Raven_Bot* m_pOwner;
+//this container is used to simulate memory of sensory events. A MemoryRecord
+//is created for each opponent in the environment. Each record is updated
+//whenever the opponent is encountered. (when it is seen or heard)
+MemoryMap
+m_MemoryMap;
+//a bot has a memory span equivalent to this value. When a bot requests a
+//list of all recently sensed opponents, this value is used to determine if
+//the bot is able to remember an opponent or not.
+double
+m_dMemorySpan;
+//this methods checks to see if there is an existing record for pBot. If
+//not, a new MemoryRecord record is made and added to the memory map.(Called
+//by UpdateWithSoundSource & UpdateVision)
+void
+MakeNewRecordIfNotAlreadyPresent(Raven_Bot* pBot);
+public:
+Raven_SensoryMemory(Raven_Bot* owner, double MemorySpan);
+//this method is used to update the memory map whenever an opponent makes
+//a noise
+void
+UpdateWithSoundSource(Raven_Bot* pNoiseMaker);
+//this method iterates through all the opponents in the game world and
+//updates the records of those that are in the owner's FOV
+void
+UpdateVision();
+bool
+isOpponentShootable(Raven_Bot* pOpponent)const;
+bool
+isOpponentWithinFOV(Raven_Bot* pOpponent)const;
+Vector2D GetLastRecordedPositionOfOpponent(Raven_Bot* pOpponent)const;
+double
+GetTimeOpponentHasBeenVisible(Raven_Bot* pOpponent)const;
+double
+GetTimeSinceLastSensed(Raven_Bot* pOpponent)const;
+double
+GetTimeOpponentHasBeenOutOfView(Raven_Bot* pOpponent)const;
+//this method returns a list of all the opponents that have had their
+//records updated within the last m_dMemorySpan seconds.
+std::list<Raven_Bot*> GetListOfRecentlySensedOpponents()const;
+};
+Whenever a sound event occurs, the UpdateWithSoundSource method is
+called with a pointer to the source of the sound. UpdateVision is called
+from Raven_Bot::Update at a specified frequency. Together, these methods
+ensure that a bot’s sense of hearing and vision are always up to date. A bot
+may then request information from its sensory memory using one of the
+listed methods, the most interesting being GetListOfRecentlySensed-
+Opponents. This iterates through the memory map and builds a list of all
+320 |
+Chapter 7
+AI Implementation
+TLFeBOOK
+
+=== p.344 ===
+those opponents sensed within recent memory. Here’s what the method
+looks like:
+std::list<Raven_Bot*>
+Raven_SensoryMemory::GetListOfRecentlySensedOpponents()const
+{
+//this will store all the opponents the bot can remember
+std::list<Raven_Bot*> opponents;
+double CurrentTime = Clock->GetCurrentTime();
+MemoryMap::const_iterator curRecord = m_MemoryMap.begin();
+for (curRecord; curRecord!=m_MemoryMap.end(); ++curRecord)
+{
+//if this bot has been updated in the memory recently, add to list
+if ( (CurrentTime - curRecord->second.dTimeLastSensed) <= m_dMemorySpan)
+{
+opponents.push_back(curRecord->first);
+}
+}
+return opponents;
+}
+As you can see, if a particular record has not been updated within the last
+m_dMemorySpan seconds it is not added to the list, and the bot effectively for-
+gets all about that opponent. This ensures that a bot will remember an
+opponent for a short while after it has been sensed even if it goes out of
+view.
+Target Selection
+The class that handles target selection is called Raven_TargetingSystem.
+Each Raven_Bot owns an instance of this class and delegates target selection
+to it. Its declaration looks like this:
+class Raven_TargetingSystem
+{
+private:
+//the owner of this system
+Raven_Bot*
+m_pOwner;
+//the current target (this will be null if there is no target assigned)
+Raven_Bot*
+m_pCurrentTarget;
+public:
+Raven_TargetingSystem(Raven_Bot* owner);
+//each time this method is called the opponents in the owner's sensory
+//memory are examined and the closest is assigned to m_pCurrentTarget.
+//if there are no opponents that have had their memory records updated
+Raven: An Overview | 321
+AI Implementation
+TLFeBOOK
+
+=== p.345 ===
+//within the memory span of the owner then the current target is set
+//to zero
+void
+Update();
+//returns true if there is a currently assigned target
+bool
+isTargetPresent()const;
+//returns true if the target is within the field of view of the owner
+bool
+isTargetWithinFOV()const;
+//returns true if there is unobstructed line of sight between the target
+//and the owner
+bool
+isTargetShootable()const;
+//returns the position where the target was last seen. Throws an exception if
+//there is no target currently assigned
+Vector2D
+GetLastRecordedPosition()const;
+//returns the amount of time the target has been in the field of view
+double
+GetTimeTargetHasBeenVisible()const;
+//returns the amount of time the target has been out of view
+double
+GetTimeTargetHasBeenOutOfView()const;
+//returns a pointer to the target. null if no target current.
+Raven_Bot* GetTarget()const;
+//sets the target pointer to null
+void
+ClearTarget();
+};
+At a specified interval, the targeting system Update method is called from
+Raven_Bot::Update. Update obtains a list of recently perceived opponents
+from the sensory memory and selects one of them to be the current target.
+The selection criterion used by the Raven bots is very simple: The clos-
+est opponent is assigned to be the current target. This works adequately for
+Raven but your game may demand alternative or more rigorous selection
+criteria. For instance, you might prefer to design a selection method that
+incorporates one or more of the following:
+ An opponent’s angle of deviation from the bot’s heading (in other
+words, he’s right in front of you)
+ An opponent’s facing direction (he can’t see you — sneak attack!)
+ The range of the weapon the opponent is carrying (he can’t get me)
+ The range of the weapon the bot is carrying (I can’t get him)
+ Any power-ups the opponents or bot may be using (how tough is
+he?)
+ How long an opponent has been visible (he probably knows about
+me if I know about him)
+322 |
+Chapter 7
+AI Implementation
+TLFeBOOK
+
+=== p.346 ===
+ How much damage an opponent has inflicted on the bot in the last
+few seconds (that makes me mad!)
+ How many times an opponent has been killed by the bot (ha, ha!)
+ How many times the bot has been killed by an opponent (meanie!)
+Weapon Handling
+The Raven bots use the Raven_WeaponSystem class to manage all operations
+specific to weapons and their deployment. This class owns a std::map of
+instances of weapons, keyed into by their type, a pointer to the currently
+held weapon, and variables denoting the aiming accuracy of the bot and the
+bot’s reaction time. These last two variables are used by the weapon aiming
+logic to prevent a bot from hitting its target 100 percent of the time or
+shooting at an opponent the instant it comes into view. This is important
+because if an AI performs too well most players will quickly become frus-
+trated and stop playing the game. These values allow the game testers to
+adjust the bots’ skill level until they put up a tough battle, but lose more
+often than win. This, for most players, will provide the most enjoyable
+gaming experience.
+In addition to the member variables, the class has methods for adding
+weapons, changing the current weapon, aiming and shooting the current
+weapon, and selecting the best weapon for the current game state.
+Here’s the declaration for you to look over.
+class Raven_WeaponSystem
+{
+private:
+//a map of weapon instances keyed into by type
+typedef std::map<int, Raven_Weapon*>
+WeaponMap;
+private:
+Raven_Bot*
+m_pOwner;
+//pointers to the weapons the bot is carrying (a bot may only carry one
+//instance of each weapon)
+WeaponMap
+m_WeaponMap;
+//a pointer to the weapon the bot is currently holding
+Raven_Weapon*
+m_pCurrentWeapon;
+//this is the minimum amount of time a bot needs to see an opponent before
+//it can react to it. This variable is used to prevent a bot from shooting at
+//an opponent the instant it becomes visible.
+double
+m_dReactionTime;
+Raven: An Overview | 323
+AI Implementation
+TLFeBOOK
+
+=== p.347 ===
+//each time the current weapon is fired a certain amount of random noise is
+//added to the angle of the shot. This prevents the bots from hitting
+//their opponent 100% of the time. The lower this value the more accurate
+//a bot's aim will be. Recommended values are between 0 and 0.2 (the value
+//represents the max deviation in radians that can be added to each shot).
+double
+m_dAimAccuracy;
+//the amount of time a bot will continue aiming at the position of the target
+//even if the target disappears from view.
+double
+m_dAimPersistance;
+//predicts where the target will be by the time it takes the current weapon's
+//projectile type to reach it. Used by TakeAimAndShoot
+Vector2D
+PredictFuturePositionOfTarget()const;
+//adds a random deviation to the firing angle not greater than m_dAimAccuracy
+//rads
+void
+AddNoiseToAim(Vector2D& AimingPos)const;
+public:
+Raven_WeaponSystem(Raven_Bot* owner,
+double
+ReactionTime,
+double
+AimAccuracy,
+double
+AimPersistance);
+~Raven_WeaponSystem();
+//sets up the weapon map with just one weapon: the blaster
+void
+Initialize();
+//this method aims the bot's current weapon at the target (if there is a
+//target) and, if aimed correctly, fires a round. (Called each update step
+//from Raven_Bot::Update)
+void
+TakeAimAndShoot()const;
+//this method determines the most appropriate weapon to use given the current
+//game state. (Called every n update steps from Raven_Bot::Update)
+void
+SelectWeapon();
+//this will add a weapon of the specified type to the bot's inventory.
+//If the bot already has a weapon of this type only the ammo is added.
+//(called by the weapon giver-triggers to give a bot a weapon)
+void
+AddWeapon(unsigned int weapon_type);
+//changes the current weapon to one of the specified type (provided that type
+//is in the bot's possession)
+void
+ChangeWeapon(unsigned int type);
+//returns a pointer to the current weapon
+Raven_Weapon* GetCurrentWeapon()const{return m_pCurrentWeapon;}
+324 |
+Chapter 7
+AI Implementation
+TLFeBOOK
+
+=== p.348 ===
+//returns a pointer to the specified weapon type (if in inventory, null if
+//not)
+Raven_Weapon* GetWeaponFromInventory(int weapon_type);
+//returns the amount of ammo remaining for the specified weapon
+int
+GetAmmoRemainingForWeapon(unsigned int weapon_type);
+double
+ReactionTime()const{return m_dReactionTime;}
+};
+The method SelectWeapon uses fuzzy logic to decide the best weapon to use
+for the current game state. Fuzzy logic is logic that has been extended to
+encompass partial truths. In other words, an object doesn’t have to be either
+a member of a set or not; with fuzzy logic an object can be a member of a
+set to a matter of degree. Fuzzy logic and its application to weapon selec-
+tion is covered in detail in Chapter 10.
+Each update step the TakeAimAndShoot method is called from
+Raven_Bot::Update. This method first queries the targeting system to ensure
+the current target is either shootable (the targeting system in turn retrieves
+this information from the bot’s sensory memory) or has only very recently
+moved out of view. The latter condition ensures that a bot will continue
+aiming its weapon at the target even if it briefly dodges behind a wall or
+other obstacle. If neither condition is true, the weapon’s facing direction
+will be aligned with the bot’s heading.
+If one of the conditions is true, the best place to aim the current weapon
+is determined. For “instant hit” weapons, such as the shotgun or railgun,
+this will be directly at the target. For weapons that fire slower-moving pro-
+jectiles, such as the rocket launcher or blaster, the method must predict
+where the target will be by the time the projectile reaches it. This calcula-
+tion is similar to that used for the pursuit steering behavior and is
+undertaken by the method PredictFuturePositionOfTarget.
+ TIP
+As the Raven code stands, the prediction of a target’s future position for
+weapon aiming is based upon its instantaneous velocity — the velocity at which
+it is moving at the time of the calculation. However, this can give poor results,
+especially if the target is dodging around a lot. A more accurate method is to
+take the average of the target’s velocity sampled over the last t time steps.
+Once an aiming position has been determined the logic rotates the facing
+position of the bot toward it and shoots the weapon, provided it is aimed
+correctly and that the target has been in view longer than the time required
+for the bot to react.
+Raven: An Overview | 325
+AI Implementation
+TLFeBOOK
+
+=== p.349 ===
+All this logic is much clearer in code, so here is the method’s listing:
+void Raven_WeaponSystem::TakeAimAndShoot()const
+{
+//aim the weapon only if the current target is shootable or if it has only
+//very recently gone out of view (this latter condition is to ensure the
+//weapon is aimed at the target even if it temporarily dodges behind a wall
+//or other cover)
+if (m_pOwner->GetTargetSys()->isTargetShootable() ||
+(m_pOwner->GetTargetSys()->GetTimeTargetHasBeenOutOfView() <
+m_dAimPersistance) )
+{
+//the position the weapon will be aimed at
+Vector2D AimingPos = m_pOwner->GetTargetBot()->Pos();
+//if the current weapon is not an instant hit type gun the target position
+//must be adjusted to take into account the predicted movement of the
+//target
+if (GetCurrentWeapon()->GetType() == type_rocket_launcher ||
+GetCurrentWeapon()->GetType() == type_blaster)
+{
+AimingPos = PredictFuturePositionOfTarget();
+//if the weapon is aimed correctly, there is line of sight between the
+//bot and the aiming position, and it has been in view for a period longer
+//than the bot's reaction time, shoot the weapon
+if ( m_pOwner->RotateFacingTowardPosition(AimingPos) &&
+(m_pOwner->GetTargetSys()->GetTimeTargetHasBeenVisible() >
+m_dReactionTime) &&
+m_pOwner->GetWorld()->isLOSOkay(AimingPos, m_pOwner->Pos()))
+{
+AddNoiseToAim(AimingPos);
+GetCurrentWeapon()->ShootAt(AimingPos);
+}
+}
+//no need to predict movement, aim directly at target
+else
+{
+//if the weapon is aimed correctly and it has been in view for a period
+//longer than the bot's reaction time, shoot the weapon
+if ( m_pOwner->RotateFacingTowardPosition(AimingPos) &&
+(m_pOwner->GetTargetSys()->GetTimeTargetHasBeenVisible() >
+m_dReactionTime) )
+{
+AddNoiseToAim(AimingPos);
+GetCurrentWeapon()->ShootAt(AimingPos);
+}
+}
+326 |
+Chapter 7
+AI Implementation
+TLFeBOOK
+
+=== p.350 ===
+}
+//no target to shoot at so rotate facing to be parallel with the bot's
+//heading direction
+else
+{
+m_pOwner->RotateFacingTowardPosition(m_pOwner->Pos()+ m_pOwner->Heading());
+}
+}
+Notice how when the aiming position is predicted, a line-of-sight test must
+be made to ensure the predicted position is unobstructed by walls. This is
+not necessary if the weapon is aimed directly at the target because the LOS
+to the target position is cached when the target’s memory record is updated.
+Notice also how immediately before the weapon is fired, some noise is
+added to the aiming position in order to prevent the shot from hitting the
+target 100 percent of the time.
+ TIP
+For some games it’s a good idea to ensure an AI controlled agent always
+misses the first time it takes a shot at the player. This is because the shot will
+warn the player to the presence of the agent, enabling him to take appropriate
+action without getting hurt immediately. This is particularly useful for scenarios
+where a player often enters unexplored rooms full of baddies because it gives
+him a chance to retreat a little and take stock of the situation instead of getting
+unexpectedly slaughtered.
+Also, when deliberately shooting to miss, if the projectile or its trajectory can
+easily be seen (like a rocket or arrow), you can add to the excitement by ensur-
+ing the shot passes close by and within the player’s field of view.
+Another good aiming tip is this: If the player’s health is very low, reduce the
+aiming accuracy of any bots shooting at him. This way he gets a chance to pull
+off an amazing recovery, which will enhance his game playing experience signif-
+icantly. (He gets to feel like Aragorn in the Battle for Helm’s Deep instead of like
+Paul Newman and Robert Redford in the last few minutes of Butch Cassidy and
+the Sundance Kid!)
+Putting It All Together
+Figure 7.8 shows how the AI components discussed in the last few pages
+interrelate. Note how the Goal_Think object has no direct control of
+low-level components such as movement and weapon handling. Its purpose
+is to arbitrate between and manage the processing of high-level goals. Indi-
+vidual goals utilize the lower-level components as and when required.
+Raven: An Overview | 327
+AI Implementation
+TLFeBOOK
+
+=== p.351 ===
+All these components are updated with a specific frequency from the
+Raven_Bot::Update method so I guess that’s where we should cast our eyes
+next.
+Updating the AI Components
+It’s not essential for all the components of a bot’s AI to be updated each
+time step. Many of the components are very CPU intensive and updating
+them all at the same rate would be folly. Instead, each component is exam-
+ined to see how time critical or processor intensive it is and an update
+frequency is assigned accordingly. For instance, it’s generally essential for
+the movement component of the AI to be updated every time step in order
+328 |
+Chapter 7
+AI Implementation
+Figure 7.8. The Raven bot AI. Only a couple of high-level goals are shown to aid
+clarity.
+TLFeBOOK
+
+=== p.352 ===
+for obstacles and walls to be avoided correctly. A component such as
+weapon selection is not so time critical and therefore its update frequency
+can occur at a much slower rate; say, twice a second. Similarly, the compo-
+nent of a bot’s sensory memory that polls the game world for visible
+opponents is very processor intensive because of the number of line-of-
+sight tests undertaken. For this reason, the polling is restricted to a low fre-
+quency — by default four times a second — and the results are cached.
+This is not rocket science of course. Often you will have no way of
+knowing what the ideal update frequency is, so you must make an
+informed guess and tweak until you’re happy with the results.
+The Raven bots use instances of Regulator objects to control the updates
+of each of their AI components. This is a straightforward class that is
+instantiated using the required update frequency and has a single method,
+isReady, that returns true if it’s time to allow the next update. The declara-
+tion of the class looks like this:
+class Regulator
+{
+private:
+//the time period between updates
+double m_dUpdatePeriod;
+//the next time the regulator allows code flow
+DWORD
+m_dwNextUpdateTime;
+public:
+Regulator(double NumUpdatesPerSecondRqd);
+//returns true if the current time exceeds m_dwNextUpdateTime
+bool isReady();
+};
+The Regulator class automatically ensures updates are staggered over mul-
+tiple time steps by adding a small random offset (between 0 and 1 second)
+to m_dwNextUpdateTime upon instantiation. (Without this offset, the same
+component of all active agents will be updated on the same time step.)
+ TIP
+By using regulators it’s also possible to implement a kind of “level of detail”
+AI by lowering the update rate of some of the AI components of agents that are
+far away from the player and insignificant to his immediate experience. Raven
+doesn’t do this since the game world is small, but you might like to experiment
+with this idea for your own games.
+The Raven_Bot class instantiates several regulators and uses the majority of
+them in its Update method like so:
+void Raven_Bot::Update()
+{
+//process the currently active goal. Note this is required even if the bot
+//is under user control. This is because goals are created whenever a user
+Raven: An Overview | 329
+AI Implementation
+TLFeBOOK
+
+=== p.353 ===
+//clicks on an area of the map that necessitates a path planning request.
+m_pBrain->Process();
+//Calculate the steering force and update the bot's velocity and position
+UpdateMovement();
+//if the bot is under AI control
+if (!isPossessed())
+{
+//update the sensory memory with any visual stimulus
+if (m_pVisionUpdateRegulator->isReady())
+{
+m_pSensoryMem->UpdateVision();
+}
+//examine all the opponents in the bot's sensory memory and select one
+//to be the current target
+if (m_pTargetSelectionRegulator->isReady())
+{
+m_pTargSys->Update();
+}
+//appraise and arbitrate between all possible high-level goals
+if (m_pGoalArbitrationRegulator->isReady())
+{
+m_pBrain->Arbitrate();
+}
+//select the appropriate weapon to use from the weapons currently in
+//the inventory
+if (m_pWeaponSelectionRegulator->isReady())
+{
+m_pWeaponSys->SelectWeapon();
+}
+//this method aims the bot's current weapon at the current target
+//and takes a shot if a shot is possible
+m_pWeaponSys->TakeAimAndShoot();
+}
+}
+The update frequencies for each component can be found in params.lua.
+The default settings are shown in Table 7.1.
+Table 7.1. AI update frequencies
+Component
+Frequency (updates per second)
+Vision
+4
+Target selection
+2
+Goal arbitration
+2
+Weapon selection
+2
+330 |
+Chapter 7
+AI Implementation
+TLFeBOOK
+
+=== p.354 ===
+ NOTE
+For this book, I chose to aggregate the Regulator instances in the
+Raven_Bot class because it makes their use more explicit. You may prefer for
+the objects requiring regulation to instantiate their own instances and use them
+to control the flow of logic in the appropriate method (usually their Update
+method).
+Summing Up
+This chapter has provided an overview of the design of AI for agents capa-
+ble of playing a deathmatch type game. Although your understanding is
+still incomplete, you have seen how an agent’s AI can be decomposed into
+several small, easily managed components, which are capable of communi-
+cating and working together to form a unified behavior. The remaining
+chapters will provide the plaster to plug the gaps in your knowledge.
+Practice Makes Perfect
+1. So far, Raven bots can only sense opponents they see or hear. How-
+ever, they are still unable to feel the terrible burning and ripping
+sensation of a steel bullet casing tearing through their flesh. Write
+code to update their sensory system so that a bot is able to sense when
+it is being shot at. Create another field in the MemoryRecord structure to
+record the amount of damage each opponent has inflicted in the last
+few seconds. This value could be used as part of the target selection
+criterion.
+2. Try out different target selection criteria. Observe how they affect the
+gameplay. Change the code so that each bot uses a unique criterion
+and play them off against each other to see which one performs best.
+Raven: An Overview | 331
+Summing Up
+TLFeBOOK
+
+=== p.355 ===
+This page intentionally left blank.
+TLFeBOOK
+
+=== p.356 ===
+Chapter 8
+Practical Path Planning
+Y
+ou saw in Chapter 5 how navigation graphs can be utilized by agents
+to plan paths between locations in the environment. However, when it
+comes down to implementing that theory in practice, you’ll find there are
+all sorts of problems to overcome before your agents start moving around
+like you want them to. This chapter addresses many of the practical issues
+encountered when designing the path planning module(s) of game agents.
+Although the demos in this chapter are based around the Raven framework,
+most of the techniques are applicable across a wide range of game genres.
+Navigation Graph Construction
+To determine a path from A to B using a search algorithm such as those
+discussed in Chapter 5, a game environment must be partitioned into a data
+structure the algorithms can explore: a navigation graph. Because there are
+many ways of representing the geometry that makes up a game world —
+tile-, vector-, or polygon-based for example — it’s hardly surprising there
+are numerous methods of converting the pertinent spatial information into a
+graph-like data structure. Let’s examine several of the popular methods uti-
+lized in modern games.
+Tile Based
+Tile- or cell-based games like those found abundantly in the RTS and war
+game genres have large and sometimes complex environments based on
+squares or hexes. It therefore makes sense to design the game’s navigation
+graph around these cells: Each graph node represents the center of a cell,
+with the graph edges denoting the connections between adjacent cells. In
+games of this type there will occasionally be a cost for maneuvering a
+game unit — like a tank or soldier — across the varying types of terrain.
+Water and mud are, after all, much more difficult for a Sherman tank to
+cross than tarmac or compacted earth. Since each cell is normally assigned
+a specific terrain type by the map designer, it’s a trivial matter to use this
+information to weight the edges of the navigation graph accordingly. The
+algorithms employed to search the graph can make use of this additional
+information to determine appropriate paths through the terrain, ones that
+avoid water and mud or go around hills rather than over the top of them.
+333
+TLFeBOOK
+
+=== p.357 ===
+The downside to using cells as the skeleton for a navgraph is that the
+search spaces can quickly become extremely large. Even a modest 100 x
+100 cell map will need a graph made up of up to 10,000 nodes and 78,000
+(or so) edges. Given that RTS games usually have dozens or even hundreds
+of AI units active at any one time, with many of them requesting graph
+searches each update step, that’s a hell of a lot of number crunching to be
+done, not to mention the related memory cost. Fortunately there are a num-
+ber of methods available to ease the burden, which we’ll be taking a look at
+later in the chapter.
+Points of Visibility
+A points of visibility (POV) navigation graph is created by placing graph
+nodes, usually by hand, at important points in the environment such that
+each graph node has line of sight to at least one other. Positioned carefully,
+the graph nodes will make a graph connecting all the important areas in the
+world geometry. Figure 8.1 shows a simple POV graph created for a Raven
+map (Raven_DM1).
+One feature of POV graphs is that they may be easily expanded to include
+nodes that proffer information over and above the connectivity data. For
+example, nodes can easily be added to a POV graph to represent good snip-
+ing, cover, or ambush positions. The downside is that if a game map is
+large and complex the map designer can spend an awful lot of precious
+development time positioning and tweaking the graph. A POV graph can
+also be problematic if you plan to include any type of map generation fea-
+ture, since you must then develop some automated method to generate the
+POV graph structure as well for the new maps to be of any use. (This is
+334 |
+Chapter 8
+Navigation Graph Construction
+Figure 8.1. Points of visibility navigation graph
+TLFeBOOK
+
+=== p.358 ===
+why some games don’t have random map generation features.) One solu-
+tion for this problem, however, is to use expanded geometry techniques.
+Expanded Geometry
+If a game environment is constructed from polygons it’s possible to use the
+information present in those shapes to automatically create a POV graph,
+which, for large maps can be a real time-saver. This is achieved by first
+expanding the polygons by an amount proportional to the bounding radius
+of the game agents. See Figures 8.2 A and B. The vertices defining this
+expanded geometry are then added as nodes to a navigation graph. Finally,
+an algorithm is run to test for line of sight between the vertices, and edges
+are added to the graph appropriately. Figure 8.2 C shows the finished navi-
+gation graph.
+As the polygons are expanded by an amount not less than an agent’s
+bounding radius, an agent can search the resulting navigation graph to cre-
+ate paths that safely negotiate the environment without bumping into walls.
+NavMesh
+One approach growing in popularity with game developers is to use a net-
+work of convex polygons, called a navmesh, to describe the walkable areas
+of a game environment. A convex polygon has the valuable property that it
+allows unobstructed travel from any point in the polygon to any other. This
+is useful because it enables an environment to be represented using a graph
+Practical Path Planning | 335
+Navigation Graph Construction
+Figure 8.2. Creating a POV using expanded geometry
+TLFeBOOK
+
+=== p.359 ===
+where each node represents a convex space (instead of a point). Figure 8.3
+shows the map from Figure 8.1 partitioned in such a way.
+Why is this a good thing? Well, navmeshes are efficient. The data structure
+required to store one is compact and can be searched very quickly. In addi-
+tion, where environments are constructed entirely from polygons — like
+the majority of 3D FPS type games — it’s possible to use algorithms to
+partition the walkable areas of the maps automatically.
+The Raven Navigation Graph
+Because they provide me with the greatest opportunity for demonstrating a
+varied range of techniques, the navigation graphs for Raven maps are cre-
+ated using the POV method. You saw earlier how the navgraph shown in
+Figure 8.1 was created by positioning nodes by hand inside a map editor. In
+this example a small number of nodes have been positioned at important
+intersections. Since each node is effectively representing a large spatial
+region, this type of graph can be said to be coarsely granulated (or
+grained). Coarsely granulated graphs are very compact data structures.
+They use very little memory and are quick to search and relatively easy to
+create, although they do have several limitations. Let’s take a look at some
+of their faults.
+Coarsely Granulated Graphs
+If a game restricts its agents to movement along the edges of a navigation
+graph only, such as the movement of the characters in the Pac-Man range
+of games (see Screenshot 8.1), then a coarsely granulated navgraph is the
+336 |
+Chapter 8
+The Raven Navigation Graph
+Figure 8.3. Raven_DM1 partitioned into a navmesh
+TLFeBOOK
+
+=== p.360 ===
+perfect choice. However, if you are designing a navgraph for a game where
+the characters are given more freedom, coarse graphs can be harbingers of
+all sorts of problems.
+For example, most RTS/RPG games use a control system where the user is
+free to command characters to move to any navigable area of the map.
+Normally this is done with a couple of mouse clicks, one to select the NPC
+and another to select the position it should move to. To move the NPC into
+position the AI must follow these steps:
+1. Find the closest visible graph node to the NPC’s current location, say,
+node A.
+2. Find the closest visible graph node to the target location, say, node B.
+3. Use a search algorithm to find the least cost path from A to B.
+4. Move the NPC to node A.
+5. Move the NPC along the path calculated in step 3.
+6. Move the NPC from B to the target location.
+If these steps are followed with a coarsely grained graph, such as the one
+shown earlier, unsightly paths will regularly occur. See Figure 8.4 for an
+example.
+Some of these kinks can be ironed out using a path smoothing algo-
+rithm, such as the one discussed later in this chapter, but due to the
+coarseness of the navigation graph there will still be many occasions where
+an agent will zigzag unnaturally at the start and end points of a path. Even
+worse, when using coarse graphs there are almost always a few positions
+on the map to which there is no line of sight from any of the graph nodes,
+effectively rendering those areas invisible to any path planner. Figure 8.5
+illustrates two positions on the Raven_DM1 map that are inaccessible to
+Practical Path Planning | 337
+The Raven Navigation Graph
+Screenshot 8.1: Pacmen at play
+TLFeBOOK
+
+=== p.361 ===
+the path planner. These “invisible” areas are fairly easy to spot when test-
+ing a small map, but are much harder to find as the complexity of a map
+increases. This is reflected in a number of games that have been released
+with such problems.
+You can observe these problems first hand by running the Raven_
+CoarseGraph executable. When the demo is run the bot will explore the
+environment by creating paths to randomly selected graph nodes. Right-
+338 |
+Chapter 8
+The Raven Navigation Graph
+Figure 8.4. The path of an agent moving from its current position to the one marked
+by the X. (The closest node to the agent and the closest node to the target are shown
+by a and b respectively.) Notice how the agent must double back on itself twice to get
+to the target location. Nasty.
+Figure 8.5. Map positions that are “invisible” to the navigation graph
+TLFeBOOK
+
+=== p.362 ===
+click on the bot to select it and you will be able to see the path it’s follow-
+ing shown as a series of red dots. Notice how the bot’s movement looks
+okay as long as it sticks to positions along the navigation graph. Now
+right-click on the bot again to “possess” it. Once possessed, you can
+right-click anywhere else in the environment and the bot will attempt to
+calculate a path to that point (as long as the point is located within a navi-
+gable area of the map). Observe how the bot has to backtrack to follow
+certain paths.
+Finely Grained Graphs
+Poor paths and inaccessible positions can be improved by increasing the
+granularity of the navigation graph. Figure 8.6 is an example of a very
+finely granulated graph created for the Raven_DM1 map. Creating a graph
+like this by hand is extremely tedious, so a flood fill algorithm is utilized
+by the map editor to do the majority of the work. See the following sidebar
+for further details.
+Since finely grained graphs are similar in topology to tile-based navigation
+graphs — and therefore present similar challenges to the AI programmer
+— I’ll be using them as a basis to demonstrate the techniques described in
+the remainder of this chapter. This way I hope to kill several birds with one
+stone, and by the end of the chapter you’ll understand how to create an
+agent capable of planning paths through any game environment, be it an
+FPS, RTS, or RPG.
+Practical Path Planning | 339
+The Raven Navigation Graph
+Figure 8.6. A finely granulated navigation graph
+TLFeBOOK
+
+=== p.363 ===
+Using the Flood Fill Algorithm to Create a
+Navigation Graph
+To use the flood fill algorithm to create a navigation graph a single
+“seed” node is first placed somewhere in the map. See Figure 8.7, top
+left. The algorithm then “grows” a graph by expanding nodes and
+edges outward from the seed in each available direction, and then
+from the nodes on the fringe of the graph, until all the navigable area
+is filled. The figure shows the first six iterations of such a process.
+This is a similar sort of technique paint programs use to fill an
+irregular shape, except instead of flooding a shape with a color the
+editor uses the algorithm to flood a map with graph nodes and edges.
+Individual nodes can then be moved, deleted, or added by the
+designer to give the desired result. To ensure that an agent’s move-
+ment is unrestricted, during the process the algorithm ensures that all
+nodes and edges are positioned a minimum distance equal to the
+agent’s bounding radius from any walls.
+340 |
+Chapter 8
+The Raven Navigation Graph
+Figure 8.7. The first six iterations of the flood fill
+algorithm
+TLFeBOOK
+
+=== p.364 ===
+Adding Items to the Raven Navigation Graph
+Most games include items an agent can pick up and use in some way.
+These items can be added as nodes to the navigation graph, enabling the
+path planning AI to easily search for the items and plan paths to them.
+Where there are multiple instances of the same item, the AI can use the
+navgraph to quickly determine which is the least costly to reach.
+Remember back in Chapter 5 I showed you an example of a graph node
+class designed specifically for use with navigation graphs? Just in case
+your memory is as poor as mine, here’s the listing again:
+template <class extra_info = void*>
+class NavGraphNode : public GraphNode
+{
+protected:
+//the node's position
+Vector2D
+m_vPosition;
+//often you will want a navgraph node to contain additional information.
+//(for example a node might represent the position of an item type
+//such as health, thereby enabling a search algorithm to search a graph
+//for that item type)
+extra_info
+m_ExtraInfo;
+public:
+//ctors
+NavGraphNode():m_ExtraInfo(extra_info()){}
+NavGraphNode(int
+idx,
+Vector2D pos):GraphNode(idx),
+m_vPosition(pos),
+m_ExtraInfo(extra_info())
+{}
+virtual
+~NavGraphNode(){}
+Vector2D
+Pos()const;
+void
+SetPos(Vector2D NewPosition);
+extra_info ExtraInfo()const;
+void
+SetExtraInfo(extra_info info);
+/* EXTRANEOUS DETAIL OMMITTED */
+};
+This is the node class used by the Raven navigation graph. As mentioned in
+the previous chapter, item types in Raven are derived from the Trigger
+class. When a giver-trigger is added to a map using the map editor, a graph
+node is also added. That node’s m_ExtraInfo member is assigned a pointer
+to the item it’s twinned with, thereby enabling a modified search algorithm
+Practical Path Planning | 341
+The Raven Navigation Graph
+TLFeBOOK
+
+=== p.365 ===
+to query the navigation graph for particular item types as well as for spe-
+cific node indexes. You’ll be seeing exactly how this is done later in the
+chapter.
+ TIP
+When designing the maps for some games it’s a good idea to place fre-
+quently used items such as ammunition and armor directly in the most
+commonly used paths of the game agents. This helps the agents because they
+will tend to stay focused on the more important game objectives instead of hav-
+ing to run around searching for weapons and ammo.
+Using Spatial Partitioning to Speed Up Proximity Queries
+One of the most frequently used methods of a path planning class is a func-
+tion that determines the closest visible node to a given position. If this
+search is undertaken by iterating through all the nodes in order to find the
+closest, the performance will be in O(n2) time: Each time the number of
+nodes doubles, the time taken to search them increases fourfold. As you
+saw in Chapter 3, the efficiency of such searches can be improved by using
+a spatial partitioning technique such as cell-space partitioning, BSP trees,
+quad-trees, or any other of the numerous methods available. For navigation
+graphs of over a couple hundred nodes, spatial partitioning gives dramatic
+speed increases as the search time becomes a function of the node density,
+O(d), rather than the number of nodes; and since the density of nodes
+throughout navgraphs tends to be fairly consistent, the time taken to do a
+node proximity query will be constant. Consequently, the Raven_Game class
+partitions a navgraph’s nodes using the cell-space method when a map is
+loaded.
+ NOTE
+There is no code written for this chapter per se. All the demos have
+been created by compiling the Raven project files with certain options switched
+on or off to demonstrate each technique I discuss. Because of this, the demos
+use compiled Lua script files to prevent you from twiddling with options that may
+crash the demos. For full twiddling rights, please compile the Raven project
+proper!
+Creating a Path Planner Class
+The majority of the remainder of this chapter will be spent following the
+development of a path planning class capable of executing and managing
+the numerous graph search requests required by a Raven bot. This class is
+called Raven_PathPlanner and each bot will own an instance of it. The class
+will start off simple, but as the chapter progresses its capabilities will be
+expanded incrementally, providing the opportunity to demonstrate how to
+solve many of the typical problems encountered when developing a path
+planning AI.
+First let’s consider the minimum functionality a path planning object
+must provide. A Raven bot at the very least should be able to plan a path
+342 |
+Chapter 8
+Creating a Path Planner Class
+TLFeBOOK
+
+=== p.366 ===
+from its current position to any other location, given that both positions are
+valid and navigable, and a path is possible. A Raven bot should also be
+capable of planning the least cost path between its current position and a
+specific item type, such as a health pack. As a result, the path planning
+class must have methods for searching the navgraph for such paths and for
+accessing the resultant path data. With these features in mind let’s have a
+first try at a path planning class.
+class Raven_PathPlanner
+{
+private:
+//for legibility
+enum {no_closest_node_found = -1};
+private:
+//A pointer to the owner of this class
+Raven_Bot*
+m_pOwner;
+//a local reference to the navgraph
+const Raven_Map::NavGraph&
+m_NavGraph;
+//this is the position the bot wishes to plan a path to reach
+Vector2D
+m_vDestinationPos;
+//returns the index of the closest visible and unobstructed graph node to
+//the given position. If none is found it returns the enumerated value
+//"no_closest_node_found"
+int
+GetClosestNodeToPosition(Vector2D pos)const;
+public:
+Raven_PathPlanner(Raven_Bot* owner);
+//finds the least cost path between the agent's position and the target
+//position. Fills path with a list of waypoints if the search is successful
+//and returns true. Returns false if unsuccessful
+bool
+CreatePathToPosition(Vector2D TargetPos, std::list<Vector2D>& path);
+//finds the least cost path to an instance of ItemType. Fills path with a
+//list of waypoints if the search is successful and returns true. Returns
+//false if unsuccessful
+bool
+CreatePathToItem(unsigned int ItemType, std::list<Vector2D>& path);
+};
+This class provides the minimum functionality a game agent requires. Let’s
+take a closer look at the methods that create the paths.
+Practical Path Planning | 343
+Creating a Path Planner Class
+TLFeBOOK
+
+=== p.367 ===
+Planning a Path to a Position
+Planning a path from a bot’s current location to a target location is straight-
+forward. The path planner must:
+1. Find the closest visible unobstructed graph node to the bot’s current
+location.
+2. Find the closest visible unobstructed graph node to the target location.
+3. Use a search algorithm to find the least cost path between the two.
+The following code uses these steps. The comments should be adequate
+explanation.
+bool Raven_PathPlanner::CreatePathToPosition(Vector2D TargetPos,
+std::list<Vector2D>& path)
+{
+//make a note of the target position
+m_vDestinationPos = TargetPos;
+//if the target is unobstructed from the bot's position, a path does not need
+//to be calculated, and the bot can ARRIVE directly at the destination.
+//isPathObstructed is a method that takes a start
+//position, a target position, and an entity radius and determines if an
+//agent of that size is able to move unobstructed between the two positions.
+//It is used here to determine if the bot can move directly to the target
+//location without the need for planning a path.
+if (!m_pOwner()->GetWorld()->isPathObstructed(m_pOwner->Pos(),
+TargetPos,
+m_pOwner->BRadius()))
+{
+path.push_back(TargetPos);
+return true;
+}
+//find the closest unobstructed node to the bot's position.
+344 |
+Chapter 8
+Creating a Path Planner Class
+Figure 8.8. Planning a path to a position
+TLFeBOOK
+
+=== p.368 ===
+//GetClosestNodeToPosition is a method that queries the navigation graph
+//nodes (via the cell-space partition) to determine the closest unobstructed
+//node to the given position vector. It is used here to find the closest
+//unobstructed node to the bot’s current location.
+int ClosestNodeToBot = GetClosestNodeToPosition(m_pOwner->Pos());
+//if no visible node found return failure. This will occur if the
+//navgraph is badly designed or if the bot has managed to get itself
+//*inside* the geometry (surrounded by walls) or an obstacle.
+if (ClosestNodeToBot == no_closest_node_found)
+{
+return false;
+}
+//find the closest visible unobstructed node to the target position
+int ClosestNodeToTarget = GetClosestNodeToPosition(TargetPos);
+//return failure if there is a problem locating a visible node from
+//the target.
+//This sort of thing occurs much more frequently than the above. For
+//example, if the user clicks inside an area bounded by walls or inside an
+//object.
+if (ClosestNodeToTarget == no_closest_node_found)
+{
+return false;
+}
+//create an instance of the A* search class to search for a path between the
+//closest node to the bot and the closest node to the target position. This
+//A* search will utilize the Euclidean straight line heuristic
+typedef Graph_SearchAStar< Raven_Map::NavGraph, Heuristic_Euclid> AStar;
+AStar search(m_NavGraph,
+ClosestNodeToBot,
+ClosestNodeToTarget);
+//grab the path
+std::list<int> PathOfNodeIndices = search.GetPathToTarget();
+//if the search is successful convert the node indices into position vectors
+if (!PathOfNodeIndices.empty())
+{
+ConvertIndicesToVectors(PathOfNodeIndices, path);
+//remember to add the target position to the end of the path
+path.push_back(TargetPos);
+return true;
+}
+else
+{
+//no path found by the search
+return false;
+}
+}
+Practical Path Planning | 345
+Creating a Path Planner Class
+TLFeBOOK
+
+=== p.369 ===
+Planning a Path to an Item Type
+A* is the better algorithm to search for the least cost path from the bot’s
+current position to a specific target position, but what about when the least
+cost path is required to a item type — such as a rocket launcher — where
+there may be many instances in the environment of the particular type? To
+calculate the heuristic cost during an A* search, the algorithm must have
+both a source position and a target position. Consequently, when using A*
+to search for the closest instance of an item type, a search must be com-
+pleted for each instance present in the game world before the one with the
+least cost path can be chosen as the best item to move toward. This is okay
+if your map contains only a handful of instances of an item, but what if it
+contains many? After all, it’s not uncommon for RTS game environments
+to include dozens or even hundreds of instances of resources like trees or
+gold. That means numerous A* searches will be necessary to locate just
+one item. This is not good.
+When many similar item types are present, Dijkstra’s algorithm is the
+better choice. As you’ve learned, Dijkstra’s algorithm “grows” a shortest
+path tree outward from the root node until either the target has been
+reached or the entire graph has been explored. As soon as the item searched
+for is located, the algorithm will terminate and the SPT will contain the
+path from the root to the closest item of the desired type. In other words, no
+matter how many instances of an item type are present in the game world,
+Dijkstra’s algorithm only needs to be run once to find the least cost path to
+one of them
+As it stands, the Dijkstra’s algorithm class used thus far in this book will
+only terminate when a particular node index is found. As a result, the code
+346 |
+Chapter 8
+Creating a Path Planner Class
+Figure 8.9. Planning a path to an item type
+TLFeBOOK
+
+=== p.370 ===
+needs to be altered so the search will terminate upon the location of an
+active item type (a giver-trigger). This can easily be achieved by specifying
+as a template parameter a policy that acts as a termination condition. For
+example:
+template <class graph_type, class termination_condition>
+class Graph_SearchDijkstra
+{
+/* OMITTED */
+};
+A termination condition policy is a class containing a single static method,
+isSatisfied, which returns true if the conditions required for termination
+are fulfilled. The signature of isSatisfied looks like this:
+static bool isSatisfied(const graph_type& G, int target, int CurrentNodeIdx);
+A modified Dijkstra’s algorithm can use such a policy to determine when
+the search should conclude. To facilitate this, the line:
+//if the target has been found exit
+if (NextClosestNode == m_iTarget) return;
+found in Graph_SearchDijkstra::Search is replaced with:
+//if the target has been found exit
+if (termination_condition::isSatisfied(m_Graph,
+m_iTarget,
+NextClosestNode))
+{
+//make a note of the node index that has satisfied the condition. This
+//is so we can work backward from the index to extract the path from
+//the shortest path tree.
+m_iTarget = NextClosestNode;
+return;
+}
+Before this adapted algorithm can be used though, an appropriate termina-
+tion condition policy must be created. In Raven, item types are represented
+by giver-triggers. Therefore, when searching for an item type, a search
+should terminate when a graph node that has its m_ExtraInfo field pointing
+to an active trigger of the correct type is located.
+Here is the termination condition policy class that ends a search based
+upon those criteria:
+template <class trigger_type>
+class FindActiveTrigger
+{
+public:
+template <class graph_type>
+static bool isSatisfied(const graph_type& G, int target, int CurrentNodeIdx)
+{
+bool bSatisfied = false;
+Practical Path Planning | 347
+Creating a Path Planner Class
+TLFeBOOK
