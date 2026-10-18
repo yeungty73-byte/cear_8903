@@ -1,0 +1,569 @@
+=== p.1 ===
+Nonparametric learning from Bayesian models with randomized objective functions
+Simon Lyddon
+Department of Statistics
+University of Oxford
+Oxford, UK lyddon@stats.ox.ac.uk
+Stephen Walker
+Department of Mathematics
+University of Texas at Austin
+Austin, TX s.g.walker@math.utexas.edu
+Chris Holmes
+Department of Statistics
+University of Oxford
+Oxford, UK cholmes@stats.ox.ac.uk
+Abstract
+Bayesian learning is built on an assumption that the model space contains a true reﬂection of the data generating mechanism. This assumption is problematic, particularly in complex data environments. Here we present a Bayesian nonparametric approach to learning that makes use of statistical models, but does not assume that the model is true. Our approach has provably better properties than using a parametric model and admits a Monte Carlo sampling scheme that can afford massive scalability on modern computer architectures. The model-based aspect of learning is particularly attractive for regularizing nonparametric inference when the sample size is small, and also for correcting approximate approaches such as variational Bayes (VB). We demonstrate the approach on a number of examples including VB classiﬁers and Bayesian random forests.
+Introduction
+Bayesian updating provides a principled and coherent approach to inference for probabilistic models
+[27], but is predicated on the model class being true. That is, for an observation x and a generative model Fθ(x) parametrized by a ﬁnite-dimensional parameter θ ∈Θ, then for some parameter value
+θ0 ∈Θ it is that x ∼Fθ0(x). In reality, however, all models are false. If the data is simple and small, and the model space is sufﬁciently rich, then the consequences of model misspeciﬁcation may not be severe. However, data is increasingly being captured at scale, both in terms of the number of observations as well as the diversity of data modalities. This poses a risk in conditioning on an assumption that the model is true.
+In this paper we discuss a scalable approach to Bayesian nonparametric learning (NPL) from models without the assumption that x ∼Fθ0(x). To do this we use a nonparametric prior that is centered on a model but does not assume the model to be true. A concentration parameter, c, in the nonparametric prior quantiﬁes trust in the baseline model and this is subsequently reﬂected in the nonparametric update, through the relative inﬂuence given to the model-based inference for θ. In particular, c →∞ recovers the standard model-based Bayesian update while c = 0 leads to a Bayesian bootstrap estimator for the object of interest.
+Our methodology can be applied in a number of situations, including:
+32nd Conference on Neural Information Processing Systems (NIPS 2018), Montréal, Canada.
+arXiv:1806.11544v2 [stat.ML] 1 Nov 2018
+
+=== p.2 ===
+[S1] Model misspeciﬁcation: where we have used a parametric Bayesian model and we are concerned that the model may be misspeciﬁed.
+[S2] Approximate posteriors: where for expediency we have used an approximate posterior, such as in variational Bayes (VB), and we wish to account for the approximation.
+[S3] Direct updating from utility-functions: where the sole purpose of the modelling task is to perform some action or take a decision under a well-speciﬁed utility function.
+Our work builds upon previous ideas including [24] who introduced the weighted likelihood bootstrap
+(WLB) as a way of generating approximate samples from the posterior of a well-speciﬁed Bayesian model. [22] highlighted that the WLB in fact provides an exact representation of uncertainty for the model parameters that minimize the Kullback-Leibler (KL) divergence, dKL(F0, Fθ), between the unknown data-generating distribution and the model likelihood fθ(x), and hence is well motivated regardless of model validity. These approaches however do not allow for the inclusion of prior knowledge and do not provide a Bayesian update as we do here.
+A major underlying theme behind our paper, and indeed an open ﬁeld for future research, is the idea of obtaining targeted posterior samples via the maximization of a suitably randomized objective function. The WLB randomizes the log-likelihood function, effectively providing samples which are randomized maximum likelihood estimates, whereas we randomize a more general objective function under a Bayesian nonparametric (NP) posterior. The randomization takes into account knowledge captured through the choice of a model and parametric prior.
+Foundations of Nonparametric Learning
+We begin with the simplest scenario, namely [S1], concerning a possibly misspeciﬁed model before moving on to more complicated situations. It is interesting to note that all of what follows can also be considered from a viewpoint of NP regularization, using a parametric model to centre a Bayesian NP analysis in a way that induces stability and parametric structure to the problem.
+2.1
+Bayesian updating of misspeciﬁed models
+Suppose we have a parametric statistical model, FΘ = {fθ(·); θ ∈Θ)}, where for each θ ∈Θ ⊆Rp, fθ : X →R is a probability density. The conventional approach to Bayesian learning involves updating a prior distribution to a posterior through Bayes’ theorem. This approach is well studied and well understood [3], but formally assumes that the model space contains the true data-generating mechanism. We will derive a posterior update under weaker assumptions.
+Suppose that FΘ has been selected for the purpose of a prediction, or a decision, or some other modelling task. Consider the thought experiment where the modeller somehow gains access to
+Nature’s true sampling distribution for the data, F0(x), which does not necessarily belong to FΘ.
+How should they then update their model?
+With access to F0 the modeller can simply request an inﬁnite training set, x1:∞ iid
+∼F0, and then update to the posterior π(θ|x1:∞). Under an inﬁnite sample size all uncertainty is removed and for regular models the posterior concentrates at a point mass at θ0, the parameter value maximizing the expected log-likelihood, assuming that the prior has support there; i.e.
+θ0 = arg max
+θ∈Θ lim n→∞n−1 n
+X i=1 log fθ(xi) = arg max
+θ∈Θ
+Z
+X log fθ(x) dF0(x).
+It is straightforward to see that θ0 minimizes the KL divergence from the true data-generating mechanism to a density in FΘ
+θ0 = arg max
+θ∈Θ
+Z
+X log fθ(x)dF0(x) = arg min
+θ∈Θ
+Z
+X log f0(x) fθ(x)dF0(x).
+(1)
+This is true regardless of whether F0 is in the model space of FΘ and is well-motivated as the target of statistical model ﬁtting [1, 8, 32, 5].
+
+=== p.3 ===
+Uncertainty in this unknown value θ0 ﬂows directly from uncertainty in F0. Of course F0 is unknown, but being “Bayesian” we can place a prior on it, π(F), for F ∈F, that should reﬂect our honest uncertainty about F0. Typically the prior should have broad support unless we have special knowledge to hand, which is a problem with a parametric modelling approach that only supports a family of distribution functions indexed by a ﬁnite-dimensional parameter. The Bayesian NP literature however provides a range of priors for this sole purpose [17]. Once a prior for F is chosen, the correct way to propagate uncertainty about θ comes naturally from the posterior distribution for the law
+L[θ(F)|x1:n], via L[F|x1:n], where θ(F) = arg maxθ∈Θ
+R log fθ(x)dF(x). The posterior for the parameter is then captured in the marginal by treating F as a latent auxiliary probability measure,
+˜π(θ | x1:n) =
+Z
+F
+π(θ, dF | x1:n) =
+Z
+F
+π(θ | F)π(dF | x1:n),
+(2) where π(θ|F) assigns probability 1 to θ = θ(F). We use ˜π to denote the NP update to distinguish it from the conventional Bayesian posterior π(θ|x1:n) ∝π(θ) Qn i=1 fθ(xi), noting that in general the nonparametric posterior ˜π(θ | x1:n) will be different to the standard Bayesian update as they are conditioning on different states of prior knowledge. In particular, as stated above, π(θ|x1:n) assumes artiﬁcially that F0 ∈FΘ.
+2.2
+An NP prior using a MDP
+For our purposes, the mixture of Dirichlet processes (MDP) [2] is a convenient vehicle for specifying prior beliefs π(F) centered on parametric models.1 The MDP prior can be written as
+[F | θ] ∼DP(c, fθ(·));
+θ ∼π(θ).
+(3)
+This is a mixture of standard Dirichlet processes with mixing distribution or hyper-prior π(θ), and concentration parameter c. We write this as F ∼MDP(π(θ), c, fθ(·)).
+The MDP provides a practical, simple posterior update. From the conjugacy property of the DP applied to (3), we have the conditional posterior update given data x1:n, as
+[F | θ, x1:n] ∼DP c + n, c c + nfθ(·) + c + n n
+X i=1
+δxi(·)
+!
+(4) where δx denotes the Dirac measure at x. The concentration parameter c is an effective sample size, governing the trust we have in fθ(x). The marginal posterior distribution for L[F|x1:n] can be written as
+π(dF | x1:n) =
+Z
+Θ
+π(dF | θ, x1:n) π(θ | x1:n) dθ,
+(5) i.e.
+[F | x1:n] ∼MDP
+π(θ | x1:n), c + n, c c + nfθ(·) + c + n n
+X i=1
+δxi(·)
+!
+.
+(6)
+The mixing distribution π(θ|x1:n) coincides with the parametric Bayesian posterior, π(θ|x1:n), assuming there are no ties in the data [2], although as noted above it does not follow that the NP marginal ˜π(θ|x1:n) is equivalent to the parametric Bayesian posterior π(θ|x1:n).
+We can see from the form of the conditional MDP (4) that the sampling distribution of the centering model, fθ(x), regularizes the inﬂuence of the empirical data Pn i=1 δxi(·). The resulting NP posterior
+(5) combines the information from the posterior distribution of the centering model π(θ|x1:n) with the information in the empirical distribution of the data. This leads to a simple and highly parallelizable
+Monte Carlo sampling scheme as shown below.
+2.3
+Monte Carlo conditional maximization
+The marginal in (2) facilitates a Monte Carlo estimator for functionals of interest under the posterior, which we write as G =
+R
+Θ g(θ)˜π(θ|x1:n)dθ. This is achieved by sampling π(θ, dF|x1:n) jointly
+1The MDP should not to be confused with the Dirichlet process mixture model (DPM) [21].
+
+=== p.4 ===
+from the posterior,
+Z
+Θ g(θ)˜π(θ | x1:n)dθ
+≈
+B
+B
+X i=1 g(θ(i))
+θ(i) = θ(F (i))
+= arg max
+θ∈Θ
+Z
+X log fθ(x)dF (i)(x)
+(7)
+F (i)
+∼
+π(dF | x1:n).
+(8)
+This involves an independent Monte Carlo draw (8) from the MDP marginal followed by a conditional maximization of an objective function (7) to obtain each θ(i). This Monte Carlo conditional maximization (MCCM) sampler is highly amenable to fast implementation on distributed computer architectures; given the parametric posterior samples, each NP posterior sample, F (i), can be computed independently and in parallel from (8).
+We can see from (6) that the parametric posterior samples are not required if c = 0. If c > 0 it may be computationally intensive to generate samples from the parametric posterior. However, as we will see next, we do need to sample from this posterior directly. This makes the approach particularly attractive to fast, tractable approximations for π(θ|x1:n), such as a variational Bayes (VB) posterior approximation. The NP update corrects for the approximation in a computationally efﬁcient manner, leading to a posterior distribution with optimal properties as shown below.
+2.4
+A more general construction
+So far we have assumed, hypothetically, that:
+(i) the modeller is interested in learning about the MLE under an inﬁnite sample size, θ0 = arg maxθ
+R log fθ(x)dF0(x), rather than α0 = arg maxα
+R u(x, α)dF0(x) more generally, for a utility function u(x, α).
+(ii) the parametric mixing distribution π(θ|x1:n) of the MDP posterior in (6) is constructed from the same centering model that deﬁnes the target parameter, θ0 = arg maxθ
+R log fθ(x)dF0(x).
+Both of these assumptions can be relaxed. For the latter case, it is valid to use a tractable parametric mixing distribution π(γ|x1:n) and baseline model fγ, while still learning about θ0 in (1) through the marginal ˜π(θ|x1:n) as in (2) obtained via θ(F) and
+[F | x1:n] ∼MDP
+π(γ | x1:n), c + n, c c + nfγ(·) + c + n
+X i
+δxi
+!
+.
+(9)
+For (i), we can use the mapping α(F) = arg maxα
+R u(x, α)dF(x) to derive the NPL posterior on actions or parameters maximizing some expected utility under a model-centered MDP posterior.
+This can be written as ˜π(α|x1:n) =
+R
+π(α|F)π(dF|x1:n), where π(α|F) assigns probability 1 to
+α = α(F).
+This highlights a major theme of the paper: the idea of obtaining posterior samples via maximization of a suitably randomized objective function. In generality the target is α0 = arg maxα
+R u(x, α)dF0(x), obtained by maximizing an objective function, and the randomization arises from the uncertainty in
+F0 through π(F|x1:n) that takes into account the information, and any misspeciﬁcation, associated with a parametric centering model.
+2.5
+The Posterior Bootstrap algorithm
+We will use the general construction of Section 2.4 to describe a sampling algorithm. We assume we have access to samples from the posterior parametric mixing distribution, π(γ|x1:n), in the MDP. In the case of model misspeciﬁcation, [S1], if the data contains no ties, this is simply the parametric
+Bayesian posterior under {fγ(x), π(γ)}, for which there is a large literature of computational methods available for sampling - see for example [28]. If there are ties then we refer the reader to [2] or note that we can simply break ties by adding a new pseudo-variable, such as x∗∼N(0, ϵ2) for small ϵ.
+The sampling algorithm, found in Algorithm 1, is a mixture of Bayesian posterior bootstraps. After a sample γ(i) is drawn from the mixing posterior, π(γ|x1:n), a posterior pseudo-sample is generated,
+
+=== p.5 ===
+Algorithm 1: The Posterior Bootstrap
+Data: Dataset x1:n = (x1, . . . , xn).
+Parameter of interest α0 = α(F0) = arg maxα
+R u(x, α)dF0(x).
+Mixing posterior π(γ|x1:n), concentration parameter c, centering model fγ(x).
+Number of centering model samples T.
+begin for i = 1, . . . , B do
+Draw centering model parameter γ(i) ∼π(γ|x1:n);
+Draw posterior pseudo-sample x(i)
+(n+1):(n+T ) iid
+∼fγ(i);
+Generate weights (w(i)
+1 , . . . , w(i) n , w(i) n+1, . . . , w(i) n+T ) ∼Dirichlet(1, . . . , 1, c/T, . . . , c/T);
+Compute parameter update
+˜α(i) = arg maxα
+( nP j=1 w(i) j u(xj, α) +
+TP j=1 w(i) n+ju(x(i) n+j, α)
+) ;
+end
+Return NP posterior sample {˜α(i)}B i=1.
+end x(i)
+(n+1):(n+T ) iid
+∼fγ(i)(x), and added to the dataset, which is then randomly weighted. The parameter under this implicit distribution function is then computed as the solution of an optimization problem.
+Note for the special case of correcting model misspeciﬁcation [S1], we have γ ≡θ, fγ(·) ≡fθ(·),
+π(γ|x1:n) ≡π(θ|x1:n), α ≡θ, u(x, α) ≡log fθ(x), so that the posterior sample is given by
+˜θ(i) = arg max
+θ
+
+
+ n
+X j=1 w(i) j log fθ(xj) +
+T
+X j=1 w(i) n+j log fθ(x(i) n+j)
+
+
+.
+where w(i) ∼Dirichlet(·) following Algorithm 1 and x(i)
+(n+1):(n+T ) are T synthetic observations drawn from the parametric sampling distribution under θ(i) which itself is drawn from π(θ|x1:n). We leave the concentration parameter c to be set subjectively by the practitioner, representing faith in the parametric model. Some further guidance to the setting of c can be found in Section 1 of the
+Supplementary Material.
+2.6
+Adaptive Nonparametric Learning: aNPL
+Instead of the Dirichlet distribution approximation to the Dirichlet process, we propose an alternative stick-breaking procedure that has some desirable properties. This procedure entails following the usual DP stick-breaking construction [29] for the model component of the MDP posterior, by repeatedly drawing Beta(1, c)-distributed stick breaks, but terminating when the unaccounted for probability measure Q j(1 −vj), multiplied by the average mass assigned to the model, c/(c + n), drops below some threshold ϵ set by the user. This adaptive nonparametric learning (aNPL) algorithm is written out in full in Section 2 of the Supplementary Material.
+One advantage of this approach is that a number of theoretical results then hold, as for large enough n, under this adaptive scheme the parametric model is in effect ‘switched off’, and essentially the
+MDP with c = 0 is used to generate posterior samples. This is an interesting notion in itself. For small samples, we prefer the regularization that our model provides, though as n grows the average probability mass assigned to the model decays like (c + n)−1, as seen in (4). In the adaptive version, we agree a hard threshold at which point we discard the model entirely and allow the data to speak for itself. We set this point at a level such that we are a priori comfortable that there is enough information in the sample alone with which to quantify uncertainty in our parameter of interest. For example, ϵ = 10−4 and c = 1 only utilizes the centering model for n < 10, 000. Further, we could use this idea to set c: this quantity is determined if a tolerance level, ϵ, and a threshold nmax over which the parametric model would be discarded, are provided by the practitioner.
+
+=== p.6 ===
+2.7
+Properties of NPL
+Bayesian nonparametric learning has a number of important properties that we shall now describe.
+Honesty about correctness of model. Uncertainty in the data-generating mechanism is quantiﬁed via a NP update that takes into account the model likelihood, prior, and concentration parameter c.
+Uncertainty about model parameters ﬂows from uncertainty in the data-generating mechanism.
+Incorporation of prior information. The prior for θ is naturally incorporated as a mixing distribution for the MDP. This is in contrast to a number of Bayesian methods with similar computational properties but that do not admit a prior [24, 9].
+Parallelized bootstrap computation. As shown in Section 2.5, NPL is trivially parallelizable through a Bayesian posterior bootstrap and can be coupled with misspeciﬁed models or approximate posteriors to deliver highly scalable and exact inference.
+Consistency. Under mild regularity, all posterior mass concentrates in any neighbourhood of θ0 as deﬁned in (1), as the number of observations tends to inﬁnity. This follows from an analogous property of the DP (see, for example [17]).
+Standard Bayesian inference is recovered as c →∞. This follows from the property of the DP that it converges to the prior degenerate at the base probability distribution in the limit of c →∞.
+Non-informative learning with c = 0. If no model or prior is available, setting c = 0 recovers the WLB. This has an exact interpretation as an objective NP posterior [22], where the asymptotic properties of the misspeciﬁed WLB were studied. [23] demonstrated the suboptimality of a misspeciﬁed Bayesian posterior, asymptotically, relative to an asymptotic normal distribution with the same centering but a sandwich covariance matrix [18]. We will see next that for large samples the misspeciﬁed Bayesian posterior distribution is predictively suboptimal as well.
+A superior asymptotic uncertainty quantiﬁcation to Bayesian updating. A natural way to compare posterior distributions is by measuring their predictive risk, deﬁned as the expected KL divergence of the posterior predictive to F0. We consider only the situation where there is an absence of strong prior information, following [30, 14].
+We say predictive π1 asymptotically dominates π2 up to o(n−k) if for all distributions q there exists a non-negative and possibly positive real-valued functional K(q(·)) such that:
+Ex1:n∼q dKL(q(·), π2( · | x1:n)) −Ex1:n∼q dKL(q(·), π1( · | x1:n)) = K(q(·)) + o(n−k).
+We have the following theorem about the asymptotic properties of the MDP with c = 0. This result holds for aNPL, as the model component is ignored for suitably large n.
+Theorem 1. The posterior predictive of the MDP with c = 0 asymptotically dominates the standard
+Bayesian posterior predictive up to o(n−1).
+Proof. In [14] the bootstrap predictive is shown to asymptotically dominate the standard Bayesian predictive up to o(n−1). In Theorem 1 of [15], the predictive of the MDP with c = 0 and the bootstrap predictive are shown to be equal up to op(n−3/2). A Taylor expansion argument shows that the predictive risk of the MDP with c = 0 has the same asymptotic expansion up to o(n−1) as that of the bootstrap. Thus Theorem 2 of [14] can be proven with the predictive of the MDP with c = 0 in place of the bootstrap predictive. Thus the predictive of the MDP with c = 0 must also dominate the standard Bayesian predictive up to o(n−1).
+Illustrations
+3.1
+Exponential family, [S1]
+Suppose the centering model is an exponential family with parameter θ and sufﬁcient statistic s(x),
+FΘ =
+ fθ(x) = g(x) exp
+
+θT s(x) −K(θ) ; θ ∈Θ
+.
+Under assumed regularity, by differentiating under the integral sign of (1) we ﬁnd that our parameter of interest must satisfy EF0s(x) = ∇θK(θ0). For a particular F drawn from the posterior bootstrap, the expected sufﬁcient statistic is
+∇θK(˜θ) = lim
+T →∞
+
+
+ n
+X j=1 wjs(xj) + n+T
+X j=n+1 wjs(xj)
+
+
+.
+
+=== p.7 ===
+0.4
+0.5
+0.6
+0.7
+0.8
+0.4
+0.5
+0.6
+0.7
+0.8
+β1
+β2 a) KL(q,p)
+0.4
+0.5
+0.6
+0.7
+0.8
+0.4
+0.5
+0.6
+0.7
+0.8
+β1
+β2 b) KL(p,q)
+Figure 1: Posterior 95% probability contour for a bivariate Gaussian, comparing VB-NPL with c ∈{1, 102, 103, 104} (red, orange, green, blue respectively) to the known Bayes posterior (grey dashed line) and a VB approximation (black dashed line).
+with ˜θ the NP posterior parameter value, weights w1:(n+T ) arising from the Dirichlet distribution as set out in Algorithm 1, and xj ∼fθ(·) for j = n + 1, . . . , n + T, with θ drawn from the parametric posterior. This provides a simple geometric interpretation of our method, as convex combinations of (randomly-weighted) empirical sufﬁcient statistics and model sufﬁcient statistics from the parametric posterior. The distribution of the random weights is governed by c and n only.
+Our method generates stochastic maps from misspeciﬁed posterior samples to corrected NP posterior samples, by incorporating information in the data over and above that captured by the model.
+3.2
+Updating approximate posteriors [S2]: Variational Bayes uncertainty correction
+Variational approximations to Bayesian posteriors are a popular tool for obtaining fast, scalable but approximate Bayesian posterior distributions [4, 6]. The approximate nature of the variational update can be accounted for using our approach. Figure 1 shows a mean-ﬁeld normal approximation q to a correlated normal posterior p, an example similar to one from [4], Section 10.1. We generated 100 observations from a bivariate normal distribution, centered at ( 1
+2, 1
+2), with dimension-wise variances both equal to 1 and correlation equal to 0.9, and independent normal priors on each dimension, both centered at 0 with variance 102. Each posterior contour plotted is based on 10, 000 posterior samples.
+By applying the posterior bootstrap with a VB posterior (VB-NPL) in place of the Bayesian posterior, we recover the correct covariance structure for decreasing prior concentration c. If instead of dKL(q, p) we use dKL(p, q) as the objective, as it is for expectation propagation, the model posterior uncertainty may be overestimated, but is still corrected by the posterior bootstrap.
+We demonstrate this in practice through a VB logistic regression model ﬁt to the Statlog German
+Credit dataset, containing 1000 observations and 25 covariates (including intercept), from the UCI
+ML repository [12], preprocessing via [13]. An independent normal prior with variance 100 was assigned to each covariate, and 1000 posterior samples were generated for each method. We obtain a mean-ﬁeld VB sample using automatic differentiation variational inference (ADVI) in Stan [20].
+When generating synthetic samples for the posterior bootstrap, both features and classes are needed.
+Classes are generated, given features, according to the probability speciﬁed by the logistic distribution.
+In this example (and the example in Section 3.3) we repeatedly re-use the features of the dataset for our pseudo-samples. In Fig. 2 we show that the NP update effectively corrects the VB approximation for small values of c. Of course, local variational methods can provide more accurate posterior approximations to Bayesian logistic posteriors [19], though these too are approximations, that NP updating can correct.
+Comparison with Bayesian logistic regression. The conventional Bayesian logistic regression assumes the true log-odds of each class is linear in the predictors, and would use MCMC for inference
+[26]. The MCMC samples, shown as points in Fig. 2, are a good match to the NPL update but
+MCMC requires a user-deﬁned burn-in and convergence checking. The runtime to generate 1 million samples by MCMC (discarding an equivalent burn-in), was 33 minutes, compared to 21 seconds with
+
+=== p.8 ===
+c = 1 c = 1000 c = 20000
+−0.2
+0.0
+0.2
+0.4
+−0.2
+0.0
+0.2
+0.4
+−0.2
+0.0
+0.2
+0.4
+−0.4
+−0.2
+0.0
+0.2
+β21
+β22
+Figure 2: Posterior contour plot for β22 vs β21, for VB-NPL (green) and VB (blue), for three values of c. Scatter plot is a Bayesian logistic posterior sample (red) via a Polya-Gamma scheme.
+NPL, using an m5.24xlarge AWS instance with 96 vCPUs; a speed-up of 95 times. Additionally NPL has provably better predictive properties, as detailed in Section 2.7.
+3.3
+Directly updating the prior: Bayesian Random Forests, using synthetic generated data
+Random forests (RF) [7] is an ensemble learning method that is widely used and has demonstrated excellent general performance [13]. We construct a Bayesian RF (BRF), via NPL with decision trees, under a prior mixing distribution (a variant of [S1]). This enables the incorporation of prior information, via synthetic data generated from a prior prediction function, in a principled way that is not available to RF. The step-like generative likelihood function arising from the tree partition structure does not reﬂect our beliefs about the true sampling distribution; the trees are just a convenient compression of the data. Because of this we simply update the prior in the MDP by specifying π(γ|x1:n) = π(γ). Details of our implementation of BRF can be found in Section 3 of the Supplementary Material.
+To demonstrate the ability of BRF to incorporate prior information, we conducted the following experiment. For 13 binary classiﬁcation datasets from the UCI ML repository [12], we constructed a prior, training and test dataset of equal size. We measured test dataset predictive accuracy for three methods (relative to an RF trained on the training dataset only): BRF (c=0) (a non-informative BRF with c = 0, trained on the training dataset only), BRF (c>0) (a BRF trained on the training dataset, incorporating prior pseudo-samples from a non-informative BRF trained on the prior dataset, setting c equal to the number of observations in the prior dataset), and RF-all (an RF trained on the combined training and prior datasets). See Fig. 3 for boxplots of the test accuracy over 100 repetitions.
+As detailed in Section 3 of the Supplementary Material, for small c we ﬁnd that BRF and RF have similar performance, but as c increases, more weight is given to the externally-trained component and we ﬁnd that BRF outperforms RF. The best performance of our BRF tends to occur when c is set equal to the number of samples in the external training dataset, in line with our intuition of the role of c as an effective sample size. Overall, the BRF accuracy is better than that of RF, and close to that of
+RF-all. BRF may have privacy beneﬁts over RF-all as it only requires synthetic samples; both the original data and the model can be kept private.
+3.4
+Direct updating of utility functions [S3]: population median
+We demonstrate direct inference for a functional of interest using the population median, under a misspeciﬁed univariate Gaussian model, as an example, where with parameter of interest is α0 = arg minα
+R
+|α −x|dF0(x), and an MDP prior centered at a N(θ, 1) with prior π(θ) = N(0, 102) and data generated from a skew-normal distribution. We use the posterior bootstrap to generate posterior samples that incorporate the prior model information with that from the data. Figure 4 presents histograms of posterior medians given a sample of 20 observations from a skew-normal distribution with mean 0, variance 1 and median approximately −0.2. The left-most histogram is sharply peaked at the sample median but does not have support outside of (xmin, xmax). As c grows smoothness from the parametric model is introduced to a point where the normal location parameter is used.
+
+=== p.9 ===
+G
+G
+GGG
+G
+G
+G
+GG
+G
+G
+G
+G
+G
+G
+G
+G
+GG
+G
+G
+G
+GGG
+G
+G
+G semeion spambase statlog−australian−credit statlog−german−credit statlog−heart statlog−landsat bank cardiotocography−10clases cardiotocography−3clases hill−valley ilpd−indian−liver libras musk−2
+0.000
+0.005
+0.010
+0.015
+0.020
+0.025
+0.0
+0.1
+0.2
+0.00
+0.01
+0.02
+−0.04
+0.00
+0.04
+−0.10
+−0.05
+0.00
+0.05
+−0.05
+0.00
+0.05
+−0.025
+0.000
+0.025
+0.050
+−0.01
+0.00
+0.01
+0.02
+0.03
+0.04
+−0.04
+0.00
+0.04
+0.00
+0.02
+0.04
+0.00
+0.01
+−0.010
+−0.005
+0.000
+0.005
+0.010
+0.000
+0.025
+0.050
+Accuracy
+Method
+BRF (c=0)
+BRF (c>0)
+RF−all
+Figure 3: Box plot of classiﬁcation accuracy minus that of RF, for 13 UCI datasets.
+−1
+θ
+−1
+θ
+−1
+θ
+−1
+θ
+0.00
+0.25
+0.50
+0.75
+−1.0
+−0.5
+0.0
+0.5 x
+Expected loss
+Figure 4: Posterior histogram for median (left to right) c = 0, 20, 80, 1000. Right-most: posterior expected loss as a function of observation x. Dotted line shows the loss to the sample median.
+Discussion
+We have introduced a new approach for scalable Bayesian nonparametric learning, NPL, for parametric models that facilitates prior regularization via a baseline model, and corrects for model misspeciﬁcation by incorporating an empirical component that has greater inﬂuence as the number of observations grows. A concentration parameter c encodes subjective beliefs on the validity of the model; c = ∞recovers Bayesian updating under the baseline model, and c = 0 ignores the model entirely. Under regularity conditions, asymptotically, our method closely matches parametric
+Bayesian updating if the posited model were indeed true, and will provide an asymptotically superior predictive if the model is misspeciﬁed. The NP posterior predictive mixes over the parametric model space as opposed to targeting F0 directly, though this may aid interpretation compared to fully nonparametric approaches. Additionally, our construction admits a trivially parallelizable sampler once the parametric posterior samples have been generated (or if c = 0).
+Our approach can be seen to blur the boundaries between Bayesian and frequentist inference. Conventionally, the Bayesian approach conditions on data and treats the unknown parameter of interest as if it was a random variable with some prior on a known model class. The frequentist approach treats the object of inference as a ﬁxed but unknown constant and characterizes uncertainty through the ﬁnite sample variability of an estimator targeting this value. Here we randomize an objective function (an estimator) according to a Bayesian nonparametric prior on the sampling distribution, leading to a quantiﬁcation of subjective beliefs on the value that would be returned by the estimator under an inﬁnite sample size.
+At the heart of our approach is the notion of Bayesian updating via randomized objective functions through the posterior bootstrap. The posterior bootstrap acts on an augmented dataset, comprised of data and posterior pseudo-samples, under which randomized maximum likelihood estimators provide a well-motivated quantiﬁcation of uncertainty while assuming little about the data-generating mechanism. The precursor to this is the weighted likelihood bootstrap, which utilized a simpler form of randomization that ignored prior information. Our approach provides scope for quantifying uncertainty for more general machine learning models by randomizing their objective functions suitably.
+
+=== p.10 ===
+Acknowledgements
+SL is funded by the EPSRC OxWaSP CDT, through EP/L016710/1. CH gratefully acknowledges support for this research from the MRC, The Alan Turing Institute, and the Li Ka Shing foundation.
+References
+[1] Hirotugu Akaike. Likelihood of a model and information criteria. Journal of Econometrics,
+16(1):3–14, 1981.
+[2] Charles E. Antoniak. Mixtures of Dirichlet Processes with Applications to Bayesian Nonparametric Problems. Annals of Statistics, 2(6):1152–1174, 1974.
+[3] José M. Bernardo and Adrian F. M. Smith. Bayesian Theory. Wiley, Chichester, 2006.
+[4] Christopher M. Bishop. Pattern Recognition and Machine Learning. Information Science and
+Statistics. Springer, 2006.
+[5] P. G. Bissiri, C. C. Holmes, and S. G. Walker. A general framework for updating belief distributions.
+Journal of the Royal Statistical Society. Series B: Statistical Methodology,
+78(5):1103–1130, 2016.
+[6] David M. Blei, Alp Kucukelbir, and Jon D. McAuliffe. Variational Inference: A Review for
+Statisticians. Journal of the American Statistical Association, 112(518):859–877, 2017.
+[7] Leo Breiman. Random Forests. Machine Learning, pages 1–33, 2001.
+[8] K. P. Burnham and D. R. Anderson. Model Selection and Multimodel Inference: A Practical
+Information-Theoretic Approach. Springer New York, 2003.
+[9] Gary Chamberlain and Guido W. Imbens. Nonparametric Applications of Bayesian Inference.
+Journal of Business & Economic Statistics, 21(1):12–18, 2003.
+[10] Hugh A. Chipman, Edward I. George, and Robert E. McCulloch. Bayesian CART Model
+Search. Journal of the American Statistical Association, 93(443):935–948, 1998.
+[11] David G. T. Denison, Bani K. Mallick, and Adrian F. M. Smith. A Bayesian CART Algorithm.
+Biometrika, 85(2):363–377, 1998.
+[12] Dua Dheeru and EﬁKarra Taniskidou. UCI Machine Learning Repository, 2017.
+[13] Manuel Fernández-Delgado, Eva Cernadas, Senén Barro, and Dinani Amorim. Do we Need
+Hundreds of Classiﬁers to Solve Real World Classiﬁcation Problems? Journal of Machine
+Learning Research, 15:3133–3181, 2014.
+[14] Tadayoshi Fushiki. Bootstrap prediction and Bayesian prediction under misspeciﬁed models.
+Bernoulli, 11(4):747–758, 2005.
+[15] Tadayoshi Fushiki. Bayesian bootstrap prediction. Journal of Statistical Planning and Inference,
+140(1):65–74, 2010.
+[16] S. Ghosal and A. van der Vaart. Fundamentals of Nonparametric Bayesian Inference. Cambridge
+Series in Statistical and Probabilistic Mathematics. Cambridge University Press, 2017.
+[17] Nils L. Hjort, Chris Holmes, Peter Müller, and Stephen G. Walker. Bayesian Nonparametrics.
+Cambridge Series in Statistical and Probabilistic Mathematics. Cambridge University Press,
+2010.
+[18] Peter J. Huber. The behavior of maximum likelihood estimates under nonstandard conditions.
+In Proceedings of the Fifth Berkeley Symposium on Mathematical Statistics and Probability,
+Volume 1: Statistics, pages 221–233, Berkeley, Calif., 1967. University of California Press.
+[19] Tommi S. Jaakkola and Michael I. Jordan. A variational approach to Bayesian logistic regression models and their extensions. International Workshop on Artiﬁcial Intelligence and Statistics,
+1997.
+
+=== p.11 ===
+[20] Alp Kucukelbir, Rajesh Ranganath, Andrew Gelman, and David M. Blei. Automatic Variational
+Inference in Stan. In Advances in Neural Information Processing Systems 28, volume 1, pages
+1–9, 2015.
+[21] Albert Y. Lo. On a Class of Bayesian Nonparametric Estimates: I. Density Estimates. Annals of
+Statistics, 12(1):351–357, 1984.
+[22] S. P. Lyddon, C. C. Holmes, and S. G. Walker. General Bayesian Updating and the LossLikelihood Bootstrap. arxiv preprint 1709.07616, pages 1–14, 2018.
+[23] Ulrich K. Müller. Risk of Bayesian Inference in Misspeciﬁed Models, and the Sandwich
+Covariance Matrix. Econometrica, 81(5):1805–1849, 2013.
+[24] Michael A. Newton and Adrian E. Raftery. Approximate Bayesian Inference with the Weighted
+Likelihood Bootstrap. Journal of the Royal Statistical Society Series B-Statistical Methodology,
+56(1):3–48, 1994.
+[25] F. Pedregosa, G. Varoquaux, A. Gramfort, V. Michel, B. Thirion, O. Grisel, M. Blondel,
+P. Prettenhofer, R. Weiss, V. Dubourg, J. Vanderplas, A. Passos, D. Cournapeau, M. Brucher,
+M. Perrot, and E. Duchesnay. Scikit-learn: Machine Learning in Python. Journal of Machine
+Learning Research, 12:2825–2830, 2011.
+[26] Nicholas G. Polson, James G. Scott, and Jesse Windle.
+Bayesian Inference for Logistic
+Models Using Pólya–Gamma Latent Variables. Journal of the American Statistical Association,
+108(504):1339–1349, 2013.
+[27] Christian P. Robert. The Bayesian Choice: From Decision-Theoretic Foundations to Computational Implementation. Springer Texts in Statistics. Springer New York, 2007.
+[28] Christian P. Robert and George Casella. Monte Carlo Statistical Methods. Springer Texts in
+Statistics. Springer New York, 2005.
+[29] Jayaram Sethuraman. A constructive deﬁnition of Dirichlet Process Priors. Statistica Sinica,
+4:639–650, 1994.
+[30] Hidetoshi Shimodaira. Improving predictive inference under covariate shift by weighting the log-likelihood function. Journal of Statistical Planning and Inference, 90(2):227–244, 2000.
+[31] Matt Taddy, Chun-Sheng Chen, Jun Yu, and Mitch Wyle. Bayesian and Empirical Bayesian
+Forests. In Proceedings of the 32nd International Conference on Machine Learning, Lille,
+France, 2015., volume 37, 2015.
+[32] Stephen G. Walker. Bayesian inference with misspeciﬁed models. Journal of Statistical
+Planning and Inference, 143(10):1621–1633, 2013.
+
+=== p.12 ===
+A
+Setting the MDP concentration parameter
+The MDP concentration parameter c represents the subjective faith we have in the model: setting c = 0 means we discard the baseline model completely; whereas for c = ∞we obtain the Bayesian posterior, equivalent to knowing that the model is true.
+One way that the concentration parameter may be speciﬁed in practice is via the prior uncertainty of a functional. For example, we could set c using a priori variance of the population mean. Using standard properties of the Dirichlet process, it is straightforward to show that under an MDP(π(θ), c, fθ(·)), the variance in the mean functional is given by var µ(θ) +
+1 + c E σ2(θ) where µ(θ) is the mean of x|θ under the model, and σ2(θ) is the variance of x|θ, and the variance and expectation in the expression above are with respect to the prior θ ∼π. Thus, if we can elicit a prior variance over the population mean, this will lead directly to a speciﬁc setting for c.
+Another option is the Bayesian learning of c via a hyper-prior; see [16], Section 4.5 for details. In practice it may be preferable to consider a number of difference values of c; once the parametric posterior samples are generated the posterior for each value of c could be computed in parallel.
+B
+Posterior Bootstrap for adaptive Nonparametric Learning
+We present the posterior bootstrap for adaptive Nonparametric Learning (aNPL), as discussed in
+Section 2.6 of the paper. This algorithm uses the stick-breaking construction of the Dirichlet process, as opposed to the Dirichlet distribution approximation of Section 2.5. The stick-breaking threshold, at which point the stick-breaking process ceases, is a function of the number of observations n directly, meaning that for large enough n the parametric model will be ignored, switching off the pseudo-samples from the parametric posterior predictive.
+Algorithm 2: The Posterior Bootstrap for adaptive Nonparametric Learning
+Data: Dataset x1:n = (x1, . . . , xn).
+Parameter of interest α0 = α(F0) = arg maxα
+R u(x, α)dF0(x).
+Mixing posterior π(γ|x1:n), concentration parameter c, centering model fγ(x).
+aNPL stick-breaking tolerance ϵ.
+begin for i = 1, . . . , B do
+Draw centering model parameter γ(i) ∼π(γ|x1:n);
+Draw model vs data weight: s(i) ∼Beta(c, n);
+Set data weights w(i)
+1:n = (1 −s(i))v(i)
+1:n, with v(i)
+1:n ∼Dirichlet(1, . . . , 1);
+Set vrem = c/(c + n), T = 0;
+while vrem ≥ϵ do
+T →T + 1;
+Draw posterior pseudo-sample x(i) n+T ∼fγ(i);
+Stick-break w(i) n+T = s(i) QT −1 j=1 (1 −v(i) n+j)v(i) n+T with v(i) n+T ∼Beta(1, c);
+Update vrem = c/(c + n) QT j=1(1 −v(i) n+j);
+end
+Compute parameter update
+˜α(i) = arg maxα
+( nP j=1 w(i) j u(xj, α) +
+TP j=1 w(i) n+ju(x(i) n+j, α)
+) ;
+end
+Return NP posterior sample {˜α(i)}B i=1.
+end
+
+=== p.13 ===
+C
+Bayesian Random Forests - further details
+We base our
+Bayesian
+Random
+Forests
+(BRF) implementation on the
+Scikit-learn
+RandomForestClassifier class [25], with an alternative ﬁtting method.
+Instead of applying bootstrap aggregation as RF does, for each tree we construct an augmented dataset, containing the training data and prior pseudo-data. We then ﬁt the decision tree to the augmented dataset, suitably weighted.
+If the concentration parameter c is set to zero then no prior data is necessary; we just need to generate sample weights w1:n ∼Dirichlet(1, . . . , 1) for observations x1:n and ﬁt a tree to the weighted training dataset. When c > 0 we use a BRF with c = 0, trained on the prior data, to generate the prior pseudo-data. For each tree in the BRF we generate a pseudo-dataset before training a decision tree on the augmented dataset containing the prior pseudo-dataset and the training dataset.
+If T pseudo-observations are generated, we generate a vector of Dirichlet(1, . . . , 1, c/T, . . . , c/T) weights, relating to observations x1:(n+T ), where x1:n is the training dataset and x(n+1):(n+T ) is the prior pseudo-data.
+When training RF decision trees, terminal node splits are made until the leaves only contain training data from a single class. This is computationally problematic for our BRF method, as after augmenting our internal training data with a large pseudo-dataset of samples, trees may need to grow ever deeper until leaf purity is attained. To avert this issue, we threshold the proportion of sample weight required to be present across samples at a node before a split can take place. This can be done via the min_weight_fraction_leaf argument of the Scikit-learn RandomForestClassifier class. In our testing we set a weight proportion threshold of 0.5(n + c)−1.
+Internal, external and test data were obtained by equal sized class-stratiﬁed splits. Each forest contained 100 trees, and 10,000 external pseudo-samples were generated for the BRFs with c > 0.
+Predictions were made in our BRF by majority vote across the forest of trees.
+A plot of the mean classiﬁcation accuracy as a function of c is given for the Bank dataset in Figure
+5. As discussed in Section 3.3, for small c the external data is given little weight and our method performs similarly to an RF trained only on the internal data. As c grows, the accuracy improves, peaking around where c is equal to the number of external samples. This peak performance is roughly the same as that attained by an RF trained on both the external and internal data.
+0.895
+0.896
+0.897
+0.898
+0.899 c
+Mean Accuracy
+Figure 5: Mean classiﬁcation accuracy vs c for RF (black solid), RF-all (black dashed), and BRF
+(red) for varying c. over 100 repetitions, for the Bank dataset. Error bars for BRF and the grey lines for RF and RF-all represent one standard error from the mean. The BRF with c = 0 has a mean accuracy of 0.895 and a standard error of 0.0004.
+Note that when setting c = 0 our method is equivalent to Bayesian bootstrapping random decision trees. [31] uses the Bayesian bootstrap as an underlying model of the data-generating mechanism, viewing the randomly weighted trees generated as a posterior sample over a functional of the unknown data-generating mechanism, similar to our construction. Previously, a number of attempts have been made in the literature to construct Bayesian models for decision trees [10, 11] but the associated
+MCMC sampling routines tend to mix poorly. Our method, whilst remaining honest that our trees are poor generative models, is very similar to RF in nature and performance. However, it has the
+
+=== p.14 ===
+additional beneﬁt of enabling the user to incorporate prior information via a prediction function, in a principled manner.
