@@ -2670,3 +2670,55 @@ non-symmetric (advected) extension in Gneiting's own words before the hourly mod
 - 'wind' enters the seed neighbourhood (lift 1.33): in Gneiting's application the transform and the seasonal removal precede the
   covariance fit (Q-DU5). In v0.2 the Yeo-Johnson power came out 0.988, so for NO2 the transform step is near-identity and the tail must
   be modelled in the likelihood instead (hh_l1_joint_v3, t nugget).
+
+## READING_NOTES add DX -- 2026-10-18 05:43 CDT (06:43 EDT) (CEAR v1.0.29)  [private]
+
+### Likelihood-free Bayes for L1: what we hold and what we lack
+No new corpus text read this turn (the reading graph was not run). The Bayesian bootstrap rests on two papers that are NOT in literature\ or the
+Dropbox index; wish list (APA) for you and Gemini:
+- Rubin, D. B. (1981). The Bayesian bootstrap. The Annals of Statistics, 9(1), 130-134. https://doi.org/10.1214/aos/1176345338
+- Ferguson, T. S. (1973). A Bayesian analysis of some nonparametric problems. The Annals of Statistics, 1(2), 209-230. https://doi.org/10.1214/aos/1176342360
+- Chipman, H. A., George, E. I., & McCulloch, R. E. (2010). BART: Bayesian additive regression trees. The Annals of Applied Statistics, 4(1), 266-298.
+- Lyddon, S., Walker, S., & Holmes, C. C. (2018). Nonparametric learning from Bayesian models with randomized objective functions. Advances in
+  Neural Information Processing Systems, 31.
+Once they are in literature\, run the graph seeded "Bayesian bootstrap;Dirichlet process;posterior of a functional;exchangeable" and check
+that the week-block construction matches Rubin's conditions (exchangeable units; posterior support on observed units only).
+
+## READING_NOTES add DY -- 2026-10-18 10:42 CDT (11:42 EDT) (CEAR v1.0.29)  [private]
+
+### Wish-list papers received (TL, attached): Rubin 1981, Ferguson 1973, Chipman et al. 2010, Hill et al. 2020 (BART review), Lyddon et al. 2018
+Rubin (1981) came through as a scan without a text layer, so no quote is taken from it; run hh_pdf2txt (OCR) on it once it is in literature\.
+The reading graph was not run this turn; the five PDFs need to be placed in literature\ and converted first (run block).
+
+### Lyddon, Walker & Holmes (2018), NeurIPS 31 -- read from the attachment's text layer
+- Q-DY1 (sec. 2.1): the conventional update "formally assumes that the model space contains the true data-generating mechanism. We will
+  derive a posterior update under weaker assumptions."
+- Q-DY2 (sec. 2.1): "Uncertainty in this unknown value theta_0 flows directly from uncertainty in F_0"; theta_0 = argmax_theta int log f_theta dF_0,
+  the KL-minimising parameter, "regardless of whether F_0 is in the model space."
+- Q-DY3 (sec. 2.2): mixture-of-Dirichlet-processes prior F ~ int DP(c, f_theta) pi(dtheta); posterior DP(c + n, (c f_theta + sum delta_xi) / (c + n));
+  "the concentration parameter c is an effective sample size, governing the trust we have in f_theta". Footnote: "The MDP should not be
+  confused with the Dirichlet process mixture model DPM."
+- Q-DY4 (sec. 2.7): c = 0 recovers the weighted likelihood bootstrap; c -> infinity recovers standard Bayesian inference.
+
+### Method consequences
+1. hh_l1_bb.py is the c = 0 case: no trust in any centring model; its posterior lives only on observed weeks (BB3).
+2. The GP models (v0.2, v0.3) are the c -> infinity case, and their failed coverage is the misspecification Lyddon et al. address.
+3. Upgrade, pre-registered for after the BB run: the posterior bootstrap with the v0.3 GP posterior as centring model and c set by the
+   prior variance of the weekday contrast (their Supplement A), so the GP's space-time structure regularises the week-block posterior
+   while the data correct its cool-season misspecification. Rule unchanged (FREIGHT-LINKED on beta_H; TRAFFIC-LINKED on the sum).
+
+## READING_NOTES add DZ -- 2026-10-18 10:59 CDT (11:59 EDT) (CEAR v1.0.29)  [private]
+
+No new text was read this turn; the reading graph waits on the five wish-list PDFs being placed in literature\ and converted.
+Carried-forward reading that shaped this turn's rule: Lyddon et al. (2018) Q-DY2 -- the bootstrap posterior is the posterior of the
+KL-minimising (here: least-squares projection) parameter, so the BB coefficient on heavy volume is a projection coefficient; a
+projection coefficient with a negatively signed correlated partner (cars) can owe its size to that partner, which is why the
+one-class fit (hh_l1_bb_r11.py) stands beside the joint fit before the verdict is called class-robust.
+
+## READING_NOTES add EA -- 2026-10-18 11:15 CDT (12:15 EDT) (CEAR v1.0.29)  [private]
+
+No new corpus text this turn (the five wish-list PDFs are still to be placed in literature\ and converted).
+Tooling reading, from the conda documentation and issue tracker (web): conda init writes an AutoRun value under
+HKCU\Software\Microsoft\Command Processor for cmd.exe; a stale or recursive AutoRun is the documented cause of cmd windows that
+flash or loop, and 'conda init --reverse' or 'reg delete ... /v AutoRun /f' removes it. Consequence: cear_shell.cmd activates geo by
+PATH alone and never calls conda.exe.

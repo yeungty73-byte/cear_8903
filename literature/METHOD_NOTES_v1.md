@@ -2446,3 +2446,125 @@ Partly kept 1: no new text read; reading carried from DT and DU; graph rerun fix
 ### 4. Directive audit
 Kept 1 (cov86b full-text graph read; grep list set), 2 (Q-DU5 -> t nugget), 3, 4, 5, 6, 7, 9, 10 (R12 before the run), 11, 16, 17, 18
 (main at da78488 checked; DW, EI free), 20, 21. Not kept 8 (no figure); 15 pending your compile.
+
+## METHOD_NOTES add EJ -- 2026-10-18 05:43 CDT (06:43 EDT) (CEAR v1.0.29)  [private]
+
+### 1. L1 third form, NO2 joint (TL run, 4 x 14,000; laptop crashed after the push)
+- t nugget: omega < 0.5 on 0.24% of days (0.79% cool) -> the heavy-tail hypothesis is rejected by the data.
+- Coverage 0.866 (cool 0.860, warm 0.955); R-hat all <= 1.010; ESS sigma 198, A 206, alpha 367 (< 400). CHECKS-FAILED.
+- Not interpreted, recorded: Pr(beta_H > 0) 0.91, Pr(beta_L > 0) 0.89, Pr(beta_H + beta_L > 0) 1.00, Pr(beta_H > beta_L) 0.47.
+- Diagnosis: the cool-season deficit is correlated across days (multi-day episodes), so it lives in the GP variance, not the nugget.
+  Candidate fix for a fourth form: season-specific GP variance, C = sigma(t) sigma(t') rho(h, u), sigma(t) in {sigma_cool, sigma_warm};
+  a product of a function with itself times a valid correlation is valid. To be fixed as a rule before it runs, after the BB result.
+
+### 2. Does the method presume a likelihood? Yes (answer to TL)
+- v0.1-v0.3: Gaussian process prior on the latent field plus a Gaussian (v0.1, v0.2) or Student-t (v0.3) observation model. The mean
+  function is flexible; the likelihood is preset.
+- hh_l1_bb.py v0.1: no likelihood. Dirichlet weights over week-blocks (the zero-concentration limit of a Dirichlet-process prior on F);
+  the estimand is the linear projection theta(F). Checks: BB1 adjacent-week residual correlation <= 0.2, else 2-week blocks; BB2 >= 30
+  blocks; BB3 support limited to observed weeks (stated). Rules: FREIGHT-LINKED-BB on beta_H; TRAFFIC-LINKED-BB on beta_H + beta_L.
+  Native selftest: planted effect on a skewed, autocorrelated excess -> Pr(beta_H > 0) 1.000 (blocks switched to 2 weeks, adjacent corr -0.35);
+  null fixture -> Pr(sum > 0) 0.24, UNRESOLVED.
+- The run also writes met/l1_design_no2_v1.csv (about 1,000 rows x 8 columns), so the next turn can run BB, BART and Dirichlet-process
+  mixture variants natively in the sandbox instead of on the laptop.
+- Next nonparametric layers, in order: (a) DP mixture of Gaussians for the residual (regimes: ventilated vs stagnant days) beside the GP;
+  (b) BART for the mean with the same estimand read off by partial dependence; (c) a fourth GP form with seasonal sigma.
+
+### 3. Unattended runs: hh_autopush.py v0.1
+Tees the child's output to LOG, heartbeat to LOG.hb, commits and pushes every --every minutes and at exit (including a crash or a
+non-zero exit), git pull --rebase --autostash before each push, never git add -A, refuses any path containing 'creds'.
+Native selftest on a throwaway bare repo: 4 commits (running ticks and final, exit 3); a concurrent session's commit kept; creds unstaged.
+Also: set Windows sleep to Never while plugged in (powercfg /change standby-timeout-ac 0), or the laptop sleeps mid-chain.
+
+### 4. Directive audit
+Kept 2, 3, 4, 5, 6, 7 (the cn selftest caught 'carry' and the line was rebuilt), 9, 10, 11, 16, 17, 18 (main at cffe20b; DX, EJ free), 19, 20, 21.
+Not kept: 1 (no graph run this turn; wish list instead), 8 (no figure), 15 (awaits compile).
+
+## METHOD_NOTES add EK -- 2026-10-18 10:42 CDT (11:42 EDT) (CEAR v1.0.29)  [private]
+
+### 1. Table 1 (tab:programme) withdrawn to private speech
+- Audit (TL): fragment rows ('noun: noun, noun'), styling inconsistent row to row, duplicates the guide for readers, and sits before the
+  front matter that is meant to welcome six audiences. The one thing cited from it across the document is the grading rule.
+- Action (patch_v7100co.py): the float is removed and saved to tex_staged/programme_table_old_v1.md; the grading rule becomes the
+  derivation panel dr:grade after the abbreviations table (fallback: Table 1's old position); every reference to tab:programme is
+  rerouted (the grading rule, or link Lk of the guide for readers); bibitem kass1995 for the Bayes-factor reading p = B10 / (1 + B10).
+- The per-link estimands it held stay as private programme bookkeeping:
+  L1 Pr(beta_T > 0 | y), Pr(beta_H > 0 | y); L2 B10 of the multiregression dynamic model, shift at tau; L3 hierarchical logit on (Delta t, Delta sigma);
+  L4 BYM2 with spatial+, posterior of the grade contrast; L5 measure m admissible iff Pr(Delta U_g(m) > 0 for all g | y) >= 0.95.
+- met/programme_links_v1.csv: standings rewritten as full sentences; the M route and the L2 standing point to dr:grade. Run
+  hh_guide_build.py --check, then patch_v7100ch.py to refresh the inlined guide.
+
+### 2. Directives appended (higher-numbered, per directive 14)
+22. No central programme table: every analytic (sentence, table, figure, script) states its own assumption, the check, and the action if
+    the check fails, beside the result; verdicts are graded by the grading panel dr:grade; programme bookkeeping is private speech.
+23. Front matter (purpose, guide for readers) is written for every audience: Bayesian statisticians and computer scientists, policy
+    analysts, urban and environmental planners, ecologists, freight carriers, truckers, and environmental-justice advocates; full
+    sentences, one annotation style, no 'noun: noun' fragments; technical apparatus begins after the abbreviations table.
+24. Every run longer than a few minutes goes through hh_autopush.py, so its log, heartbeat and outputs reach GitHub without supervision.
+
+### 3. Faults from TL's run and their fixes
+- hh_autopush v0.1 selftest failed on Windows: the live log was committed while open; Windows refuses to unlink an open file, so
+  pull --rebase stopped and left .git/rebase-merge. v0.2: the live log is excluded and never committed; a closed snapshot is committed;
+  a failed rebase is aborted, then quit. Native selftest (Linux): 4 commits, snapshot in, live log out, creds refused, concurrent commit kept.
+  Windows locking is not reproducible here, so the Windows selftest is the gate.
+- hh_l1_bb run: %DW% unset after the restart -> no station files -> 'No objects to concatenate'. patch_bb_v011: fallback to open_data/
+  with the folder printed; to keep %DW% across restarts: setx DW "<path>" (new windows only).
+- The v0.1 autopush still pushed the failure log (commit 2c60cdf, exit 1): the wrapper did its job in the one place it mattered.
+
+### 4. Directive audit
+Kept 2 (Lyddon -> posterior bootstrap pre-registered), 3, 4, 5, 6, 7 (co selftest caught 'read' in 'the same thresholds read'; rebuilt),
+9, 10, 11, 14, 16, 17, 18 (main at 2c60cdf; DY, EK free), 19, 20, 21, 22-24 appended.
+Not kept: 1 (graph not run: the five PDFs are not yet in literature\), 8 (no figure), 15 (awaits compile).
+
+## METHOD_NOTES add EL -- 2026-10-18 10:59 CDT (11:59 EDT) (CEAR v1.0.29)  [private]
+
+### 1. L1 Bayesian bootstrap, NO2 (TL run, open_data/ Drakewell copy, 27 station files; autopush commit 1a69f45)
+- BB1: adjacent-week corr -0.20 pooled, -0.29 wv, -0.24 hh, -0.18 og -> 2-week blocks except og. BB2: >= 34 blocks in pooled and receptor fits.
+- Pr(beta_H > 0) = 1.000 pooled and every receptor; beta_H pooled 3.07e14 [1.72e14, 4.71e14] molec cm-2 per SD of dilution-weighted heavy volume.
+- Pr(beta_L > 0) 0.08 pooled (0.01-0.22 by receptor); Pr(beta_H > beta_L) >= 0.995 -> FREIGHT-LINKED-BB at all three receptors.
+- Seasonal halves 14 and 22 blocks (< 30) -> TOO-THIN, no seasonal verdict (warm half adjacent corr +0.36).
+- First L1 verdict that passes its own checks. Graded supported under dr:grade (p >= 0.95).
+
+### 2. Rule before the next run (one-class robustness, the old R11 extended to the BB)
+hh_l1_bb_r11.py: joint, heavy-only, light-only on met/l1_design_no2_v1.csv with the same blocks rule.
+CLASS-ROBUST-BB iff Pr(beta_H > 0) >= 0.95 in joint and heavy-only; SUPPRESSION-SUSPECT iff the medians differ in sign.
+Native selftest: robust fixture -> CLASS-ROBUST-BB (ratio heavy-only to joint 0.63); suppression fixture -> SUPPRESSION-SUSPECT.
+
+### 3. TeX
+- patch_v7100cp: dr:grade moved after tab:codes ('Codes used in the tables, each introduced once' = the abbreviations table; v7.100co's
+  search for the word 'abbreviation' missed it). L1 panel: BB staircase + amended Status (old Status saved to tex_staged).
+- programme_links L1 standing rewritten with the BB result and the pending one-class check; rerun hh_guide_build + patch_v7100ch.
+- Log (attached, one version behind, per TL): 0 warnings; 2 messages: overfull vbox 3.0 pt (long-standing, cosmetic) and a NEW 106.2 pt
+  overfull vbox while \output is active, on the page that sets figrose and figfield (pp. 9-10). Not traced yet: needs the current log;
+  hh_tex_logpages.py maps it to the float. Directive 15 open on this item.
+
+### 4. Data locations (TL correction, recorded)
+Drakewell lives in Dropbox cear_8903\drakewell; TL copied it to open_data\ on 2026-10-18. %DW% unset in a new cmd window is passed
+literally ('%DW%'), which is what the fallback message reported; the run then read open_data\ (27 files). Persist with setx DW.
+Autopush stages only its snapshot, heartbeat and --paths; TeX, PDF and prelim_log go only through hh_stage (one version behind).
+
+### 5. Directive audit
+Kept 2, 3, 4, 5, 6, 7, 9, 10, 11, 14, 16, 17, 18 (main at 1a69f45; DZ, EL free), 20, 21, 22, 23, 24. Partly 1 (no new reading). 8 none.
+15 open on the 106 pt box.
+
+## METHOD_NOTES add EM -- 2026-10-18 11:15 CDT (12:15 EDT) (CEAR v1.0.29)  [private]
+
+### 1. One-class bootstrap fits (TL run, autopush 07178cc)
+CLASS-ROBUST-BB pooled and at all three receptors. Heavy-only Pr(beta_H > 0) = 1.000 everywhere; heavy-only / joint median 0.78 pooled
+(0.59 og, 0.70 hh, 0.87 wv); heavy-only pooled 2.40e14 [1.67e14, 3.14e14]. Light-only also positive (Pr >= 0.9998): cars share the weekly
+cycle; the joint fit separates the classes in favour of trucks (Pr(beta_H > beta_L) >= 0.995). L1 for NO2: supported, class-robust.
+TeX: patch_v7100cq (staircase line + Status restated). Guide: L1 standing updated.
+
+### 2. Workflow (TL questions)
+- After autopush, the document push is now one line: python hh_pushdoc.py -m "..." [run outputs]. It always includes the TeX, PDF,
+  prelim_log and both notes files, then mirrors the same files to %CEAR_DBX%\repo_mirror\ (Dropbox desktop sync) if CEAR_DBX is set.
+- The PDF was not built locally: the attached log is Overleaf's (TeX Live 2026 under /usr/local, output.pdf). hh_build.py compiles
+  locally when pdflatex is on PATH (MiKTeX), writes prelim_log.txt itself and traces every warning to input line, page and nearest label
+  (tex_staged/warn_trace_v1.md). Overleaf retires only after a local build passes once.
+- Dropbox: this session has no Dropbox connector; hh_dropbox.py runs on TL's machine with dropbox_creds.txt. I read Dropbox content only
+  after it is mirrored and pushed (dbx_index, dbx_mirror) or copied into the repo.
+- conda: cear_shell.cmd (PATH activation, activate.d scripts run, no conda.exe); 'cear_shell.cmd diag' prints AutoRun values.
+
+### 3. Directive audit
+Kept 2, 3, 4 (selftests native for hh_pushdoc, hh_build, patch_v7100cq), 5, 6, 7, 9, 10, 11, 14, 16, 17, 18 (main at 07178cc; EA, EM free),
+20, 21, 22, 23, 24. Partly 1. 8 none. 15 waits on a current log (hh_build will produce it locally).
