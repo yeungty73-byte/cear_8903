@@ -1,42 +1,56 @@
 #!/usr/bin/env python
-r"""hh_pushdoc.py v0.1 (2026-10-18, CEAR v1.0.29) -- the one-liner after every run: push the document set, then mirror it to Dropbox.
-Document set (always): hh_preliminary_analysis.tex, cear_8903_prelim.pdf, prelim_log.txt, literature/READING_NOTES_v1.md,
-literature/METHOD_NOTES_v1.md; plus every extra path given on the command line (run outputs, tex_staged saves). Files that do not exist
-are skipped with a note, never invented. Step 1 calls hh_stage.py --push with that list (hh_stage keeps its own staging rules).
-Step 2, only if the push succeeded and CEAR_DBX is set (setx CEAR_DBX "<Dropbox>\...\cear_8903"): copies the same files into
-%CEAR_DBX%\repo_mirror\ with their repo-relative paths, so the Dropbox desktop client syncs them; nothing whose path contains 'creds' is copied.
-Usage: python hh_pushdoc.py -m "2026-10-18 CEAR v1.0.29: ...; TL run" [extra paths ...]   |  python hh_pushdoc.py --selftest"""
-import argparse, os, shutil, subprocess, sys
+r"""hh_pushdoc.py v0.2 (2026-10-19, CEAR v1.0.31) -- push the document set, then mirror ONLY the share set to the CEAR Dropbox folder.
+v0.1 copied every pushed file into %CEAR_DBX%\repo_mirror\ with repo paths; that duplicated literature\, notes and run outputs the folder
+already holds in its own layout and added ~20 MB of copies, which defeats the folder's purpose: the lean set TL shares with CEAR's team
+(OCR'd, VQA'd, compressed PDFs; the prelim PDF; figure PDFs; the TeX). v0.2 rule M1: the share set is cear_8903_prelim.pdf,
+hh_preliminary_analysis.tex and any extra path matching fig_*.pdf, copied flat into %CEAR_DBX% itself; nothing else is mirrored.
+Rule M2: --retire-mirror removes %CEAR_DBX%\repo_mirror after checking that every file in it exists in the repo working tree (so nothing
+is lost), and prints what it removed. Step 1 (push through hh_stage.py --push) is unchanged from v0.1.
+Usage: python hh_pushdoc.py -m "..." [extra paths ...] [--retire-mirror]   |   python hh_pushdoc.py --selftest"""
+import argparse, os, shutil, subprocess, sys, fnmatch
 DOC = ["hh_preliminary_analysis.tex", "cear_8903_prelim.pdf", "prelim_log.txt", os.path.join("literature", "READING_NOTES_v1.md"), os.path.join("literature", "METHOD_NOTES_v1.md")]
+SHARE = ["cear_8903_prelim.pdf", "hh_preliminary_analysis.tex"]
 def files(extra, root="."):
     out, miss = [], []
     for f in DOC + list(extra):
         if "creds" in f.lower(): miss.append(f + " (refused: creds)"); continue
         (out if os.path.exists(os.path.join(root, f)) else miss).append(f)
     return out, miss
+def share_set(fs):
+    return [f for f in fs if f in SHARE or fnmatch.fnmatch(os.path.basename(f), "fig_*.pdf")]
 def mirror(fs, dbx, root="."):
     n = 0
-    for f in fs:
-        dst = os.path.join(dbx, "repo_mirror", f); os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copy2(os.path.join(root, f), dst); n += 1
+    for f in share_set(fs):
+        shutil.copy2(os.path.join(root, f), os.path.join(dbx, os.path.basename(f))); n += 1
     return n
-def run(msg, extra, root=".", stage=None):
+def retire(dbx, root="."):
+    m = os.path.join(dbx, "repo_mirror")
+    if not os.path.isdir(m): print("repo_mirror absent; nothing to retire"); return 0
+    missing = [os.path.relpath(os.path.join(dp, f), m) for dp, _, fs in os.walk(m) for f in fs if not os.path.exists(os.path.join(root, os.path.relpath(os.path.join(dp, f), m)))]
+    if missing: print("repo_mirror kept: these files are not in the repo tree:", missing); return 1
+    k = sum(len(fs) for _, _, fs in os.walk(m)); shutil.rmtree(m); print(f"repo_mirror retired: {k} duplicate files removed from {m}"); return 0
+def run(msg, extra, root=".", stage=None, retire_mirror=False):
     fs, miss = files(extra, root)
-    for m in miss: print("skip (not found):", m)
+    for x in miss: print("skip (not found):", x)
     cmd = [sys.executable, stage or "hh_stage.py", "--push", "-m", msg] + fs; r = subprocess.run(cmd, cwd=root); print("hh_stage exit", r.returncode)
     if r.returncode != 0: print("push failed: Dropbox mirror not attempted"); return r.returncode
     dbx = os.environ.get("CEAR_DBX")
-    if not dbx: print("CEAR_DBX not set: Dropbox mirror skipped (setx CEAR_DBX \"<Dropbox path>\\cear_8903\")"); return 0
-    print(f"mirrored {mirror(fs, dbx, root)} files to {os.path.join(dbx, 'repo_mirror')}"); return 0
+    if not dbx: print("CEAR_DBX not set: Dropbox mirror skipped"); return 0
+    print(f"mirrored {mirror(fs, dbx, root)} share-set files into {dbx} (prelim PDF, TeX, fig_*.pdf only)")
+    if retire_mirror: retire(dbx, root)
+    return 0
 def selftest():
     import tempfile
     d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "literature")); dbx = tempfile.mkdtemp()
-    for f in ["hh_preliminary_analysis.tex", "prelim_log.txt", os.path.join("literature", "READING_NOTES_v1.md"), "met_out.csv", "dropbox_creds.txt"]: open(os.path.join(d, f), "w").write("x")
+    for f in ["hh_preliminary_analysis.tex", "cear_8903_prelim.pdf", "prelim_log.txt", os.path.join("literature", "READING_NOTES_v1.md"), "met_out.csv", "fig_ladder.pdf", "dropbox_creds.txt"]: open(os.path.join(d, f), "w").write("x")
+    os.makedirs(os.path.join(dbx, "repo_mirror", "literature")); open(os.path.join(dbx, "repo_mirror", "literature", "READING_NOTES_v1.md"), "w").write("x")
     open(os.path.join(d, "stub_stage.py"), "w").write("import sys; open('staged.txt','w').write(' '.join(sys.argv[1:]))")
-    os.environ["CEAR_DBX"] = dbx; code = run("msg", ["met_out.csv", "dropbox_creds.txt"], root=d, stage="stub_stage.py")
-    staged = open(os.path.join(d, "staged.txt")).read(); m = os.path.join(dbx, "repo_mirror")
-    assert code == 0 and "met_out.csv" in staged and "creds" not in staged and "cear_8903_prelim.pdf" not in staged, staged
-    assert os.path.exists(os.path.join(m, "met_out.csv")) and os.path.exists(os.path.join(m, "literature", "READING_NOTES_v1.md")) and not os.path.exists(os.path.join(m, "dropbox_creds.txt"))
-    print("selftest ok: document set + extras staged, missing files skipped, creds refused, Dropbox mirror written with repo paths")
+    os.environ["CEAR_DBX"] = dbx; code = run("msg", ["met_out.csv", "fig_ladder.pdf", "dropbox_creds.txt"], root=d, stage="stub_stage.py", retire_mirror=True)
+    staged = open(os.path.join(d, "staged.txt")).read()
+    assert code == 0 and "met_out.csv" in staged and "creds" not in staged, staged
+    got = sorted(os.listdir(dbx)); assert got == ["cear_8903_prelim.pdf", "fig_ladder.pdf", "hh_preliminary_analysis.tex"], got
+    print("selftest ok: push list unchanged, share set only (PDF, TeX, fig_*.pdf) copied flat, notes and CSVs not mirrored, repo_mirror retired after the existence check")
 if __name__ == "__main__":
     if "--selftest" in sys.argv: selftest(); sys.exit()
-    ap = argparse.ArgumentParser(); ap.add_argument("-m", required=True); ap.add_argument("extra", nargs="*"); a = ap.parse_args(); sys.exit(run(a.m, a.extra))
+    ap = argparse.ArgumentParser(); ap.add_argument("-m", required=True); ap.add_argument("extra", nargs="*"); ap.add_argument("--retire-mirror", action="store_true")
+    a = ap.parse_args(); sys.exit(run(a.m, a.extra, retire_mirror=a.retire_mirror))
