@@ -1,35 +1,26 @@
-## METHOD_NOTES GA -- 2026-10-20 (CEAR v1.0.32, turn 3) -- week-1 run failure, repo-local drift, U1 magnitude correction, v0.2.1 rules
+## METHOD_NOTES GA -- 2026-10-20 (CEAR v1.0.32, turn 3) -- Z1-Z3 after the week-1 crash; berth and anchorage clusters queued
 
-What happened (TL run 09:51 EDT / 08:51 CDT, ais23w1_stdout.txt). hh_ais_bulk_v02 v0.2 failed on the first 2023 file with KeyError
-'BaseDateTime' and then WinError 32 at tempdir cleanup. Both are the faults patch_ais_v013 fixed in hh_ais_bulk v0.1.3 on 2026-10-19.
-Cause: v0.2 was written from the repo copy of hh_ais_bulk.py, which is v0.1; patches v011-v013 were applied locally and never pushed
-(hh_pushdoc stages only the share set plus listed files). Nothing was downloaded twice; the one file on disk was removed by hand.
+What failed (ais23w1_stdout.txt, 09:51 EDT, exit 1). AIS_2023_01_01.zip downloaded; hh_ais_bulk_v02 v0.2 opened it as text, pandas found
+no BaseDateTime, KeyError; the open handle then blocked the TemporaryDirectory cleanup (WinError 32), and tmp1sf7q0zc stayed on E:\ais_tmp.
+The same failure repeated on the full-year launch, so no vessel-hour row exists yet and the STOP 1 gate (FZ: hour-0 share in [0.030, 0.055])
+has not been evaluated. The v0.1 run of 2023 succeeded because its local copy handled the zip; the repo copy of hh_ais_bulk.py v0.1 does
+not, which is a drift between the working copy and the repo worth a commit of the local file.
 
-Rule C1 (concurrency, new). Before writing against a script, compare its repo copy with its local copy: `git status --short <file>` and the
-version string in the docstring. A patch file in the repo without the patched script beside it is a flag, not a fix. Action this turn: TL
-pushes hh_ais_bulk.py (local v0.1.3) with the next hh_pushdoc call.
+Rules (v0.2.1).
+Z1 open by suffix: .zip -> first .csv member through zipfile, .zst -> zstandard stream, else text; every handle closed before the scratch
+   directory is removed. Witness: selftest writes a NOAA-shaped 17-column zip, reads it in 400-row chunks, recovers 9 vessel-hours, and the
+   directory is removable afterwards.
+Z2 scratch = --tmp (default E:\ais_tmp, FZ S1), created if absent; rmtree with ignore_errors and the leftover path printed, so a locked
+   file is logged rather than fatal.
+Z3 --threshold in knots (default 1.0, EPA 2022 Table 3.11); the FZ assumption check (rerun at 0.5 and 3) now has its flag.
+Log line per file now prints transit, hotel and unknown vessel-hours separately, so the FZ action (vh_unknown above 10 per cent -> inspect
+   Status coverage) can be judged from the autopush log without a second pass.
 
-Rules Z1-Z7 (patch_ais_v021.py, fixtures in ais_v021_fixtures_stdout.txt).
-Z1 zip and csv paths go to pandas (compression inferred); only .zst is streamed. Z2 the chunk reader is closed inside a with-block before the
-   tempdir exits. Z3 --tmp E:\ais_tmp. Z4 3 GB floor on the scratch drive. Z5 HEAD check for unlisted index rows, misses to
-   met/ais_bulk_missing_v2.csv. Z6 --threshold (default 1.0 kn), written into a threshold_kn column so a 0.5 or 3 kn sensitivity is
-   distinguishable in the output. Z7 2025+ lowercase layout renamed on entry.
+Queued, from GA reading. B1 berth and anchorage clusters: after the year run, k-means (k = 2 to 4) on the mean position of hotel-mode
+vessel-hours per (MMSI, day); label the cluster nearest the Garden City terminal polygon 'berth', the one off Tybee 'anchorage'; then
+hh_ais_pm_2023_v02 gains cargo_hotel_berth and cargo_hotel_anchor as separate terms (assumption: two clusters are separable in space;
+check: silhouette above 0.5; action if not: keep the single hotel term). B2 dwell credibility: a hotel interval touching the day boundary
+receives conf < 1 in the daily table rather than being counted whole or dropped.
 
-Correction to FY, U1 magnitude. FY stated a row-count ratio of 18-90 between underway and anchored vessel-hours from the NAVCEN raw
-reporting rates. The MarineCadastre daily files are one-minute filtered (READING_NOTES GA, Q1), so the ratio in the files we stream is
-about 60:20 = 3. The fault stands (rows weight transit over hotelling and points - moving is not time), its size is a factor of about 3.
-The FY text is left as written; this note supersedes the number. The v0.1 tables remain withdrawn (J1 and J2 are independent of U1).
-
-FZ gate, restated for v0.2.1. The week-1 run prints per file msgs, vessel-hours, hour-0 share. Decision as in FZ: hour-0 share inside
-[0.030, 0.055] on the seven files -> V4 stays retired and the year runs; below 0.030 on five or more -> V4 reinstated as a stated rule
-before the year. Added: if vh_unknown exceeds 10 per cent of vessel-hours on any file, print the Status coverage before the year run.
-
-Assumptions, checks, actions (unchanged from FY except): mode threshold -- now checkable natively with --threshold 0.5 and 3 on the
-week-1 files (two extra ~25 min runs) before the year; action if cargo_transit or cargo_hotel vessel-hours shift by more than 20 per cent
-between thresholds: both tables go to the caption as a sensitivity pair.
-
-patch_graph_v055.py is now idempotent: TL's 'anchor not found' at 09:30 was the already-applied case (the FZ session had patched the
-repo copy); the local selftest passed under v0.5.5.
-
-Still open, next turn: fig 10 year-aggregation contradiction; SO2 and traffic space-time diagnostics; the six prose columns into SIGNPOST
-boxes; EPA guidance Section 3 into the reading graph.
+Still open and unchanged: fig 10 year aggregation against the day-only claim; SO2 and traffic space-time diagnostics; the six prose
+columns into SIGNPOST boxes; patch_graph_v055 did not apply (CRLF) -- v055b is CRLF-tolerant and must run before the next graph read.
