@@ -1,0 +1,530 @@
+=== p.1 ===
+Anton Mallasto
+Markus Heinonen
+Samuel Kaski
+Department of Computer Science,
+Aalto University, Finland anton.mallasto@aalto.fi
+Department of Computer Science,
+Aalto University, Finland markus.o.heinonen@aalto.fi
+Department of Computer Science,
+Aalto University, Finland
+Department of Computer Science,
+University of Manchester, UK samuel.kaski@aalto.fi
+Abstract
+In machine learning and computer vision, optimal transport has had signiﬁcant success in learning generative models and deﬁning metric distances between structured and stochastic data objects, that can be cast as probability measures. The key element of optimal transport is the so called lifting of an exact cost (distance) function, deﬁned on the sample space, to a cost (distance) between probability measures over the sample space. However, in many real life applications the cost is stochastic: e.g., the unpredictable traﬃc ﬂow aﬀects the cost of transportation between a factory and an outlet. To take this stochasticity into account, we introduce a Bayesian framework for inferring the optimal transport plan distribution induced by the stochastic cost, allowing for a principled way to include prior information and to model the induced stochasticity on the transport plans. Additionally, we tailor an HMC method to sample from the resulting transport plan posterior distribution.
+INTRODUCTION
+Optimal transport (OT) is an increasingly popular tool in machine learning and computer vision, where it is used to deﬁne similarities between probability distributions: given a cost function between samples (e.g.
+the Euclidean distance), representing the cost of transporting one sample to another, OT extends it to a cost of transporting an entire distribution to another. This
+Preprint, under review. Copyright 2020 by the author(s).
+lifting of the cost function to the space of probability measures is carried out by ﬁnding the OT plan, which carries out the transport with minimal total cost.
+Traditional OT assumes a deterministic and exact cost between samples (Villani, 2008; Peyr´e et al., 2019).
+This is natural for most of OT applications in machine learning, such as deﬁning loss functions for learning probability distributions, e.g., in Wasserstein generative adversial networks (WGANs) (Arjovsky et al.,
+2017), or deﬁning statistics for stochastic data objects, e.g., between Gaussian processes representing random curves (Mallasto and Feragen, 2017).
+However, the assumption of an exact cost rarely holds in real-life
+OT applications, such as logistics on real-life road networks, or when the transported distributions vary spatially. See Fig. 1 for an illustration.
+As the transportation cost varies, a natural question arises: how to take this uncertainty into account in the transportation plan, and which of them should be used in practice? Furthermore, it is important to include any prior knowledge in the solution. To answer these questions, we propose to use the Bayesian paradigm in order to infer the distribution of transport plans induced by the stochastic cost, and name the resulting approach as BayesOT. As a special case, we show that resulting point estimates for the OT plan correspond to well-known regularizations of OT.
+We contribute
+1. BayesOT, A Bayesian formulation of the OT problem, which produces full posterior distributions for the OT plans, and allows interpreting known regularization approaches of OT as maximum a posteriori estimates.
+2. An approach to solving OT problems having stochastic cost functions between samples of the two marginal measures.
+3. A Hamiltonian Monte Carlo approach for samarXiv:2010.09327v1 [cs.LG] 19 Oct 2020
+
+=== p.2 ===
+pling from the transport polytope, i.e., the set of joint distributions with two ﬁxed marginals.
+Related Work. We are not aware of earlier works on stochastic costs in OT, but some works are related.
+For example, Schr¨odinger bridges consider the most likely path of evolution for a gas cloud, given an initial state and an evolved state, a problem equivalent to entropy-relaxed OT (Di Marino and Gerolin, 2019).
+The evolution is Brownian, thus the dynamics bring forth a stochastic cost; however, no stochasticity remains after the most likely evolution is considered.
+Ecological inference (King et al., 2004) studies individual behavior through aggregate data, by inferring a joint table from two marginal distributions: this is precisely what is done in OT, using the cost function.
+Frogner and Poggio (2019) consider a prior distribution over the joint tables, and then compute the maximum likelihood point estimate. Our work is related, as our approach, in addition to the prior distribution, adds a likelihood, relating the joint table to the OT cost matrix. These two components then allow computing maximum a posteriori (MAP) estimates and to sample from the posterior in a Bayesian fashion.
+Rosen et al. (2001) consider Markov Chain Monte
+Carlo (MCMC) sampling from a user-deﬁned prior distribution to estimate the joint table. However, strict marginal constraints are not enforced, which Frogner and Poggio (2019) speculate is due to the diﬃculty of
+MCMC inference on the set of joint distributions with perfectly-observed marginals.
+In contrast, BayesOT takes the marginal constraints strictly into account.
+A conceivable alternative approach to solving the OT problem with stochastic cost would be to use standard OT, applied on the average cost.
+An obvious down-side of this approach would be losing all stochasticity, resulting in an average-case analysis.
+If the measures are hierarchical, i.e., we have mass distributions µi, νj over spatially varying components given by random variables Xi, Yj. Then, the cost c(Xi, Yj) would be stochastic, depending on the realisations of the components. One could then consider extending the sample-wise cost to a component-wise cost using the OT quantity between the two components, i.e.,
+˜c(Xi, Yj) = OTc(Xi, Yj) (Chen et al., 2018).
+However, we would lose all stochasticity again, and the component-wise OT cost would be blind to any natural correlation between the components.
+Furthermore, one could solve the OT plan associated with each cost matrix sample Ck, and carry out population analysis.
+This would, however, prevent the use of prior information, and no likelihood information would be given on the OT plans, which could be used to estimate the relevancy of a given plan.
+Cost exact stochastic
+Prior
+Uncertainty
+OT
+
+
+
+
+RegularizedOT
+
+
+
+
+BayesOT
+
+
+
+
+Table 1: Comparison between vanilla OT, Regularized
+OT, and our method BayesOT. The qualities imply whether the approaches are able to incorporate an exact or stochastic cost, prior information, or whether the methods provides uncertainty estimates.
+BACKGROUND
+We now summarize the basics of OT and Bayesian inference in order to ﬁx notation.
+Optimal Transport is motivated by a simple problem. Assume we have locations of factories {xi}n i=1 ⊂
+Rd and of outlets {yj}m j=1 ⊂Rd in the same space.
+Each of the factories produces µi amount of goods, and the outlets have a demand of νj, each positive and normalized to sum to one; µi, νj ≥0 and
+Pn i=1 µi = Pm j=1 νj = 1. We represent the distribution of goods over the factories and demands over the outlets by the discrete probability measures
+µ(x) = n
+X i=1
+µiδxi(x), ν(y) = m
+X j=1
+νjδyj(y),
+(1) where δx(y) stands for the Dirac delta function.
+Assume that the cost of transporting a unit amount of goods from xi to yj is c(xi, yj), where c : Rd × Rd →
+R+ is the cost function. Then, the optimal transport quantity between µ and ν is given by
+OT(µ, ν, C) = min
+Γ∈Π(µ,ν) OT(C, Γ)
+∆= min
+Γ∈Π(µ,ν)
+X i,j
+ΓijCij,
+(2) where we have the set of joint probability measures with marginals µ and ν,
+Π(µ, ν)
+∆=
+
+
+Γ :
+m
+X j=1
+Γij = µi, n
+X i=1
+Γij = νj,
+
+
+
+(3) also known as the transport polytope. Its elements are transport plans, as Γij is the amount of mass transported from xi to yj.
+The cost matrix is given by
+Cij = c(xi, yj). The constraints on Π(µ, ν) enforce the preservation of mass in the transportation problem; all the goods from the factories need to be transported so that the demand of each outlet is satisﬁed.
+
+=== p.3 ===
+Figure 1: OT with stochastic cost. Assume measures µ, ν having uniform distribution over the atoms x1, x2 and y1, y2, respectively, and either of the cost matrices A or B is observed with equal probability, so that on average
+Cij = 5 for all i, j. The average cost matrix yields an ill-posed OT problem, as any transport plan would solve the OT problem. On the other hand, the posterior distribution for the transport plan (on the right, blue gives an empirical histogram for posterior samples, orange gives posterior likelihood) encaptures the multimodality, which arises, as there are only two minimizing transport plans for the problem, depending on whether we witness cost matrix A or B. The transport plan is a 2 × 2 matrix, but can be parameterized with a single real value Θ.
+This seemingly practical problem produces a geometrical framework for probability measures, by lifting the sample-wise cost function c to a similarity measure
+OT(µ, ν, C) between the probability measures.
+Depending on the cost function, a metric distance could be produced (i.e., the p-Wasserstein distances), which allows studying probabilities using metric geometry.
+Refer to Villani (2008) for more details on OT, and
+Peyr´e et al. (2019) for computational aspects.
+Regularized Optimal Transport. The OT problem in (2) is a convex linear program, often producing slow-to-compute, ’sparse’ transport plans that might not be unique. This has motivated regularized versions of OT, which admit unique solutions. We now summarize regularized OT, as it turns out that solving certain maximum a posteriori estimates under the BayesOT framework is equivalent to solving regularized OT, as will be discussed in Sec. 3.4.
+Given a strictly convex regularizer R, the ϵ-regularized
+OT problem is given by (Dessein et al., 2018)
+OTR(µ, ν, C) = min
+Γ∈Π(µ,ν){OT(C, Γ) + ϵR(Γ)},
+(4) where ϵ > 0. With some technical assumptions on R, such as strict convexity over its domain, there exists a unique minimizer Γ∗of (4), which in practice can be solved using iterative Bregman projections.
+A popular choice for the regularizer is given by R =
+H (Cuturi, 2013), where
+H(Γ) = −
+X ij
+Γij log Γij,
+(5) is the entropy.
+This speciﬁc regularization strategy has gained much attention, as it is fast to solve with the Sinkhorn-Knopp iterations (Knight, 2008), and enjoys better statistical properties compared to vanilla
+OT (Genevay et al., 2019).
+Transport Polytope.
+To accommodate the somewhat complicated constraints on the transport polytope, we cast the polytope as a set concentrated on an aﬃne plane bound by positivity constraints. This allows parameterizing the polytope using a linear chart, as introduced below in (9), which will later on be utilized in sampling viable transport plans.
+Rigorously, we can formulate the constraints on
+Π(µ, ν) in a linear fashion as
+Γ
+ΓT
+ 1m
+1n
+
+=
+µ
+ν
+ , Γij ≥0, ∀i, j.
+(6) where 1n is the n-vector with all coordinates 1. Hence,
+Π(µ, ν) is a convex polytope, and furthermore, it lies on the aﬃne plane (see Fig. 2)
+Γ0+V0 =
+
+
+Γ0 + M :
+X j
+Mij = 0,
+X i
+Mij = 0, ∀i, j
+
+
+,
+(7) for some Γ0 ∈Π(µ, ν). Thus, given any Γ ∈Π(µ, ν), we can ﬁnd M ∈V0, so that Γ = Γ0 + M. The vector space V0 is isomorphic to R(n−1)×(m−1) via
+ϕ :R(n−1)×(m−1) →V0,
+Θ 7→
+
+Θ
+ΘR
+(ΘC)T
+P ij Θij
+ ,
+(8)
+Figure 2: Illustration of the transport polytope as described in (7).
+
+=== p.4 ===
+where ΘR i = P j Θij is the row sum vector of Θ and
+ΘC j
+= P i Θij is the respective column sum vector.
+Thus, ϕ provides a linear chart for Π(µ, ν) through
+Γ(Θ) = Γ0 + ϕ(Θ) ≥0,
+(9) where the inequality is enforced for all coordinates.
+In practice, we choose Γ0 to be the independent joint distribution of µ and ν.
+Bayesian Inference.
+Assume we are given a family of models fθ, with parameter θ, and a dataset D = {(xi, yi)}n i=1 ⊂X × Y , produced by an underlying relationship yi = f(xi) + εi,
+(10) where εi is a random noise variable, and we want to infer f : X →Y . Given some knowledge about θ in the form of a prior distribution θ ∼Pr(θ), Bayesian statistics approaches inferring f by conditioning the parameters via the Bayes’ formula
+Pr(θ|D) = Pr(D|θ)Pr(θ)
+Pr(D) ,
+(11) where Pr(θ|D) is the posterior distribution, Pr(D) is the evidence, which can be viewed as a normalizing constant for the posterior distribution, and Pr(D|θ) is the likelihood, given by
+Pr(D|θ) = n
+Y i=1
+Pr(εi = yi −fθ(xi)).
+(12)
+The posterior distribution can then be used to estimate the uncertainty of predictions y = fθ(x) by sampling
+θ ∼Pr(θ|D) and observing the induced distribution of y. This distribution can also be summarized as a point estimate. A common point estimate for f(x) is given by the maximum a posteriori (MAP) estimate fθ∗(x), where θ∗= arg max
+θ
+Pr(θ|D). Another popular point estimate is given by the average prediction
+Eθ∼Pr(θ|D)fθ(x).
+BAYESIAN INFERENCE FOR
+OPTIMAL TRANSPORT
+We now detail our approach, BayesOT, to solving OT with stochastic cost via Bayesian inference. First, we motivate the stochastic cost in Sec. 3.1, and then formulate the problem from a Bayesian perspective in
+Sec. 3.2. We then focus on sampling from the resulting posterior distribution of OT plans in Sec. 3.3, by devising a Hamiltonian Monte Carlo approach. Finally, we discuss resulting maximum a posteriori estimates and their connections to regularized OT in Sec. 3.4.
+3.1
+Optimal Transport with Stochastic Cost
+Consider the scenario where instead of an exact cost matrix, we observe samples Ck ∼Pr(C), k = 1, ..., N, from a stochastic cost C, which we view as a random variable. This stochasticity propagates to the OT plan
+Γ via the OT problem
+Γ ∼arg min
+Γ∈Π(µ,ν)
+OT(C, Γ),
+C ∼Pr(C).
+(13)
+In the rest of this work, our goal is to infer the distribution Γ inherits from C.
+Stochastic costs naturally occur when considering
+OT between hierarchical models
+(µi, Xi)n i=1 and
+(νj, Yj)m j=1, where Xi, Yj are random variables taking values in Rd, resulting in the stochastic cost matrix
+Cij ∼c(Xi, Yj). Here one can understand (µi, Xi) as a mobile factory with mass µi, that has a stochastic location according to the random variable Xi.
+On the other hand, the cost c can inherently be stochastic, e.g., when transporting goods in real life, as traﬃc congestions behave stochastically, aﬀecting the cost of transporting mass from point i to point j.
+The Bayesian choice to tackle (13) provides a convenient way of expressing uncertainty in parameters, allows the inclusion of prior knowledge on Γ, alleviating problems with sample complexity, and provides a principled way of choosing point-estimates as the maximum a posteriori (MAP) estimates.
+3.2
+Bayesian Formulation of OT
+To employ Bayesian machinery, we need to deﬁne a prior distribution Pr(Γ | µ, ν) for Γ with marginals
+µ, ν, and a likelihood function that relates Γ to a given sample Ck of the cost. As we will mention below, priors on the transport polytope have already been discussed in the literature. Our key contribution is introducing the likelihood, quantifying how likely a given transport plan Γ is optimal for a given cost matrix Ck.
+The Likelihood for Ck is deﬁned using auxiliary optimality variables Ok inspired by maximum entropy reinforcement learning (Levine, 2018): deﬁne a binary variable Ok ∈{0, 1} indicating whether Γ achieves the minimum in OT(µ, ν, Ck) when Ok = 1, and Ok = 0 otherwise, for which we consider the distribution
+Pr(Ok = 1 | µ, ν, Ck, Γ) = exp
+ −OT(Ck, Γ)
+ ,
+(14) which allows writing the posterior in the form
+Pr(Γ | µ, ν, Ok = 1, Ck)
+∝Pr(Ok = 1 | µ, ν, Ck, Γ)Pr(Γ | µ, ν).
+(15)
+
+=== p.5 ===
+This likelihood is motivated by the fact that
+OT(µ, ν, Ck) ≥0 always holds, and so if OT(Ck, Γ) =
+0, then the likelihood of Γ being optimal for Ck (that is, Ok = 1) is 1, as no lower value can be obtained. On the other hand, as OT(Ck, Γ) decreases, the likelihood increases. This eﬀect is precisely what we wish for, as a lower total price indicates that Γ is more optimal.
+Prior for Γ.
+Any prior whose support covers the transport polytope could be used, such as the wellbehaved ones discussed by Frogner and Poggio (2019):
+component-wise normal, gamma, beta, chi-square, logistic and Weibull distributions. The authors also considered the Dirichlet distribution, which we ﬁnd to work well in practice in the experimental section. We also consider the entropy prior, deﬁned as
+Pr(Γ) ∝exp(ϵH(Γ)),
+ϵ > 0,
+(16) which we use to enforce the positivity of the OT plans.
+Posterior for Γ. For a population of cost matrices
+Ck, k = 1, ..., N, we have two natural ways to deﬁne the posterior likelihood for Γ, assuming Ok are independent and disjoint events. We either consider transport plans that are as optimal as possible for all of the observed cost matrices, or, we require the transport plan to be optimal for some of the cost matrices.
+These two choices lead to the following conditions:
+(C1) Condition Γ on Ok = 1 for each k = 1, .., N.
+(C2) Condition Γ on Ok = 1 for some k = 1, ..., N.
+As a short-hand notation, we denote the resulting posterior distributions, respectively, as
+Pr∀
+µ,ν(Γ|C, O = 1)
+∆=Pr(Γ|µ, ν, Ck, ∀k : Ok = 1),
+Pr∃
+µ,ν(Γ|C, O = 1)
+∆=Pr(Γ|µ, ν, Ck, ∃k : Ok = 1).
+(17)
+In practice, the events Ok might not be independent, as arbtitrarily many Ck might admit single Γ as their minimizer. However, this assumption allows approximating the posterior likelihoods.
+For the condition
+(C1) we get the negative posterior log-likelihood
+Q∀(Γ) = −log Pr∀
+µ,ν(Γ | C, O = 1)
+= −log
+Pr(Γ | µ, ν)
+N
+Y k=1
+Pr(Ok = 1 | µ, ν, Ck, Γ)
+!
+= −log Pr(Γ) + OT
+N
+X k=1
+Ck, Γ
+!
++ const.,
+(18) and for the condition (C2) we compute
+Q∃(Γ) = −log Pr∃
+µ,ν(Γ|C, O = 1)
+= −log
+Pr(Γ | µ, ν)
+N
+X k=1
+Pr(Ok = 1 | µ, ν, Ck, Γ)
+!
+= −log Pr(Γ) −log
+N
+X k=1 exp(−OT(Ck, Γ))
++ const..
+(19)
+The conditions lead to quite diﬀerent posterior likelihoods: both have the negative log prior-likelihood as a term, but the second terms diﬀer. Q∀has the average
+OT quantity over all the cost matrices, whereas Q∃ has a smooth minimum over the OT quantities.
+3.3
+Posterior Sampling
+We consider a Markov chain Monte Carlo (MCMC), speciﬁcally a
+Hamiltonian
+Monte
+Carlo
+(HMC) method to sample from the OT plan posteriors. This requires a novel way to take the marginal constraints into account, which we do by utilizing the chart in (9).
+MCMC methods are the main workhorse behind
+Bayesian inference, allowing sampling from a given unnormalized distribution.
+First, a proposal process Pr(Γt+1|Γt) is devised. Given a proposed transition Γt →Γt+1, we ﬁlter it through the Metropolis-Hastings sampler, ensuring that the resulting Markov chain is reversible with respect to
+Prµ,ν(Γ|C, O = 1) and satisﬁes detailed balance.
+HMC is a celebrated variant of MCMC, allowing for eﬃcient sampling in high dimensions, which pairs the state Γ with a momentum P ∈Rn×m (Neal et al.,
+2011). One then deﬁnes the kinetic energy T and potential energy U, whose sum forms the Hamiltonian
+H(Γ, P) = T(Γ, P) + U(Γ),
+(20) which induces the Hamiltonian system whose trajectories preserve the Hamiltonian. The HMC procedure then samples a momentum Pt, and evolves the pair
+(Γt, Pt) according to the Hamiltonian with a symplectic integrator, e.g., the leapfrog algorithm. The resulting pair (Γt+1, Pt+1) is then accepted with probability
+α(Γt, Γt+1)
+= min {1, exp (H(Γt, Pt) −H(Γt+1, Pt+1))} .
+(21)
+Constraints on Γ, given in (6), can be taken into account by parameterizing Γ using the chart in (9).
+We also account for the positivity constraints Γ ≥0 coordinate-wise by adding a small entropy term (with
+
+=== p.6 ===
+small ϵ) deﬁned in (16), in the prior, so that any Γ with negative values are rejected by the sampler in
+(21), as the entropy would not be deﬁned. That is, we propose writing Pr(Γ) = Pr1(Γ)Pr2(Γ), where Pr1 is the entropy prior, and Pr2 an informative prior of our choosing. Alternatively, we could choose Pr1(Γ) as the uniform distribution over the probability simplex.
+3.4
+Maximum A Posteriori Estimation as
+Regularized OT
+We now consider the MAP estimate for the posterior distribution Pr∀
+µ,ν(Γ|C, O = 1) under the condition
+(C1). The MAP estimate for condition (C2) is more demanding due to the non-convexity of the smooth minimum appearing in Q∃, whereas Q∀is convex if
+−log Pr(Γ) is convex. Now considering Q∀in (18), we see that computing the MAP estimate
+Γ∗
+∀= arg min
+Γ∈Π(µ,ν)
+Q∀(Γ)
+= arg min
+Γ∈Π(µ,ν)
+(
+−log Pr(Γ) + OT
+N
+X k=1
+Ck, Γ
+!)
+(22) is equivalent to solving the regularized OT problem (4) with the regularizer R(Γ) = −log Pr(Γ) , the marginals µ, ν, and the cost matrix P k Ck.
+For the sake of illustration, we discuss the MAP estimate in three example cases.
+Constant Prior.
+With a constant prior Pr(Γ) = const., solving (22) corresponds to the vanilla OT problem (2).
+Entropy Prior. Assume we have a prior proportional to the exponential of the ϵ-scaled entropy of Γ deﬁned in (16), we get the regularizer
+R(Γ) = −log Pr(Γ) = −ϵH(Γ).
+(23)
+Thus, solving (22) corresponds precisely to solving the entropy-relaxed OT problem (Cuturi, 2013).
+Gaussian Prior. Consider a Gaussian prior vec(Γ) ∼
+Pr(¯Γ, Σ) for the vectorized transport plan, with mean
+¯Γ and covariance matrix Σ. Then, one gets
+R(Γ) = 1
+2(vec(Γ) −¯Γ)Σ−1(vec(Γ) −¯Γ),
+(24) and so if ¯Γ = 0, the Gaussian prior results in quadratically regularized OT (Lorenz et al., 2019; Dessein et al., 2018), where the quadratic term is the norm with respect to the Mahalanobis metric given by 1
+2Σ−1.
+Figure 3:
+Demonstration of BayesOT between instances of digits 5-9 (columns) and 1-4 (rows). Each histogram shows the posterior of Γij.
+EXPERIMENTS
+We now demonstrate BayesOT on one toy data set
+(MNIST) and give empirical results on two sets:
+Florida vote registration dataset shows how BayesOT provides useful uncertainty estimates while building on top of traditional OT approaches. The New York City taxi dataset presents real traﬃc data, which we use to transport persons around Manhattan, comparing the
+BayesOT posterior to the average case analysis.
+We implement BayesOT with the Pyro probabilistic programming framework (Bingham et al., 2019), and use the NUTS sampler (Hoﬀman and Gelman, 2014) for HMC to automatically tune the hyperparameters.
+MNIST. As a toy-example with real data, we consider transport between two measures over 32 × 32 images of hand-written digits in the MNIST dataset (LeCun et al., 1998). The digits 0 −9 are arbitrarily split into two groups of 0 −4 and 5 −9, forming two measures
+µ and ν with uniform weights. We sample images of each digit from the dataset to compute N = 100 samples from the stochastic cost matrix using the squared
+Euclidean metric. We sample 104 points from the posterior with 103 burn in samples with a step size of
+10−4, and use the entropy prior with ϵ = 1.
+The resulting posterior over the transport plans, conditioned on (C1) presented in Sec. 3.2, is illustrated in
+Fig. 3. The results positively match intuition, as we most often see the mappings 0 7→5, 1 7→7, 2 7→6,
+3 7→8 and 4 7→9. However, some of the assignments are not as clear-cut as others. 0 7→5 is very dominant, whereas 3 7→8 is not that dominant, as in some cases 3 7→7 might be more favorable, depending on the drawing style of the digit.
+Florida Vote Registration. We apply BayesOT to infer a joint table given two marginals, a common task in ecological inference.
+On top of point estimates,
+BayesOT provides uncertainty estimates, which are
+
+=== p.7 ===
+No Cost
+With Cost
+Prior
+Error
+Correlation
+1 STD
+2 STD
+Error
+Correlation
+1 STD
+2 STD
+Dirichlet
+1.92 × 10−3
+0.702
+62.8%
+82.9%
+1.91 × 10−3
+0.686
+61.6%
+82.4%
+Tsallis
+2.62 × 10−3
+0.304
+47.9%
+62.8%
+2.54 × 10−3
+0.350
+47.1%
+60.8%
+Entropic
+2.44 × 10−3
+0.319
+45.4%
+60.4%
+2.58 × 10−3
+0.240
+47.4%
+63.0%
+Gaussian
+2.41 × 10−3
+0.340
+44.3%
+59.1%
+2.42 × 10−3
+0.322
+46.5%
+60.7%
+Uniform
+2.52 × 10−3
+0.284
+44.3%
+58.3%
+2.46 × 10−3
+0.290
+48.2%
+61.9%
+Table 2: BayesOT yields meaningful uncertainty estimates for the Florida vote registration dataset. The median error is computed for the mean posterior prediction, the correlation is between standard deviations of the posterior
+(for an entry in the joint distribution) and the absolute error, and the two last columns give the amount of data points lying inside the conﬁdence bounds given by 1 and 2 standard deviations, respectively. The ﬁrst four columns omit the OT likelihood term, whereas the four last columns include it.
+shown to be meaningful by the experiment.
+The Florida dataset (Imai and Khanna, 2016) describes ≈106 individual voters in Florida for the 2012
+US presidential elections. From the data, we aggregate two marginals per county (of which there are 68), namely a marginal of the party vote (’Democrat’, ’Republican’, ’Other’) and another for ethnicity (’White’,
+’Black’, ’Hispanic’, ’Asian’, ’Native’, ’Other’). Then, we infer a posterior over joint tables between these features (Flaxman et al., 2015), which we compare to ground truth joint tables for each county.
+Muzellec et al. (2017) apply OT to this problem by using side information to compute a cost matrix as
+Cij = q
+2 −2 exp
+ −γ∥vp i −ve j∥2
+ ,
+(25) where γ = 10, vp i is the average proﬁle for party i of age normalized to lie within [0, 1], gender represented as a binary number and whether they voted in 2008 or not.
+ve j is the same proﬁle, but for ethnicity j.
+Muzellec et al. (2017) employ Tsallis-regularized OT to infer the joint table, which in our framework can be viewed as a MAP estimate with Tsallis-entropy prior.
+We show here how BayesOT, even when the cost is exact, allows us to provide uncertainty estimates for regularized OT, including Tsallis-regularized OT.
+The approach by Frogner and Poggio (2019) discussed in Sec. 1 is also related. They choose a prior distribution, whose most likely joint table is chosen. Our
+HMC approach, which takes the marginal constraints into account, can then be applied to their work, by sampling from the prior distribution, yielding uncertainty estimates for the point estimate.
+For each county, we vary the prior distribution between the Diriclet prior, the Tsallis-entropy prior and the entropy prior, and choose whether to use the likelihood associated with the OT cost or not (second term in (19) and (18)). In each case, the HMC chain is initialized with 102 burn in samples with an initial step
+Figure 4: Ground-truth assignments against the posterior mean assignments ¯Γij for 10 ﬁrst counties in the Florida vote registration dataset. The posterior utilizes Dirichlet prior with the cost matrix computed over the individual counties. A perfect inference would produce a scatter plot lying on the red diagonal line.
+size of 10−4, after which 103 posterior samples are acquired. This amount of samples is quite low, especially for higher dimensions, but the results show that meaningful uncertainty estimates are still obtained.
+The results are summarized in Table 2, presenting the median error, and to assess the uncertainty estimates, the correlation between uncertainty estimates and absolute error, and how many test values lie within the
+1 STD and 2 STD conﬁdence intervals of the point estimate. Furthermore, the results obtained using the
+Dirichlet prior and the cost matrix on the 10 ﬁrst counties is illustrated in Fig. 4.
+The results indicate clearly that the Dirichlet prior performs the best, as it achieves the lowest median error and highest correlation between the posterior standard deviations and absolute errors. This might be as the prior is supported on the probability simplex, and thus concentrates more mass there compared to the
+
+=== p.8 ===
+0.1
+0.15
+0.2
+0.25
+0.06
+0.08
+0.1
+0.12
+0.14
+0.16
+Figure 5: Mass distributions for used taxi zones on
+Manhattan. µ covers the blue zones, whereas ν covers the red zones.
+other priors. On the other hand, it is surprising that the cost matrix does not seem to provide meaningful information, as the results over each prior remain quite unaﬀected when we leave the OT likelihood term out.
+NYC Taxi Dataset.
+We consider data collected from Yellow cabs driving in Manhattan in January
+2019, totalling 7.7 million trips. For µ, we consider the 5 most common pick-up zones, and for ν the 615 most common pick-up zones, presented in Fig. 5.
+The weights for µ (and ν) are computed according to the amount of trips departing (and arriving) from the location. The cost matrix Cij is computed by sampling trips between locations i and j, and dividing the fare by the amount of passengers on board. Thus, our task is to transport persons from pick-up locations to drop-oﬀlocations in an optimal way.
+For this experiment, we pick the uniform prior and obtain 1000 samples from the stochastic cost matrix. We initialize the HMC chain with 2 × 103 warm-up iterations, after which we sample 104 points from the posterior, induced by (C2), which is illustrated in Fig. 6, alongside with the average cost OT solution.
+In many cases where the average case analysis assigns considerable mass (e.g., 1 7→13, 2 7→12, 5 7→11), we see a larger variation in the histogram towards larger mass assignments. This agrees with intuition, as there should be many individual cost matrices encouraging a large assignment, if the average OT plan has a large assignment. However, the histogram also supports low assignments, implying that it is not always optimal to match these taxi zones together. We do also observe contradicting cases, such as 3 7→14, which might be caused by a situation, where the assignment on average is optimal, but otherwise is not. On the other end, we also observe cases where on the average no mass is
+Figure 6: BayesOT posterior with uniform prior for transport plans between zones 1-5 and 6-15. Each histogram shows the posterior of Γij, and the red lines give the standard OT solution for the average case.
+assigned (1 7→9, 3 7→10), but the histogram still tends to assign some mass. This could be caused by a similar case as above, where on average this is suboptimal, but in many cases one should still assign some mass.
+DISCUSSION
+We introduced BayesOT, an approach for studying OT with stochastic cost with Bayesian inference. The experiments endorse BayesOT as a successful approach to model the stochasticity that propagates to the OT plans from the cost, and even proves to be useful in providing uncertainty estimates for use cases of OT where an exact cost is used.
+A notable bottleneck for the use of BayesOT is formed by the posterior sampling method used. As we consider marginal distributions with an increasing amount of atoms, also the dimensionality of the problem increases, subsequently increasing the mixing time for the MCMC method used. Without notable improvements on the sampler, this prevents scaling BayesOT to large scale problems, although many use cases can be found in smaller problems, as we have demonstrated.
+A possible alternative to HMC could be the stochastic gradient Riemann Hamiltonian Monte
+Carlo (Ma et al., 2015).
+Possible future directions for BayesOT could include modelling the joint distribution (C, Γ) of the cost and the OT plan explicitly, which allows computing a posterior distribution for the total OT cost. One could also consider regression problems, where at a given time with no observations, a distribution over potential OT plans could be inferred based on previous data.
+Although advances are needed, based on the experiments, we view BayesOT as a useful ﬁrst step towards making OT-based analysis possible in uncertain environments.
+
+=== p.9 ===
+Acknowledgements
+This work was supported by the Academy of Finland (Flagship programme: Finnish Center for Artiﬁcial Intelligence FCAI, Grants 294238, 319264, 292334,
+334600, 324800). We acknowledge the computational resources provided by Aalto Science-IT project.
+References
+Arjovsky, M., Chintala, S., and Bottou, L. (2017). Wasserstein generative adversarial networks. ICML.
+Bingham, E., Chen, J. P., Jankowiak, M., Obermeyer, F.,
+Pradhan, N., Karaletsos, T., Singh, R., Szerlip, P. A.,
+Horsfall, P., and Goodman, N. D. (2019). Pyro: Deep universal probabilistic programming.
+J. Mach. Learn.
+Res., 20:28:1–28:6.
+Chen, Y., Georgiou, T. T., and Tannenbaum, A. (2018).
+Optimal transport for Gaussian mixture models. IEEE
+Access, 7:6269–6278.
+Cuturi, M. (2013). Sinkhorn distances: Lightspeed computation of optimal transport.
+In Advances in neural information processing systems, pages 2292–2300.
+Dessein, A., Papadakis, N., and Rouas, J.-L. (2018). Regularized optimal transport and the rot mover’s distance.
+The Journal of Machine Learning Research, 19(1):590–
+642.
+Di Marino, S. and Gerolin, A. (2019). An optimal transport approach for the Schr¨odinger bridge problem and convergence of Sinkhorn algorithm.
+arXiv preprint arXiv:1911.06850.
+Flaxman, S. R., Wang, Y.-X., and Smola, A. J. (2015).
+Who supported obama in 2012?
+Ecological inference through distribution regression. In Proceedings of the 21th ACM SIGKDD International Conference on
+Knowledge Discovery and Data Mining, pages 289–298.
+Frogner, C. and Poggio, T. (2019). Fast and ﬂexible inference of joint distributions from their marginals. In
+International Conference on Machine Learning, pages
+2002–2011.
+Genevay, A., Chizat, L., Bach, F., Cuturi, M., and Peyr´e,
+G. (2019). Sample complexity of Sinkhorn divergences.
+In The 22nd International Conference on Artiﬁcial Intelligence and Statistics, pages 1574–1583. PMLR.
+Hoﬀman, M. D. and Gelman, A. (2014). The No-U-turn sampler: Adaptively setting path lengths in Hamiltonian
+Monte Carlo. J. Mach. Learn. Res., 15(1):1593–1623.
+Imai, K. and Khanna, K. (2016).
+Improving ecological inference by predicting individual ethnicity from voter registration records. Political Analysis, pages 263–272.
+King, G., Tanner, M. A., and Rosen, O. (2004). Ecological inference: New methodological strategies. Cambridge
+University Press.
+Knight, P. A. (2008).
+The Sinkhorn–Knopp algorithm:
+convergence and applications. SIAM Journal on Matrix
+Analysis and Applications, 30(1):261–275.
+LeCun, Y., Bottou, L., Bengio, Y., and Haﬀner, P. (1998).
+Gradient-based learning applied to document recognition. Proceedings of the IEEE, 86(11):2278–2324.
+Levine, S. (2018).
+Reinforcement learning and control as probabilistic inference: Tutorial and review. arXiv preprint arXiv:1805.00909.
+Lorenz, D. A., Manns, P., and Meyer, C. (2019). Quadratically regularized optimal transport. Applied Mathematics & Optimization, pages 1–31.
+Ma, Y.-A., Chen, T., and Fox, E. (2015). A complete recipe for stochastic gradient mcmc.
+In Advances in Neural
+Information Processing Systems, pages 2917–2925.
+Mallasto, A. and Feragen, A. (2017). Learning from uncertain curves: The 2-Wasserstein metric for Gaussian processes. In Advances in Neural Information Processing
+Systems, pages 5660–5670.
+Muzellec, B., Nock, R., Patrini, G., and Nielsen, F. (2017).
+Tsallis regularized optimal transport and ecological inference. In AAAI.
+Neal, R. M. et al. (2011). MCMC using Hamiltonian dynamics. Handbook of markov chain monte carlo, 2(11):2.
+Peyr´e, G., Cuturi, M., et al. (2019). Computational optimal transport: With applications to data science. Foundations and Trends® in Machine Learning, 11(5-6):355–
+607.
+Rosen, O., Jiang, W., King, G., and Tanner, M. A. (2001).
+Bayesian and frequentist inference for ecological inference: The r×c case. Statistica Neerlandica, 55(2):134–
+156.
+Villani, C. (2008). Optimal transport: old and new, volume
+338. Springer Science & Business Media.
