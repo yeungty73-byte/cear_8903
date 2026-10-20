@@ -1,4 +1,4 @@
-r"""hh_reading_graph.py v0.5.4 (strip list shared with hh_reading_extract v0.4.5) -- v0.5.3 (selftest tolerant of clique merges; local candidates from the seeds' own pages; v0.4.1 lift) -- 2026-10-13 CEAR v1.0.20 (v0.4.1: selftest fixture and assertions corrected, minlift 1.2). Phrase association graph over a book's own vocabulary.
+r"""hh_reading_graph.py v0.5.5 (seed/given phrases exempt from the template-clique drop; v0.5.4 (strip list shared with hh_reading_extract v0.4.5) -- v0.5.3 (selftest tolerant of clique merges; local candidates from the seeds' own pages; v0.4.1 lift) -- 2026-10-13 CEAR v1.0.20 (v0.4.1: selftest fixture and assertions corrected, minlift 1.2). Phrase association graph over a book's own vocabulary.
 v0.4 after the second comb (23:04 CDT): the seeded --question strings still carried each book's global hubs (thermo diagram,
 aqueous phase), because a strong hub keeps most of its mass under a mild teleport, and the seeded extracts drifted to the book's
 centre of gravity (Stull lost pp. 714-758, Seinfeld lost 772/875). v0.4 ranks the --question string by LIFT = seeded PageRank /
@@ -126,7 +126,11 @@ def merge_twins_and_strip(S, V, thr):
     S2 = {}; kind = {}
     for g in groups.values():
         g = sorted(g, key=lambda t: (len(t), t))
-        if len(g) >= 3: boiler.append(";".join(g)); continue
+        if len(g) >= 3:
+            prot = [t for t in g if V.get(t) in ("seed", "given")]
+            if not prot: boiler.append(";".join(g)); continue
+            boiler.append(";".join(t for t in g if t not in prot) + " (kept: " + ";".join(prot) + ")"); g = sorted(prot, key=lambda t: (len(t), t))
+            if len(g) == 1: S2[g[0]] = S[g[0]]; kind[g[0]] = V[g[0]]; continue
         keep = g[0]; S2[keep] = set().union(*(S[t] for t in g)); kind[keep] = V[keep]
         if len(g) == 2: merged[keep] = g[1]
     return S2, kind, merged, boiler

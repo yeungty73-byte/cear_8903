@@ -3457,3 +3457,73 @@ coded, the column header of every input is printed from the inventory or from th
 The AIS hours are UTC and the IEM 'valid' is UTC, so both exposures aggregate to the UTC day; the 1002 daily PM is the EST day. The
 five-hour offset is stated beside the result, and --shift 1 refits with the PM day moved one day; a verdict enters the TeX only if it
 holds at shift 0 and shift 1. The hourly join (hh_hourly_join) is the right instrument where it exists; this is the daily one.
+## METHOD_NOTES FY -- 2026-10-20 (CEAR v1.0.32, turn 1) -- AIS exposure units, cross-chunk reduction, AQS daily multiplicity, LST day
+
+Standing. The v0.1.1 tables met/ais_pm_2023_bb_terms_v1.csv and met/ais_pm_2023_bb_terms_shift1_v1.csv are withdrawn as TeX
+candidates: their exposure is message counts (U1), their sample is doubled (J1), and their day key is UTC against a local PM day (J2).
+Nothing in the TeX cites them yet; nothing has to be removed. The data behind them (met/ais_hourly_2023_v1.csv) stays; it is the wrong
+aggregate of the right stream.
+
+Rules fixed before the next run.
+U1 (units). Exposure per hour x class x mode = number of distinct MMSI observed in that hour in that mode (vessel-hours). Premise: a
+   Class A unit reports every 2-10 s underway and every 3 min at anchor (NAVCEN), so n_rows(underway) / n_rows(anchored) is 18-90 for
+   one vessel-hour each. Consequence for v0.1: hotelling = points - moving_points is dominated by the transit rows of the same hour;
+   the planted-effect selftest of v0.1 could not detect this because its fixture generated counts, not reports.
+U2 (reduction). Reduce to one row per (hour, MMSI, cls) across chunks, then count. Witness (ais_v02_selftests_stdout.txt): nine
+   vessels in one hour, time-ordered halves; v0.1 max-over-chunks returns 8, v0.2 returns 9.
+U3 (missing speed). SOG 1022/1023 codes and NaN are 'unknown', never 'hotel'; status 1 or 5 can rescue an hour with no speed to
+   'hotel'. Transit threshold 1 kn (EPA 2022 Table 3.11). Mode definitions: transit if any report > 1 kn; hotel if speeds are present and
+   all <= 1 kn, or no speed but status in {1, 5}; unknown otherwise.
+J1 (one row per day). Filter sample_duration and pollutant_standard before the date becomes a key; assert no duplicate date_local;
+   print the duplicate structure. Default standard = the most frequent; the choice is printed. Both standards share the same daily
+   mean at 1002 in the fixture; whether they do in the real file is printed, not assumed.
+J2 (day key). Convert AIS and KSAV hours to Etc/GMT+5 (local standard time, the AQS daily convention) before aggregating; the
+   --shift option of v0.1.1 becomes a lag test only. Boundary days with fewer than 20 hours (2022-12-31, 2023-12-31) are dropped, not scaled.
+J3 (honesty gate). If the input is the v0.1 message-count file the script runs, suffixes every output MSGUNITS and drops the verdict
+   column. Legacy comparability is preserved; verdict eligibility is not.
+J4 (hour 0). Kept. The hour-0 share of vessel-hours is printed against 1/24 per file and per year; rule V4 (drop hour 0, scale 24/23)
+   is retired until that share departs from 1/24 in the v0.2 output.
+V6 (demoted). "Ships keep no week" is a hypothesis: hh_ais_pm_2023_v02 prints mean cargo transit vessel-hours by weekday beside
+   the weekday dummies; the discriminator claim is admitted only if the exposure itself is flat across the week under the BB rule.
+
+Assumptions, checks, actions (per result).
+Vessel-hours as time in mode: assumes one position report per vessel within the hour suffices to place it in the frame for that hour;
+   checked by the hours_present count per day (>= 20) and by the hour-0 share (J4); if a day fails, it is dropped, never imputed.
+Mode threshold 1 kn: assumes the EPA transit band; checked by rerunning with 0.5 and 3 kn (add --threshold next patch) and
+   comparing the cargo_transit posterior; if verdicts flip, the threshold is reported as a sensitivity in the caption.
+BB over weeks: unchanged from EN; adjacent-week residual rho printed; two-week blocks if rho > 0.2.
+Log PM: unchanged; the clip at 0.5 ug/m3 is printed if it binds (add count next patch).
+
+Cost. v0.2 re-streams the 2023 national files (about 80 GB compressed, ~8 h on the previous run through hh_autopush.py). The index
+(met/ais_bulk_index_v1.csv) is reused; nothing is downloaded twice within a run; one file on disk at a time.
+
+Graph tooling. patch_graph_v055.py: seed and --terms phrases are exempt from the template-clique drop. Witness: ais86a dropped the seed
+'navigational status' and the given phrase 'speed over ground'; ais86b kept both and the top edge became moored--navigational status,
+the hotelling sub-mode distinction the EPA guidance makes. Run python hh_reading_graph.py --selftest after the patch (the sandbox copy
+omitted the selftest body; the repo copy has it).
+
+Still open, next turn (not done this turn, stated so): the fig 10 year-aggregation contradiction against the day-only claim; SO2 and
+traffic distribution and space-time diagnostics; the six prose columns in the prelim PDF to be moved into SIGNPOST derivation boxes;
+inventory refresh after this pull (hh_inventory3.py) so inventory_3roots.csv records the new files.
+## METHOD_NOTES FZ -- 2026-10-20 (CEAR v1.0.32, turn 2) -- storage routing for the AIS re-stream and the five-root inventory
+
+Premise. C:\ (system, ~43 GB free) keeps a reserve; E:\ (~21 GB free) takes bulk; Dropbox is scarcest. One NOAA daily AIS file is
+~230 MB compressed; hh_ais_bulk_v02 holds one at a time and deletes it, so the stream needs 0.3 GB of scratch, not 80 GB.
+
+Rules (S1-S5; MACHINE_ROOTS_v2.md has the table).
+S1 TMP and TEMP are set to E:\ais_tmp in the shell before the clip; tempfile.TemporaryDirectory() follows them. Check: the autopush
+   log's first lines print `dir E:\ais_tmp` during the run; if a file appears on C:\Users\...\AppData\Local\Temp instead, the set
+   failed and the run is stopped.
+S2 Products above 200 MB go to E:\cear_8903, git-ignored, inventoried under tag e_cear.
+S3 The Dropbox mirror stays the hh_pushdoc share set (prelim PDF, TeX, fig_*.pdf).
+S4 hh_inventory3 v0.2.3 (patch_inventory_v023.py) walks five roots; missing roots print MISSING and the run continues.
+S5 `fsutil volume diskfree` for C: and E: is printed into the autopush log before the stream starts, so a crash can be dated against
+   free space.
+
+Why the week first. `--days 2023-01-01 2023-01-07` runs seven files (~25 min) and prints, per file, msgs, vessel-hours and the hour-0
+share against 1/24 (J4). Decision rule before the full year: if the hour-0 share of the seven files lies inside [0.030, 0.055] the
+file-boundary artefact hypothesis of v0.1 (V4) is dropped; if it lies below 0.030 on five or more of seven, V4 is reinstated as a
+stated rule in v0.2.1 (drop hour 0, scale 24/23) before the year is streamed. Either way the year runs once.
+
+Assumption carried into the week run: the 1 kn transit threshold (EPA 2022). Check: the mode split printed per file; action if
+vh_unknown exceeds 10 per cent of vessel-hours: inspect the Status column coverage before the year run (a --threshold flag is queued).

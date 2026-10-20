@@ -1,4 +1,4 @@
-r"""hh_inventory3.py v0.2.2 -- 2026-10-13 CEAR v1.0.20 (v0.2.2: UTF-8 stdout; v0.2.1: conflict markers removed, dbx_cear = COMP\data science\research\CS8903_CEAR, Drakewell locator; v0.2 -- 2026-10-12 CEAR v1.0.19, supersedes v0.1 of v1.0.16)
+r"""hh_inventory3.py v0.2.3 (five roots: + E:\ais_tmp, E:\cear_8903; SKIPDIR + OCW and the two code dumps) -- v0.2.2 -- 2026-10-13 CEAR v1.0.20 (v0.2.2: UTF-8 stdout; v0.2.1: conflict markers removed, dbx_cear = COMP\data science\research\CS8903_CEAR, Drakewell locator; v0.2 -- 2026-10-12 CEAR v1.0.19, supersedes v0.1 of v1.0.16)
 Read-only inventory of the three working roots. Nothing is moved or deleted.
 Changes from v0.1:
   * dbx_cear root corrected: the Drakewell daily layer, the decompressed Storm Events details files and the other
@@ -21,8 +21,10 @@ ROOTS = {
     "repo":     r"C:\Users\TimothyLeung\cear_8903_repo",
     "dbx_cear": r"C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\COMP\data science\research\CS8903_CEAR",
     "dbx_met":  r"C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\Meteorological physics",
+    "ais_tmp":  r"E:\ais_tmp",
+    "e_cear":   r"E:\cear_8903",
 }
-SKIPDIR = {".git", "__pycache__", ".ipynb_checkpoints", "node_modules"}
+SKIPDIR = {".git", "__pycache__", ".ipynb_checkpoints", "node_modules", "OpenCourseWare_MIT", "OpenShiftProject-main", "sensorreadingwebbackend-main", "sensorreadingwebfrontend-main"}
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "inventory")
 BIG_MB = 25.0
 PROBE = [r"C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\science\8903\CEAR",
@@ -172,5 +174,5 @@ def main(roots):
     print(f"wrote {OUT}\\inventory_3roots.csv ({len(F)} rows), inventory_3roots_summary.csv, json_profile_v1.csv ({len(J)}), bigcsv_profile_v1.csv ({len(B)})")
 
 if __name__ == "__main__":
-    a = sys.argv[1:4]
-    main(dict(zip(["repo", "dbx_cear", "dbx_met"], a)) if len(a) == 3 else ROOTS)
+    a = sys.argv[1:6]
+    main(dict(zip(["repo", "dbx_cear", "dbx_met", "ais_tmp", "e_cear"], a)) if len(a) >= 3 else ROOTS)
