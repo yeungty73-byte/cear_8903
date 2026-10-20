@@ -25,3 +25,4 @@
 2026-10-20 23:04 UTC / 19:04 EDT elapsed 20.4 min |   AIS_2023_09_23.zip: 66558 msgs, 2641 vessel-hours (transit 421, hotel 2220, unknown 0), hour-0 share 0.041 (uniform 0.042)
 2026-10-20 23:09 UTC / 19:09 EDT elapsed 25.5 min |   AIS_2023_09_24.zip: 65856 msgs, 2614 vessel-hours (transit 367, hotel 2247, unknown 0), hour-0 share 0.042 (uniform 0.042)
 2026-10-20 23:14 UTC / 19:14 EDT elapsed 30.6 min |   AIS_2023_09_24.zip: 65856 msgs, 2614 vessel-hours (transit 367, hotel 2247, unknown 0), hour-0 share 0.042 (uniform 0.042)
+2026-10-20 23:19 UTC / 19:19 EDT elapsed 35.8 min |   AIS_2023_09_25.zip: 62338 msgs, 2649 vessel-hours (transit 409, hotel 2240, unknown 0), hour-0 share 0.040 (uniform 0.042)
