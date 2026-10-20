@@ -1,4 +1,4 @@
-r"""hh_reading_radius.py v0.1 -- 2026-10-20 CEAR v1.0.32 (turn 3). Seeded PageRank -> search radius over edge distances -> whole paragraphs.
+r"""hh_reading_radius.py v0.1.1 (R6 twin-resolved seeds, R7 local filter) -- v0.1 -- 2026-10-20 CEAR v1.0.32 (turn 3). Seeded PageRank -> search radius over edge distances -> whole paragraphs.
 Companion to hh_reading_graph.py (reads its *_nodes_v4.csv and *_edges_v4.csv); beside hh_reading_extract.py, which quotes sentences.
 Directive (TL, turn 3): the radius is set by edge distances, not by a word count, and the unit grabbed is the whole paragraph, expanded until
 the picture is full enough. Rules fixed before the run:
@@ -17,6 +17,7 @@ numpy, pandas, stdlib only.
 """
 import os, re, sys, glob, heapq, argparse, collections, unicodedata
 import numpy as np, pandas as pd
+STOP2 = set("been being has have had were also within during total number file data dataset million".split())  # R7
 def norm(t): return unicodedata.normalize("NFKC", t).replace("\u0002", " ").replace("\u00ad", "")
 def rx_for(t):
     return re.compile(r"\b" + r"(?:\W+\w+){0,2}\W+".join(re.escape(w) for w in t.split()) + r"\w*", re.I) if " " in t else re.compile(r"\b" + re.escape(t) + r"\w*", re.I)
@@ -41,6 +42,7 @@ def dijkstra(E, seeds):
 def select(N, E, seeds, radius, rfac, minlift):
     dist = dijkstra(E, seeds); lens = (1.0 / E.pmi[E.pmi > 0]); R = radius if radius else float(np.median(lens)) * rfac if len(lens) else 1.0
     N = N.copy(); N["dist"] = N.phrase.map(lambda p: dist.get(p, np.inf)); N["in_radius"] = (N.dist <= R) & ((N.lift >= minlift) | N.phrase.isin(seeds))
+    if "kind" in N: N["in_radius"] &= ~(N.kind.eq("local") & (~N.get("grep_ok", True).astype(bool) | N.phrase.isin(STOP2)))  # R7
     return N.sort_values(["in_radius", "dist"], ascending=[False, True]), R
 def cover(P, phrases, dist, cov, maxpar):
     rx = {t: rx_for(t) for t in phrases}; hits = [{t for t, r in rx.items() if r.search(p["text"])} for p in P]
@@ -62,6 +64,10 @@ def main(a):
         slug = re.sub(r"[^A-Za-z0-9]+", "_", os.path.basename(f)[:-4])[:60]
         N = pd.read_csv(os.path.join(out, f"{slug}__{a.tag}_nodes_v4.csv")); E = pd.read_csv(os.path.join(out, f"{slug}__{a.tag}_edges_v4.csv"))
         if not seeds: seeds = list(N[N.kind == "seed"].phrase)
+        tw = {str(t): ph for ph, t in zip(N.phrase, N.twin.fillna("")) if str(t)}; seeds = [tw.get(x, x) for x in seeds]  # R6
+        gone = [x for x in seeds if x not in set(N.phrase)]
+        if gone: print("R6: seeds absent from the nodes table (not in the text, or dropped by the graph):", gone)
+        seeds = [x for x in seeds if x in set(N.phrase)]
         S, R = select(N, E, seeds, a.radius, a.rfac, a.minlift); phrases = list(S[S.in_radius].phrase); dist = dict(zip(S.phrase, S.dist))
         with open(f, encoding="utf-8", errors="ignore") as fh: P = paragraphs(norm(fh.read()))
         idx, hits, covered = cover(P, phrases, dist, a.cover, a.maxpar)
