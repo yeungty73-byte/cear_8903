@@ -1,4 +1,4 @@
-r"""hh_ais_pm_2023_v02.py v0.2 -- 2026-10-20 CEAR v1.0.32. Daily link ship activity x PM2.5 at 1002, beside hh_ais_pm_2023.py v0.1.1 (kept, not deleted).
+r"""hh_ais_pm_2023_v02.py v0.2.1 (J1b generic duplicate resolution) -- v0.2 -- 2026-10-20 CEAR v1.0.32. Daily link ship activity x PM2.5 at 1002, beside hh_ais_pm_2023.py v0.1.1 (kept, not deleted).
 What changes and why (METHOD_NOTES FY; each is a rule fixed before the run):
   J1  the daily PM table is not one row per day. AQS dailyData "may include more than one entry per monitor ... for different (1) sample
       durations, (2) pollutant standards" (AQS API documentation, Daily Summary Data). v0.1.1 joined 696 rows of 2023 onto 365 AIS days and
@@ -40,17 +40,26 @@ def ksav_daily(K):
     K["port"] = np.where(K.wd.isna(), np.nan, ((K.wd >= 315) | (K.wd <= 45)).astype(float)); K["wet"] = (pd.to_numeric(K["p01i"], errors="coerce").fillna(0) > 0).astype(float)
     day = K.t.dt.tz_convert(LST).dt.tz_localize(None).dt.normalize()
     D = K.groupby(day).agg(ws=("ws", "mean"), port=("port", "mean"), wet=("wet", "max"), n_obs=("ws", "count")); return D[D.n_obs >= 18].drop(columns="n_obs")
-def pm_daily(P, standard=None, duration=None, site="1002", poc=3):
-    P = P[(P.site.astype(str) == site) & (P.poc == poc) & (P.valid == "Y")].copy()
-    keys = [k for k in ["sample_duration", "pollutant_standard"] if k in P]
-    if keys:
-        print("J1 duplicate structure (rows per date_local by " + " x ".join(keys) + "):"); print(P.groupby(keys).size().to_string())
-    if duration and "sample_duration" in P: P = P[P.sample_duration == duration]
-    if "pollutant_standard" in P:
-        standard = standard or P.pollutant_standard.value_counts().idxmax(); P = P[P.pollutant_standard == standard]; print(f"J1 pollutant_standard kept: {standard}")
-    dup = P.date_local.duplicated().sum()
-    assert dup == 0, f"J1: {dup} duplicate date_local rows remain after filtering; add --standard/--duration"
-    return P.assign(date=pd.to_datetime(P.date_local)).set_index("date")["mean"].rename("pm")
+def pm_daily(P, standard=None, duration=None, site="1002", poc=3, year=2023, tol=0.1):
+    # J1b: one row per date_local, resolved from the file's own columns (patch_ais_pm_v021)
+    print("daily file header:", list(P.columns))
+    P = P[(P.site.astype(str) == site) & (P.poc == poc) & (P.valid == "Y")].copy(); P["date_local"] = pd.to_datetime(P.date_local)
+    P = P[P.date_local.dt.year == year]; print(f"rows for site {site} poc {poc} valid Y in {year}: {len(P)}, distinct dates {P.date_local.nunique()}")
+    forced = {"sample_duration": duration, "duration": duration, "pollutant_standard": standard, "standard": standard}
+    for col in ["sample_duration", "duration", "pollutant_standard", "standard", "event_type", "method_code", "method", "source", "qualifier"]:
+        if not P.date_local.duplicated().any(): break
+        if col not in P: continue
+        dup = P[P.date_local.duplicated(keep=False)]; vary = [c for c in P.columns if dup.groupby("date_local")[c].nunique().max() > 1]
+        print(f"J1b duplicated dates {dup.date_local.nunique()}; columns varying inside a date: {vary}")
+        if col not in vary: continue
+        keep = forced.get(col) or P[col].value_counts().idxmax(); counts = P[col].value_counts().to_dict(); P = P[P[col] == keep]; print(f"J1b {col} kept: {keep!r} (counts were {counts})")
+    if P.date_local.duplicated().any():
+        g = P.groupby("date_local")["mean"]; spread = float((g.max() - g.min()).max())
+        if spread <= tol: print(f"J1b remaining duplicates agree within {spread:.3f} ug/m3 -> collapsed to one row per date"); P = P.drop_duplicates("date_local")
+        else:
+            dup = P[P.date_local.duplicated(keep=False)]; vary = [c for c in P.columns if dup.groupby("date_local")[c].nunique().max() > 1]
+            raise SystemExit(f"J1b: {int(P.date_local.duplicated().sum())} duplicate dates with means differing up to {spread:.2f}; varying columns {vary}; pass --standard/--duration or add the column to the key list")
+    return P.set_index("date_local")["mean"].rename("pm")
 def fit(M, draws=4000, seed=86):
     M = M.dropna(); y = np.log(M.pm.clip(lower=0.5)).values; doy = M.index.dayofyear.values
     cols = {"cargo_transit": M.cargo_transit, "cargo_hotel": M.cargo_hotel, "tanker": M.tanker_transit + M.tanker_hotel, "wind": M.ws, "port": M.port, "wet": M.wet}
@@ -68,7 +77,7 @@ def fit(M, draws=4000, seed=86):
     T["verdict"] = np.where(T.Pr_pos >= 0.95, "SUPPORTED", np.where(T.Pr_pos <= 0.05, "SUPPORTED_NEG", "UNRESOLVED")); T.attrs = dict(n=len(M), blocks=int(nb), rho=rho, r2=float(1 - res.var() / y.var()))
     return T
 def main(a):
-    D, legacy = ais_daily(pd.read_csv(a.ais)); P = pm_daily(pd.read_csv(a.daily), a.standard, a.duration); P.index = P.index + pd.Timedelta(days=a.shift); K = ksav_daily(pd.read_csv(a.ksav))
+    D, legacy = ais_daily(pd.read_csv(a.ais)); P = pm_daily(pd.read_csv(a.daily, low_memory=False), a.standard, a.duration); P.index = P.index + pd.Timedelta(days=a.shift); K = ksav_daily(pd.read_csv(a.ksav))
     M = D.join(P, how="inner").join(K, how="inner"); M = M[M.index.year == 2023]
     assert not M.index.duplicated().any(), "J1: joined index has duplicate days"
     print(f"days: AIS {len(D)}, KSAV {len(K)}, PM 2023 distinct dates {int((P.index.year == 2023).sum())}, joined {len(M)} (<= 365 by construction); day = local standard time (J2); PM lag {a.shift} d")
