@@ -19,7 +19,7 @@ def parse(md):
         doi = re.search(r"10\.\d{4,9}/\S+", ln); out.append(dict(line=ln, year=m.group("year"), title=m.group("title").strip("* "), doi_listed=doi.group(0).rstrip(".)]") if doi else ""))
     return out
 def crossref(title, mailto=None):
-    q = dict(query_bibliographic=title, rows=3); q.update({"mailto": mailto} if mailto else {})
+    q = {"query.bibliographic": title, "rows": 3, "select": "DOI,title,issued"}; q.update({"mailto": mailto} if mailto else {})
     with urllib.request.urlopen("https://api.crossref.org/works?" + urllib.parse.urlencode(q), timeout=30) as r: return json.load(r)["message"]["items"]
 def verify(refs, fetch=crossref):
     rows = []

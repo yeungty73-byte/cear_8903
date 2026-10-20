@@ -12,6 +12,8 @@ Usage: python hh_pdf2txt.py                       (three default roots, all PDFs
        python hh_pdf2txt.py --force
 """
 import os, sys, re, hashlib, datetime as dt
+try: sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception: pass
 from collections import Counter
 import pandas as pd
 try:
