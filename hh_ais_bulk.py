@@ -1,4 +1,4 @@
-r"""hh_ais_bulk.py v0.1 -- 2026-10-19 CEAR v1.0.31. NOAA/BOEM/USCG AIS for the Savannah frame without AccessAIS.
+r"""hh_ais_bulk.py v0.1.3 -- 2026-10-19 CEAR v1.0.31. NOAA/BOEM/USCG AIS for the Savannah frame without AccessAIS.
 Why (rule before run, METHOD_NOTES FO): the third AccessAIS screenshot gives 852 sq mi x 2020-2025 = 15.28 GB, i.e. about 2.55 GB
 per calendar year, above the 2 GB per-order cap, one active order per address, 14 days or five downloads per order (AccessAIS help).
 Three routes, indexed before any byte is mirrored (directive 21):
@@ -39,12 +39,29 @@ def parse_listing(html, year):
         rows.append(dict(year=year, file=os.path.basename(m.group(1)), url=m.group(1) if m.group(1).startswith("http") else BASE.format(y=year) + m.group(1)))
     tot = re.search(r"total size[^0-9]*([\d.]+)\s*GB", html, re.I)
     return pd.DataFrame(rows), (float(tot.group(1)) if tot else np.nan)
+def fetch_listing(url):
+    last = None
+    for u in (url, url + "index.html"):
+        try: return urllib.request.urlopen(u, timeout=60).read().decode("utf-8", "ignore")
+        except Exception as e: last = e
+    raise last
+def synth_listing(year):
+    days = pd.date_range(f"{year}-01-01", f"{year}-12-31", freq="D")
+    return pd.DataFrame(dict(year=year, file=[f"AIS_{d:%Y_%m_%d}.csv.zst" for d in days], url=[BASE.format(y=year) + f"AIS_{d:%Y_%m_%d}.csv.zst" for d in days], listed=False))
+def head_ok(url):
+    try: return urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=60).status == 200
+    except Exception: return False
+def free_gb(path):
+    import shutil as _sh; return _sh.disk_usage(path).free / 1e9
 def cmd_index(a):
     recs = []; frames = []
     for y in range(a.years[0], a.years[1] + 1):
         if not a.go: print(f"[plan] GET {BASE.format(y=y)} (listing HTML only, no data bytes)"); continue
-        html = urllib.request.urlopen(BASE.format(y=y), timeout=60).read().decode("utf-8", "ignore")
-        D, tot = parse_listing(html, y); frames.append(D); recs.append(dict(year=y, files=len(D), listed_total_gb=tot))
+        try:
+            html = fetch_listing(BASE.format(y=y)); D, tot = parse_listing(html, y); D["listed"] = True
+        except Exception as e:
+            print(f"{y}: listing unavailable ({e}); synthesising daily names, to be HEAD-checked at clip time"); D = synth_listing(y); tot = np.nan
+        frames.append(D); recs.append(dict(year=y, files=len(D), listed_total_gb=tot, listed=bool(D.listed.iloc[0])))
         print(f"{y}: {len(D)} daily files, listed total {tot} GB")
     if a.go:
         os.makedirs(OUT, exist_ok=True); pd.concat(frames).to_csv(os.path.join(OUT, "ais_bulk_index_v1.csv"), index=False)
@@ -78,8 +95,11 @@ def stream_zst(fp):
     except ImportError:
         p = subprocess.Popen(["zstd", "-dc", fp], stdout=subprocess.PIPE); yield from io.TextIOWrapper(p.stdout, encoding="utf-8", errors="ignore")
 def clip_file(fp, chunk=500000):
-    it = stream_zst(fp) if fp.endswith(".zst") else open(fp, encoding="utf-8", errors="ignore")
-    parts = [aggregate(c) for c in pd.read_csv(it, chunksize=chunk, dtype=str, usecols=lambda c: c in {"MMSI", "BaseDateTime", "LAT", "LON", "SOG", "VesselType"})]
+    use = lambda c: c in {"MMSI", "BaseDateTime", "LAT", "LON", "SOG", "VesselType"}
+    if fp.endswith(".zst"):
+        it = stream_zst(fp); parts = [aggregate(c) for c in pd.read_csv(it, chunksize=chunk, dtype=str, usecols=use)]
+    else:
+        with pd.read_csv(fp, chunksize=chunk, dtype=str, usecols=use) as rd: parts = [aggregate(c) for c in rd]
     g = pd.concat(parts) if parts else pd.DataFrame(columns=["hour", "cls", "points", "vessels", "moving_points"])
     return g.groupby(["hour", "cls"], as_index=False).agg(points=("points", "sum"), vessels=("vessels", "max"), moving_points=("moving_points", "sum"))
 def cmd_clip(a):
@@ -93,7 +113,11 @@ def cmd_clip(a):
     print(f"{a.year}: {len(I)} files in scope, {len(done)} done, {len(todo)} to stream; one file on disk at a time")
     if not a.go: return
     for r in todo:
-        with tempfile.TemporaryDirectory() as td:
+        if a.tmp: os.makedirs(a.tmp, exist_ok=True)
+        if free_gb(a.tmp or tempfile.gettempdir()) < 3.0: print("stopping: under 3 GB free on the download drive; partial table kept"); return
+        if not getattr(r, "listed", True) and not head_ok(r.url):
+            pd.DataFrame([dict(year=a.year, file=r.file, url=r.url)]).to_csv(os.path.join(OUT, "ais_bulk_missing_v1.csv"), mode="a", header=not os.path.exists(os.path.join(OUT, "ais_bulk_missing_v1.csv")), index=False); print(f"  {r.file}: not on server, recorded"); continue
+        with tempfile.TemporaryDirectory(dir=a.tmp) as td:
             fp = os.path.join(td, r.file); urllib.request.urlretrieve(r.url, fp); g = clip_file(fp); g["source"] = r.file
             g.to_csv(out, mode="a", header=not os.path.exists(out), index=False); print(f"  {r.file}: {int(g.points.sum())} frame points in {len(g)} hour x class rows")
 def selftest():
@@ -112,7 +136,7 @@ def selftest():
     print("selftest ok: frame filter exact, 5 classes x 24 hours, moving share, listing parser, class map; no network touched")
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("cmd", nargs="?", choices=["index", "transit", "clip"]); ap.add_argument("--years", nargs=2, type=int, default=[2020, 2025])
-    ap.add_argument("--year", type=int, default=2024); ap.add_argument("--days", nargs=2); ap.add_argument("--go", action="store_true"); ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--year", type=int, default=2024); ap.add_argument("--days", nargs=2); ap.add_argument("--tmp", default=None); ap.add_argument("--go", action="store_true"); ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest: selftest()
     elif a.cmd == "index": cmd_index(a)
