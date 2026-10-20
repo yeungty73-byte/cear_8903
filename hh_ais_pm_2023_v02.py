@@ -1,4 +1,4 @@
-r"""hh_ais_pm_2023_v02.py v0.2.1 (J1b generic duplicate resolution) -- v0.2 -- 2026-10-20 CEAR v1.0.32. Daily link ship activity x PM2.5 at 1002, beside hh_ais_pm_2023.py v0.1.1 (kept, not deleted).
+r"""hh_ais_pm_2023_v02.py v0.2.2 (E1 emission-scaled hotelling, Model B beside Model A) -- v0.2.1 (J1b generic duplicate resolution) -- v0.2 -- 2026-10-20 CEAR v1.0.32. Daily link ship activity x PM2.5 at 1002, beside hh_ais_pm_2023.py v0.1.1 (kept, not deleted).
 What changes and why (METHOD_NOTES FY; each is a rule fixed before the run):
   J1  the daily PM table is not one row per day. AQS dailyData "may include more than one entry per monitor ... for different (1) sample
       durations, (2) pollutant standards" (AQS API documentation, Daily Summary Data). v0.1.1 joined 696 rows of 2023 onto 365 AIS days and
@@ -60,10 +60,12 @@ def pm_daily(P, standard=None, duration=None, site="1002", poc=3, year=2023, tol
             dup = P[P.date_local.duplicated(keep=False)]; vary = [c for c in P.columns if dup.groupby("date_local")[c].nunique().max() > 1]
             raise SystemExit(f"J1b: {int(P.date_local.duplicated().sum())} duplicate dates with means differing up to {spread:.2f}; varying columns {vary}; pass --standard/--duration or add the column to the key list")
     return P.set_index("date_local")["mean"].rename("pm")
-def fit(M, draws=4000, seed=86):
+def fit(M, draws=4000, seed=86, emis=False):
     M = M.dropna(); y = np.log(M.pm.clip(lower=0.5)).values; doy = M.index.dayofyear.values
-    cols = {"cargo_transit": M.cargo_transit, "cargo_hotel": M.cargo_hotel, "tanker": M.tanker_transit + M.tanker_hotel, "wind": M.ws, "port": M.port, "wet": M.wet}
-    X = [np.ones(len(M))] + [((v - v.mean()) / v.std()).values if k in ("cargo_transit", "cargo_hotel", "tanker", "wind") else v.values for k, v in cols.items()]
+    if emis: M = M.assign(aux_pm=0.45 * (1776 * 0.22 * M.cargo_hotel + 1985 * 0.26 * M.tanker_hotel))  # E1
+    cols = ({"cargo_transit": M.cargo_transit, "aux_pm": M.aux_pm, "tanker_transit": M.tanker_transit, "wind": M.ws, "port": M.port, "wet": M.wet} if emis else
+            {"cargo_transit": M.cargo_transit, "cargo_hotel": M.cargo_hotel, "tanker": M.tanker_transit + M.tanker_hotel, "wind": M.ws, "port": M.port, "wet": M.wet})
+    X = [np.ones(len(M))] + [((v - v.mean()) / v.std()).values if k in ("cargo_transit", "cargo_hotel", "tanker", "aux_pm", "tanker_transit", "wind") else v.values for k, v in cols.items()]
     X += [np.cos(2 * np.pi * doy / 365.25), np.sin(2 * np.pi * doy / 365.25)] + [np.asarray(M.index.dayofweek == d, dtype=float) for d in range(1, 7)]
     names = ["intercept"] + list(cols) + ["cos", "sin"] + [f"dow{d}" for d in range(1, 7)]; Xm = np.column_stack(X)
     r = float(np.corrcoef(M.cargo_transit, M.cargo_hotel)[0, 1]); print(f"cargo transit vs hotel across days: r {r:.3f}" + ("  WARNING V5: interpret the sum only" if abs(r) > 0.9 else ""))
@@ -82,6 +84,8 @@ def main(a):
     assert not M.index.duplicated().any(), "J1: joined index has duplicate days"
     print(f"days: AIS {len(D)}, KSAV {len(K)}, PM 2023 distinct dates {int((P.index.year == 2023).sum())}, joined {len(M)} (<= 365 by construction); day = local standard time (J2); PM lag {a.shift} d")
     T = fit(M); tag = ("_MSGUNITS" if legacy else "") + (f"_lag{a.shift}" if a.shift else "")
+    TB = fit(M, emis=True); print("Model B (E1 emission-scaled hotelling):"); print(TB.round(3).to_string(index=False))
+    os.makedirs(a.out, exist_ok=True); TB.round(4).to_csv(os.path.join(a.out, f"ais_pm_2023_bb_terms_emis{tag}_v2.csv"), index=False)
     if legacy: T = T.drop(columns="verdict")
     os.makedirs(a.out, exist_ok=True); T.round(4).to_csv(os.path.join(a.out, f"ais_pm_2023_bb_terms{tag}_v2.csv"), index=False); D.round(1).to_csv(os.path.join(a.out, f"ais_daily_exposure_2023{'_MSGUNITS' if legacy else ''}_v2.csv"))
     print(f"blocks {T.attrs['blocks']} adjacent-week rho {T.attrs['rho']:.3f} OLS R2 {T.attrs['r2']:.3f}"); print(T.round(3).to_string(index=False))
