@@ -1,4 +1,4 @@
-r"""hh_ais_pm_2023_v02.py v0.2.2 (E1 emission-scaled hotelling, Model B beside Model A) -- v0.2.1 (J1b generic duplicate resolution) -- v0.2 -- 2026-10-20 CEAR v1.0.32. Daily link ship activity x PM2.5 at 1002, beside hh_ais_pm_2023.py v0.1.1 (kept, not deleted).
+r"""hh_ais_pm_2023_v02.py v0.2.3 (LF-1 log-wind regime probabilities, Model C) -- v0.2.2 (E1 emission-scaled hotelling, Model B beside Model A) -- v0.2.1 (J1b generic duplicate resolution) -- v0.2 -- 2026-10-20 CEAR v1.0.32. Daily link ship activity x PM2.5 at 1002, beside hh_ais_pm_2023.py v0.1.1 (kept, not deleted).
 What changes and why (METHOD_NOTES FY; each is a rule fixed before the run):
   J1  the daily PM table is not one row per day. AQS dailyData "may include more than one entry per monitor ... for different (1) sample
       durations, (2) pollutant standards" (AQS API documentation, Daily Summary Data). v0.1.1 joined 696 rows of 2023 onto 365 AIS days and
@@ -76,7 +76,7 @@ def fit(M, draws=4000, seed=86, emis=False):
     for _ in range(draws):
         w = rng.dirichlet(np.ones(nb))[blk] * nb; sw = np.sqrt(w); B.append(np.linalg.lstsq(Xm * sw[:, None], y * sw, rcond=None)[0])
     B = np.array(B); T = pd.DataFrame(dict(term=names, median=np.median(B, 0), lo=np.percentile(B, 2.5, 0), hi=np.percentile(B, 97.5, 0), Pr_pos=(B > 0).mean(0)))
-    T["verdict"] = np.where(T.Pr_pos >= 0.95, "SUPPORTED", np.where(T.Pr_pos <= 0.05, "SUPPORTED_NEG", "UNRESOLVED")); T.attrs = dict(n=len(M), blocks=int(nb), rho=rho, r2=float(1 - res.var() / y.var()))
+    T["verdict"] = np.where(T.Pr_pos >= 0.95, "SUPPORTED", np.where(T.Pr_pos <= 0.05, "SUPPORTED_NEG", "UNRESOLVED")); T.attrs = dict(n=len(M), blocks=int(nb), rho=rho, r2=float(1 - res.var() / y.var()), draws=B, names=names)
     return T
 def main(a):
     D, legacy = ais_daily(pd.read_csv(a.ais)); P = pm_daily(pd.read_csv(a.daily, low_memory=False), a.standard, a.duration); P.index = P.index + pd.Timedelta(days=a.shift); K = ksav_daily(pd.read_csv(a.ksav))
@@ -85,6 +85,9 @@ def main(a):
     print(f"days: AIS {len(D)}, KSAV {len(K)}, PM 2023 distinct dates {int((P.index.year == 2023).sum())}, joined {len(M)} (<= 365 by construction); day = local standard time (J2); PM lag {a.shift} d")
     T = fit(M); tag = ("_MSGUNITS" if legacy else "") + (f"_lag{a.shift}" if a.shift else "")
     TB = fit(M, emis=True); print("Model B (E1 emission-scaled hotelling):"); print(TB.round(3).to_string(index=False))
+    MC = M.assign(ws=np.log(M.ws.clip(lower=0.5))); TC = fit(MC); sd = float(MC.ws.std()); bw = TC.attrs["draws"][:, TC.attrs["names"].index("wind")] / sd  # LF-1: per unit log(ws)
+    print(f"Model C (LF-1, log wind): b_logws median {np.median(bw):.3f} [{np.percentile(bw, 2.5):.3f}, {np.percentile(bw, 97.5):.3f}]; Pr(b < -0.5) local-source regime = {(bw < -0.5).mean():.3f}; Pr(b > -0.2) background regime = {(bw > -0.2).mean():.3f}")
+    pd.DataFrame(dict(stat=["median", "lo", "hi", "Pr_local", "Pr_background"], value=[np.median(bw), np.percentile(bw, 2.5), np.percentile(bw, 97.5), (bw < -0.5).mean(), (bw > -0.2).mean()])).round(4).to_csv(os.path.join(a.out, f"ais_pm_2023_logwind_regime{tag}_v2.csv"), index=False)
     os.makedirs(a.out, exist_ok=True); TB.round(4).to_csv(os.path.join(a.out, f"ais_pm_2023_bb_terms_emis{tag}_v2.csv"), index=False)
     if legacy: T = T.drop(columns="verdict")
     os.makedirs(a.out, exist_ok=True); T.round(4).to_csv(os.path.join(a.out, f"ais_pm_2023_bb_terms{tag}_v2.csv"), index=False); D.round(1).to_csv(os.path.join(a.out, f"ais_daily_exposure_2023{'_MSGUNITS' if legacy else ''}_v2.csv"))
