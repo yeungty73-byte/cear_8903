@@ -1,4 +1,4 @@
-r"""hh_ais_pm_2023_v02.py v0.2.3 (LF-1 log-wind regime probabilities, Model C) -- v0.2.2 (E1 emission-scaled hotelling, Model B beside Model A) -- v0.2.1 (J1b generic duplicate resolution) -- v0.2 -- 2026-10-20 CEAR v1.0.32. Daily link ship activity x PM2.5 at 1002, beside hh_ais_pm_2023.py v0.1.1 (kept, not deleted).
+r"""hh_ais_pm_2023_v02.py v0.2.4 (S2 second harmonic, H1 holidays) -- v0.2.3 (LF-1 log-wind regime probabilities, Model C) -- v0.2.2 (E1 emission-scaled hotelling, Model B beside Model A) -- v0.2.1 (J1b generic duplicate resolution) -- v0.2 -- 2026-10-20 CEAR v1.0.32. Daily link ship activity x PM2.5 at 1002, beside hh_ais_pm_2023.py v0.1.1 (kept, not deleted).
 What changes and why (METHOD_NOTES FY; each is a rule fixed before the run):
   J1  the daily PM table is not one row per day. AQS dailyData "may include more than one entry per monitor ... for different (1) sample
       durations, (2) pollutant standards" (AQS API documentation, Daily Summary Data). v0.1.1 joined 696 rows of 2023 onto 365 AIS days and
@@ -66,8 +66,9 @@ def fit(M, draws=4000, seed=86, emis=False):
     cols = ({"cargo_transit": M.cargo_transit, "aux_pm": M.aux_pm, "tanker_transit": M.tanker_transit, "wind": M.ws, "port": M.port, "wet": M.wet} if emis else
             {"cargo_transit": M.cargo_transit, "cargo_hotel": M.cargo_hotel, "tanker": M.tanker_transit + M.tanker_hotel, "wind": M.ws, "port": M.port, "wet": M.wet})
     X = [np.ones(len(M))] + [((v - v.mean()) / v.std()).values if k in ("cargo_transit", "cargo_hotel", "tanker", "aux_pm", "tanker_transit", "wind") else v.values for k, v in cols.items()]
-    X += [np.cos(2 * np.pi * doy / 365.25), np.sin(2 * np.pi * doy / 365.25)] + [np.asarray(M.index.dayofweek == d, dtype=float) for d in range(1, 7)]
-    names = ["intercept"] + list(cols) + ["cos", "sin"] + [f"dow{d}" for d in range(1, 7)]; Xm = np.column_stack(X)
+    hol = np.isin(M.index.strftime("%m-%d"), ["12-24", "12-25", "12-26", "01-01", "07-04", "11-23"]).astype(float)  # H1
+    X += [np.cos(2 * np.pi * doy / 365.25), np.sin(2 * np.pi * doy / 365.25), np.cos(4 * np.pi * doy / 365.25), np.sin(4 * np.pi * doy / 365.25), hol] + [np.asarray(M.index.dayofweek == d, dtype=float) for d in range(1, 7)]  # S2
+    names = ["intercept"] + list(cols) + ["cos", "sin", "cos2", "sin2", "holiday"] + [f"dow{d}" for d in range(1, 7)]; Xm = np.column_stack(X)
     r = float(np.corrcoef(M.cargo_transit, M.cargo_hotel)[0, 1]); print(f"cargo transit vs hotel across days: r {r:.3f}" + ("  WARNING V5: interpret the sum only" if abs(r) > 0.9 else ""))
     dow = M.groupby(M.index.dayofweek).cargo_transit.mean(); print("V6 check, mean cargo transit vessel-hours by weekday (Mon=0):", dow.round(1).to_dict())
     b0 = np.linalg.lstsq(Xm, y, rcond=None)[0]; res = y - Xm @ b0

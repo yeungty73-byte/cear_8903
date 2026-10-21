@@ -3472,3 +3472,41 @@ paper's own reference list stands under W1. Two MATCHes need a hand check: Chamb
 (10.26434/chemrxiv-2021-p0mc7-v2) and Lane 2022 matched the supplementary file (10.1021/acs.estlett.1c01012.s001); the journal DOIs are
 the parent records. Rule W4 for the verifier: strip a trailing .sNNN, and prefer type journal-article over posted-content when both
 exceed the threshold.
+## READING_NOTES GK -- 2026-10-20 (CEAR v1.0.32, turn 14) -- Kapsar, Sullender, Liu & Poe (2022), Data in Brief 44, 108531, read in full text
+
+On the Consensus footer. The 'Upgrade to Consensus Pro' line in turn 13 was a mandatory footer the connector attaches and requires me to
+reproduce; it is not my recommendation and nothing in our method depends on the paid tier.
+
+Kapsar et al. 2022 (North Pacific and Arctic marine traffic dataset), in literature/.
+Q1 p.5 s.2.1: 1,169,510,073 messages in 1,462 daily CSVs; position and static messages separated ("position messages ... are not prone to
+   human input error whereas static messages are manually input"); missing coordinates or MMSI shorter than eight digits removed; a speed
+   filter at 100 km/h (about 54 kn) on Euclidean speed between successive points removes GPS jumps. Our v0.2 has no between-point filter; Z4.
+Q2 p.6, p.8: ship type from the two-digit code (7X cargo, 8X tanker, 30 fishing), static joined to position by MMSI; NA ship types were
+   "predominately associated with non-ship entities (aids to navigation, terrestrial AIS receivers, floating platforms) and were removed".
+   Our 'other' class holds a non-ship component; B1 adds: an MMSI that never moves all year is a fixed station, not a moored vessel.
+Q3 p.7-8, Table 2: unique MMSIs, operating days (MMSI x date), mean and sd of SOG per hex; "a small number of unique ships and a large
+   number of operating days would indicate potential lingering activity"; long-fast = > 65 ft and > 10 kn. The sd of SOG separates transit
+   cells from lingering cells without a threshold -- a check on our 1 kn rule (Z3).
+Q4 p.8-9: daily tracks by linear interpolation; spoofing removed by a 10,000 km daily limit; 30 +- 8 per cent of MMSIs but only 14 per
+   cent of messages removed -- many MMSIs with few messages each, as our 'other' will show.
+Q5 p.10: satellite passes rose from ~70 to ~700 per day over 2015-2020 while the number of ships detected did not rise: message counts
+   measure the receiver, vessel counts measure the fleet -- U1 and G1 from another dataset.
+## READING_NOTES GL -- 2026-10-20 (CEAR v1.0.32, turn 15) -- the year as text: 312 daily totals read against the literature in hand
+
+W5 Two peaks, not one. Transit peaks in April-May (539, 498) and October-November (484, 528), troughs in January-February (365, 381), July
+   (372) and December (360); hotelling follows (2306-2347 spring, 2426-2577 autumn). The second harmonic carries seven times the amplitude of
+   the first for transit (0.198 vs 0.026), twice for hotelling, Pr 1.000. Xiao 2023 (GF Q2) and Lee 2020 (GE Q10) cover no full year at daily
+   grain; Feng et al. 2018 (cited by Xiao p.2) report a March-April peak on the Yangtze. The Savannah pattern is the container trade's
+   spring restocking and autumn pre-holiday peak; the GPA throughput series in met/ is the check.
+W6 Holidays. Transit falls 51 per cent on six calendar holidays (Pr 1.000): 12-25 at 82 and 12-26 at 105 against a December mean of 360;
+   hotelling does not move (+4 per cent). Ships stay at berth over Christmas -- a two-day natural experiment of hotelling without transit.
+W7 Weekend. Transit -7 per cent (SUPPORTED_NEG), hotelling flat (UNRESOLVED) on 312 days -- GC confirmed.
+W8 Residual adjacent-week rho 0.42-0.52 after two harmonics: the EN two-week block applies to daily vessel-hour models.
+## READING_NOTES GM -- 2026-10-20 (CEAR v1.0.32, turn 16) -- the full-year table read against GI and GJ (no new text: the addendum-b PDFs are still binaries)
+
+The full-year elasticity 0.35 [0.21, 0.49] is where Donateo 2014 (GJ Q2: ships 7.4 per cent, with harbour 9.3 per cent of PM2.5) and
+Tseng 2024 (GJ Q4: auxiliary engines 3.8-8.3 per cent) would put the whole dilution-governed local share of a port-city receptor if ships
+are one component among several: a third local, of which ships are plausibly a third again -- a ship contribution of order 0.1 of daily
+PM2.5, about 1 ug/m3, which is what Kotrikla 2025 (GJ Q1) found pooled (1.7 ug/m3, 19 per cent) beside the quay and what a daily model
+cannot see at 3-5 km. The lag-1 placebo (Pr background 0.96) is Toscano 2022's point (GJ Q3) in our frame: the regional two thirds respond
+to no local wind, today's or yesterday's. Reading queue for GN once text exists: kot86a, don86a, dem86a; GPA throughput against W5.

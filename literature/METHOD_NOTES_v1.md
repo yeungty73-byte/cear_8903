@@ -3780,3 +3780,35 @@ Verifier W4 queued (GI reading). Graph v0.5.6 selftest passed (graph_selftest_v0
 Still open and unchanged: fig 10 (DLM route); SO2 and traffic space-time diagnostics; six prose columns into SIGNPOST boxes; maneuver
 mode; second harmonic (now with the season resolved, the harmonic is checked, not assumed); 2025 column map; class-split V6 at STOP 2;
 autopush stash-before-pull; the binned log C vs log u plot (LF).
+## METHOD_NOTES GK -- 2026-10-20 (CEAR v1.0.32, turn 14) -- Z4 between-point speed filter, B1 static-MMSI exclusion, reading pipeline for addendum b
+
+Z4 (hh_ais_bulk_v02 v0.2.2, queued): drop a position whose Euclidean speed from the previous position of the same MMSI exceeds 54 kn;
+print the removed share per file (expect < 0.1 per cent; a file above 1 per cent is flagged like a G1 day).
+B1 addition: an MMSI whose lat/lon sd over the year is below 10 m is a fixed station or aid to navigation and leaves the hotel count; the
+list goes to the QA file. Z3 check: mean and sd of SOG by zone printed in the zone pass; terminal low on both.
+Reading pipeline for the sixteen addendum-b PDFs: pdf2txt writes text_lit\repo\literature\<slug>.txt (hyphens -> spaces), graph and radius
+on each with seeds from READING GJ; the text and radius files are pushed, the binaries are not. hh_cloudconvert_ocr.py (local) is the
+default OCR route; the CloudConvert connector is the fallback for a file the local OCR cannot open.
+Event script hh_ais_event_dc.py (turn 13) awaits the hourly PM file name.
+## METHOD_NOTES GL -- 2026-10-20 (CEAR v1.0.32, turn 15) -- S2 two harmonics, H1 holidays, X1 Christmas contrast, STOP 2 sequence
+
+Gate (ais_season_gate_stdout.txt): R2 0.24 -> 0.56 (transit) and 0.18 -> 0.68 (hotel) with the semi-annual harmonic; residual rho
+0.80-0.86 -> 0.42-0.52. Rules: S2 every daily model carries cos/sin at 365.25 and 182.6 days (patch_ais_pm_v024); the GI cos/sin verdicts
+are withdrawn as season statements. H1 holiday indicator (12-24, 12-25, 12-26, 01-01, 07-04, 11-23). X1 the Christmas contrast: 12-25 and
+12-26 with hotelling at the December mean and transit at a quarter of it; PM at 1002 against the surrounding fortnight by wind sector; two
+days give a direction, not a verdict. EN two-week blocks for daily vessel-hour series (rho 0.42-0.52); one-week for PM (rho near 0).
+Assumptions and checks: harmonic form checked by the binned monthly means (the two peaks show directly); holiday set a priori, with
+leave-one-holiday-out as the check; Aug 9 - Sep 30 absent from the native sample, replaced by the local run on the CSV.
+## METHOD_NOTES GM -- 2026-10-20 (CEAR v1.0.32, turn 16) -- full-year STOP 2 under v0.2.3, the lag placebo, the QA drop (J5), hourly 2023 missing, delivery rule A3
+
+What ran. patch_ais_pm_v024 was not on disk (turn-15 attachments not placed), so the year ran under v0.2.3 (one harmonic, no holiday
+term); re-run under v0.2.4 in the cmd block. Full year lag 0: AIS 361, PM 348, joined 344; blocks 51, rho 0.013, R2 0.272. Model C:
+b_logws -0.346 [-0.488, -0.213]; Pr(b < -0.5) 0.016; Pr(b > -0.2) 0.015 -> both regimes excluded (Pr >= 0.98); local share of daily PM2.5
+at 1002 = 0.35 [0.21, 0.49]. Lag 1: b_logws -0.077 [-0.215, 0.049], Pr background 0.960, R2 0.099 -- the placebo: yesterday's wind has no
+dilution to do and the model says so; the contemporaneous elasticity is a same-day physical effect, not a seasonal confound.
+G1 on the year: 8,700 hours, 198 flagged (2.3 per cent), 15 days to drop. J5 (patch v0.2.5): drop the QA days before the join and print them.
+Hourly 2023 PM and SO2 do not exist in met/aqs_hourly (2024-2026 only); the event design waits on one AQS sampleData pull (88101, 42401,
+site 1002, 20230101-20231231) through the existing pull script, interface printed first (I1).
+A3 (delivery): when the GitHub connector is absent, text deliverables go to the CEAR Dropbox folder as one bundle per turn
+(perplexity_inbox_<date>_t<n>.md) unpacked by hh_inbox_unpack.py; the next turn verifies by dir.
+Still open: fig 10; SO2/traffic space-time (CBPF); SIGNPOST columns; maneuver mode; 2025 columns; W4; log-log plot; Z4; B1; W5 throughput; J5; S2/H1 rerun.
