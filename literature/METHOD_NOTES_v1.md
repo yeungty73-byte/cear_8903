@@ -3862,3 +3862,37 @@ Assumptions unchanged from GO; one added: the alias loader assumes a column name
 header of any new file is checked against bigcsv_profile_v1.csv before it is passed).
 Sequence for this turn's cmd block: patch -> selftest -> four real runs -> fig listing unchanged -> apply on fig:westside from tag pm25_1002_west ->
 hh_tex_hygiene -> compile -> log check (D20) -> pushdoc.
+## METHOD_NOTES GQ -- 2026-10-21 (CEAR v1.0.33, turn 20) -- F10e base year, F10f hourly reduction, caption replace, D20 trace of the t19 compile
+
+F10e. A year enters the year-effect design only with >= 300 days (--minday); the base is the first such year; partial years stay in the variance
+shares (they are data) and are printed in the caption as flagged. Reason: the turn-19 caption compared every year to a 52-day November-December
+2017 fragment; the two harmonics are identified across the full years and cannot rescue a base with one season.
+F10f. Hourly input is reduced to daily means with >= 18 valid hours (--mincov); the hour-in-day share of the hourly variance is printed first (identity
+scale, because hourly SO2 has a mass at and below the MDL and zeros are not logged); the daily series then follows F10a-e. For fig:so2cp the rule is
+that the monthly p99 is a within-month statistic of the hourly law; the caption carries the hour-in-day and month-in-year shares and the share >= MDL
+(already in met\hh_aggaudit_so2_M5_v2.csv) rather than a year effect. Timestamps: datetime_gmt minus five hours (fixed EST, J2), or date_local + time_local.
+Implemented and tested: hh_scale_var_decomp v0.2 (full file replaces v0.1.1): selftest is a FIXTURE test -- a 2020-11-01 start makes 2020 partial, base
+moves to 2021, the 0.25 shift is recovered as 0.221 [0.154, 0.280] SUPPORTED_POS, the null 2022 contrast is UNRESOLVED; the hourly fixture (8,760 hours
+with every seventh value missing) reduces to 365 days with hour-in-day share 0.98 (scale_decomp_v02_selftest_stdout.txt). patch_fig10_f10 v0.3 adds
+--replace (removes the existing F10 sentence by regex, then rewrites) and names the base year from the year_effect CSV; fixture passed.
+D20 trace of the turn-19 compile (prelim_log_t19_warnings.txt): (1) microtype 'Unable to apply patch footnote' at input line 206 -- a package-level
+notice from microtype against the footnote macro, not a document fault; justified, left. (2) tcolorbox 'upper box part has become overfull' at input
+line 1316, 3.0 pt -- a box in the fig:so2nwr neighbourhood (lines 1455 region is so2nwr; 1316 is before it, the fig:neutralslice or ladder block); to
+be traced to the exact environment by printing lines 1300-1320 (cmd block) and fixed by a breakable option or one line less; not yet fixed. (3) Overfull
+vbox 3.0 pt while output active -- the same box. Hygiene: 0 residual hits, 0 private-speech edits (tex_hygiene_t19_stdout.txt).
+Assumptions and checks for v0.2: (i) the fixed EST offset is exact for AQS datetime_gmt (AQS reports standard time); (ii) 18 of 24 hours is the AQS
+75 per cent completeness criterion; (iii) the year effect is identified only across full years -- a series with fewer than two full years returns None
+and the caption says 'single year'. Queued: v0.3 prints adjacent-block residual rho for the BB; a censored (Tobit-type) treatment for SO2 days at the MDL.
+Still open from GM: SO2 and traffic space-time (CBPF); SIGNPOST columns; maneuver mode; 2025 columns; W4; log-log plot; Z4; B1; W5 throughput; J5.
+## METHOD_NOTES GR -- 2026-10-21 (CEAR v1.0.33, turn 21) -- conflict resolution rule, patch_aggbox_v1, credentials hygiene
+
+Rule C2 (concurrency, appended). When a file is both edited locally by a patch script and replaced by a native push in the same turn, the local copy is
+discarded in favour of origin: `git checkout origin/main -- <file>` then `git add <file>` and `git stash drop`; patch scripts that were already applied
+to the local copy are superseded by the pushed full file, so the sequence never needs the stash. The cmd block below applies C2 to hh_scale_var_decomp.py.
+patch_aggbox_v1 (fixture-tested on the three exact anchors, CRLF preserved, refuses a second run): \S5 -> \secref{sec:st}{\S5 Space--Time Dependence}
+in the box title and in the tab:metricaudit caption; the Staircase line becomes four \dl lines with their own evidence pointers (composition;
+standardised contrast; blocks; scale under F10), each under 420 characters, which removes the margin overrun and the tcolorbox overfull; no number
+changed. The fourth line is the first F10 statement inside the TeX proper (the caption of fig:westside is the second).
+Credentials. `dropbox_creds.txt` sits untracked in the repo root; it is added to .gitignore in the cmd block so a future `git add -A` cannot stage it.
+D20 for this turn is to be closed by the compile in the cmd block: expect the line-1316 overfull to vanish; the microtype footnote notice stays justified.
+Open: v0.3 of hh_scale_var_decomp (adjacent-block residual rho; censored SO2 at the MDL); fig:so2cp caption under F10f once so2_1002_hourly runs.

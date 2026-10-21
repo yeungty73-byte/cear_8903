@@ -3563,3 +3563,34 @@ AIS 2023 transit under F10 (scale_decomp_ais_transit_stdout.txt): n 312, skew 0.
 variance shares month-in-year 0.468, week-in-month 0.173, day-in-week 0.360; year share 0.000 because one year only (trivially; F10b needs >= 2 years).
 The month share near one half is the S2 two-peak structure of GL in another form: for daily vessel-hours the season carries half the variance, so any
 vessel term in a PM model that omits the second harmonic is confounded by construction -- the GL rule confirmed from the decomposition side.
+## READING_NOTES GQ -- 2026-10-21 (CEAR v1.0.33, turn 20) -- the turn-19 run read back: PM2.5 at 1002 under F10, SO2's real location, what the inventory already held on SO2 distribution
+
+PM2.5 1002, 24-HR BLK AVG, POC min, westside file (scale_decomp_pm25_1002_west_stdout.txt): n 2989 over 2017-2026, so the 1002 FRM-equivalent daily record
+begins in November 2017 (52 days), not 1999 -- the 1999 start of fig:westside belongs to 0017 and 0091. Skew 2.20 identity, 0.25 log -> log scale.
+Shares: year 0.035, month-in-year 0.122, week-in-month 0.264, day-in-week 0.579: the annual bars carry 3.5 per cent of the variance; week and day
+carry 84 per cent. Year effects relative to 2017 (a 52-day base, which v0.2 now forbids): 2018 -0.17 [-0.31, -0.07] SUPPORTED_NEG, 2020 -0.13
+SUPPORTED_NEG, 2024 -0.25 [-0.38, -0.15] SUPPORTED_NEG, 2025 -0.19 SUPPORTED_NEG; 2019, 2021-2023, 2026 UNRESOLVED. Raw annual means 10.75 (2017,
+52 days), 8.46, 8.97, 8.91, 10.16, 9.69, 9.51, 8.08, 8.53, 8.91. Read: against a November-December base every year looks lower because the base is a
+winter fragment -- the seasonal harmonics cannot absorb a base year that has no summer. With base 2020 (first >= 300-day year) the contrasts are to be
+re-read; the caption already in the TeX (turn 19) carries the 2017 base and is replaced by --replace in the cmd block.
+Partial years: 2017 (52), 2022 (279), 2026 (243 to June 30) are flagged; 2018 (315), 2019 (318) pass the 300-day rule but sit near it.
+SO2 daily does not exist in met\aqs_daily (the westside file is 88101 only: 0 rows for 42401). SO2 hourly exists at met\aqs_region\hourly_42401.csv.gz
+(full AQS header: site_number, date_local, time_local, sample_measurement, detection_limit, qualifier) and met\aqs_hourly\h_42401_2024..2026.csv
+(site, poc, param, duration, datetime_gmt, value, qualifier). The inventory also holds met\screen_parity_so2_v1.csv with share_nonpos, skew, skew_log,
+boxcox_lambda, eta2_month, rho1, n_eff per site and metric, and hh_aggaudit_so2_M1..M5 (skew, excess kurtosis, Shapiro p raw and log, cool-warm
+contrast, site interaction, quarter balance, p99 over p50 with share >= MDL) -- the SO2 distribution and space-time diagnostics were run before
+(turn-era FX-GB) and the claim 'we did not diagnose SO2' in the turn-18 brief is therefore too strong: what was not done is the F10 scale
+decomposition with the hour-in-day share, which v0.2 --hourly supplies, and the join of those audits to fig:so2cp's caption.
+AIS hotel (scale_decomp_ais_hotel_stdout.txt) was staged; its shares are read next turn beside transit.
+## READING_NOTES GR -- 2026-10-21 (CEAR v1.0.33, turn 21) -- the turn-20 run read back: nothing ran; the p.33 box read as text
+
+What the paste shows. `git stash pop` left hh_scale_var_decomp.py in conflict ("U", both modified: the v0.1.1 patched copy in the stash against the v0.2
+file pushed from the sandbox). Every later python call on that file hit the conflict markers, so the four scale runs, the selftest and the caption
+--replace produced no output (findstr printed nothing; met\year_effect_pm25_1002_west.csv still has no base column); hh_pushdoc then reported
+'Everything up-to-date' because an unmerged path blocks the commit. Nothing from turn 20 reached the repo from your side except the inventory listing.
+The box at p.33 (lines 1305-1316, 'Aggregation admissibility under the screens of \S5'), read from tex_lines_1297_1322.txt: Stage, Note, Oath 1-3,
+Note (cross-site pooling), Pigeonholes, Staircase, Status -- the Staircase line is one 900-character sentence carrying twelve intervals; it is the line
+that runs past the margin (line 8 of the box) and the 3.0 pt overfull upper part at input line 1316 is this box's closing. Two literal \S5 (box title,
+tab:metricaudit caption) violate the secref stylometry. The box already states the day-only rule (Oath 1-2, Status) that fig:westside contradicts; the
+F10 numbers belong in it as a fourth Staircase line, which the patch adds (shares are base-independent, so the turn-19 numbers stand).
+Still unread this turn: the hu86b and kar86b radius markdowns (pushed by you in turn 19) -- queued for GS with the full-text graph read.
