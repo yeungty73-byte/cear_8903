@@ -3979,3 +3979,59 @@ municipal or GDOT document recorded in the inventory before use. The wish list b
 D20: the dr:redline reference fell back to the secref because the TeX holds no derivation label for redlining (tex_labels_dr_t25.txt lists only
 dr:grade); the redlining material sits in a table (tab:lanescope) and a figure, not a derivation box; the fallback stands and the next TeX pass may
 add \label{dr:redline} to the redlining panel if one is written. Compile t25 clean except the microtype notice and the 3.0 pt page vbox.
+## METHOD_NOTES GX -- 2026-10-22 (CEAR v1.0.33, turn 27) -- the inventory made incremental (rules I1-I4); why the turn-around was the inventory
+
+Diagnosis. hh_inventory3 v0.2.3 walked five roots and, for every file on every run, read it once for the header (2 MB), once in full for the SHA-1
+(cap 1 GB), and for JSON a third time in full for the profile; E:\cear_8903 alone holds 5,919 .nc4, 912 .json.gz and 121 geodatabase tables
+(inventory_3roots_summary.csv), and the repo another 1,383 CSV and 9,674 txt. The cost was O(total bytes) per run with nothing retained
+between runs, so each turn paid for the whole archive again.
+Rule I1 (memo). The state carried between runs is the previous inventory itself plus (size, mtime_ns) per file, in inventory\inventory_cache_v1.csv.gz.
+The transition is one os.stat per file: equal signal -> reuse sha1, header, lines and both profiles; changed or new -> recompute; absent -> drop. The
+cost becomes O(files) stats plus O(changed bytes) reads; a turn that changed twenty files reads twenty files.
+Rule I2 (correctness). The signal (size, mtime_ns) is the file system's own change record; a same-size, same-mtime rewrite is the one case the memo
+misses, and --full exists for that case (run it after any bulk copy that preserved timestamps). The duplicate map and the summaries are recomputed
+from the full table each run, so they are never stale even when every file is reused.
+Rule I3 (scope). --roots=repo,dbx_cear restricts a turn's walk; the E: roots are skipped when the drive is unmounted (as before).
+Rule I4 (witness). The first stdout line reports files seen, reused, rehashed, dropped and seconds, so the saving is a number in the pushdoc, not a claim.
+Test (fixture, 31 files): first run 31 hashed; second run 31 reused, 0 hashed; one edit and one delete -> 1 hashed, 1 dropped; --full -> 30 hashed.
+The cache is local state and goes in .gitignore (cmd block); the inventory CSVs it produces are pushed as before.
+No literature read this turn: the turn was spent on the tool you named; the reading resumes next turn (Mapping Inequality's appraiser text for D16,
+and Mohai and Saha 2015 in full). Hygiene and compile unchanged from t26.
+## METHOD_NOTES GR -- 2026-10-21 (CEAR v1.0.33, turn 21) -- conflict resolution rule, patch_aggbox_v1, credentials hygiene
+
+Rule C2 (concurrency, appended). When a file is both edited locally by a patch script and replaced by a native push in the same turn, the local copy is
+discarded in favour of origin: `git checkout origin/main -- <file>` then `git add <file>` and `git stash drop`; patch scripts that were already applied
+to the local copy are superseded by the pushed full file, so the sequence never needs the stash. The cmd block below applies C2 to hh_scale_var_decomp.py.
+patch_aggbox_v1 (fixture-tested on the three exact anchors, CRLF preserved, refuses a second run): \S5 -> \secref{sec:st}{\S5 Space--Time Dependence}
+in the box title and in the tab:metricaudit caption; the Staircase line becomes four \dl lines with their own evidence pointers (composition;
+standardised contrast; blocks; scale under F10), each under 420 characters, which removes the margin overrun and the tcolorbox overfull; no number
+changed. The fourth line is the first F10 statement inside the TeX proper (the caption of fig:westside is the second).
+Credentials. `dropbox_creds.txt` sits untracked in the repo root; it is added to .gitignore in the cmd block so a future `git add -A` cannot stage it.
+D20 for this turn is to be closed by the compile in the cmd block: expect the line-1316 overfull to vanish; the microtype footnote notice stays justified.
+Open: v0.3 of hh_scale_var_decomp (adjacent-block residual rho; censored SO2 at the MDL); fig:so2cp caption under F10f once so2_1002_hourly runs.
+## GY -- 2026-10-22 CEAR v1.0.34 (turn 1, native). F10g: the F10 scale decomposition reaches the count series; Mohai-Saha rules M1, M2 enter the siting-on box.
+Rules written before the run (hh_scale_var_decomp.py v0.3, --grain week):
+  W1  overlapping window rows (ctrl25, summer24, pre26, post26 beside none) are the same weeks under different labels: one row per (station, week), the row with the most weekdays kept.
+  W2  value = heavy / weekdays_n (per-weekday rate); weeks with fewer than 4 weekdays dropped (completeness), so the Monday-dated week is the unit.
+  W3  shares year < month-in-year < week-in-month; no day level exists at this grain (day_in_week recorded NaN, shares sum to one).
+  W4  year effect = year + cos/sin(365.25 d) + cos/sin(182.6 d) + holiday-week flag, Bayesian bootstrap over four-week blocks, base = first year with >= 40 weeks; partial years flagged and out of the design.
+  Assumptions and checks: F10c scale choice is a right-skew rule; the count series is LEFT-skewed (-2.16) because holiday weeks form the lower tail, so identity is chosen by default rather than by diagnosis -- action: a holiday-week dummy sits in W4; a left-skew rule (reflect-and-log, or drop holiday weeks from the share computation) is queued, not implemented. Block length 28 d assumes week-to-week dependence dies within a month; the adjacent-week rho is not yet printed at this grain (queued as W5).
+  Fixture (selftest): 3 synthetic years, 10 overlap rows, 2 short weeks, +12 per cent in 2026 -> W1 collapsed 10, W2 dropped 2, 2026 shift 1068 per weekday against 1089 injected, 2025 null UNRESOLVED; the daily path is byte-identical to v0.2 and its selftest still passes.
+Native run (station 290189 only -- the connector truncates met/drakewell_weekly_v1.csv at ~25 KB, three stations complete; 290189 chosen as the highest heavy share of those, 0.21): 147 rows -> 142 weeks -> 130 with >= 4 weekdays; identity scale; shares year 0.002, month-in-year 0.236, week-in-month 0.762; 2024 50 weeks, 2025 42, 2026 38 (partial); 2025 against 2024: 49 [-248, 338] per weekday, Pr 0.62, UNRESOLVED; raw annual means 8996, 9067, 9078.
+Reading of the result under the grading rule: three quarters of the weekly variance of the heavy rate sits inside the month; the year holds two tenths of one per cent. The count series therefore joins PM2.5 (year 0.035) and not SO2 (year 0.164) in refusing the year as its unit; fig:night_grid and the heavy-share trend lines (051-0700, 051-1113) are to be read at the week, as the Pigeonholes table already states.
+Rules from Mohai & Saha (READING GY): M1 the 300 m band is distance-based, so a null is not the unit-hazard null (implemented as a statement in the box); M2 no "which came first" claim until a pre-siting composition series exists (constraint, not yet satisfiable -- 1940 and 1950 census tract tables for Chatham are the acquisition).
+TeX: patch_siting_precedent_v1.py adds the Precedent line (M1, M2) after the Status line of the siting-on box and the F10g line after the 0.579 scale line of the aggregation box; fixture passed on a stub with the real anchors; idempotent; CRLF kept. Applied on your machine, not here.
+Not done: the 17 other stations (cmd block); the full-text moh86 run (cmd block); hygiene and compile (cmd block); inventory under v0.3 (your turn-27 build was not pushed, head is still 40986e2).
+## GY -- 2026-10-22 CEAR v1.0.34 (turn 1, native). F10g: the F10 scale decomposition reaches the count series; Mohai-Saha rules M1, M2 enter the siting-on box.
+Rules written before the run (hh_scale_var_decomp.py v0.3, --grain week):
+  W1  overlapping window rows (ctrl25, summer24, pre26, post26 beside none) are the same weeks under different labels: one row per (station, week), the row with the most weekdays kept.
+  W2  value = heavy / weekdays_n (per-weekday rate); weeks with fewer than 4 weekdays dropped (completeness), so the Monday-dated week is the unit.
+  W3  shares year < month-in-year < week-in-month; no day level exists at this grain (day_in_week recorded NaN, shares sum to one).
+  W4  year effect = year + cos/sin(365.25 d) + cos/sin(182.6 d) + holiday-week flag, Bayesian bootstrap over four-week blocks, base = first year with >= 40 weeks; partial years flagged and out of the design.
+  Assumptions and checks: F10c scale choice is a right-skew rule; the count series is LEFT-skewed (-2.16) because holiday weeks form the lower tail, so identity is chosen by default rather than by diagnosis -- action: a holiday-week dummy sits in W4; a left-skew rule (reflect-and-log, or drop holiday weeks from the share computation) is queued, not implemented. Block length 28 d assumes week-to-week dependence dies within a month; the adjacent-week rho is not yet printed at this grain (queued as W5).
+  Fixture (selftest): 3 synthetic years, 10 overlap rows, 2 short weeks, +12 per cent in 2026 -> W1 collapsed 10, W2 dropped 2, 2026 shift 1068 per weekday against 1089 injected, 2025 null UNRESOLVED; the daily path is byte-identical to v0.2 and its selftest still passes.
+Native run (station 290189 only -- the connector truncates met/drakewell_weekly_v1.csv at ~25 KB, three stations complete; 290189 chosen as the highest heavy share of those, 0.21): 147 rows -> 142 weeks -> 130 with >= 4 weekdays; identity scale; shares year 0.002, month-in-year 0.236, week-in-month 0.762; 2024 50 weeks, 2025 42, 2026 38 (partial); 2025 against 2024: 49 [-248, 338] per weekday, Pr 0.62, UNRESOLVED; raw annual means 8996, 9067, 9078.
+Reading of the result under the grading rule: three quarters of the weekly variance of the heavy rate sits inside the month; the year holds two tenths of one per cent. The count series therefore joins PM2.5 (year 0.035) and not SO2 (year 0.164) in refusing the year as its unit; fig:night_grid and the heavy-share trend lines (051-0700, 051-1113) are to be read at the week, as the Pigeonholes table already states.
+Rules from Mohai & Saha (READING GY): M1 the 300 m band is distance-based, so a null is not the unit-hazard null (implemented as a statement in the box); M2 no "which came first" claim until a pre-siting composition series exists (constraint, not yet satisfiable -- 1940 and 1950 census tract tables for Chatham are the acquisition).
+TeX: patch_siting_precedent_v1.py adds the Precedent line (M1, M2) after the Status line of the siting-on box and the F10g line after the 0.579 scale line of the aggregation box; fixture passed on a stub with the real anchors; idempotent; CRLF kept. Applied on your machine, not here.
+Not done: the 17 other stations (cmd block); the full-text moh86 run (cmd block); hygiene and compile (cmd block); inventory under v0.3 (your turn-27 build was not pushed, head is still 40986e2).
