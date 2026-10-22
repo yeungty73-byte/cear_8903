@@ -1,4 +1,4 @@
-r"""hh_holc_routes.py v0.3 (T1 TOO-THIN floor, T2 HOLC polygons as units, H6b substring names) -- v0.2 (routes from ORS .jsonl or a filtered roads GeoJSON; HH by centroid in named SAGIS polygons, H6) -- v0.1 -- 2026-10-20 CEAR v1.0.32 (turn 9). Redlining grade x HH constituency x truck-route proximity x pollutant, by unit.
+r"""hh_holc_routes.py v0.3.1 (T1b NO-VARIATION; selftest floor; polygon names in ids) -- v0.3 (T1 TOO-THIN floor, T2 HOLC polygons as units, H6b substring names) -- v0.2 (routes from ORS .jsonl or a filtered roads GeoJSON; HH by centroid in named SAGIS polygons, H6) -- v0.1 -- 2026-10-20 CEAR v1.0.32 (turn 9). Redlining grade x HH constituency x truck-route proximity x pollutant, by unit.
 Question (Kait, 2026-10-20): the port was built around the HH residents -- is route proximity higher in HOLC-redlined (D) and HH-constituent
 areas than elsewhere, and does the pollutant indicator follow? Design (Mohai & Saha 2015 framing, in literature/): HOLC grades (1937) predate
 the terminal and the connector roads, so grade -> route proximity is a siting-on test, not a move-in test.
@@ -33,7 +33,7 @@ def read_polys(path, wkt_col=None, id_col=None, grade_col=None):
     if path.lower().endswith(".geojson") or path.lower().endswith(".json"):
         gj = json.load(open(path, encoding="utf-8")); rows = []
         for i, f in enumerate(gj["features"]):
-            p = f.get("properties", {}); rows.append(dict(id=p.get(id_col, i) if id_col else i, grade=p.get(grade_col or "grade", p.get("holc_grade")), geom=shape(f["geometry"])))
+            p = f.get("properties", {}); rows.append(dict(id=p.get(id_col, i) if id_col else p.get("name", p.get("label", p.get("holc_id", i))), grade=p.get(grade_col or "grade", p.get("holc_grade")), geom=shape(f["geometry"])))
         return pd.DataFrame(rows)
     D = pd.read_csv(path); print(f"{os.path.basename(path)} header: {list(D.columns)}")
     return pd.DataFrame(dict(id=D[id_col] if id_col else range(len(D)), grade=D[grade_col] if grade_col else None, geom=D[wkt_col].map(_wkt.loads)))
@@ -90,6 +90,8 @@ def bb_contrast(y, mask_a, mask_b, draws=4000, seed=86):
     rng = np.random.default_rng(seed); y = np.asarray(y, float); ok = ~np.isnan(y); d = []
     if (mask_a & ok).sum() < MINN[0] or (mask_b & ok).sum() < MINN[0]:
         return dict(median=np.nan, lo=np.nan, hi=np.nan, Pr_pos=np.nan, verdict="TOO-THIN", n_a=int((mask_a & ok).sum()), n_b=int((mask_b & ok).sum()))
+    if np.ptp(y[(mask_a | mask_b) & ok]) == 0:  # T1b
+        return dict(median=0.0, lo=0.0, hi=0.0, Pr_pos=np.nan, verdict="NO-VARIATION", n_a=int((mask_a & ok).sum()), n_b=int((mask_b & ok).sum()))
     for _ in range(draws):
         w = rng.dirichlet(np.ones(ok.sum())); ya, yb = (mask_a & ok), (mask_b & ok)
         if w[ya[ok]].sum() == 0 or w[yb[ok]].sum() == 0: continue
@@ -118,7 +120,7 @@ def selftest():
     Rt = pd.DataFrame(dict(id=[0], geom=[LineString([(0, 250), (3000, 250)])]))   # route runs through the D band
     hh = [f"u{k}" for k in range(0, 36) if (k % 6) == 0]                            # HH = the bottom row (y 0-500), inside D
     ind = pd.Series({f"u{k}": (90 if (k % 6) == 0 else 40) + rng.normal(0, 3) for k in range(36)})
-    import tempfile; out = tempfile.mkdtemp(); units_out, C = run(U, H, Rt, hh, ind, 300, out)
+    import tempfile; out = tempfile.mkdtemp(); keep = MINN[0]; MINN[0] = 6; units_out, C = run(U, H, Rt, hh, ind, 300, out); MINN[0] = keep  # fixture has 6 HH units
     assert (units_out.grade.value_counts()[["D", "C", "A"]] == 12).all(), units_out.grade.value_counts()
     d = C.set_index(["variable", "contrast"])
     assert d.loc[("prox_share", "HOLC D minus A+B"), "verdict"] == "SUPPORTED" and d.loc[("prox_share", "HH minus non-HH"), "verdict"] == "SUPPORTED"
@@ -132,7 +134,7 @@ if __name__ == "__main__":
     if not a.metric: use_utm()
     MINN[0] = a.minn
     H = read_polys(a.holc, grade_col=a.holc_grade) if a.holc.lower().endswith((".geojson", ".json")) else read_polys(a.holc, a.unit_wkt, None, a.holc_grade)
-    U = pd.DataFrame(dict(id=[f"holc_{g}_{i}" for i, g in enumerate(H.grade)], grade=None, geom=list(H.geom))) if a.units_from_holc else read_polys(a.units, a.unit_wkt, a.unit_id)  # T2
+    U = pd.DataFrame(dict(id=[f"holc_{g}_{i}_{hid}" for i, (g, hid) in enumerate(zip(H.grade, H.id))], grade=None, geom=list(H.geom))) if a.units_from_holc else read_polys(a.units, a.unit_wkt, a.unit_id)  # T2, polygon name kept
     if a.units_from_holc: print(f"T2: {len(U)} HOLC polygons are the units")
     R = read_routes(a.routes, a.route_wkt, not a.all_roads)
     hh = hh_from_polys(U, a.hh_polys, [x.strip() for x in a.hh_names.split(";") if x.strip()], a.out) if a.hh_polys else [l.strip() for l in open(a.hh, encoding="utf-8") if l.strip()]
