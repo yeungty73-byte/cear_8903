@@ -1,4 +1,4 @@
-r"""hh_holc_routes.py v0.2 (routes from ORS .jsonl or a filtered roads GeoJSON; HH by centroid in named SAGIS polygons, H6) -- v0.1 -- 2026-10-20 CEAR v1.0.32 (turn 9). Redlining grade x HH constituency x truck-route proximity x pollutant, by unit.
+r"""hh_holc_routes.py v0.3 (T1 TOO-THIN floor, T2 HOLC polygons as units, H6b substring names) -- v0.2 (routes from ORS .jsonl or a filtered roads GeoJSON; HH by centroid in named SAGIS polygons, H6) -- v0.1 -- 2026-10-20 CEAR v1.0.32 (turn 9). Redlining grade x HH constituency x truck-route proximity x pollutant, by unit.
 Question (Kait, 2026-10-20): the port was built around the HH residents -- is route proximity higher in HOLC-redlined (D) and HH-constituent
 areas than elsewhere, and does the pollutant indicator follow? Design (Mohai & Saha 2015 framing, in literature/): HOLC grades (1937) predate
 the terminal and the connector roads, so grade -> route proximity is a siting-on test, not a move-in test.
@@ -61,8 +61,8 @@ def hh_from_polys(units, hh_polys_path, names, out):
     gj = json.load(open(hh_polys_path, encoding="utf-8")); polys = []
     for f in gj["features"]:
         pr = f.get("properties", {}); nm = next((str(pr[k]) for k in ("name", "NAME", "Name", "neighborhood") if k in pr), "")
-        if nm.lower() in [n.lower() for n in names]: polys.append((nm, shape(f["geometry"])))
-    found = sorted({nm for nm, _ in polys}); missing = [n for n in names if n.lower() not in [x.lower() for x in found]]
+        if any(n.lower() in nm.lower() for n in names): polys.append((nm, shape(f["geometry"])))  # H6b substring match
+    found = sorted({nm for nm, _ in polys}); missing = [n for n in names if not any(n.lower() in x.lower() for x in found)]
     print(f"HH polygons found: {found}; missing: {missing}")
     ids = []; per = {}
     for r in units.itertuples():
@@ -85,8 +85,11 @@ def grades(units, holc):
             if x > 0: a[gr] = a.get(gr, 0) + x
         c = sum(a.values()) / g.area if g.area > 0 else 0; cov.append(c); out.append(max(a, key=a.get) if c >= 0.5 else "ungraded")
     print(f"HOLC coverage of units: median {np.median(cov):.2f}, {sum(c >= 0.5 for c in cov)} of {len(cov)} graded"); return out, cov
+MINN = [8]  # T1 floor, set from --minn
 def bb_contrast(y, mask_a, mask_b, draws=4000, seed=86):
     rng = np.random.default_rng(seed); y = np.asarray(y, float); ok = ~np.isnan(y); d = []
+    if (mask_a & ok).sum() < MINN[0] or (mask_b & ok).sum() < MINN[0]:
+        return dict(median=np.nan, lo=np.nan, hi=np.nan, Pr_pos=np.nan, verdict="TOO-THIN", n_a=int((mask_a & ok).sum()), n_b=int((mask_b & ok).sum()))
     for _ in range(draws):
         w = rng.dirichlet(np.ones(ok.sum())); ya, yb = (mask_a & ok), (mask_b & ok)
         if w[ya[ok]].sum() == 0 or w[yb[ok]].sum() == 0: continue
@@ -123,11 +126,14 @@ def selftest():
     print("selftest ok: area-weighted grades, 300 m route share, BB contrasts D vs A+B and HH vs non-HH recover the planted siting pattern (metric fixture, no projection)")
 if __name__ == "__main__":
     if "--selftest" in sys.argv: selftest(); sys.exit()
-    ap = argparse.ArgumentParser(); ap.add_argument("--units", required=True); ap.add_argument("--unit-id", required=True); ap.add_argument("--unit-wkt", default="wkt")
+    ap = argparse.ArgumentParser(); ap.add_argument("--units"); ap.add_argument("--units-from-holc", dest="units_from_holc", action="store_true"); ap.add_argument("--minn", type=int, default=8); ap.add_argument("--unit-id", default="GEOID"); ap.add_argument("--unit-wkt", default="wkt")
     ap.add_argument("--holc", required=True); ap.add_argument("--holc-grade", default="grade"); ap.add_argument("--routes", required=True); ap.add_argument("--route-wkt", default="wkt")
     ap.add_argument("--hh"); ap.add_argument("--hh-polys", dest="hh_polys"); ap.add_argument("--hh-names", dest="hh_names", default="Hudson Hill;Woodville;West Savannah;Ogeecheeton"); ap.add_argument("--all-roads", dest="all_roads", action="store_true"); ap.add_argument("--indicator"); ap.add_argument("--dist", type=float, default=300); ap.add_argument("--out", default="met"); ap.add_argument("--metric", action="store_true", help="inputs already in metres; skip the UTM projection"); a = ap.parse_args()
     if not a.metric: use_utm()
-    U = read_polys(a.units, a.unit_wkt, a.unit_id); H = read_polys(a.holc, grade_col=a.holc_grade) if a.holc.lower().endswith((".geojson", ".json")) else read_polys(a.holc, a.unit_wkt, None, a.holc_grade)
+    MINN[0] = a.minn
+    H = read_polys(a.holc, grade_col=a.holc_grade) if a.holc.lower().endswith((".geojson", ".json")) else read_polys(a.holc, a.unit_wkt, None, a.holc_grade)
+    U = pd.DataFrame(dict(id=[f"holc_{g}_{i}" for i, g in enumerate(H.grade)], grade=None, geom=list(H.geom))) if a.units_from_holc else read_polys(a.units, a.unit_wkt, a.unit_id)  # T2
+    if a.units_from_holc: print(f"T2: {len(U)} HOLC polygons are the units")
     R = read_routes(a.routes, a.route_wkt, not a.all_roads)
     hh = hh_from_polys(U, a.hh_polys, [x.strip() for x in a.hh_names.split(";") if x.strip()], a.out) if a.hh_polys else [l.strip() for l in open(a.hh, encoding="utf-8") if l.strip()]
     ind = None
