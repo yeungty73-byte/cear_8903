@@ -1,0 +1,39 @@
+# patch_align_joint_v02.py -- 2026-10-23 CEAR v1.0.34 (turn 8). hh_align_joint v0.1 -> v0.2. Forced by the turn-7 run: the J4 placebo size was 0.195 (og, all hours), 0.225 (og, weekdays),
+# 0.280 (wv, weekdays) against a nominal 0.05, the Bertrand-Duflo-Mullainathan over-rejection in our own data, so the day block is shorter than the dependence it must contain.
+# Rules appended (nothing edited):
+#   J5  --block week: the resampled unit is the ISO week (Monday-start), not the day; Driscoll and Kraay 1998 bandwidth m(T) = O(T^(1/4)) at T ~ 700 days is about 5 days, so the week is
+#       the shortest block the dependence admits; --block day is kept beside it (old beside new).
+#   J6  the placebo draws keep their point estimates; the grade is read against that reference distribution as well as against zero: p_cal = share of placebo pooled means at or above
+#       the observed pooled mean (one-sided, Rosenbaum 1996 as cited by BDM fn. 11); grade_cal is SUPPORTED_POS if p_cal <= 0.025, SUPPORTED_NEG if p_cal >= 0.975, else UNRESOLVED;
+#       both grades are printed, and a supported grade under J2 that is unresolved under J6 is reported as unresolved. The lag decline is calibrated the same way.
+# Apply: python patch_align_joint_v02.py            Fixture: python patch_align_joint_v02.py --fixture (runs the v0.2 selftest on a stub copy; the week block must cut the day-block size at least in half on a fixture with a week-long common shock).
+import sys, re, shutil, subprocess, os
+P = "hh_align_joint.py"
+EDITS = [
+ ('def joint_draws(a, Hz, day, B, rng):', 'def joint_draws(a, Hz, day, B, rng, blocks=None):\n    """blocks: optional (n,) block labels replacing day (J5: ISO week)."""\n    if blocks is not None: day = blocks'),
+ ('def run(a):\n    from hh_diurnal_align import hourly_heavy, zscore, TZ, EXC', 'def blocks_of(day, block):\n    import pandas as pd\n    d = pd.to_datetime(pd.Series(day)); return (d.dt.isocalendar().year.astype(int) * 100 + d.dt.isocalendar().week.astype(int)).values if block == "week" else d.values\ndef calibrate(obs, ref):\n    ref = np.asarray(ref, float); ref = ref[~np.isnan(ref)]\n    if len(ref) < 20 or np.isnan(obs): return np.nan, "NO_REFERENCE"\n    p = float((ref >= obs).mean()); return p, ("SUPPORTED_POS" if p <= 0.025 else "SUPPORTED_NEG" if p >= 0.975 else "UNRESOLVED")\ndef run(a):\n    from hh_diurnal_align import hourly_heavy, zscore, TZ, EXC'),
+ ('            a_ = g[col].values.astype(float); day = g.day.values', '            a_ = g[col].values.astype(float); day = blocks_of(g.day.values, a.block)'),
+ ('            if a.placebo:\n                hits = 0', '            if a.placebo:\n                hits = 0; ref0 = []; refd = []'),
+ ('                    dp = joint_draws(a_, Hp, day, max(a.B // 4, 50), rng); pooled = np.nanmean(np.column_stack([dp[(r, 0)] for r in roads]), 1); p = np.nanmean(pooled > 0)\n                    hits += int(grade(p) != "UNRESOLVED")\n                Z.append(dict(receptor=s, window=w, placebo_draws=a.placebo, size=hits / a.placebo))',
+  '                    Hp.update({(r, 3): zscore(pd.Series(np.roll(roads[r], sh + 3)[gi])).values for r in roads})\n                    dp = joint_draws(a_, Hp, day, max(a.B // 4, 50), rng); pooled = np.nanmean(np.column_stack([dp[(r, 0)] for r in roads]), 1); p = np.nanmean(pooled > 0)\n                    hits += int(grade(p) != "UNRESOLVED"); ref0.append(float(np.nanmedian(pooled))); refd.append(float(np.nanmedian(pooled - np.nanmean(np.column_stack([dp[(r, 3)] for r in roads]), 1))))\n                pc0, gc0 = calibrate(float(T.loc[T.lag_h == 0, "mu"].iloc[0]), ref0); pcd, gcd = calibrate(prof["decline_med"], refd)\n                Z.append(dict(receptor=s, window=w, block=a.block, placebo_draws=a.placebo, size=hits / a.placebo, p_cal_lag0=pc0, grade_cal_lag0=gc0, p_cal_decline=pcd, grade_cal_decline=gcd))\n                print(f"[{w} {s}] J6 calibrated: lag-0 p_cal {pc0:.3f} {gc0}; decline p_cal {pcd:.3f} {gcd}; size {hits / a.placebo:.3f} (block {a.block})")'),
+ ('pd.concat(P).round(4).to_csv("met/align_joint_v1.csv", index=False); pd.DataFrame(Q).round(4).to_csv("met/align_joint_v1_lagprofile.csv", index=False)\n    if Z: pd.DataFrame(Z).to_csv("met/align_joint_v1_placebo_size.csv", index=False)',
+  'sfx = "" if a.block == "day" else "_week"; pd.concat(P).round(4).to_csv(f"met/align_joint_v1{sfx}.csv", index=False); pd.DataFrame(Q).round(4).to_csv(f"met/align_joint_v1_lagprofile{sfx}.csv", index=False)\n    if Z: pd.DataFrame(Z).round(4).to_csv(f"met/align_joint_v1_placebo_size{sfx}.csv", index=False)'),
+ ('ap.add_argument("--placebo", type=int, default=0)', 'ap.add_argument("--placebo", type=int, default=0); ap.add_argument("--block", choices=["day", "week"], default="day")'),
+ ('def selftest():\n    rng = np.random.default_rng(5); n = 24 * 150; day = np.repeat(np.arange(150), 24)',
+  'def selftest_v02():\n    """J5/J6 fixture: a receptor with a week-long common shock and no response (beta = 0). Placebo size under day blocks must exceed 0.10; under week blocks it must fall by at least half."""\n    rng = np.random.default_rng(21); nd = 280; n = 24 * nd; day = np.repeat(np.arange(nd), 24); wk = day // 7\n    base = rng.normal(0, 1, n); roads = {r: base + rng.normal(0, 0.3, n) for r in ("A", "B")}\n    shock = np.repeat(rng.normal(0, 1, nd // 7 + 1), 24 * 7)[:n]; a = 0.8 * shock + 0.3 * np.repeat(rng.normal(0, 1, nd), 24) + rng.normal(0, 1, n)\n    Hbase = np.repeat(rng.normal(0, 1, nd // 7 + 1), 24 * 7)[:n]; roads = {r: Hbase + v for r, v in roads.items()}   # the count carries the same weekly rhythm, as a corridor does\n    def size(blk):\n        hits = 0\n        for _ in range(60):\n            sh = int(rng.integers(3, 60)) * 24; Hp = {(r, 0): ((np.roll(roads[r], sh) - np.roll(roads[r], sh).mean()) / np.roll(roads[r], sh).std()) for r in roads}\n            dp = joint_draws(a, Hp, day, 60, rng, blocks=blk); pooled = np.nanmean(np.column_stack([dp[(r, 0)] for r in roads]), 1); hits += int(grade(np.nanmean(pooled > 0)) != "UNRESOLVED")\n        return hits / 60\n    sd, sw = size(day), size(wk)\n    assert sd > 0.10, f"J5 fixture: day-block size should be inflated, got {sd:.3f}"\n    assert sw <= 0.5 * sd, f"J5: week block should at least halve the size, day {sd:.3f} week {sw:.3f}"\n    p, g = calibrate(0.5, np.r_[np.zeros(99), 0.6]); assert g == "SUPPORTED_POS" and p <= 0.025, (p, g)\n    p2, g2 = calibrate(0.0, rng.normal(0, 1, 100)); assert g2 == "UNRESOLVED", (p2, g2)\n    print(f"selftest v0.2 passed: placebo size day {sd:.3f} -> week {sw:.3f}; J6 calibration grades a far-tail observation supported and a central one unresolved")\ndef selftest():\n    rng = np.random.default_rng(5); n = 24 * 150; day = np.repeat(np.arange(150), 24)'),
+ ('a = ap.parse_args(); selftest() if a.selftest else run(a)', 'ap.add_argument("--selftest-v02", action="store_true"); a = ap.parse_args(); selftest_v02() if a.selftest_v02 else selftest() if a.selftest else run(a)'),
+ ('# hh_align_joint.py v0.1 --', '# hh_align_joint.py v0.2 (J5 week block, J6 placebo-calibrated grade; patch_align_joint_v02) -- v0.1 --'),
+]
+def apply(s):
+    if "v0.2 (J5" in s: return None, "already v0.2"
+    for old, new in EDITS:
+        if old not in s: return None, "anchor missing: " + old[:60]
+        s = s.replace(old, new, 1)
+    return s, "patched -> hh_align_joint v0.2 (J5, J6)"
+if __name__ == "__main__":
+    src = open(P, encoding="utf-8").read(); out, msg = apply(src)
+    if out is None: sys.exit(msg)
+    if "--fixture" in sys.argv:
+        tmp = "_hh_align_joint_v02_fixture.py"; open(tmp, "w", encoding="utf-8").write(out)
+        r = subprocess.run([sys.executable, tmp, "--selftest-v02"], capture_output=True, text=True); os.remove(tmp); print(r.stdout.strip()); sys.exit(0 if r.returncode == 0 else (r.stderr[-800:] or 1))
+    shutil.copy(P, P + ".bak_v01"); open(P, "w", encoding="utf-8").write(out); print(msg)
