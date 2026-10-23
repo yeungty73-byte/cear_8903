@@ -1,4 +1,4 @@
-# hh_align_joint.py v0.1 -- 2026-10-23 CEAR v1.0.34 (turn 7). The counts-to-receptor foundation re-estimated jointly, replacing the summary-level pooling of hh_align_pool.py v0.1
+# hh_align_joint.py v0.2 (J5 week block, J6 placebo-calibrated grade; patch_align_joint_v02) -- v0.1 -- 2026-10-23 CEAR v1.0.34 (turn 7). The counts-to-receptor foundation re-estimated jointly, replacing the summary-level pooling of hh_align_pool.py v0.1
 # (whose A2 hierarchy treated the three roads as independent evidence although they share every receptor hour, and whose A3 lag profile ignored the covariance between lag estimates).
 # Inputs are the hour-level files of hh_diurnal_align.py v0.1.2: hh_hourly_v2.csv (anomaly columns excess_*) and the Drakewell station files (hourly heavy count, Eq. 6 treatment).
 # Rules written before the run:
@@ -16,7 +16,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 def ols_slope(x, y):
     xm = x - x.mean(); d = (xm * xm).sum()
     return np.nan if d == 0 else float((xm * (y - y.mean())).sum() / d)
-def joint_draws(a, Hz, day, B, rng):
+def joint_draws(a, Hz, day, B, rng, blocks=None):
+    """blocks: optional (n,) block labels replacing day (J5: ISO week)."""
+    if blocks is not None: day = blocks
     """a: receptor anomaly (n,), Hz: dict (road, lag) -> standardised lagged count (n,), day: (n,) day labels. Returns dict key -> (B,) draws (J1)."""
     keys = list(Hz); days = np.unique(day); idx = {d: np.where(day == d)[0] for d in days}; out = {k: np.empty(B) for k in keys}
     for b in range(B):
@@ -33,6 +35,13 @@ def summarise(draws, roads, lags):
     d = np.nanmean(np.column_stack([draws[(r, 0)] for r in roads]), 1) - np.nanmean(np.column_stack([draws[(r, max(lags))] for r in roads]), 1)
     prof = dict(decline_med=float(np.nanmedian(d)), decline_lo=float(np.nanpercentile(d, 2.5)), decline_hi=float(np.nanpercentile(d, 97.5)), pr_decline=float(np.nanmean(d > 0)))
     return pd.DataFrame(rows), prof
+def blocks_of(day, block):
+    import pandas as pd
+    d = pd.to_datetime(pd.Series(day)); return (d.dt.isocalendar().year.astype(int) * 100 + d.dt.isocalendar().week.astype(int)).values if block == "week" else d.values
+def calibrate(obs, ref):
+    ref = np.asarray(ref, float); ref = ref[~np.isnan(ref)]
+    if len(ref) < 20 or np.isnan(obs): return np.nan, "NO_REFERENCE"
+    p = float((ref >= obs).mean()); return p, ("SUPPORTED_POS" if p <= 0.025 else "SUPPORTED_NEG" if p >= 0.975 else "UNRESOLVED")
 def run(a):
     from hh_diurnal_align import hourly_heavy, zscore, TZ, EXC
     h = pd.read_csv("hh_hourly_v2.csv"); h["hour_utc"] = pd.to_datetime(h.hour_utc, utc=True); h = h.set_index("hour_utc").sort_index()
@@ -51,20 +60,41 @@ def run(a):
         gi = h.index.get_indexer(g.index)
         for s, col in EXC.items():
             if col not in g or g[col].notna().sum() < 60: continue
-            a_ = g[col].values.astype(float); day = g.day.values
+            a_ = g[col].values.astype(float); day = blocks_of(g.day.values, a.block)
             Hz = {(r, l): zscore(pd.Series(np.roll(roads[r], l)[gi])).values for r in roads for l in lags}
             dr = joint_draws(a_, Hz, day, a.B, rng); T, prof = summarise(dr, list(roads), lags); T["receptor"] = s; T["window"] = w; P.append(T)
             Q.append(dict(receptor=s, window=w, **prof))
             if a.placebo:
-                hits = 0
+                hits = 0; ref0 = []; refd = []
                 for _ in range(a.placebo):
                     sh = int(rng.integers(3, 60)) * 24; Hp = {(r, 0): zscore(pd.Series(np.roll(roads[r], sh)[gi])).values for r in roads}
+                    Hp.update({(r, 3): zscore(pd.Series(np.roll(roads[r], sh + 3)[gi])).values for r in roads})
                     dp = joint_draws(a_, Hp, day, max(a.B // 4, 50), rng); pooled = np.nanmean(np.column_stack([dp[(r, 0)] for r in roads]), 1); p = np.nanmean(pooled > 0)
-                    hits += int(grade(p) != "UNRESOLVED")
-                Z.append(dict(receptor=s, window=w, placebo_draws=a.placebo, size=hits / a.placebo))
+                    hits += int(grade(p) != "UNRESOLVED"); ref0.append(float(np.nanmedian(pooled))); refd.append(float(np.nanmedian(pooled - np.nanmean(np.column_stack([dp[(r, 3)] for r in roads]), 1))))
+                pc0, gc0 = calibrate(float(T.loc[T.lag_h == 0, "mu"].iloc[0]), ref0); pcd, gcd = calibrate(prof["decline_med"], refd)
+                Z.append(dict(receptor=s, window=w, block=a.block, placebo_draws=a.placebo, size=hits / a.placebo, p_cal_lag0=pc0, grade_cal_lag0=gc0, p_cal_decline=pcd, grade_cal_decline=gcd))
+                print(f"[{w} {s}] J6 calibrated: lag-0 p_cal {pc0:.3f} {gc0}; decline p_cal {pcd:.3f} {gcd}; size {hits / a.placebo:.3f} (block {a.block})")
             print(f"[{w} {s}] " + T[["lag_h", "mu", "lo", "hi", "pr_pos", "grade"]].round(3).to_string(index=False).replace(chr(10), " | ") + f" || beta0-beta3 {prof['decline_med']:.3f} [{prof['decline_lo']:.3f}, {prof['decline_hi']:.3f}] Pr(decline) {prof['pr_decline']:.3f}")
-    os.makedirs("met", exist_ok=True); pd.concat(P).round(4).to_csv("met/align_joint_v1.csv", index=False); pd.DataFrame(Q).round(4).to_csv("met/align_joint_v1_lagprofile.csv", index=False)
-    if Z: pd.DataFrame(Z).to_csv("met/align_joint_v1_placebo_size.csv", index=False); print(pd.DataFrame(Z).to_string(index=False))
+    os.makedirs("met", exist_ok=True); sfx = "" if a.block == "day" else "_week"; pd.concat(P).round(4).to_csv(f"met/align_joint_v1{sfx}.csv", index=False); pd.DataFrame(Q).round(4).to_csv(f"met/align_joint_v1_lagprofile{sfx}.csv", index=False)
+    if Z: pd.DataFrame(Z).round(4).to_csv(f"met/align_joint_v1_placebo_size{sfx}.csv", index=False); print(pd.DataFrame(Z).to_string(index=False))
+def selftest_v02():
+    """J5/J6 fixture: a receptor with a week-long common shock and no response (beta = 0). Placebo size under day blocks must exceed 0.10; under week blocks it must fall by at least half."""
+    rng = np.random.default_rng(21); nd = 280; n = 24 * nd; day = np.repeat(np.arange(nd), 24); wk = day // 7
+    base = rng.normal(0, 1, n); roads = {r: base + rng.normal(0, 0.3, n) for r in ("A", "B")}
+    shock = np.repeat(rng.normal(0, 1, nd // 7 + 1), 24 * 7)[:n]; a = 0.8 * shock + 0.3 * np.repeat(rng.normal(0, 1, nd), 24) + rng.normal(0, 1, n)
+    Hbase = np.repeat(rng.normal(0, 1, nd // 7 + 1), 24 * 7)[:n]; roads = {r: Hbase + v for r, v in roads.items()}   # the count carries the same weekly rhythm, as a corridor does
+    def size(blk):
+        hits = 0
+        for _ in range(60):
+            sh = int(rng.integers(3, 60)) * 24; Hp = {(r, 0): ((np.roll(roads[r], sh) - np.roll(roads[r], sh).mean()) / np.roll(roads[r], sh).std()) for r in roads}
+            dp = joint_draws(a, Hp, day, 60, rng, blocks=blk); pooled = np.nanmean(np.column_stack([dp[(r, 0)] for r in roads]), 1); hits += int(grade(np.nanmean(pooled > 0)) != "UNRESOLVED")
+        return hits / 60
+    sd, sw = size(day), size(wk)
+    assert sd > 0.10, f"J5 fixture: day-block size should be inflated, got {sd:.3f}"
+    assert sw <= 0.5 * sd, f"J5: week block should at least halve the size, day {sd:.3f} week {sw:.3f}"
+    p, g = calibrate(0.5, np.r_[np.zeros(99), 0.6]); assert g == "SUPPORTED_POS" and p <= 0.025, (p, g)
+    p2, g2 = calibrate(0.0, rng.normal(0, 1, 100)); assert g2 == "UNRESOLVED", (p2, g2)
+    print(f"selftest v0.2 passed: placebo size day {sd:.3f} -> week {sw:.3f}; J6 calibration grades a far-tail observation supported and a central one unresolved")
 def selftest():
     rng = np.random.default_rng(5); n = 24 * 150; day = np.repeat(np.arange(150), 24)
     base = rng.normal(0, 1, n); roads = {r: base + rng.normal(0, 0.3, n) for r in ("A", "B", "C")}      # three counts of one corridor: shared signal, small own noise
@@ -78,5 +108,5 @@ def selftest():
     assert T.loc[T.lag_h == 0, "grade"].iloc[0] == "SUPPORTED_POS" and prof["pr_decline"] > 0.95, (T, prof)
     print(f"selftest passed: cross-road draw correlation {off.round(2)}; pooled sd joint {sd_joint:.4f} vs independence {sd_indep:.4f} (ratio {sd_joint / sd_indep:.2f}); lag-0 mean {T.mu.iloc[0]:.3f} [{T.lo.iloc[0]:.3f}, {T.hi.iloc[0]:.3f}] SUPPORTED_POS; Pr(decline) {prof['pr_decline']:.3f}")
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("--B", type=int, default=400); ap.add_argument("--stations", default="510649,510107,510129"); ap.add_argument("--placebo", type=int, default=0); ap.add_argument("--selftest", action="store_true")
-    a = ap.parse_args(); selftest() if a.selftest else run(a)
+    ap = argparse.ArgumentParser(); ap.add_argument("--B", type=int, default=400); ap.add_argument("--stations", default="510649,510107,510129"); ap.add_argument("--placebo", type=int, default=0); ap.add_argument("--block", choices=["day", "week"], default="day"); ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--selftest-v02", action="store_true"); a = ap.parse_args(); selftest_v02() if a.selftest_v02 else selftest() if a.selftest else run(a)
