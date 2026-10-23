@@ -1,4 +1,4 @@
-# hh_align_joint.py v0.3 (J7 whole-week placebo, J8 weekend-class anomaly, J9 dropped-draw count; patch_align_joint_v03) -- v0.2 (J5 week block, J6 placebo-calibrated grade; patch_align_joint_v02) -- v0.1 -- 2026-10-23 CEAR v1.0.34 (turn 7). The counts-to-receptor foundation re-estimated jointly, replacing the summary-level pooling of hh_align_pool.py v0.1
+# hh_align_joint.py v0.4 (J10 three-way grade, J11 placebo reference saved and finite-cell centre; patch_align_joint_v04) -- v0.3 (J7 whole-week placebo, J8 weekend-class anomaly, J9 dropped-draw count; patch_align_joint_v03) -- v0.2 (J5 week block, J6 placebo-calibrated grade; patch_align_joint_v02) -- v0.1 -- 2026-10-23 CEAR v1.0.34 (turn 7). The counts-to-receptor foundation re-estimated jointly, replacing the summary-level pooling of hh_align_pool.py v0.1
 # (whose A2 hierarchy treated the three roads as independent evidence although they share every receptor hour, and whose A3 lag profile ignored the covariance between lag estimates).
 # Inputs are the hour-level files of hh_diurnal_align.py v0.1.2: hh_hourly_v2.csv (anomaly columns excess_*) and the Drakewell station files (hourly heavy count, Eq. 6 treatment).
 # Rules written before the run:
@@ -38,6 +38,11 @@ def summarise(draws, roads, lags):
 def dow_demean(x, month, hod, wend):
     """J8: remove the (month, hour-of-day, weekend) cell mean from x (NaN-safe)."""
     s = pd.Series(np.asarray(x, float)); return (s - s.groupby([np.asarray(month), np.asarray(hod), np.asarray(wend)]).transform("mean")).values
+def grade3(g2, pcal, size):
+    """J10: stated only if posterior supported, p_cal <= 0.025 and size <= 0.08."""
+    if g2 == "SUPPORTED_POS" and pcal == pcal and pcal <= 0.025 and size <= 0.08: return "SUPPORTED_POS"
+    if g2 == "SUPPORTED_NEG" and pcal == pcal and pcal >= 0.975 and size <= 0.08: return "SUPPORTED_NEG"
+    return "UNRESOLVED"
 def blocks_of(day, block):
     import pandas as pd
     d = pd.to_datetime(pd.Series(day)); return (d.dt.isocalendar().year.astype(int) * 100 + d.dt.isocalendar().week.astype(int)).values if block == "week" else d.values
@@ -77,11 +82,27 @@ def run(a):
                     dp = joint_draws(a_, Hp, day, max(a.B // 4, 50), rng); pooled = np.nanmean(np.column_stack([dp[(r, 0)] for r in roads]), 1); p = np.nanmean(pooled > 0)
                     hits += int(grade(p) != "UNRESOLVED"); ref0.append(float(np.nanmedian(pooled))); refd.append(float(np.nanmedian(pooled - np.nanmean(np.column_stack([dp[(r, 3)] for r in roads]), 1))))
                 pc0, gc0 = calibrate(float(T.loc[T.lag_h == 0, "mu"].iloc[0]), ref0); pcd, gcd = calibrate(prof["decline_med"], refd)
-                Z.append(dict(receptor=s, window=w, block=a.block, placebo_step=a.placebo_step, dow=int(a.dow), placebo_draws=a.placebo, size=hits / a.placebo, ref0_median=float(np.nanmedian(ref0)), p_cal_lag0=pc0, grade_cal_lag0=gc0, p_cal_decline=pcd, grade_cal_decline=gcd))
+                g3 = grade3(str(T.loc[T.lag_h == 0, "grade"].iloc[0]), pc0, hits / a.placebo)
+                obs_c = float(np.nanmedian(ref0)); se_c = float(np.nanstd(ref0) / np.sqrt(max(len(ref0), 1))); flag = "shared slow structure remains" if abs(obs_c) > 2 * se_c else "placebo centre at zero"
+                sfx0 = ("" if a.block == "day" else "_week") + (f"_s{a.placebo_step}" if a.placebo_step != 1 else "") + ("_dow" if a.dow else ""); os.makedirs("met", exist_ok=True)
+                pd.DataFrame(dict(ref_lag0=ref0, ref_decline=refd)).round(5).to_csv(f"met/align_joint_placebo_ref_{w}_{s}{sfx0}.csv", index=False)
+                print(f"[{w} {s}] J10 three-way: posterior {T.loc[T.lag_h == 0, 'grade'].iloc[0]}, p_cal {pc0:.3f}, size {hits / a.placebo:.3f} -> {g3}; J11 placebo centre {obs_c:.3f} (se {se_c:.3f}) -> {flag}")
+                Z.append(dict(receptor=s, window=w, block=a.block, placebo_step=a.placebo_step, dow=int(a.dow), placebo_draws=a.placebo, size=hits / a.placebo, ref0_median=float(np.nanmedian(ref0)), grade3=g3, centre_se=se_c, centre_flag=flag, p_cal_lag0=pc0, grade_cal_lag0=gc0, p_cal_decline=pcd, grade_cal_decline=gcd))
                 print(f"[{w} {s}] J6 calibrated: lag-0 p_cal {pc0:.3f} {gc0}; decline p_cal {pcd:.3f} {gcd}; size {hits / a.placebo:.3f}; placebo centre {float(np.nanmedian(ref0)):.3f} (block {a.block}, step {a.placebo_step} d, dow {int(a.dow)})")
             print(f"[{w} {s}] " + T[["lag_h", "mu", "lo", "hi", "pr_pos", "grade"]].round(3).to_string(index=False).replace(chr(10), " | ") + f" || beta0-beta3 {prof['decline_med']:.3f} [{prof['decline_lo']:.3f}, {prof['decline_hi']:.3f}] Pr(decline) {prof['pr_decline']:.3f}")
     os.makedirs("met", exist_ok=True); sfx = ("" if a.block == "day" else "_week") + (f"_s{a.placebo_step}" if a.placebo_step != 1 else "") + ("_dow" if a.dow else ""); pd.concat(P).round(4).to_csv(f"met/align_joint_v1{sfx}.csv", index=False); pd.DataFrame(Q).round(4).to_csv(f"met/align_joint_v1_lagprofile{sfx}.csv", index=False)
     if Z: pd.DataFrame(Z).round(4).to_csv(f"met/align_joint_v1_placebo_size{sfx}.csv", index=False); print(pd.DataFrame(Z).to_string(index=False))
+def selftest_v04():
+    """J10/J11 fixture: grade3 refuses a J6-only support and a J2-only support; two independent series demeaned in the same (hour, weekend) cells give a placebo centre at zero (the finite-cell hypothesis of the first draft is thereby refuted and no correction is applied)."""
+    assert grade3("SUPPORTED_POS", 0.0, 0.2) == "UNRESOLVED" and grade3("UNRESOLVED", 0.0, 0.0) == "UNRESOLVED" and grade3("SUPPORTED_POS", 0.01, 0.05) == "SUPPORTED_POS" and grade3("SUPPORTED_NEG", 0.99, 0.02) == "SUPPORTED_NEG"
+    rng = np.random.default_rng(44); nd = 420; n = 24 * nd; day = np.repeat(np.arange(nd), 24); hod = np.tile(np.arange(24), nd); wend = (day % 7) >= 5; month = np.zeros(n, int)
+    a = dow_demean(rng.normal(0, 1, n) + np.where(wend, -0.5, 0.2), month, hod, wend)
+    H = rng.normal(0, 1, n) + np.where(wend, -1.0, 0.4); cs = []
+    for _ in range(300):
+        sh = int(rng.integers(1, 9)) * 7 * 24; x = dow_demean(np.roll(H, sh), month, hod, wend); z = (x - x.mean()) / x.std(); cs.append(ols_slope(z, a))
+    obs = float(np.median(cs)); se = float(np.std(cs) / np.sqrt(len(cs)))
+    assert abs(obs) < 3 * se + 0.01, f"J11: independent series demeaned in the same cells should centre at zero, got {obs:.4f} (se {se:.4f})"
+    print(f"selftest v0.4 passed: grade3 three-way rule holds on four cases; two independent cell-demeaned series with a shared weekday cycle removed give a placebo centre {obs:.4f} (se {se:.4f}), so the negative centres in the data are structure, not demeaning")
 def selftest_v03():
     """J7/J8 fixture: count and receptor share a weekday cycle, no hourly response; mixed-step placebos without weekend demeaning must inflate the size above 0.10; whole-week placebos with it must hold 0.08 or under (week blocks throughout)."""
     rng = np.random.default_rng(33); nd = 280; n = 24 * nd; day = np.repeat(np.arange(nd), 24); wk = day // 7; dow = day % 7; hod = np.tile(np.arange(24), nd); wend = dow >= 5
@@ -134,4 +155,4 @@ def selftest():
     print(f"selftest passed: cross-road draw correlation {off.round(2)}; pooled sd joint {sd_joint:.4f} vs independence {sd_indep:.4f} (ratio {sd_joint / sd_indep:.2f}); lag-0 mean {T.mu.iloc[0]:.3f} [{T.lo.iloc[0]:.3f}, {T.hi.iloc[0]:.3f}] SUPPORTED_POS; Pr(decline) {prof['pr_decline']:.3f}")
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--B", type=int, default=400); ap.add_argument("--stations", default="510649,510107,510129"); ap.add_argument("--placebo", type=int, default=0); ap.add_argument("--block", choices=["day", "week"], default="day"); ap.add_argument("--placebo-step", dest="placebo_step", type=int, default=7); ap.add_argument("--dow", action="store_true"); ap.add_argument("--selftest", action="store_true")
-    ap.add_argument("--selftest-v02", action="store_true"); ap.add_argument("--selftest-v03", action="store_true"); a = ap.parse_args(); selftest_v03() if a.selftest_v03 else selftest_v02() if a.selftest_v02 else selftest() if a.selftest else run(a)
+    ap.add_argument("--selftest-v02", action="store_true"); ap.add_argument("--selftest-v03", action="store_true"); ap.add_argument("--selftest-v04", action="store_true"); a = ap.parse_args(); selftest_v04() if a.selftest_v04 else selftest_v03() if a.selftest_v03 else selftest_v02() if a.selftest_v02 else selftest() if a.selftest else run(a)
