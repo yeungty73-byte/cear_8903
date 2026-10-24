@@ -1,4 +1,4 @@
-# hh_weekly_amplitude.py v0.1 -- 2026-10-23 CEAR v1.0.34 (turn 11). The weekly-cycle amplitude, by receptor and by counted road, as the exposure contrast the hourly foundation forced:
+# hh_weekly_amplitude.py v0.2 (K5 A-B channel rule hour by hour; dayofweek repair; patch_weekly_amplitude_v02) -- v0.1 -- 2026-10-23 CEAR v1.0.34 (turn 11). The weekly-cycle amplitude, by receptor and by counted road, as the exposure contrast the hourly foundation forced:
 # hh_align_joint v0.3/v0.4 showed that the hour-level heavy-count response was in the main the weekday cycle shared by counts and receptor PM2.5. That cycle is itself the first
 # quantity to compare across neighbourhoods -- and, once the Savannah HOLC polygons are indexed (Mapping Inequality, University of Richmond; acquisition planned, not fetched), across
 # HOLC grades -- because it is the part of exposure that follows the working week of the corridor rather than the weather.
@@ -30,13 +30,29 @@ def bb_amplitude(x, wend, week, B, rng):
     g_ = rng.dirichlet(np.ones(W), B)                                    # E2: Rubin gaps over weeks
     draws = (g_ * n_wd * m_wd).sum(1) / (g_ * n_wd).sum(1) - (g_ * n_we * m_we).sum(1) / (g_ * n_we).sum(1)
     return dict(A=float(np.median(draws)), lo=float(np.percentile(draws, 2.5)), hi=float(np.percentile(draws, 97.5)), pr_pos=float((draws > 0).mean()), n_weeks=W), draws
+def ab_mask(A, B, abs_lim=5.0, rel_lim=0.61):
+    """K5: True where the hour passes Barkjohn's channel rule (NaN channels fail)."""
+    A = np.asarray(A, float); B = np.asarray(B, float); d = np.abs(A - B); s = np.abs(A + B)
+    with np.errstate(divide="ignore", invalid="ignore"): rel = np.where(s > 0, 2 * d / s, np.inf)
+    return (~np.isnan(A)) & (~np.isnan(B)) & ((d < abs_lim) | (rel < rel_lim))
+def week_keys(idx):
+    """dayofweek and ISO-week labels from a tz-aware DatetimeIndex, as arrays (the turn-11 repair)."""
+    loc = idx.tz_convert(TZ); wend = np.asarray(loc.dayofweek >= 5); iso = loc.isocalendar(); week = np.asarray(iso.year.astype(int) * 100 + iso.week.astype(int))
+    return loc, wend, week
 def run(a):
     from hh_diurnal_align import hourly_heavy
     h = pd.read_csv(a.hourly); h["hour_utc"] = pd.to_datetime(h.hour_utc, utc=True); h = h.set_index("hour_utc").sort_index(); loc = h.index.tz_convert(TZ)
-    h = h[~h.smoke.astype(bool)]; loc = h.index.tz_convert(TZ); wend = (loc.dayofweek >= 5).values; iso = loc.isocalendar(); week = (iso.year.astype(int) * 100 + iso.week.astype(int)).values
+    h = h[~h.smoke.astype(bool)]; loc, wend, week = week_keys(h.index); kept = {}
+    if a.ab_clean:
+        for s, col in EXC.items():
+            site = col.replace("excess_", "")
+            if col in h and f"pm25a_{site}" in h and f"pm25b_{site}" in h:
+                ok = ab_mask(h[f"pm25a_{site}"].values, h[f"pm25b_{site}"].values); kept[s] = float(ok[h[col].notna().values].mean()) if h[col].notna().any() else float("nan")
+                h.loc[~ok, col] = np.nan
+        print("[K5] A-B channel rule, hourly: kept share " + ", ".join(f"{s} {v:.3f}" for s, v in kept.items()))
     rng = np.random.default_rng(17); rows = []; draws = {}
     for s, col in EXC.items():
-        if col in h: r, d = bb_amplitude(h[col].values.astype(float), wend, week, a.B, rng); rows.append(dict(series=s, kind="receptor PM2.5 anomaly, ug m-3", **r, grade=grade(r["pr_pos"]))); draws[s] = d
+        if col in h: r, d = bb_amplitude(h[col].values.astype(float), wend, week, a.B, rng); rows.append(dict(series=s, kind="receptor PM2.5 anomaly, ug m-3", ab_kept=round(kept.get(s, float("nan")), 4), **r, grade=grade(r["pr_pos"]))); draws[s] = d
     if "excess_tybee" in h: r, d = bb_amplitude(h["excess_tybee"].values.astype(float), wend, week, a.B, rng); rows.append(dict(series="ty", kind="reference PM2.5 anomaly, ug m-3", **r, grade=grade(r["pr_pos"]))); draws["ty"] = d
     else:
         ty = h["pm25_tybee"].values.astype(float) if "pm25_tybee" in h else None
@@ -63,6 +79,16 @@ def run(a):
                 C.append(dict(contrast=f"HOLC {grades[j]} - {grades[i]} (E5)", A=float(np.median(dd)), lo=float(np.percentile(dd, 2.5)), hi=float(np.percentile(dd, 97.5)), pr_pos=float((dd > 0).mean()), grade=grade(float((dd > 0).mean()))))
     Cd = pd.DataFrame(C).round(4); os.makedirs("met", exist_ok=True); T.to_csv("met/weekly_amplitude_v1.csv", index=False); Cd.to_csv("met/weekly_amplitude_contrasts_v1.csv", index=False)
     pd.set_option("display.width", 200); print("[E1-E2] weekly-cycle amplitude, weekday minus weekend, Bayesian bootstrap over ISO weeks:"); print(T.to_string(index=False)); print("[E3/E5] contrasts against Tybee" + (" and between HOLC grades" if a.holc else "") + ":"); print(Cd.to_string(index=False) if len(Cd) else "(no reference series)")
+def selftest_v02():
+    """K5 fixture and the dayofweek repair: a real tz-aware index yields array keys; a receptor whose B channel drifts loses the drifted hours and its amplitude is recovered from the kept hours."""
+    idx = pd.date_range("2025-06-02", periods=24 * 70, freq="h", tz="UTC"); loc, wend, week = week_keys(idx)
+    assert isinstance(wend, np.ndarray) and isinstance(week, np.ndarray) and wend.dtype == bool and len(set(week)) >= 10, (type(wend), type(week))
+    rng = np.random.default_rng(12); n = len(idx); A = 8 + rng.normal(0, 1, n); B = A + rng.normal(0, 0.5, n); drift = np.zeros(n, bool); drift[n // 2:] = True; B[drift] += 12
+    ok = ab_mask(A, B); assert ok[:n // 2].mean() > 0.98 and ok[n // 2:].mean() < 0.02, (ok[:n // 2].mean(), ok[n // 2:].mean())
+    x = np.where(wend, -0.5, 0.5) + rng.normal(0, 1, n); x_bad = x.copy(); x_bad[drift] += np.where(wend[drift], 3.0, -3.0)   # the drifted half carries a reversed cycle
+    r_all, _ = bb_amplitude(x_bad, wend, week, 800, rng); xm = x_bad.copy(); xm[~ok] = np.nan; r_kept, _ = bb_amplitude(xm, wend, week, 800, rng)
+    assert abs(r_kept["A"] - 1.0) < 0.3 and r_all["A"] < 0.3, (r_all, r_kept)
+    print(f"selftest v0.2 passed: week keys are arrays from a tz-aware index ({len(set(week))} ISO weeks); A-B rule keeps {ok[:n // 2].mean():.3f} of clean hours and {ok[n // 2:].mean():.3f} of drifted hours; amplitude on all hours {r_all['A']:.3f} against {r_kept['A']:.3f} on kept hours (true 1.0)")
 def selftest():
     rng = np.random.default_rng(8); nd = 364; n = 24 * nd; day = np.repeat(np.arange(nd), 24); wend = (day % 7) >= 5; week = day // 7
     x = np.where(wend, -0.6, 0.4) + np.repeat(rng.normal(0, 0.5, nd), 24) + rng.normal(0, 1, n)       # true amplitude 1.0
@@ -74,5 +100,5 @@ def selftest():
     xm = x.copy(); xm[rng.random(n) < 0.3] = np.nan; r3, _ = bb_amplitude(xm, wend, week, 500, rng); assert abs(r3["A"] - 1.0) < 0.2 and r3["n_weeks"] == 52, r3
     print(f"selftest passed: amplitude {r1['A']:.3f} [{r1['lo']:.3f}, {r1['hi']:.3f}] recovered for a true 1.0; null series {r2['A']:.3f} [{r2['lo']:.3f}, {r2['hi']:.3f}] unresolved; E3 contrast lower bound {np.percentile(dd, 2.5):.3f}; 30 per cent missing hours leave {r3['n_weeks']} weeks and {r3['A']:.3f}")
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("--hourly", default="hh_hourly_v2.csv"); ap.add_argument("--stations", default="510649,510107,510129"); ap.add_argument("--B", type=int, default=2000); ap.add_argument("--holc", default=""); ap.add_argument("--selftest", action="store_true")
-    a = ap.parse_args(); selftest() if a.selftest else run(a)
+    ap = argparse.ArgumentParser(); ap.add_argument("--hourly", default="hh_hourly_v2.csv"); ap.add_argument("--stations", default="510649,510107,510129"); ap.add_argument("--B", type=int, default=2000); ap.add_argument("--holc", default=""); ap.add_argument("--no-ab-clean", dest="ab_clean", action="store_false"); ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--selftest-v02", action="store_true"); a = ap.parse_args(); selftest_v02() if a.selftest_v02 else selftest() if a.selftest else run(a)
