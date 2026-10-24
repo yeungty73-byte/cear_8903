@@ -1,4 +1,4 @@
-r"""hh_ais_bulk_v02.py v0.2.1 -- 2026-10-20 CEAR v1.0.32 (turn 3). Vessel-hours by operating mode from the NOAA daily AIS files; beside hh_ais_bulk.py v0.1.
+r"""hh_ais_bulk_v02.py v0.2.2 (Z4: 2025-present snake_case schema mapped to the 2018-2024 names at read time; Marine Cadastre data dictionary of 2026-07-31) -- v0.2.1 -- 2026-10-20 CEAR v1.0.32 (turn 3). Vessel-hours by operating mode from the NOAA daily AIS files; beside hh_ais_bulk.py v0.1.
 v0.2.1 after the first week run failed (ais23w1_stdout.txt, 09:51 EDT): the 2023 files are AIS_2023_MM_DD.zip (one CSV inside), not .csv.zst;
 v0.2 opened the zip as text, pandas saw no BaseDateTime column, and the still-open handle blocked TemporaryDirectory cleanup on Windows
 (WinError 32). Rules Z1-Z3 added: Z1 open by suffix (.zip -> zipfile member, .zst -> zstandard stream, else text) and close every handle
@@ -17,6 +17,11 @@ import os, sys, io, argparse, datetime as dt, tempfile, urllib.request, zipfile,
 import numpy as np, pandas as pd
 from hh_ais_bulk import FRAME, OUT, vclass, in_frame, stream_zst
 USECOLS = {"MMSI", "BaseDateTime", "LAT", "LON", "SOG", "VesselType", "Status"}
+SCHEMA_2025 = {"mmsi": "MMSI", "base_date_time": "BaseDateTime", "latitude": "LAT", "longitude": "LON", "sog": "SOG", "vessel_type": "VesselType", "status": "Status"}  # Z4
+USECOLS_ANY = USECOLS | set(SCHEMA_2025)
+def to_2024_schema(df):
+    """Z4: a 2025-present frame (snake_case) is renamed to the 2018-2024 names; a 2018-2024 frame passes through unchanged."""
+    return df.rename(columns={k: v for k, v in SCHEMA_2025.items() if k in df.columns})
 def per_vessel_hour(df, thr=1.0):
     df = df.copy(); df["t"] = pd.to_datetime(df["BaseDateTime"], errors="coerce", utc=True); df = df.dropna(subset=["t"])
     df["LAT"] = pd.to_numeric(df["LAT"], errors="coerce"); df["LON"] = pd.to_numeric(df["LON"], errors="coerce"); df = df[in_frame(df["LAT"], df["LON"])]
@@ -47,7 +52,7 @@ def open_ais(fp):
         with open(fp, encoding="utf-8", errors="ignore") as fh: yield fh
 def clip_file(fp, chunk=500000, thr=1.0):
     with open_ais(fp) as it:
-        parts = [per_vessel_hour(c, thr) for c in pd.read_csv(it, chunksize=chunk, dtype=str, usecols=lambda c: c in USECOLS)]
+        parts = [per_vessel_hour(to_2024_schema(c), thr) for c in pd.read_csv(it, chunksize=chunk, dtype=str, usecols=lambda c: c in USECOLS_ANY)]  # Z4
     return reduce_and_count(parts, thr)
 def cmd_clip(a):
     idx = os.path.join(OUT, "ais_bulk_index_v1.csv")

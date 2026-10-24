@@ -1,0 +1,564 @@
+is should correspond to a proper probability distribution (that is, it should integrate to 1). When a parameter 0 is defined on an unbounded space, a uniform prior is improper:
+it cannot be sampled from, so there is no way to perform prior predictive checks or simulation-based calibration checking. If the parameters in the model are identified by the likelihood, an improper prior can still yield a proper posterior, and so the model can be fit to the data, but its performance averaging over the prior cannot be evaluated.
+The workings of a uniform or "flat" prior depend on how strong the likelihood is-that is, on what ranges of parameter values are roughly consistent with the data. If the likelihood identifies the parameters well, then the use of a flat prior can be considered as a choice to not try to incorporate any
+5. BUILDING STATISTICAL MODELS yields more stable estimates and less variable predictions and thus can be justiﬁed as a method for reducing expected out-of-sample prediction error.
+Third, sometimes data models become priors or are tightly integrated with them. Then our ability to study and reason about prior distributions is necessary for understanding the data model as well.
+For example, when data are missing or partially missing, then a data model operates logically like a prior distribution for unobserved data.
+In setting a prior, one is also choosing what information to include in the analysis. When working with problems where subject-matter information is crucial, prior elicitation can be used to transform subject-matter information to distributions, and it can make sense to do this on the scale of predictive quantities, that is, to translate a prior on parameters 휃to a prior on predicted values in a hypothetical experiment (O’Hagan et al. 2006; Mikkola et al. 2024).
+Don’t overthink it
+Our discussion of prior distributions is 11 pages—the longest section in the book. This makes sense given that the prior distribution is a distinguishing feature of Bayesian modeling, and many aspects of the choice and interpretation of priors remain open.
+That said, the prior distribution is typically not the most important part of the model. One way to see this is that, when analyzing 푛data points, the prior comes in once and the likelihood enters the posterior 푛times. There are examples where the prior is stronger than the data, for example the study of sex ratios in Section 1.3, but usually in statistics we are interested in problems where the prior is more of a starting point or a constraint rather than the main source of information.
+As discussed below, we typically perform our modeling workﬂow in several steps, starting with a simple data model and weak priors for the parameters, and then adding model complexity
+(nonlinearity, additional predictors, interactions, latent variables, and so forth) and additional prior information (hierarchical structures, correlations, and so forth). Much of this represents subject-matter knowledge, but there are also general statistical principles that apply to many problems; indeed, that is the implicit thesis of this book.
+For all but the simplest problems, we recommend experimenting with multiple models, not to ﬁsh for “statistical signiﬁcance” but to understand what can be learned from the data. This should take some pressure oﬀwhen choosing a data model and prior to start the process. The detailed advice in this chapter should be useful throughout the many steps of model building. It is not implemented all at once, but rather recursively and in light of experiments.
+Noninformative priors
+A prior distribution is a mathematical model and, as such, cannot truly be “noninformative”: it encodes assumptions. That said, we often start with a uniform prior density on parameters; indeed, that is the default in Stan if you only supply a data model: each ~ or target += statement in the model block adds a term to the log posterior density, so a lack of a term for any particular parameter corresponds implicitly to a uniform prior.
+A density 푝(휃) is called improper if it does not correspond to a generative model. We usually work with continuous parameters, in which case the notation 푝(휃) represents the prior density function.
+For a generative model, this should correspond to a proper probability distribution (that is, it should integrate to 1). When a parameter 휃is deﬁned on an unbounded space, a uniform prior is improper:
+it cannot be sampled from, so there is no way to perform prior predictive checks or simulation-based calibration checking. If the parameters in the model are identiﬁed by the likelihood, an improper prior can still yield a proper posterior, and so the model can be ﬁt to the data, but its performance averaging over the prior cannot be evaluated.
+The workings of a uniform or “ﬂat” prior depend on how strong the likelihood is—that is, on what ranges of parameter values are roughly consistent with the data. If the likelihood identiﬁes the parameters well, then the use of a ﬂat prior can be considered as a choice to not try to incorporate any
+
+=== p.92 ===
+5.6. PRIOR DISTRIBUTION additional information into the model. But if the likelihood admits a wide range of parameter values, then the flat prior can actually be very strong. By weighting parameter space uniformly, the resulting inference can include extreme values of the parameters. We saw this with a nonlinear regression in
+Figure 4.16.
+For another example, consider the simple model, y ~ binomial(n, 0) with n = 100 and a uniform prior distribution on the unknown parameter 0. Here the posterior distribution can be written analytically; it is p|y ~ beta(y + 1, n - y + 1), and if y takes on any value other than 0 or n we are basically fine. For example, if y = 3, the posterior distribution for 0 is beta(4, 98), which has mean
+0.04, standard deviation 0.02, and a 90% posterior interval of (0.014, 0.075). Depending on one's goals, it could make sense to include more information in the form of a prior, but otherwise the posterior distribution is conveying what was learned from the data.
+But now consider the case y = 0. At first all still seems fine-the posterior distribution is now 0|y ~ beta(1, 101), which has mean 0.01 and standard deviation 0.01-the distribution is constrained to be positive, so it is highly skewed, but that in itself is not a problem: the 90% interval is (0.001, 0.029), which seems reasonable enough: with 0 successes out of 100 tries, the likelihood pretty much constrains the success probability to be less than 3%.
+The problem arises when we consider that the definition of a prior distribution as uniform depends on its parameterization. Suppose that instead of working with 0, we work with ø = logit(0). This is a reasonable modeling choice-it transforms from the unit interval to the real line, and in this simple case corresponds to a logistic regression that includes only a constant term. And now suppose we put a uniform prior density on ø. This is an improper prior-it has no finite integral and does not correspond to any generative model.
+Here is the Stan program:
+data { int y, n;
+} parameters { real phi;
+} model { y ~ binomial_logit(n, phi);
+} generated quantities { real theta = inv_logit (phi) ;
+}
+No problems arise with the data y = 3: the parameter 0 ends up with posterior mean 0.03, posterior standard deviation 0.017, and 90% interval (0.008, 0.061), which is not identical to the inference with uniform prior on 0-that makes sense, as these are different models, but the results are close, indicating that the choice among these priors is not very important.
+When y = 0, though, the resulting posterior is improper, and Stan does not converge. We illustrate in Section 12.3 how the convergence diagnostics behave with an improper posterior density. The problem is that, when no successes are observed, the likelihood is consistent with values of 0 that are arbitrarily close to 0, and thus values of ø that are arbitrarily low. When combined with this likelihood, the flat prior is very strong in that it includes equal density at arbitrarily negative values of
+¢. Indeed, a proper but very broad prior such as ø ~ normal(0, 100) would create similar problems, because so much of its prior mass is at extremely low values of ø and thus values of 0 very close to zero: the resulting posterior distribution is proper but is strongly influenced by the prior: the 90% posterior interval is (-193, -72) for ø, which maps to a ridiculous (10-85, 10-32) interval for 0.
+When data are weak, the choice of prior distribution is important, and this represents an unavoidable difficulty that, with y = 0 in this model, the likelihood cannot distinguish between various values of 0 near zero, so the inference necessarily depends strongly on the prior.
+5.6. PRIOR DISTRIBUTION additional information into the model. But if the likelihood admits a wide range of parameter values, then the ﬂat prior can actually be very strong. By weighting parameter space uniformly, the resulting inference can include extreme values of the parameters. We saw this with a nonlinear regression in
+Figure 4.16.
+For another example, consider the simple model, 푦∼binomial(푛, 휃) with 푛= 100 and a uniform prior distribution on the unknown parameter 휃. Here the posterior distribution can be written analytically; it is 푝|푦∼beta(푦+ 1, 푛−푦+ 1), and if 푦takes on any value other than 0 or 푛we are basically ﬁne. For example, if 푦= 3, the posterior distribution for 휃is beta(4, 98), which has mean
+0.04, standard deviation 0.02, and a 90% posterior interval of (0.014, 0.075). Depending on one’s goals, it could make sense to include more information in the form of a prior, but otherwise the posterior distribution is conveying what was learned from the data.
+But now consider the case 푦= 0. At ﬁrst all still seems ﬁne—the posterior distribution is now 휃|푦∼beta(1, 101), which has mean 0.01 and standard deviation 0.01—the distribution is constrained to be positive, so it is highly skewed, but that in itself is not a problem: the 90% interval is (0.001, 0.029), which seems reasonable enough: with 0 successes out of 100 tries, the likelihood pretty much constrains the success probability to be less than 3%.
+The problem arises when we consider that the deﬁnition of a prior distribution as uniform depends on its parameterization. Suppose that instead of working with 휃, we work with 휙= logit(휃). This is a reasonable modeling choice—it transforms from the unit interval to the real line, and in this simple case corresponds to a logistic regression that includes only a constant term. And now suppose we put a uniform prior density on 휙. This is an improper prior—it has no ﬁnite integral and does not correspond to any generative model.
+Here is the Stan program:
+data { int y, n;
+} parameters { real phi;
+} model { y ~ binomial_logit(n, phi);
+} generated quantities { real theta = inv_logit(phi);
+}
+No problems arise with the data 푦= 3: the parameter 휃ends up with posterior mean 0.03, posterior standard deviation 0.017, and 90% interval (0.008, 0.061), which is not identical to the inference with uniform prior on 휃—that makes sense, as these are diﬀerent models, but the results are close, indicating that the choice among these priors is not very important.
+When 푦= 0, though, the resulting posterior is improper, and Stan does not converge. We illustrate in Section 12.3 how the convergence diagnostics behave with an improper posterior density. The problem is that, when no successes are observed, the likelihood is consistent with values of 휃that are arbitrarily close to 0, and thus values of 휙that are arbitrarily low. When combined with this likelihood, the ﬂat prior is very strong in that it includes equal density at arbitrarily negative values of
+휙. Indeed, a proper but very broad prior such as 휙∼normal(0, 100) would create similar problems, because so much of its prior mass is at extremely low values of 휙and thus values of 휃very close to zero: the resulting posterior distribution is proper but is strongly inﬂuenced by the prior: the 90% posterior interval is (−193, −72) for 휙, which maps to a ridiculous (10−85, 10−32) interval for 휃.
+When data are weak, the choice of prior distribution is important, and this represents an unavoidable diﬃculty that, with 푦= 0 in this model, the likelihood cannot distinguish between various values of 휃near zero, so the inference necessarily depends strongly on the prior.
+
+=== p.93 ===
+5. BUILDING STATISTICAL MODELS
+In Chapter 28 we demonstrate how seemingly noninformative priors on regression coefficients are strongly informative for explained variance when the number of predictors increases.
+Weakly informative priors
+A prior is "weakly informative" when, if there's a reasonably large amount of data, the likelihood will dominate, and the prior will not be important. If the data model provides only weak information, though, this "weakly informative prior" will strongly influence the posterior inference. The phrase
+"weakly informative" is implicitly in comparison to a default flat prior on the specific parameters.
+If there is no prior information directly in the scale of parameters, it is common to have some information on the scale for the order of magnitude of the outcomes which can be used to make weakly informative priors (Gabry, Simpson, et al. 2019; Hartmann et al. 2020).
+Statements such as "informative" or "weakly informative" depend crucially on what questions are being asked, a point that is related to the idea that the prior can often only be understood in the context of the likelihood (Gelman, Jakulin, et al. 2008; Gelman, Simpson, and Betancourt 2017;
+Kennedy, Simpson, and Gelman 2019). Still, a common and useful way to think about prior choice is along a scale of informativity: how much influence does the prior have on inference? The exact meaning of informative will depend upon the nature of the parameter. But consider for example a coefficient on the unit scale, such that a change of one unit in the associated variable means a change of one standard deviation. We can consider five levels of priors:
+1. A flat prior tries to have no influence on inference, but is improper and can create problems when data are weak. A flat prior on some parameters can imply a strongly informative prior on other quantities having strong influence on inference.
+2. A super-vague but proper prior such as normal(0, 106) is also not usually recommended. Although such a prior is technically proper, the behavior is likely to be similar to a flat improper prior.
+3. A weakly informative prior such as normal(0, 10) rules out unrealistic regions of parameter space.
+4. A weakly informative prior such as normal(0, 1), like the previous prior, rules out unrealistic regions of parameter space, and it also induces some mild regularization so that large effects are downweighted.
+5. A specific informative prior such as normal(0.4, 0.2) must be based upon background information.
+Sometimes this can be expressed as a scaling followed by a generic prior, for example 0 = 0.4+0.2z;
+z ~ normal(0,1).
+The above numbers assume that parameters are roughly on unit scale, as is often done in education research (where test scores are standardized so that 0 represents the average score in some defined population such as all students in a country at a certain grade level, and 1 is the standard deviation of scores in that population) or medicine (where 0 is zero dose and 1 is a standard dose such as 10m cg/day of cyanocobalamin or 1000 IU/day cholecalciferol (as told to us by the epidemiologist Sander
+Greenland).
+Flat and super-vague priors can be convenient starting points in the workflow. If the data are highly informative, we save time not overthinking priors. However, inferences and computation tend to be more stable with priors that are at least weakly informative. For example, it is common to expect realistic effect sizes to be of order of magnitude 0.1 on a standardized scale (for example, an educational innovation that might improve test scores by 0.1 standard deviations). In that case, a prior of normal(0, 1) could be considered only weakly informative, or in another sense very informative, in a bad way, in that it puts most of its mass on parameter values that are unrealistically large in absolute value. The general point here is that if we consider a prior to be "weak" or "strong," this is a property not just of the prior but also of the question being asked.
+One reason to emphasize workflow is that these judgments about how informative a prior is can be transparently assessed through simulation-aided model design. This allows defaults to be properly customized for specific scientific contexts, with transparent evaluations of informativity.
+5. BUILDING STATISTICAL MODELS
+In Chapter 28 we demonstrate how seemingly noninformative priors on regression coeﬃcients are strongly informative for explained variance when the number of predictors increases.
+Weakly informative priors
+A prior is “weakly informative” when, if there’s a reasonably large amount of data, the likelihood will dominate, and the prior will not be important. If the data model provides only weak information, though, this “weakly informative prior” will strongly inﬂuence the posterior inference. The phrase
+“weakly informative” is implicitly in comparison to a default ﬂat prior on the speciﬁc parameters.
+If there is no prior information directly in the scale of parameters, it is common to have some information on the scale for the order of magnitude of the outcomes which can be used to make weakly informative priors (Gabry, Simpson, et al. 2019; Hartmann et al. 2020).
+Statements such as “informative” or “weakly informative” depend crucially on what questions are being asked, a point that is related to the idea that the prior can often only be understood in the context of the likelihood (Gelman, Jakulin, et al. 2008; Gelman, Simpson, and Betancourt 2017;
+Kennedy, Simpson, and Gelman 2019). Still, a common and useful way to think about prior choice is along a scale of informativity: how much inﬂuence does the prior have on inference? The exact meaning of informative will depend upon the nature of the parameter. But consider for example a coeﬃcient on the unit scale, such that a change of one unit in the associated variable means a change of one standard deviation. We can consider ﬁve levels of priors:
+1. A ﬂat prior tries to have no inﬂuence on inference, but is improper and can create problems when data are weak. A ﬂat prior on some parameters can imply a strongly informative prior on other quantities having strong inﬂuence on inference.
+2. A super-vague but proper prior such as normal(0, 106) is also not usually recommended. Although such a prior is technically proper, the behavior is likely to be similar to a ﬂat improper prior.
+3. A weakly informative prior such as normal(0, 10) rules out unrealistic regions of parameter space.
+4. A weakly informative prior such as normal(0, 1), like the previous prior, rules out unrealistic regions of parameter space, and it also induces some mild regularization so that large eﬀects are downweighted.
+5. A speciﬁc informative prior such as normal(0.4, 0.2) must be based upon background information.
+Sometimes this can be expressed as a scaling followed by a generic prior, for example 휃= 0.4+0.2푧;
+푧∼normal(0, 1).
+The above numbers assume that parameters are roughly on unit scale, as is often done in education research (where test scores are standardized so that 0 represents the average score in some deﬁned population such as all students in a country at a certain grade level, and 1 is the standard deviation of scores in that population) or medicine (where 0 is zero dose and 1 is a standard dose such as 10m cg/day of cyanocobalamin or 1000 IU/day cholecalciferol (as told to us by the epidemiologist Sander
+Greenland).
+Flat and super-vague priors can be convenient starting points in the workﬂow. If the data are highly informative, we save time not overthinking priors. However, inferences and computation tend to be more stable with priors that are at least weakly informative. For example, it is common to expect realistic eﬀect sizes to be of order of magnitude 0.1 on a standardized scale (for example, an educational innovation that might improve test scores by 0.1 standard deviations). In that case, a prior of normal(0, 1) could be considered only weakly informative, or in another sense very informative, in a bad way, in that it puts most of its mass on parameter values that are unrealistically large in absolute value. The general point here is that if we consider a prior to be “weak” or “strong,” this is a property not just of the prior but also of the question being asked.
+One reason to emphasize workﬂow is that these judgments about how informative a prior is can be transparently assessed through simulation-aided model design. This allows defaults to be properly customized for speciﬁc scientiﬁc contexts, with transparent evaluations of informativity.
+
+=== p.94 ===
+5.6. PRIOR DISTRIBUTION
+Including prior information
+Instead of being a burden, the prior should provide scientific support for practical goals. Attention to it is not purely a product of adherence to philosophy of probability theory. And therefore choices of prior model, just as with the data model, can be explained in terms of scientific and practical objectives.
+For example, an experiment was conducted on a certain early-childhood intervention program, yielding a non-Bayesian estimate that it increased eventual adult earnings by 42%, with a standard error of approximately 20%. This is a seemingly very large effect, but with a lot of uncertainty. To see how a scientifically-informed prior could help, suppose we use a normal(0, 0.10) prior distribution for the true effect size, based on the existing literature for this sort of study. This prior yields a
+0+ posterior estimate of
+0.102
+0.202
+0.42
+= 0.08 with standard error
+= 0.09, which is much
+0.102 0.202
+0.102 0.202
+V more reasonable than the inferential summary from the local data alone. You could argue against the normal(0, 0.10), and that's fine too, in that this would be part of a discussion of possible true effect sizes. For more on this example, see Section 1.5 of Gelman, Hill, and Vehtari (2020) and p. 78 of
+Gelman and Vehtari (2024).
+We can also think of the problem more generically. Consider an experiment designed to estimate an average treatment effect 0 yields data y from which can be constructed an unbiased estimate Ô with known variance 0.1. We are assuming an outcome on unit scale, so that 0.1 represents a substantial but not huge effect; thus, this experiment has the power to identify large effects but is too noisy to identify small effects. We compress the data model as @(y) ~ normal(0,0.1). Further suppose that we expect any true average treatment effect for this problem to be much less than 0.1. If that information were encoded as a prior, we might write 0 ~ normal(0, 0.05). We can think of this as prior information, a prior assumption, or context for the problem under study.
+In real-world problems, our inferences will always exclude some relevant information, and we should be aware of this when interpreting results. Whatever data model and prior we use can at best represent an approximation to our knowledge.
+Constructing a prior for an effect size
+Priors are important, and if research is performed within a literature that includes credible estimates of relevant parameters, it should not be difficult to come up with a reasonable prior for the effect in a new experiment.
+Other times a prior can be taken to represent an implicit restriction on the range of applicability of a method. For example, if we assign a normal(0, 0.1) prior on a parameter, then the resulting inference will be appropriate on average if it is applied to a population of problems where the true effect size follows this distribution. This statement is circular-it just states that Bayesian inference is optimal if its assumptions are true. But it can help us interpret results by giving a sense of the sorts of problems where the inference will be appropriate.
+We can also construct a prior using internal reasoning for the problem at hand. For example, a cancer researcher challenged us to come up with a prior for the effect of a novel treatment, something that had never been tried before. We started by asking about the structure of the experiment; it was approximately a one-year study, and the parameter of interest was the slope of the regression of tumor size over time under the treatment, minus the slope of this regression for the controls. At the start of the study, tumors were approximately 100 grams on average. Given this, we proposed some possible effect sizes. A null effect was surely possible. Was it plausible that the treatment could eliminate the tumor entirely during the period of the experiment? What about a 50% reduction? And what might happen in the control group, those patients who are given the standard therapy? Would their tumors be expected to stay the same on average, or maybe the stage of the disease is such that they might double in size? After some discussion, the researcher conjectured that on average the controls would show no change in average tumor size and that if the treatment were effective it could halve the tumor
+5.6. PRIOR DISTRIBUTION
+Including prior information
+Instead of being a burden, the prior should provide scientiﬁc support for practical goals. Attention to it is not purely a product of adherence to philosophy of probability theory. And therefore choices of prior model, just as with the data model, can be explained in terms of scientiﬁc and practical objectives.
+For example, an experiment was conducted on a certain early-childhood intervention program, yielding a non-Bayesian estimate that it increased eventual adult earnings by 42%, with a standard error of approximately 20%. This is a seemingly very large eﬀect, but with a lot of uncertainty. To see how a scientiﬁcally-informed prior could help, suppose we use a normal(0, 0.10) prior distribution for the true eﬀect size, based on the existing literature for this sort of study. This prior yields a posterior estimate of
+0.102 0+
+0.202 0.42
+0.102 +
+0.202
+= 0.08 with standard error r
+0.102 +
+0.202 = 0.09, which is much more reasonable than the inferential summary from the local data alone. You could argue against the normal(0, 0.10), and that’s ﬁne too, in that this would be part of a discussion of possible true eﬀect sizes. For more on this example, see Section 1.5 of Gelman, Hill, and Vehtari (2020) and p. 78 of
+Gelman and Vehtari (2024).
+We can also think of the problem more generically. Consider an experiment designed to estimate an average treatment eﬀect 휃yields data 푦from which can be constructed an unbiased estimate ˆ휃with known variance 0.1. We are assuming an outcome on unit scale, so that 0.1 represents a substantial but not huge eﬀect; thus, this experiment has the power to identify large eﬀects but is too noisy to identify small eﬀects. We compress the data model as ˆ휃(푦) ∼normal(휃, 0.1). Further suppose that we expect any true average treatment eﬀect for this problem to be much less than 0.1. If that information were encoded as a prior, we might write 휃∼normal(0, 0.05). We can think of this as prior information, a prior assumption, or context for the problem under study.
+In real-world problems, our inferences will always exclude some relevant information, and we should be aware of this when interpreting results. Whatever data model and prior we use can at best represent an approximation to our knowledge.
+Constructing a prior for an effect size
+Priors are important, and if research is performed within a literature that includes credible estimates of relevant parameters, it should not be diﬃcult to come up with a reasonable prior for the eﬀect in a new experiment.
+Other times a prior can be taken to represent an implicit restriction on the range of applicability of a method. For example, if we assign a normal(0, 0.1) prior on a parameter, then the resulting inference will be appropriate on average if it is applied to a population of problems where the true eﬀect size follows this distribution. This statement is circular—it just states that Bayesian inference is optimal if its assumptions are true. But it can help us interpret results by giving a sense of the sorts of problems where the inference will be appropriate.
+We can also construct a prior using internal reasoning for the problem at hand. For example, a cancer researcher challenged us to come up with a prior for the eﬀect of a novel treatment, something that had never been tried before. We started by asking about the structure of the experiment; it was approximately a one-year study, and the parameter of interest was the slope of the regression of tumor size over time under the treatment, minus the slope of this regression for the controls. At the start of the study, tumors were approximately 100 grams on average. Given this, we proposed some possible eﬀect sizes. A null eﬀect was surely possible. Was it plausible that the treatment could eliminate the tumor entirely during the period of the experiment? What about a 50% reduction? And what might happen in the control group, those patients who are given the standard therapy? Would their tumors be expected to stay the same on average, or maybe the stage of the disease is such that they might double in size? After some discussion, the researcher conjectured that on average the controls would show no change in average tumor size and that if the treatment were eﬀective it could halve the tumor
+
+=== p.95 ===
+5. BUILDING STATISTICAL MODELS size, which would correspond to a slope of -50 g/year. But, preferring to specify the effect in a scale-free way, we would define the effect relative to the initial tumor size; hence this would be a slope of -0.5. This would be an optimistic take, so we proposed a normal(0, 0.25) prior on the average effect size: the new treatment could help or harm (this can happen, especially given that it is being compared to best existing protocol); if it does help, the hoped-for effect of -0.5 is on the extreme end of possible effects; and the prior distribution is unbounded-it provides a "soft constraint" rather than a "hard constraint" to inferences-which makes sense given that there is nothing in the model that would imply a hard boundary (other than that the treatment effect cannot be more than -1, which is far enough in the tail of the prior that we don't really need to worry about it).
+Zero-centered priors for effect sizes
+We often find it useful to center our prior distribution for effect sizes at zero. In the above example, zero-centering is motivated by the fact that the treatment is being compared to the best available alternative; any proposed improvement is likely to be better than that alternative for some people and worse for others, leading to an average treatment effect that could be positive or negative.
+The prior for any given study represents the distribution of average treatment effects among a hypothetical population of problems of which the current study represents a random draw, an idea to which we return later in this section. In mathematical terms, if 0 ; represents the average treatment effect being estimated in study j, the prior corresponds to some population from which 0; has been drawn.
+In some settings it could make sense to imagine the prior mean to be negative: imagine a scenario in which many ideas are being tested against the status quo; most are bad ideas, but some might be better, which is the purpose of the experimentation. In other settings the prior mean could be positive, if new ideas are only being tried if there is already strong external evidence in their favor. If information is available in support of either of these possibilities, that should be included in the prior;
+by default we typically assume a prior mean of zero, on the theory that, on one hand, the low-hanging fruit have already been picked, and, on the other, people will not usually be testing very bad ideas.
+Hence we see a sort of equilibrium of the prior mean being zero-or, at least, that the mean of the prior distribution will be small compared to its uncertainty. It would be unusual to conduct an experiment to estimate a parameter with a prior mean of normal(0.2,0.1), for example, as that would imply the strong assumption that the vast majority of the hypothetical population of effects are positive, in which case one might expect they would already have been tested and implemented.
+When testing a new treatment, the uncertainty about its effect is typically large enough compared to its expected benefit that a zero-centered prior can be a reasonable approximation.
+Historically-based priors
+The above reasoning applies to studies intended to estimate the effects of new treatments. But there are other parameters in a model that might need priors. For example, consider a regression predicting vote preference given sex, ethnicity, and income. There is no reason to expect the coefficients of these predictors to be near zero.
+The top row of Figure 5.3 shows logistic regression coefficients for models predicting probability of Republican vote, fit separately to surveys from a series of U.S. presidential elections. A prior for the next election could be constructed by extrapolating the estimates from earlier data.
+A challenge in this process is that the estimates obtained in the first step-in this case, maximum likelihood estimates of logistic regression coefficients-can themselves be unstable, as can be seen for the coefficient of black in 1964, where there is complete separation: of the 87 African Americans in the survey that year, none reported a preference for the Republican candidate. We fit the model in
+R, which yielded a finite estimate, but that number and its standard error are essentially meaningless, being a function of how long the iterative fitting procedure goes before giving up. The maximum likelihood estimate for the coefficient of black in that year is -co.
+5. BUILDING STATISTICAL MODELS size, which would correspond to a slope of −50 g/year. But, preferring to specify the eﬀect in a scale-free way, we would deﬁne the eﬀect relative to the initial tumor size; hence this would be a slope of −0.5. This would be an optimistic take, so we proposed a normal(0, 0.25) prior on the average eﬀect size: the new treatment could help or harm (this can happen, especially given that it is being compared to best existing protocol); if it does help, the hoped-for eﬀect of −0.5 is on the extreme end of possible eﬀects; and the prior distribution is unbounded—it provides a “soft constraint” rather than a “hard constraint” to inferences—which makes sense given that there is nothing in the model that would imply a hard boundary (other than that the treatment eﬀect cannot be more than −1, which is far enough in the tail of the prior that we don’t really need to worry about it).
+Zero-centered priors for effect sizes
+We often ﬁnd it useful to center our prior distribution for eﬀect sizes at zero. In the above example, zero-centering is motivated by the fact that the treatment is being compared to the best available alternative; any proposed improvement is likely to be better than that alternative for some people and worse for others, leading to an average treatment eﬀect that could be positive or negative.
+The prior for any given study represents the distribution of average treatment eﬀects among a hypothetical population of problems of which the current study represents a random draw, an idea to which we return later in this section. In mathematical terms, if 휃푗represents the average treatment eﬀect being estimated in study 푗, the prior corresponds to some population from which 휃푗has been drawn.
+In some settings it could make sense to imagine the prior mean to be negative: imagine a scenario in which many ideas are being tested against the status quo; most are bad ideas, but some might be better, which is the purpose of the experimentation. In other settings the prior mean could be positive, if new ideas are only being tried if there is already strong external evidence in their favor. If information is available in support of either of these possibilities, that should be included in the prior;
+by default we typically assume a prior mean of zero, on the theory that, on one hand, the low-hanging fruit have already been picked, and, on the other, people will not usually be testing very bad ideas.
+Hence we see a sort of equilibrium of the prior mean being zero—or, at least, that the mean of the prior distribution will be small compared to its uncertainty. It would be unusual to conduct an experiment to estimate a parameter with a prior mean of normal(0.2, 0.1), for example, as that would imply the strong assumption that the vast majority of the hypothetical population of eﬀects are positive, in which case one might expect they would already have been tested and implemented.
+When testing a new treatment, the uncertainty about its eﬀect is typically large enough compared to its expected beneﬁt that a zero-centered prior can be a reasonable approximation.
+Historically-based priors
+The above reasoning applies to studies intended to estimate the eﬀects of new treatments. But there are other parameters in a model that might need priors. For example, consider a regression predicting vote preference given sex, ethnicity, and income. There is no reason to expect the coeﬃcients of these predictors to be near zero.
+The top row of Figure 5.3 shows logistic regression coeﬃcients for models predicting probability of Republican vote, ﬁt separately to surveys from a series of U.S. presidential elections. A prior for the next election could be constructed by extrapolating the estimates from earlier data.
+A challenge in this process is that the estimates obtained in the ﬁrst step—in this case, maximum likelihood estimates of logistic regression coeﬃcients—can themselves be unstable, as can be seen for the coeﬃcient of black in 1964, where there is complete separation: of the 87 African Americans in the survey that year, none reported a preference for the Republican candidate. We ﬁt the model in
+R, which yielded a ﬁnite estimate, but that number and its standard error are essentially meaningless, being a function of how long the iterative ﬁtting procedure goes before giving up. The maximum likelihood estimate for the coeﬃcient of black in that year is −∞.
+
+=== p.96 ===
+Intercept female black income
+Maximum likelihood estimate, from glm()
+Coefficient
+-1.0 0.0
+Coefficient
+Coefficient
+Coefficient
+0.0 0.2 0.4
+Bayes estimate with default prior, from stan_glm()
+Coefficient
+-1.0 0.0
+Coefficient
+Coefficient
+Coefficient
+-15
+Year
+Year
+Year
+Year
+Figure 5.3: Estimated coefficients (± 1 standard error) for classical and Bayesian logistic regressions predicting probability of Republican vote for president, given sex, race, and income, as fit separately to data from the National Election Study for each election from 1952 through 2000. Gelman, Hill, and
+Vehtari (2020) presented this example to demonstrate how even a weak prior can stabilize posterior inferences. Here we are using it as an example of how past inferences can be used to construct a prior distribution .~
+The bottom row of Figure 5.3 shows the estimates and uncertainties after including weaklyinformative zero-centered priors for the coefficients. From these we can get a sense of a reasonable range of coefficients that, at least in the short term, can serve as an informative prior for the following elections. Constructing this prior distribution is not automatic-it requires some model, implicit or explicit, of how the coefficients might be expected to change over time, along with some assumption about the prior correlation among the predictors. Indeed, we can think of this two-step procedure as an informal approximation to fitting a hierarchical time series model on all the data as once.
+Using meta-analysis to estimate a default prior for medical trials
+Meta-analysis is a statistical approach for incorporating information from multiple studies. Section
+5.6 of Bayesian Data Analysis shows the connection between meta-analysis and hierarchical modeling, following the general ideas of Rubin (1989).
+The usual application of meta-analysis is to combine different estimates of the same underlying quantity, such as a treatment effect, in different settings. Once we accept that treatment effects will vary by person and situation, it is clear that average treatment effects will vary from study to study, and thus the target of the meta-analysis should be not a single universal effect but rather a distribution of average treatment effects. This distribution can be considered as a prior for the average effect size in a single study drawn at random from those used in the analysis.
+van Zwet and Gelman (2022) performed two different meta-analysis, one on a set of 86 psychology experiments from the Open Science Collaboration (OSC) and one on a set of 178 medical trials from the Cochrane database of medical studies. We chose these corpora because, as collections of registered studies, they seemed less subject to selection bias than usual scientific reports which are well known to select on statistical significance (see, for example, Brodeur, Cook, and Heyes 2020).
+Figure 5.4 shows the distributions of z-scores (estimates divided by standard errors) from these OSC and Cochrane experiments, and, indeed, they do not show the sorts of dramatic patterns of selection biases that have been found in broader surveys.
+For each corpus, we estimated an underlying distribution of effects using a hierarchical model similar to the 8 schools analysis discussed in Chapter 5 of Bayesian Data Analysis and Section 5.2 of this book, with two key differences. First, we modeled the signal-to-noise ratio of each study (that is, the effect size divided by its standard error) rather than the effect size directly. The reason for this choice is that the different experiments in the Cochrane database are on different topics and the
+-0.4 0.0 0.4
+●
+-5 0
+-15
+-0.4 0.0
+0.4
+-5 0
+0.0 0.2 0.4
+5.6. PRIOR DISTRIBUTION
+5.6. PRIOR DISTRIBUTION
+Maximum likelihood estimate, from glm()
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+−1.0
+0.0
+Coefficient
+Intercept
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+−0.4
+0.0
+0.4
+Coefficient female
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+−15
+−5
+Coefficient black
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+0.0
+0.2
+0.4
+Coefficient income
+Bayes estimate with default prior, from stan_glm()
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+−1.0
+0.0
+Year
+Coefficient
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+−0.4
+0.0
+0.4
+Year
+Coefficient
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+−15
+−5
+Year
+Coefficient
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+G
+0.0
+0.2
+0.4
+Year
+Coefficient
+Figure 5.3: Estimated coeﬃcients (± 1 standard error) for classical and Bayesian logistic regressions predicting probability of Republican vote for president, given sex, race, and income, as ﬁt separately to data from the National Election Study for each election from 1952 through 2000. Gelman, Hill, and
+Vehtari (2020) presented this example to demonstrate how even a weak prior can stabilize posterior inferences. Here we are using it as an example of how past inferences can be used to construct a prior distribution.
+The bottom row of Figure 5.3 shows the estimates and uncertainties after including weaklyinformative zero-centered priors for the coeﬃcients. From these we can get a sense of a reasonable range of coeﬃcients that, at least in the short term, can serve as an informative prior for the following elections. Constructing this prior distribution is not automatic—it requires some model, implicit or explicit, of how the coeﬃcients might be expected to change over time, along with some assumption about the prior correlation among the predictors. Indeed, we can think of this two-step procedure as an informal approximation to ﬁtting a hierarchical time series model on all the data as once.
+Using meta-analysis to estimate a default prior for medical trials
+Meta-analysis is a statistical approach for incorporating information from multiple studies. Section
+5.6 of Bayesian Data Analysis shows the connection between meta-analysis and hierarchical modeling, following the general ideas of Rubin (1989).
+The usual application of meta-analysis is to combine diﬀerent estimates of the same underlying quantity, such as a treatment eﬀect, in diﬀerent settings. Once we accept that treatment eﬀects will vary by person and situation, it is clear that average treatment eﬀects will vary from study to study, and thus the target of the meta-analysis should be not a single universal eﬀect but rather a distribution of average treatment eﬀects. This distribution can be considered as a prior for the average eﬀect size in a single study drawn at random from those used in the analysis.
+van Zwet and Gelman (2022) performed two diﬀerent meta-analysis, one on a set of 86 psychology experiments from the Open Science Collaboration (OSC) and one on a set of 178 medical trials from the Cochrane database of medical studies. We chose these corpora because, as collections of registered studies, they seemed less subject to selection bias than usual scientiﬁc reports which are well known to select on statistical signiﬁcance (see, for example, Brodeur, Cook, and Heyes 2020).
+Figure 5.4 shows the distributions of 푧-scores (estimates divided by standard errors) from these OSC and Cochrane experiments, and, indeed, they do not show the sorts of dramatic patterns of selection biases that have been found in broader surveys.
+For each corpus, we estimated an underlying distribution of eﬀects using a hierarchical model similar to the 8 schools analysis discussed in Chapter 5 of Bayesian Data Analysis and Section 5.2 of this book, with two key diﬀerences. First, we modeled the signal-to-noise ratio of each study (that is, the eﬀect size divided by its standard error) rather than the eﬀect size directly. The reason for this choice is that the diﬀerent experiments in the Cochrane database are on diﬀerent topics and the
+⏎
+
+=== p.97 ===
+5. BUILDING STATISTICAL MODELS z-values from OSC replications (n=86) z-values from phase III RCTs (n=178)
+Estimated Distribution of the SNR
+0.20
+0.3
+0.15
+0.15
+0.10
+0.2
+0.10
+0.05
+0.1
+0.05
+0.00
+0.00
+0.0
+-10
+-5
+-10
+-5
+-10
+-5
+Figure 5.4: (a) z-scores (estimates divided by standard errors) for psychology experiments from the
+Open Science Collaboration. (b) z-scores for medical experiments from the Cochrane database.
+(c) Estimated underlying distributions of signal-to-noise ratios. From each corpus, a hierarchical model is fit assuming a mixture of two zero-centered normal distributions. The distribution for the medical experiments is broader than that of the psychology experiments, which makes sense given that medical experiments have higher stakes and are designed to have high power, so their corpus contains fewer studies with very low signal-to-noise ratios. From van Zwet and Gelman (2022) .~ effects are on different scales; the distribution of effect sizes on the original scales of measurement would be far too broad to provide any utility as a prior for a new study. In contrast, signal-to-noise ratios are scale-free and, empirically, are often close enough to zero. The analysis is straightforward under the approximation that, for each study, the z-score is normally distributed with mean equal to the signal-to-noise ratio and with standard deviation 1. Our second additional step is to estimate the underlying distribution of signal-to-noise ratios as a mixture of two zero-centered normals rather than a single normal distribution. The procedure was straightforward; here is our description for the
+Cochrane analysis:
+We estimated the distribution of the z-values as a two-component mixture of zero-mean normals with standard deviations 1.8 and 3.7 and mixture proportions 0.42 and 0.58, respectively. ... we can obtain the distribution of the signal-to-noise ratios by deconvolution. This distribution has the same mixing proportions as the distribution of the z-values, and the standard deviations are
+V1.82 - 1 = 1.5 and V3.72 - 1 = 3.5.
+We followed the same steps for the OSC database, yielding an estimated distribution of signal-tonoise ratios of 0.57 normal(0, 1.2) + 0.43 normal(0,4.1). The estimated mixture densities for the signal-to-noise ratios for two corpora are displayed in Figure 5.4c, and they are now ready to use as priors in future studies that could be considered comparable to the psychology experiments in the
+OSC or the clinical trials in the Cochrane database. We give an example of the latter use at the end of
+Section 7.3 in the context of a high-profile surgical experiment.
+Independence in priors
+We commonly set up our models so that parameters are independent in their prior distributions. For example, p(0,$) = p(0)p(+). This is partly for convenience and partly because setting up the model in this way is more understandable. But this means that we have to be careful with parameterization.
+For example, Section 2.2 of Gelman, Bois, and Jiang (1996) sets up a model in toxicology so that its parameters are plausibly independent in the prior, for example expressing the volumes of different components of the body as proportions of lean body volumes rather than on an absolute scale of liters (thus avoiding the correlation induced by people varying in size) and then using a softmax transformation to avoid the negative dependence that would arise from the constraint that proportional volumes sum to 1.
+With hierarchical models, it can be possible to check prior independence using a posterior predictive check. This check is posterior given the data but it is prior in the sense of studying the
+5. BUILDING STATISTICAL MODELS
+Figure 5.4: (a) 푧-scores (estimates divided by standard errors) for psychology experiments from the
+Open Science Collaboration. (b) 푧-scores for medical experiments from the Cochrane database.
+(c) Estimated underlying distributions of signal-to-noise ratios. From each corpus, a hierarchical model is ﬁt assuming a mixture of two zero-centered normal distributions. The distribution for the medical experiments is broader than that of the psychology experiments, which makes sense given that medical experiments have higher stakes and are designed to have high power, so their corpus contains fewer studies with very low signal-to-noise ratios. From van Zwet and Gelman (2022).
+eﬀects are on diﬀerent scales; the distribution of eﬀect sizes on the original scales of measurement would be far too broad to provide any utility as a prior for a new study. In contrast, signal-to-noise ratios are scale-free and, empirically, are often close enough to zero. The analysis is straightforward under the approximation that, for each study, the 푧-score is normally distributed with mean equal to the signal-to-noise ratio and with standard deviation 1. Our second additional step is to estimate the underlying distribution of signal-to-noise ratios as a mixture of two zero-centered normals rather than a single normal distribution. The procedure was straightforward; here is our description for the
+Cochrane analysis:
+We estimated the distribution of the 푧-values as a two-component mixture of zero-mean normals with standard deviations 1.8 and 3.7 and mixture proportions 0.42 and 0.58, respectively. . . . we can obtain the distribution of the signal-to-noise ratios by deconvolution. This distribution has the same mixing proportions as the distribution of the 푧-values, and the standard deviations are
+√
+1.82 −1 = 1.5 and
+√
+3.72 −1 = 3.5.
+We followed the same steps for the OSC database, yielding an estimated distribution of signal-tonoise ratios of 0.57 normal(0, 1.2) + 0.43 normal(0, 4.1). The estimated mixture densities for the signal-to-noise ratios for two corpora are displayed in Figure 5.4c, and they are now ready to use as priors in future studies that could be considered comparable to the psychology experiments in the
+OSC or the clinical trials in the Cochrane database. We give an example of the latter use at the end of
+Section 7.3 in the context of a high-proﬁle surgical experiment.
+Independence in priors
+We commonly set up our models so that parameters are independent in their prior distributions. For example, 푝(휃, 휙) = 푝(휃)푝(휙). This is partly for convenience and partly because setting up the model in this way is more understandable. But this means that we have to be careful with parameterization.
+For example, Section 2.2 of Gelman, Bois, and Jiang (1996) sets up a model in toxicology so that its parameters are plausibly independent in the prior, for example expressing the volumes of diﬀerent components of the body as proportions of lean body volumes rather than on an absolute scale of liters (thus avoiding the correlation induced by people varying in size) and then using a softmax transformation to avoid the negative dependence that would arise from the constraint that proportional volumes sum to 1.
+With hierarchical models, it can be possible to check prior independence using a posterior predictive check. This check is posterior given the data but it is prior in the sense of studying the
+⏎
+
+=== p.98 ===
+5.6. PRIOR DISTRIBUTION distribution of parameters across groups. Section 3.3 of Gelman, Bois, and Jiang (1996) gives an example of a check in which we could strongly reject the model of prior independence. The result of this check motivated us to expand our model. The problem arose because a certain physiological quantity had been measured with error but had been taken as known in our model; in our expansion, we considered that quantity to be a latent parameter. In this expanded model, prior independence seemed to be a reasonable assumption, and it was also consistent with the data. We were satisfied with this solution, which was not to fit large prior correlations but rather to set up the model in a way that made substantive sense.
+For a general discussion of the relevance of reparameterization for Bayesian inference, because of the usual default assumption of prior independence, see Section 5.1 of Gelman (2004b).
+Joint prior distribution of parameters
+The piranha principle (Tosh et al. 2025) states that it is unlikely for many large effects to coexist; some dependence or interactions will be necessary to keep total effect sizes from becoming unreasonably large. One way to model this belief is to set an informative prior on the variation of the total effect and then use joint priors for coefficients and residuals like (regularized) horseshoe (Carvalho, Polson, and
+Scott 2009, 2010; Piironen and Vehtari 2017b), R2D2(M2) (Zhang, Naughton, et al. 2022; Aguilar and Bürkner 2023), and ARR2 (Kohns et al. 2025) priors; see also the case study in Chapter 28.
+Another example where we need to think about the joint distribution is with the ty (u, o) model.
+Here, we prefer to set up the prior in terms of v, u, and T = 0 \Vy-2, to account for the standard deviation of the t distribution being a function of both v as well as o. Even though o is the scale parameter in the conventional expression of the t distribution, there is no need to set up a prior on that space.
+Some problems with the naive assumption of prior independence are illustrated in Section 2.3 of
+Greenland (2001b); also see Greenland (2001a, 2010).
+Prior distributions that depend on data
+In the generative Bayesian framework, the parameter vector 0 is generated from the prior distribution, p(0) and then the data y are generated from the data model, p(y|0). This implies that p(0) must be a proper probability distribution that integrates to 1 and that it not depend on data. In practice, though, we sometimes do set up a prior distribution with reference to observed data. This can be a shortcut to allowing more flexibility in modeling.
+For example, consider an education experiment in which the average treatment effect is expected to be less than 0.05 o, where o is the standard deviation of test scores in the population of interest
+(for example, all fourth-grade students in the country). Suppose that, if o were known, we would give the treatment effect a normal(0, o) prior. If o is unknown, we could preprocess by scaling the data to have mean 0 and standard deviation 1 and then assign a normal(0, 1) prior to the treatment effect on this new scale. Or, equivalently, we could keep the data on the original scale and assign a normal(0, 0.05 sy) prior distribution, where sy is the standard deviation in the data. There is no way to simulate from this model: the data distribution depends on the treatment effect, whose prior distribution in turn depends on the data.
+More generally, if a prior distribution has hyperparameters that are themselves estimated from data, this is sometimes called "empirical Bayes," a term which we dislike because it implies that regular Bayesian inference is not empirical. We can think of this sort of data-dependent prior as approximating a fully-Bayesian hierarchical model, in which the posterior distribution for the hyperparameters is summarized by a point estimate.
+To see whether a prior density p(0) is part of a fully generative model, just try to draw simulations of 0 from it. If that is not possible, the model can be interpreted as an approximation to a generative model. For example:
+5.6. PRIOR DISTRIBUTION distribution of parameters across groups. Section 3.3 of Gelman, Bois, and Jiang (1996) gives an example of a check in which we could strongly reject the model of prior independence. The result of this check motivated us to expand our model. The problem arose because a certain physiological quantity had been measured with error but had been taken as known in our model; in our expansion, we considered that quantity to be a latent parameter. In this expanded model, prior independence seemed to be a reasonable assumption, and it was also consistent with the data. We were satisﬁed with this solution, which was not to ﬁt large prior correlations but rather to set up the model in a way that made substantive sense.
+For a general discussion of the relevance of reparameterization for Bayesian inference, because of the usual default assumption of prior independence, see Section 5.1 of Gelman (2004b).
+Joint prior distribution of parameters
+The piranha principle (Tosh et al. 2025) states that it is unlikely for many large eﬀects to coexist; some dependence or interactions will be necessary to keep total eﬀect sizes from becoming unreasonably large. One way to model this belief is to set an informative prior on the variation of the total eﬀect and then use joint priors for coeﬃcients and residuals like (regularized) horseshoe (Carvalho, Polson, and
+Scott 2009, 2010; Piironen and Vehtari 2017b), R2D2(M2) (Zhang, Naughton, et al. 2022; Aguilar and Bürkner 2023), and ARR2 (Kohns et al. 2025) priors; see also the case study in Chapter 28.
+Another example where we need to think about the joint distribution is with the 푡휈(휇, 휎) model.
+Here, we prefer to set up the prior in terms of 휈, 휇, and 휏= 휎√휈휈−2, to account for the standard deviation of the 푡distribution being a function of both 휈as well as 휎. Even though 휎is the scale parameter in the conventional expression of the 푡distribution, there is no need to set up a prior on that space.
+Some problems with the naive assumption of prior independence are illustrated in Section 2.3 of
+Greenland (2001b); also see Greenland (2001a, 2010).
+Prior distributions that depend on data
+In the generative Bayesian framework, the parameter vector 휃is generated from the prior distribution,
+푝(휃) and then the data 푦are generated from the data model, 푝(푦|휃). This implies that 푝(휃) must be a proper probability distribution that integrates to 1 and that it not depend on data. In practice, though, we sometimes do set up a prior distribution with reference to observed data. This can be a shortcut to allowing more ﬂexibility in modeling.
+For example, consider an education experiment in which the average treatment eﬀect is expected to be less than 0.05 휎, where 휎is the standard deviation of test scores in the population of interest
+(for example, all fourth-grade students in the country). Suppose that, if 휎were known, we would give the treatment eﬀect a normal(0, 휎) prior. If 휎is unknown, we could preprocess by scaling the data to have mean 0 and standard deviation 1 and then assign a normal(0, 1) prior to the treatment eﬀect on this new scale. Or, equivalently, we could keep the data on the original scale and assign a normal(0, 0.05 푠푦) prior distribution, where 푠푦is the standard deviation in the data. There is no way to simulate from this model: the data distribution depends on the treatment eﬀect, whose prior distribution in turn depends on the data.
+More generally, if a prior distribution has hyperparameters that are themselves estimated from data, this is sometimes called “empirical Bayes,” a term which we dislike because it implies that regular Bayesian inference is not empirical. We can think of this sort of data-dependent prior as approximating a fully-Bayesian hierarchical model, in which the posterior distribution for the hyperparameters is summarized by a point estimate.
+To see whether a prior density 푝(휃) is part of a fully generative model, just try to draw simulations of 휃from it. If that is not possible, the model can be interpreted as an approximation to a generative model. For example:
+
+=== p.99 ===
+5. BUILDING STATISTICAL MODELS
+1. An improper uniform prior can be replaced by a weak prior such as normal(0, 100); see Section
+5.6
+2. If the prior depends on data scaling, the model can be expanded to include the scaling as an additional parameter. In the above example, the data-dependent normal(0, 0.05 sy) prior can be replaced by normal(0, 0.05 oy), where o y is a population parameter which can then itself be given a weak prior.
+3. Hyperparameters that are estimated from data can be included in the joint model, so that empirical
+Bayes is replaced by hierarchical Bayes; see Chapter 5 of Bayesian Data Analysis.
+Priors for covariance matrices
+One context in which priors for different parameters are not easily made independent is for covariance and correlation matrices. In a simple 2 × 2 matrix, the correlation and standard deviations (or variances) can be modeled independently and then composed into a covariance matrix. But for larger matrices, the many correlation parameters cannot be independent and still construct a matrix that satisfies the constraints of a valid covariance matrix. Intuitively, if there are three random variables, and two of them are perfectly correlated, then the third must have the same correlation with the other two. This kind of non-independence is not only ordinary, but it is also often what we want to estimate.
+So how can we construct useful priors for matrices?
+It is however possible to set independent priors on the scale (standard deviation or variance) parameters o and the correlation matrix 22. These can be composed into a valid covariance matrix 2:
+Σ = Diag (σι, ... , σκ) Ω Diag (σι, ... , σκ),
+(5.3) for a K x K covariance matrix. The o parameters are scale parameters. Scale parameters occur in many contexts other than covariance matrices, and we offer some general advice on them in the next subsection. Since each ok can be set independently, these priors are not especially tricky.
+The correlation matrix is trickier. It is tricky to set a prior on the correlation matrix 22 because of the constraint that the matrix be positive definite. This creates two problems. First, you have to find a distribution defined on that constrained space. Second, a simple parametric form defined on the matrix will become more complicated after including the constraint. For example, in three or more dimensions, a joint uniform prior on the correlations does not yield a marginal uniform prior on each correlation. Because of the constraint, the resulting marginal distribution on each correlation will be more concentrated near zero. Tokuda et al. (2025) demonstrate with some visualizations.
+Our current preference for a weak prior on a correlation matrix is the LKJ (Lewandowski,
+Kurowicka, and Joe 2009) distribution, for which prior independence (a diagonal covariance matrix) is the baseline. The LKJ(n = 1) model is equivalent to a uniform prior on the correlations; setting higher values for the LKJ degrees of freedom parameter n concentrates the prior closer to the identity matrix. However for any fixed value of n, larger matrices will be more concentrated around the identity matrix, because of the positive definite constraint. The parameter n does not fix the marginal individual correlations, so care should still be taken to explore the implied marginals with prior predictive simulation.
+In practice, one must also choose between specifying a prior on the correlation matrix itself or rather on its Cholesky factor. Each has different computational and communication advantages in different contexts. For example, the most efficient parameterization of a multilevel model is very often the non-centered form. This is the default in packages like brms. The non-centered parameterization places the prior on a Cholesky factor of the correlation matrix. Other times, the centered parameterization is better, and then the prior is applied to the correlation matrix, not its
+Cholesky factor.
+Another consideration is that some models require covariance matrices with additional constraints beyond being positive definite. For example, in the social relations model, a matrix of dyad-level
+5. BUILDING STATISTICAL MODELS
+1. An improper uniform prior can be replaced by a weak prior such as normal(0, 100); see Section
+5.6.
+2. If the prior depends on data scaling, the model can be expanded to include the scaling as an additional parameter. In the above example, the data-dependent normal(0, 0.05 푠푦) prior can be replaced by normal(0, 0.05 휎푦), where 휎푦is a population parameter which can then itself be given a weak prior.
+3. Hyperparameters that are estimated from data can be included in the joint model, so that empirical
+Bayes is replaced by hierarchical Bayes; see Chapter 5 of Bayesian Data Analysis.
+Priors for covariance matrices
+One context in which priors for diﬀerent parameters are not easily made independent is for covariance and correlation matrices. In a simple 2 × 2 matrix, the correlation and standard deviations (or variances) can be modeled independently and then composed into a covariance matrix. But for larger matrices, the many correlation parameters cannot be independent and still construct a matrix that satisﬁes the constraints of a valid covariance matrix. Intuitively, if there are three random variables, and two of them are perfectly correlated, then the third must have the same correlation with the other two. This kind of non-independence is not only ordinary, but it is also often what we want to estimate.
+So how can we construct useful priors for matrices?
+It is however possible to set independent priors on the scale (standard deviation or variance) parameters 휎and the correlation matrix Ω. These can be composed into a valid covariance matrix Σ:
+Σ = Diag(휎1, . . . , 휎퐾) Ω Diag(휎1, . . . , 휎퐾),
+(5.3) for a 퐾× 퐾covariance matrix. The 휎parameters are scale parameters. Scale parameters occur in many contexts other than covariance matrices, and we oﬀer some general advice on them in the next subsection. Since each 휎푘can be set independently, these priors are not especially tricky.
+The correlation matrix is trickier. It is tricky to set a prior on the correlation matrix Ω because of the constraint that the matrix be positive deﬁnite. This creates two problems. First, you have to ﬁnd a distribution deﬁned on that constrained space. Second, a simple parametric form deﬁned on the matrix will become more complicated after including the constraint. For example, in three or more dimensions, a joint uniform prior on the correlations does not yield a marginal uniform prior on each correlation. Because of the constraint, the resulting marginal distribution on each correlation will be more concentrated near zero. Tokuda et al. (2025) demonstrate with some visualizations.
+Our current preference for a weak prior on a correlation matrix is the LKJ (Lewandowski,
+Kurowicka, and Joe 2009) distribution, for which prior independence (a diagonal covariance matrix) is the baseline. The LKJ(휂= 1) model is equivalent to a uniform prior on the correlations; setting higher values for the LKJ degrees of freedom parameter 휂concentrates the prior closer to the identity matrix. However for any ﬁxed value of 휂, larger matrices will be more concentrated around the identity matrix, because of the positive deﬁnite constraint. The parameter 휂does not ﬁx the marginal individual correlations, so care should still be taken to explore the implied marginals with prior predictive simulation.
+In practice, one must also choose between specifying a prior on the correlation matrix itself or rather on its Cholesky factor. Each has diﬀerent computational and communication advantages in diﬀerent contexts. For example, the most eﬃcient parameterization of a multilevel model is very often the non-centered form. This is the default in packages like brms. The non-centered parameterization places the prior on a Cholesky factor of the correlation matrix. Other times, the centered parameterization is better, and then the prior is applied to the correlation matrix, not its
+Cholesky factor.
+Another consideration is that some models require covariance matrices with additional constraints beyond being positive deﬁnite. For example, in the social relations model, a matrix of dyad-level
+
+=== p.100 ===
+5.6. PRIOR DISTRIBUTION effects contains additional symmetries, because the individual IDs within the dyad are exchangeable.
+See Chapter 14 of McElreath (2020) for an example. As these matrices grow in size, the additional constraints make it impossible to use a standard LKJ prior on the correlations (Pinkney 2024).
+Another option is the scaled Wishart model, in which we again use the decomposition (5.3), but
+Q is no longer constrained to be a correlation matrix. The Wishart prior is common in some model families. But as a general prior over covariance matrices, it is harder to understand and use than the
+LKJ family of priors.
+General principles
+When writing books and preparing software we are concerned with setting defaults; in any given case, the user can choose a default or set up a prior that is tailored to the problem at hand. Whatever model choices are made, some principles and justifications for choices are useful.
+There is some literature on priors based on invariance principles, such as Jeffreys (1946), or variational principles such as maximizing entropy (Jaynes 1983). For reasons discussed in Section
+2.8 of Bayesian Data Analysis, we have not found these ideas to be useful for choosing models for new applications, although such mathematical principles can be helpful in understanding existing procedures and models that have been used in the literature. Frank (2009) provides an overview of connections between maximum entropy and generative models of common distributions.
+Traditionally, conjugacy was important for computational reasons. In Stan, as well as other modern probabilistic programming languages, there is not usually any computational reason to use conjugate priors. There can, however, be a computational benefit to priors that downweight or exclude areas with difficult geometry. For example, in a hierarchical model, a lognormal prior for the group-level variance parameter effectively rules out a region near zero and also rules out very high values. This sort of zero-avoiding prior can alleviate some of the difficult funnel behavior that arises when the number of groups is small and the group-level variance is not well estimated from data.
+Weakly informative priors are not the same as fully informative priors. Fully informative priors correspond to the true population distribution of parameters or the current expert state of knowledge.
+This is not always achievable. But even when it is, there are good reasons to avoid fully informative.
+The reason is that the loss in precision by making the prior a bit too weak (compared to the fully informative prior) is less serious than the gain in robustness by including parts of parameter space that might be relevant. A weakly informative prior should contain enough information to regularize:
+the idea is that the prior rules out unreasonable parameter values but is not so strong as to rule out values that might make sense. It's been hard for us to formalize this idea, but we still believe it makes sense in a wide variety of applied modeling problems.
+Following the principle of weakly informative priors, we don't usually recommend uniform priors, or hard constraints more generally, unless the bounds represent mathematical constraints (such as scale parameters being restricted to be positive, or correlations restricted to being between -1 and
+1). Flat priors and hard constraints can be too informative, even when they are theoretically correct.
+Some examples:
+· A model has an "elasticity" parameter representing the relation between an input and output variable, and you think this elasticity should be somewhere between 0 and 1. For example, the input could be the level of taxation on some product and the output is its price, with the two extremes corresponding to none or all of the tax being transferred to the consumer. It might seem natural to set the prior for this parameter to uniform(0, 1), but we recommend normal(0.5, 0.5) instead; this puts in a soft constraint but allows the estimate to be outside of the range. Even if an outside-the-range parameter value does not make sense, it could be necessary in the fit: real data have peculiarities, and if the fit requires an elasticity of 1.3, for example, then it would be better to add a bias term to the model rather than to put a hard restriction that would artificially constrain the parameter to stay within the boundary.
+· Suppose you want to give a vague prior for a scale parameter, and you use something like
+5.6. PRIOR DISTRIBUTION eﬀects contains additional symmetries, because the individual IDs within the dyad are exchangeable.
+See Chapter 14 of McElreath (2020) for an example. As these matrices grow in size, the additional constraints make it impossible to use a standard LKJ prior on the correlations (Pinkney 2024).
+Another option is the scaled Wishart model, in which we again use the decomposition (5.3), but
+Ω is no longer constrained to be a correlation matrix. The Wishart prior is common in some model families. But as a general prior over covariance matrices, it is harder to understand and use than the
+LKJ family of priors.
+General principles
+When writing books and preparing software we are concerned with setting defaults; in any given case, the user can choose a default or set up a prior that is tailored to the problem at hand. Whatever model choices are made, some principles and justiﬁcations for choices are useful.
+There is some literature on priors based on invariance principles, such as Jeﬀreys (1946), or variational principles such as maximizing entropy (Jaynes 1983). For reasons discussed in Section
+2.8 of Bayesian Data Analysis, we have not found these ideas to be useful for choosing models for new applications, although such mathematical principles can be helpful in understanding existing procedures and models that have been used in the literature. Frank (2009) provides an overview of connections between maximum entropy and generative models of common distributions.
+Traditionally, conjugacy was important for computational reasons. In Stan, as well as other modern probabilistic programming languages, there is not usually any computational reason to use conjugate priors. There can, however, be a computational beneﬁt to priors that downweight or exclude areas with diﬃcult geometry. For example, in a hierarchical model, a lognormal prior for the group-level variance parameter eﬀectively rules out a region near zero and also rules out very high values. This sort of zero-avoiding prior can alleviate some of the diﬃcult funnel behavior that arises when the number of groups is small and the group-level variance is not well estimated from data.
+Weakly informative priors are not the same as fully informative priors. Fully informative priors correspond to the true population distribution of parameters or the current expert state of knowledge.
+This is not always achievable. But even when it is, there are good reasons to avoid fully informative.
+The reason is that the loss in precision by making the prior a bit too weak (compared to the fully informative prior) is less serious than the gain in robustness by including parts of parameter space that might be relevant. A weakly informative prior should contain enough information to regularize:
+the idea is that the prior rules out unreasonable parameter values but is not so strong as to rule out values that might make sense. It’s been hard for us to formalize this idea, but we still believe it makes sense in a wide variety of applied modeling problems.
+Following the principle of weakly informative priors, we don’t usually recommend uniform priors, or hard constraints more generally, unless the bounds represent mathematical constraints (such as scale parameters being restricted to be positive, or correlations restricted to being between −1 and
+1). Flat priors and hard constraints can be too informative, even when they are theoretically correct.
+Some examples:
+• A model has an “elasticity” parameter representing the relation between an input and output variable, and you think this elasticity should be somewhere between 0 and 1. For example, the input could be the level of taxation on some product and the output is its price, with the two extremes corresponding to none or all of the tax being transferred to the consumer. It might seem natural to set the prior for this parameter to uniform(0, 1), but we recommend normal(0.5, 0.5) instead; this puts in a soft constraint but allows the estimate to be outside of the range. Even if an outside-the-range parameter value does not make sense, it could be necessary in the ﬁt: real data have peculiarities, and if the ﬁt requires an elasticity of 1.3, for example, then it would be better to add a bias term to the model rather than to put a hard restriction that would artiﬁcially constrain the parameter to stay within the boundary.
+• Suppose you want to give a vague prior for a scale parameter, and you use something like
+
+=== p.101 ===
+5. BUILDING STATISTICAL MODELS uniform(0, 100). The lower bound is no problem here because it is a mathematical constraint, but the hard upper bound can create computational problems if the parameter is weakly identified by the data. Instead we would recommend a weakly informative prior with a soft constraint, such as exponential with expected value 10 (that is, exponential(0.1)) or normal+(0, 10) (which is implemented in Stan as normal(0, 10) with a <lower=0> constraint in the declaration of the parameter) or something more informative such as exponential(0.1) or normal+(0, 10).
+· Another reason to prefer weakly informative priors is that they provide more opportunities to discover model misspecification. For example, suppose a slope parameter in a growth model must be positive. Otherwise it would not express growth. A fully informative prior would enforce this positive constraint. But various data processing errors, or mistakes in coding other parts of the model, might result in a negative average slope. When this happens, it is like a warning that the model is wrong. The fully informative prior might just look like the slope is close to zero, preventing us from noticing some mistake in either the data or code or both.
+But informative priors are sometimes useful or necessary. When using informative priors, be explicit about every choice; write a sentence about each parameter in the model. Gelman and Hennig (2017) give an example from the drug development example mentioned at the end of Section 5.5:
+In this case, the issue did not seem to be a lack of fit, or a missing interaction, or unmodeled measurement error-problems we had seen in other settings of this sort. Rather, the fit appeared to be insufficiently constrained, with the Bayesian fitting algorithm being stuck going through remote regions of parameter space that corresponded to implausible or unphysical parameter values.
+In short, the model as written was only weakly identified, and the given data and priors were consistent with all sorts of parameter values that did not make scientific sense. Our iterative Bayesian computation had poor convergence-the algorithm was having difficulty approximating the posterior distribution-and the simulations were going through zones of parameter space that were not consistent with the scientific understanding of our pharmacology colleagues.
+To put it another way, our research team had access to prior information that had not been included in the model. So we took the time to specify a more informative prior.
+Notes for the construction of the prior distribution can be brief but should contain enough of a justification that a reader can appreciate how the prior connects to domain knowledge, as here:
+· Y1: mean of population distribution of log(BVAlatent/50), centered at 0 because the mean of the BVA values in the population should indeed be near 50. We set the prior sd to 0.2 which is close to log(60/50)= 0.18 to indicate that we're pretty sure the mean is between 40 and 60.
+· y2: mean of pop dist of log(kin/kout), centered at 3.7 because we started with -2.1 for kin and -5.9 for kout, specified from the literature about the disease. We use a sd of 0.5 to represent a certain amount of ignorance: we're saying that our prior guess for the population mean of kin / kout could easily be off by a factor of exp(0.5) = 1.6.
+· y3: mean of pop dist of log(kout), centered at -5.8 with a sd of 0.8, which is the prior that we were given before, from the time scale of the natural disease progression.
+· Y4: log(Emax), centered at 0 with sd 2.0 because that's what we were given earlier.
+5.7 Specifying the data model and specifying the prior
+It's rare that the mathematical assumptions of our models are satisfied. We rarely have true probability sampling. We rarely have clean random assignment. And we rarely have direct measurements of what we ultimately care about. For example, an education experiment will be performed in schools that permit the study to be done, not a random sample of all schools; the treatment will be assigned
+5. BUILDING STATISTICAL MODELS uniform(0, 100). The lower bound is no problem here because it is a mathematical constraint, but the hard upper bound can create computational problems if the parameter is weakly identiﬁed by the data. Instead we would recommend a weakly informative prior with a soft constraint, such as exponential with expected value 10 (that is, exponential(0.1)) or normal+(0, 10) (which is implemented in Stan as normal(0, 10) with a <lower=0> constraint in the declaration of the parameter) or something more informative such as exponential(0.1) or normal+(0, 10).
+• Another reason to prefer weakly informative priors is that they provide more opportunities to discover model misspeciﬁcation. For example, suppose a slope parameter in a growth model must be positive. Otherwise it would not express growth. A fully informative prior would enforce this positive constraint. But various data processing errors, or mistakes in coding other parts of the model, might result in a negative average slope. When this happens, it is like a warning that the model is wrong. The fully informative prior might just look like the slope is close to zero, preventing us from noticing some mistake in either the data or code or both.
+But informative priors are sometimes useful or necessary. When using informative priors, be explicit about every choice; write a sentence about each parameter in the model. Gelman and Hennig (2017) give an example from the drug development example mentioned at the end of Section 5.5:
+In this case, the issue did not seem to be a lack of ﬁt, or a missing interaction, or unmodeled measurement error—problems we had seen in other settings of this sort. Rather, the ﬁt appeared to be insuﬃciently constrained, with the Bayesian ﬁtting algorithm being stuck going through remote regions of parameter space that corresponded to implausible or unphysical parameter values.
+In short, the model as written was only weakly identiﬁed, and the given data and priors were consistent with all sorts of parameter values that did not make scientiﬁc sense. Our iterative Bayesian computation had poor convergence—the algorithm was having diﬃculty approximating the posterior distribution—and the simulations were going through zones of parameter space that were not consistent with the scientiﬁc understanding of our pharmacology colleagues.
+To put it another way, our research team had access to prior information that had not been included in the model. So we took the time to specify a more informative prior.
+Notes for the construction of the prior distribution can be brief but should contain enough of a justiﬁcation that a reader can appreciate how the prior connects to domain knowledge, as here:
+• 훾1: mean of population distribution of log(BVAlatent
+푗
+/50), centered at 0 because the mean of the BVA values in the population should indeed be near 50. We set the prior sd to 0.2 which is close to log(60/50)= 0.18 to indicate that we’re pretty sure the mean is between 40 and 60.
+• 훾2: mean of pop dist of log(푘in
+푗/푘out
+푗), centered at 3.7 because we started with −2.1 for 푘in and −5.9 for 푘out, speciﬁed from the literature about the disease. We use a sd of 0.5 to represent a certain amount of ignorance: we’re saying that our prior guess for the population mean of 푘in
+푗/푘out could easily be oﬀby a factor of exp(0.5) = 1.6.
+• 훾3: mean of pop dist of log(푘out
+푗), centered at −5.8 with a sd of 0.8, which is the prior that we were given before, from the time scale of the natural disease progression.
+• 훾4: log(퐸0 max), centered at 0 with sd 2.0 because that’s what we were given earlier.
+5.7
+Specifying the data model and specifying the prior
+It’s rare that the mathematical assumptions of our models are satisﬁed. We rarely have true probability sampling. We rarely have clean random assignment. And we rarely have direct measurements of what we ultimately care about. For example, an education experiment will be performed in schools that permit the study to be done, not a random sample of all schools; the treatment will be assigned
+
+=== p.102 ===
+5.7. SPECIFYING THE DATA MODEL AND SPECIFYING THE PRIOR differently in different places and can be altered by the teachers on the ground; and outcome measures such as test scores do not fully capture long-term learning.
+A great deal has been written about how to explore and adjust these assumptions in statistical modeling. What is more often overlooked are the connections between these assumptions and the assumptions of the prior distribution. The subjectivity is linked, and in multilevel and many other model types, the boundaries between data model and prior blur. Studying these aspects can help us to better build and critique priors.
+Subjectivity in different parts of the model
+Many writers on statistics strain at the gnat of the prior distribution while swallowing the camel of the likelihood. All those link functions, independence assumptions, and models with constant parameters: where did they all come from, exactly? Setting a prior distribution for logistic regression is no more "subjective" than deciding to run a logistic regression in the first place.
+Rather than arguing about objectivity and subjectivity, we prefer to speak of more specific virtues of transparency, consensus, impartiality, correspondence to observable reality, awareness of multiple perspectives, awareness of context dependence, and investigation of stability (Gelman and Hennig
+2017). Focusing on what we want to achieve and how we should communicate is better than using vague epistemic terminology.
+There are naturally situations in which the likelihood or data model has a stronger foundation than the prior. The classical example is true random sampling. Suppose you have an urn with 10000 black balls and 1000(1 - 0) white balls. You sample 10 balls without replacement and find that y are black, and you want to estimate 0, the proportion of balls in the urn that are black. In this case, the binomial likelihood function, p(y|e) & 09(1 - 0)10-y, is known exactly. But without further background there is no uniquely correct way to specify a prior distribution, p(0). We could assume 0 ~ uniform(0, 1) as some sort of default choice, but that's all it is: a choice, corresponding to one model among many possibilities.
+But this situation can be reversed: the prior can be more obvious than the data model. Consider the following problem: A random number 0 is drawn from the uniform(0, 1) distribution and then an urn is filled with 1000 0 black balls and 1000 (1 - 0) white balls (rounding to the nearest integer).
+You then take 10 balls with replacement from the urn. In this case, the prior distribution for 0 is known exactly, but the likelihood is unspecified. We could assume the binomial model as some sort of default choice, corresponding to the setting in which the balls are fully mixed and sampled at random each time, but there a

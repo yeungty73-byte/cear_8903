@@ -1,0 +1,1297 @@
+to fit. As any bug in the simulator will lead to failed checks even if the Stan program is correct, it is desirable to implement the simulator in the simplest possible way, without worrying about optimizing for speed. If there are multiple ways to implement the same model/simulator, we would prefer for our simulator to take a different approach than the model, to avoid the possibility of making the same mistake in both simulator and model. This can increase the effort in developing and testing, both because we need to write more code and because of the additional risk of introducing bugs in the simulator that would lead to failed checks. However, we do not really have a better way of checking for bugs, and the added effort tends to be manageable, so we believe it is worth it. More generally, we can make the simulation checks more stringent by making the simulator code more independent of the model code.
+For example it is often beneficial to implement the simulator in a different language than Stan, so we'll use R in this example. If the value put on correctness is large, we may even have a completely different person/team implement another version of the simulator to use for final checks of the full model.
+N <- 30 mul <- rnorm(n=1, 3, 1) mu2 <- rnorm(n=1, 3, 1) theta <- runif(n=1, 0, 1) y <- numeric (N) for (n in 1:N) { if (runif(1) < theta) y[n] <- rpois(n=1, exp(mul) ) else y[n] <- rpois(n=1, exp(mu2) )
+}
+In the code above, N is the number of data points and rnorm, runif, and rpois are R functions to sample from the normal, uniform (in this case, using the default range, (0, 1)), and Poisson distributions, respectively.
+And this is our first attempt at implementing the model in Stan:
+data { int<lower=0> N;
+array [N] int y;
+} parameters { real mul;
+real mu2;
+real<lower=0, upper=1> theta;
+} model {
+31. SIMULATION-BASED CALIBRATION CHECKING IN MODEL DEVELOPMENT WORKFLOW
+It is good practice to start small and implement and validate each of those submodels separately, and then put them together and validate the bigger model. This makes it substantially easier to locate possible problems, which can include bugs in the code, poorly speciﬁed prior distributions, and confusions or conceptual errors in the model.
+It also makes sense to start with the part of the model where we are most likely to encounter problems, as any issues we face may force us to change the model or even abandon it completely, so it is better to ﬁnd that out before investing eﬀort into the other submodels. Here the mixture submodel appears more tricky.
+31.2
+Developing the mixture submodel
+To test the mixture submodel, we will assume the mixing probability 휃to be the same for all observations and estimate it along with 휇1 and 휇2.
+We start by writing code to simulate data from the model we are planning to ﬁt. As any bug in the simulator will lead to failed checks even if the Stan program is correct, it is desirable to implement the simulator in the simplest possible way, without worrying about optimizing for speed. If there are multiple ways to implement the same model/simulator, we would prefer for our simulator to take a diﬀerent approach than the model, to avoid the possibility of making the same mistake in both simulator and model. This can increase the eﬀort in developing and testing, both because we need to write more code and because of the additional risk of introducing bugs in the simulator that would lead to failed checks. However, we do not really have a better way of checking for bugs, and the added eﬀort tends to be manageable, so we believe it is worth it. More generally, we can make the simulation checks more stringent by making the simulator code more independent of the model code.
+For example it is often beneﬁcial to implement the simulator in a diﬀerent language than Stan, so we’ll use R in this example. If the value put on correctness is large, we may even have a completely diﬀerent person/team implement another version of the simulator to use for ﬁnal checks of the full model.
+N <- 30 mu1 <- rnorm(n=1, 3, 1) mu2 <- rnorm(n=1, 3, 1) theta <- runif(n=1, 0, 1) y <- numeric(N) for (n in 1:N) { if (runif(1) < theta) y[n] <- rpois(n=1, exp(mu1)) else y[n] <- rpois(n=1, exp(mu2))
+}
+In the code above, N is the number of data points and rnorm, runif, and rpois are R functions to sample from the normal, uniform (in this case, using the default range, (0, 1)), and Poisson distributions, respectively.
+And this is our ﬁrst attempt at implementing the model in Stan:
+data { int<lower=0> N;
+array[N] int y;
+} parameters { real mu1;
+real mu2;
+real<lower=0, upper=1> theta;
+} model {
+
+=== p.488 ===
+31.2. DEVELOPING THE MIXTURE SUBMODEL
+Ip
+-216-
+-216-
+-216-
+-218
+-218
+-218-
+-220
+-220
+-220
+-222.
+-222
+-222
+-224
+-224
+-224-
+-222.5 -220.0 -217.5
+0.00 0.25 0.50 0.75 1.00 mu1
+-224 -222 -220 -218 -216
+0.00
+0.25
+0.50
+0.75
+1.00
+6mu2
+6-
+-224 -222 -220 -218 -216
+0.00
+0.25
+0.50
+0.75
+1.00
+1.00 -
+1.001.00 - theta
+0.75
+0.750.750.50
+0.50
+0.50
+0.25
+0.25
+0.25
+0.000.00
+0.00
+-224 -222 -220 -218 -216
+0.00 0.25 0.50 0.75
+1.00
+Figure 31.1: Pairs plots showing our first attempt at a mixture model, fit to simulated data. It seems that either mu1 is tightly determined and mu2 is allowed the full prior range or the other way around.
+The posterior uncertainty of theta is large and barely differs from the prior .~ target += log_mix (theta, poisson_log_lpmf (y | mul), poisson_log_lpmf(y | mu2) ) ;
+target += normal_lpdf(mul | 3, 1) ;
+target += normal_lpdf (mu2 | 3, 1);
+}
+This model has multiple issues, and fitting to just a single simulated dataset is likely to produce warnings about problems with R and divergent transitions. A pairs plot from a typical fit is shown in
+Figure 31.1 and immediately shows problems.
+The biggest problem with the above program is an erroneous use of the Stan function log_mix. If y is an array of values, poisson_log_lpmf (y | mu1) doesn't return log probabilities for each element, but the sum of log probabilities for all elements of y given mu1. Thus the code corresponds to a mixture where all observations are either from the first component or all are from the second component. To implement mixture where each observation is allowed to come from a different component, we need to loop over observations and do a separate log_mix call for each.
+for (n in 1:N) { target += log_mix (theta, poisson_log_lpmf(y[n] | mul), poisson_log_lpmf(y[n] | mu2) );
+}
+This model already has a non-negligible chance (roughly 1/8 if we are running 4 chains) of working without visible problems, but if we simulate multiple datasets, we will soon see warnings about large R, indicating that the chains did not mix. A representative pairs plot is shown in
+Figure 31.2.
+The posterior distribution has two modes: swapping p1 with /2 while also changing 0 for 1 -theta leaves the posterior density unchanged; the ordering does not matter. This type of multimodality in mixture models is a form of aliasing called label switching. As discussed in Section 12.3, it makes the convergence diagnostics more difficult but doesn't necessarily affect the end result if appropriate post-processing is applied to the sample draws (Stephens 2000).
+One possibility to avoid label switching is to constrain the model to only consider one ordering
+31.2. DEVELOPING THE MIXTURE SUBMODEL
+−222.5
+−220.0
+−217.5 lp__
+−224
+−222
+−220
+−218
+−216
+−224
+−222
+−220
+−218
+−216
+−224
+−222
+−220
+−218
+−216
+0.00
+0.25
+0.50
+0.75
+1.00
+−224
+−222
+−220
+−218
+−216 mu1
+0.00
+0.25
+0.50
+0.75
+1.00
+−224
+−222
+−220
+−218
+−216 mu2
+0.00
+0.25
+0.50
+0.75
+1.00
+0.00
+0.25
+0.50
+0.75
+1.00
+−224 −222 −220 −218 −216
+0.00
+0.25
+0.50
+0.75
+1.00
+0.00
+0.25
+0.50
+0.75
+1.00
+0.00
+0.25
+0.50
+0.75
+1.00 theta
+Figure 31.1: Pairs plots showing our ﬁrst attempt at a mixture model, ﬁt to simulated data. It seems that either mu1 is tightly determined and mu2 is allowed the full prior range or the other way around.
+The posterior uncertainty of theta is large and barely diﬀers from the prior.
+target += log_mix(theta, poisson_log_lpmf(y | mu1), poisson_log_lpmf(y | mu2));
+target += normal_lpdf(mu1 | 3, 1);
+target += normal_lpdf(mu2 | 3, 1);
+}
+This model has multiple issues, and ﬁtting to just a single simulated dataset is likely to produce warnings about problems with b푅and divergent transitions. A pairs plot from a typical ﬁt is shown in
+Figure 31.1 and immediately shows problems.
+The biggest problem with the above program is an erroneous use of the Stan function log_mix. If y is an array of values, poisson_log_lpmf(y | mu1) doesn’t return log probabilities for each element, but the sum of log probabilities for all elements of y given mu1. Thus the code corresponds to a mixture where all observations are either from the ﬁrst component or all are from the second component. To implement mixture where each observation is allowed to come from a diﬀerent component, we need to loop over observations and do a separate log_mix call for each.
+for (n in 1:N) { target += log_mix(theta, poisson_log_lpmf(y[n] | mu1), poisson_log_lpmf(y[n] | mu2));
+}
+This model already has a non-negligible chance (roughly 1/8 if we are running 4 chains) of working without visible problems, but if we simulate multiple datasets, we will soon see warnings about large b푅, indicating that the chains did not mix. A representative pairs plot is shown in
+Figure 31.2.
+The posterior distribution has two modes: swapping 휇1 with 휇2 while also changing 휃for 1−푡ℎ푒푡푎 leaves the posterior density unchanged; the ordering does not matter. This type of multimodality in mixture models is a form of aliasing called label switching. As discussed in Section 12.3, it makes the convergence diagnostics more diﬃcult but doesn’t necessarily aﬀect the end result if appropriate post-processing is applied to the sample draws (Stephens 2000).
+One possibility to avoid label switching is to constrain the model to only consider one ordering
+⏎
+
+=== p.489 ===
+31. SIMULATION-BASED CALIBRATION CHECKING IN MODEL DEVELOPMENT WORKFLOW
+Ip
+-1741
+-1741
+-174-
+-176.
+-176
+-176-
+-178-
+-178
+-178
+-180
+-180
+-180
+-182-
+-182
+-182
+-182.5 -180.0 -177.5 -175.0
+1.5
+2.0
+2.5
+3.0 3.5
+1.5 2.0
+2.5
+3.0
+3.5
+0.2
+0.4
+0.6
+0.8
+3.51
+3.53.53.0 -
+3.0 -
+3.0
+2.52.5
+2.5
+2.0 -
+2.0
+2.0 -
+1.51.5
+1.5-
+-184-182 -180 -178-176 -174 1.5
+2.0
+2.5
+3.0
+3.5
+1.5
+2.0
+2.5
+3.0
+3.5
+0.2
+0.4
+0.6
+0.8
+3.53.5
+3.5mu2
+3.0 -
+3.0
+3.02.5 -
+2.5
+2.52.0
+2.0
+2.01.5
+1.5
+-184-182-180-178-176-174
+1.5
+2.0
+2.5
+3.0
+3.5
+1.5
+2.0
+2.5
+3.0
+3.5
+0.2
+0.4
+0.6
+0.8
+0.8 -
+0.80.8theta
+0.60.6
+0.6
+0.40.4
+0.4
+0.20.20.2-
+-184-182-180 -178-176-174
+1.5
+2.0
+2.5
+3.0
+3.5
+1.5
+2.0
+2.5
+3.0
+3.5
+0.2
+0.4
+0.6
+0.8
+Figure 31.2: A pairs plot for a representative fit after fixing the log_mix usage. We can clearly observe two distinct modes .~ by replacing mu1 and mu2 with an ordered array of size two: ordered[2] mu. Although this removes the multimodality, it can cause other challenges for the posterior inference. Also in models with more than one parameter per mixture component, there is no unique ordering constraint. Thus ordering is not always a good solution to reduce the multimodality issues in mixture models.
+Here a computational issue-our inability to sample multimodal posteriors-leads us to modify the mathematical model. In this particular case nothing is lost as we can transform any inferences over the ordered model to the original unordered model by randomizing the order of the components. More generally however, we sometimes discover that the model we set out to implement has computational issues and has to be modified.
+In tandem with the model, we also need to modify the simulation code to simulate ordered values.
+If the marginal priors on the components of an ordered vector are identical, one can simulate draws from the implied distribution by ordering independent draws, mu <- sort (rnorm(2,3,1)) to provide a matching simulator in our case.
+After this change was made, we see better convergence diagnostics, but we still see some high R values and divergent transitions. We inspect a representative pairs plot in Figure 31.3.
+The marginal histogram for 0 shows there is a lot of uncertainty, and as there is a mode both near
+0 and 1, the ordering has not removed the identifiability problem. As either component could explain the data, there is also strong overlap in the marginals of p1 and 12, but the ordering constraint has made the posterior geometry challenging for the dynamic HMC used.
+In this case, the simulated values for the component means for this particular dataset are almost identical. In theory, if we had infinite data, the model would resolve even the tiniest differences between the component means, but with finite data, the model is not able to distinguish between a single component and two similar components.
+If we assume that the phenomenon studied has two components with non-similar means, we should take that into account in the simulation. If the real phenomenon would produce data which would not have sufficient information to separate the component means, we would still have a problem, but we would likely notice that thanks to the diagnostics.
+We can try to express a prior that avoids similar components. But that would be additional work with little direct benefit: if HMC inference on real data resulted in divergent transitions, we would not
+1.5mu1
+31. SIMULATION-BASED CALIBRATION CHECKING IN MODEL DEVELOPMENT WORKFLOW
+−182.5 −180.0 −177.5 −175.0 lp__
+−182
+−180
+−178
+−176
+−174
+1.5
+2.0
+2.5
+3.0
+3.5
+−182
+−180
+−178
+−176
+−174
+1.5
+2.0
+2.5
+3.0
+3.5
+−182
+−180
+−178
+−176
+−174
+0.2
+0.4
+0.6
+0.8
+1.5
+2.0
+2.5
+3.0
+3.5
+−184 −182 −180 −178 −176 −174
+1.5
+2.0
+2.5
+3.0
+3.5 mu1
+1.5
+2.0
+2.5
+3.0
+3.5
+1.5
+2.0
+2.5
+3.0
+3.5
+1.5
+2.0
+2.5
+3.0
+3.5
+0.2
+0.4
+0.6
+0.8
+1.5
+2.0
+2.5
+3.0
+3.5
+−184 −182 −180 −178 −176 −174
+1.5
+2.0
+2.5
+3.0
+3.5
+1.5
+2.0
+2.5
+3.0
+3.5
+1.5
+2.0
+2.5
+3.0
+3.5 mu2
+1.5
+2.0
+2.5
+3.0
+3.5
+0.2
+0.4
+0.6
+0.8
+0.2
+0.4
+0.6
+0.8
+−184 −182 −180 −178 −176 −174
+0.2
+0.4
+0.6
+0.8
+1.5
+2.0
+2.5
+3.0
+3.5
+0.2
+0.4
+0.6
+0.8
+1.5
+2.0
+2.5
+3.0
+3.5
+0.2
+0.4
+0.6
+0.8 theta
+Figure 31.2: A pairs plot for a representative ﬁt after ﬁxing the log_mix usage. We can clearly observe two distinct modes.
+by replacing mu1 and mu2 with an ordered array of size two: ordered[2] mu. Although this removes the multimodality, it can cause other challenges for the posterior inference. Also in models with more than one parameter per mixture component, there is no unique ordering constraint. Thus ordering is not always a good solution to reduce the multimodality issues in mixture models.
+Here a computational issue—our inability to sample multimodal posteriors—leads us to modify the mathematical model. In this particular case nothing is lost as we can transform any inferences over the ordered model to the original unordered model by randomizing the order of the components. More generally however, we sometimes discover that the model we set out to implement has computational issues and has to be modiﬁed.
+In tandem with the model, we also need to modify the simulation code to simulate ordered values.
+If the marginal priors on the components of an ordered vector are identical, one can simulate draws from the implied distribution by ordering independent draws, mu <- sort(rnorm(2,3,1)) to provide a matching simulator in our case.
+After this change was made, we see better convergence diagnostics, but we still see some high b푅 values and divergent transitions. We inspect a representative pairs plot in Figure 31.3.
+The marginal histogram for 휃shows there is a lot of uncertainty, and as there is a mode both near
+0 and 1, the ordering has not removed the identiﬁability problem. As either component could explain the data, there is also strong overlap in the marginals of 휇1 and 휇2, but the ordering constraint has made the posterior geometry challenging for the dynamic HMC used.
+In this case, the simulated values for the component means for this particular dataset are almost identical. In theory, if we had inﬁnite data, the model would resolve even the tiniest diﬀerences between the component means, but with ﬁnite data, the model is not able to distinguish between a single component and two similar components.
+If we assume that the phenomenon studied has two components with non-similar means, we should take that into account in the simulation. If the real phenomenon would produce data which would not have suﬃcient information to separate the component means, we would still have a problem, but we would likely notice that thanks to the diagnostics.
+We can try to express a prior that avoids similar components. But that would be additional work with little direct beneﬁt: if HMC inference on real data resulted in divergent transitions, we would not
+⏎
+
+=== p.490 ===
+31.2. DEVELOPING THE MIXTURE SUBMODEL
+으
+-152.5 -
+-152.5 -
+-152.5 -
+-155.0-
+-155.0 -
+-155.0
+-157.5
+-157.5 -
+-157.5-
+-160.0-
+-160.0
+-160.0-
+-160.0 -157.5 -155.0 -152.5
+2.6
+2.8
+3.0
+0.00 0.25 0.50 0.75 1.00 mu[1]
+3.1
+3.0
+3.0
+3.02.92.8
+2.8
+2.8
+2.6 1
+2.6
+2.7
+-160 -158 -156 -154 -152 2.6
+2.8
+3.0
+3.2
+0.00 0.25 0.50 0.75 1.00 mu[2]
+3 -
+-160 -158 -156 -154 -152 2.7
+2.8
+2.9
+3.0
+3.1
+0.00
+0.25
+0.50
+0.75
+1.00
+1.00 -
+1.00 -
+1.00 -
+..
+theta
+0.75
+0.75
+0.75
+0.500.500.50
+0.25
+0.25
+0.25
+0.00
+0.00 -
+0.00 -
+-160 -158 -156 -154 -152
+2.7 2.8 2.9 3.0 3.1
+0.00
+0.25 0.50 0.75
+1.00
+Figure 31.3: A pairs plot for a fit that remains problematic after introducing the ordered constraint .~ mu[1] mu[2] theta
+15 -
+15 -
+15 - count
+101010 -
+5 -
+50 100 200 300 400
+0 100 200 300 400 rank
+0 100 200 300 400 mu[1] mu[2] theta
+0.1 -
+0.1 -
+0.1 -
+0.00.00.0 - 4 theoretical CDF sample ECDF
+-0.1-
+-0.1
+-0.1 -
+0.00 0.25 0.50 0.75 1.00
+0.00 0.25 0.50 0.75 1.00
+0.00 0.25 0.50 0.75 1.00
+Figure 31.4: Rank and ECDF plots for the final version of the mixture submodel. ~ trust the model anyway. But we still want to proceed with SBC to check if the model works correctly for the cases when the components do not collapse.
+A simple way is to just ignore the datasets that had divergences for SBC calculations. If we remove datasets in a way that only depends on the observed data (and not on unobserved parameters), the SBC identity is preserved and we can use SBC without modifications. While the resulting check is telling us something only for datasets that do not result in divergent transitions, those are usually the only datasets we care about anyway.
+The only downside is that we waste some computation, as roughly 1 in 4 datasets turn out to be problematic. If we proceed with SBC for 100 simulated datasets, then, after discarding fits that diverged, we obtain plots as seen in Figure 31.4. There are no big problems, and although we would need more simulations to rule out small issues in the model, we are satisfied for now.
+T
+T
+T
+T
+T
+T
+31.2. DEVELOPING THE MIXTURE SUBMODEL
+−160.0 −157.5 −155.0 −152.5 lp__
+−160.0
+−157.5
+−155.0
+−152.5
+2.6
+2.8
+3.0
+−160.0
+−157.5
+−155.0
+−152.5
+−160.0
+−157.5
+−155.0
+−152.5
+0.00
+0.25
+0.50
+0.75
+1.00
+2.7
+2.8
+2.9
+3.0
+3.1
+−160 −158 −156 −154 −152
+2.6
+2.8
+3.0
+3.2 mu[1]
+2.6
+2.8
+3.0
+2.6
+2.8
+3.0
+0.00
+0.25
+0.50
+0.75
+1.00
+−160 −158 −156 −154 −152
+2.7
+2.8
+2.9
+3.0
+3.1 mu[2]
+0.00
+0.25
+0.50
+0.75
+1.00
+0.00
+0.25
+0.50
+0.75
+1.00
+−160 −158 −156 −154 −152
+0.00
+0.25
+0.50
+0.75
+1.00
+2.7
+2.8
+2.9
+3.0
+3.1
+0.00
+0.25
+0.50
+0.75
+1.00
+0.00
+0.25
+0.50
+0.75
+1.00 theta
+Figure 31.3: A pairs plot for a ﬁt that remains problematic after introducing the ordered constraint.
+mu[1] mu[2] theta
+0 100 200 300 400
+0 100 200 300 400
+0 100 200 300 400 rank count
+−0.1
+0.0
+0.1
+−0.1
+0.0
+0.1 mu[1] mu[2] theta
+0.00 0.25 0.50 0.75 1.00
+0.00 0.25 0.50 0.75 1.00
+0.00 0.25 0.50 0.75 1.00
+−0.1
+0.0
+0.1 theoretical CDF sample ECDF
+Figure 31.4: Rank and ECDF plots for the ﬁnal version of the mixture submodel.
+trust the model anyway. But we still want to proceed with SBC to check if the model works correctly for the cases when the components do not collapse.
+A simple way is to just ignore the datasets that had divergences for SBC calculations. If we remove datasets in a way that only depends on the observed data (and not on unobserved parameters), the SBC identity is preserved and we can use SBC without modiﬁcations. While the resulting check is telling us something only for datasets that do not result in divergent transitions, those are usually the only datasets we care about anyway.
+The only downside is that we waste some computation, as roughly 1 in 4 datasets turn out to be problematic. If we proceed with SBC for 100 simulated datasets, then, after discarding ﬁts that diverged, we obtain plots as seen in Figure 31.4. There are no big problems, and although we would need more simulations to rule out small issues in the model, we are satisﬁed for now.
+⏎
+⏎
+
+=== p.491 ===
+31. SIMULATION-BASED CALIBRATION CHECKING IN MODEL DEVELOPMENT WORKFLOW
+31.3
+Developing the logistic regression submodel
+Having a working version of the mixture submodel, let us focus our attention on the logistic regression submodel, which we hope should be simpler. Below is a first attempt at implementing it, separating the intercept term (alpha) from other coefficients (beta):
+data { int<lower=0> N_obs;
+array[N_obs] int<lower=0, upper=1> y;
+int<lower=1> N_predictors;
+matrix[N_obs, N_predictors] X;
+} parameters { real alpha;
+vector [N_predictors] beta;
+} model { target += bernoulli_logit_lpmf(y | X * beta) ;
+target += normal_lpdf (alpha | 0, 2);
+target += normal_lpdf (beta | 0, 1);
+}
+If you are good at reading code, you may notice there is a fatal bug and fix it. If you do not, you can use simulations to discover the bug.
+Here is our simulator code, written independently in R, using a different structure to simulate the data: while the Stan code uses matrix multiplication, in R we use an explicit loop over observations and predictors, decreasing the risk of making the same mistake in both versions:
+N_obs <- 50
+N_predictors <- 2 alpha <- rnorm(1, 0, 2) beta <- rnorm(N_predictors, 0, 1)
+X <- matrix(rnorm(N_predictors * N_obs, 0, 1), nrow=N_obs, ncol=N_predictors) linpred <- array (alpha, N_obs) for (p in 1:N_predictors) { linpred <- linpred + X[, p] * beta[p]
+} y <- rbinom(N_obs, size=1, prob=plogis (linpred) )
+Fitting to a single simulation shows no obvious problems, so we proceed with SBC using 10 simulated datasets. Already with 10 datasets we are likely to see suspicious rank/ECDF plots; see
+Figure 31.5.
+At this point, we could use more simulations to see if the discrepancy is real. But this is also a good opportunity to introduce additional ways to diagnose mismatches between the Stan code and the simulator. A simple diagnostic is to plot the simulated values against posterior estimates
+(Figure 31.6): one thing that immediately stands out is that the posterior inferences for alpha seem to be independent of the simulated value. Indeed, in our Stan code, alpha never enters the likelihood part of the model: where we have X * beta we should have had alpha + X * beta.
+This problem manifests as suspicious rank/ECDF plots for the beta parameters. Using this model,
+SBC will never show a failure for alpha, as just sampling from the prior (and ignoring likelihood) will always satisfy the SBC equality.
+An additional useful diagnostic in this case is running SBC for a derived quantity. The SBC identity has to be satisfied not only for parameters of the model but also for all quantities derived from parameters and data. Often, adding the likelihood as an additional quantity increases sensitivity of SBC checks, as the likelihood is a complex function of all parameters. In R we can compute the likelihood as:
+31. SIMULATION-BASED CALIBRATION CHECKING IN MODEL DEVELOPMENT WORKFLOW
+31.3
+Developing the logistic regression submodel
+Having a working version of the mixture submodel, let us focus our attention on the logistic regression submodel, which we hope should be simpler. Below is a ﬁrst attempt at implementing it, separating the intercept term (alpha) from other coeﬃcients (beta):
+data { int<lower=0> N_obs;
+array[N_obs] int<lower=0, upper=1> y;
+int<lower=1> N_predictors;
+matrix[N_obs, N_predictors] X;
+} parameters { real alpha;
+vector[N_predictors] beta;
+} model { target += bernoulli_logit_lpmf(y | X * beta);
+target += normal_lpdf(alpha | 0, 2);
+target += normal_lpdf(beta | 0, 1);
+}
+If you are good at reading code, you may notice there is a fatal bug and ﬁx it. If you do not, you can use simulations to discover the bug.
+Here is our simulator code, written independently in R, using a diﬀerent structure to simulate the data: while the Stan code uses matrix multiplication, in R we use an explicit loop over observations and predictors, decreasing the risk of making the same mistake in both versions:
+N_obs <- 50
+N_predictors <- 2 alpha <- rnorm(1, 0, 2) beta <- rnorm(N_predictors, 0, 1)
+X <- matrix(rnorm(N_predictors * N_obs, 0, 1), nrow=N_obs, ncol=N_predictors) linpred <- array(alpha, N_obs) for (p in 1:N_predictors) { linpred <- linpred + X[,p] * beta[p]
+} y <- rbinom(N_obs, size=1, prob=plogis(linpred))
+Fitting to a single simulation shows no obvious problems, so we proceed with SBC using 10 simulated datasets. Already with 10 datasets we are likely to see suspicious rank/ECDF plots; see
+Figure 31.5.
+At this point, we could use more simulations to see if the discrepancy is real. But this is also a good opportunity to introduce additional ways to diagnose mismatches between the Stan code and the simulator. A simple diagnostic is to plot the simulated values against posterior estimates
+(Figure 31.6): one thing that immediately stands out is that the posterior inferences for alpha seem to be independent of the simulated value. Indeed, in our Stan code, alpha never enters the likelihood part of the model: where we have X * beta we should have had alpha + X * beta.
+This problem manifests as suspicious rank/ECDF plots for the beta parameters. Using this model,
+SBC will never show a failure for alpha, as just sampling from the prior (and ignoring likelihood) will always satisfy the SBC equality.
+An additional useful diagnostic in this case is running SBC for a derived quantity. The SBC identity has to be satisﬁed not only for parameters of the model but also for all quantities derived from parameters and data. Often, adding the likelihood as an additional quantity increases sensitivity of SBC checks, as the likelihood is a complex function of all parameters. In R we can compute the likelihood as:
+
+=== p.492 ===
+31.3. DEVELOPING THE LOGISTIC REGRESSION SUBMODEL alpha beta[1] beta[2]
+5 1
+4 -
+4 - count
+3 -
+3 -
+3 -
+2 -
+21 -
+0 -
+0 100 200 300 400
+0 100 200 300 400 rank
+0 100 200 300 400 alpha beta[1] beta[2]
+0.4 -
+0.4 -
+0.4 -
+0.2 -
+0.20.2 -
+0.0 -
+0.00.0theoretical CDF
+-0.2-
+-0.2-
+-0.2sample ECDF
+-0.4-1
+-0.4 -
+-0.4 -
+0.00 0.25 0.50 0.75 1.00
+0.00 0.25 0.50 0.75 1.00
+0.00 0.25 0.50 0.75 1.00
+Figure 31.5: Rank and ECDF plots for the first version of the logistic regression submodel using 10 simulations .~ alpha beta[1] beta[2]
+4 -
+Simulated value
+2 -
+0 -
+0 -
+0 -
+-1
+-2-
+-2.
+-2 -
+-2
+-1
+-2 -1 0 1 2
+Mean, 90% CI
+Figure 31.6: Plotting simulated value against posterior mean and 90% interval for the first version of the logistic regression submodel. ~ log_lik = sum(dbinom(y, size=1, prob=plogis (alpha + X %*% beta), log=TRUE) )
+The rank and ECDF plot for log_lik, based on the same 10 simulations used in the previous plots, is shown in Figure 31.7. While the failures for the beta parameters are barely visible with 10 simulations, log_lik signals a clear failure.
+One way to resolve the problem-and simplify our Stan code-is by treating the intercept as just another predictor which happens to have all 1's in its column of x and has a different prior. This is log_lik log_lik
+7.50.25 count
+5.0 - theoretical CDF
+. 2.5 -
+-0.50
+0.0-
+-0.750 100 200 300 400
+0.00 0.25 0.50 0.75 1.00 rank
+Figure 31.7: Rank and ECDF plot for the log likelihood for the first version of the logistic regression submodel, using the same 10 simulations as in Figure 31.5. ~
+0.00
+-0.25 - sample ECDF
+1 -
+-1
+T
+31.3. DEVELOPING THE LOGISTIC REGRESSION SUBMODEL alpha beta[1] beta[2]
+100 200 300 400
+100 200 300 400
+100 200 300 400 rank count
+−0.4
+−0.2
+0.0
+0.2
+0.4
+−0.4
+−0.2
+0.0
+0.2
+0.4 alpha beta[1] beta[2]
+0.00 0.25 0.50 0.75 1.00
+0.00 0.25 0.50 0.75 1.00
+0.00 0.25 0.50 0.75 1.00
+−0.4
+−0.2
+0.0
+0.2
+0.4 theoretical CDF sample ECDF
+Figure 31.5: Rank and ECDF plots for the ﬁrst version of the logistic regression submodel using 10 simulations.
+alpha beta[1] beta[2]
+−2
+−1
+−2
+−1
+−2
+−1
+−2
+−1
+−2
+Mean, 90% CI
+Simulated value
+Figure 31.6: Plotting simulated value against posterior mean and 90% interval for the ﬁrst version of the logistic regression submodel.
+log_lik = sum(dbinom(y, size=1, prob=plogis(alpha + X %*% beta), log=TRUE))
+The rank and ECDF plot for log_lik, based on the same 10 simulations used in the previous plots, is shown in Figure 31.7. While the failures for the beta parameters are barely visible with 10 simulations, log_lik signals a clear failure.
+One way to resolve the problem—and simplify our Stan code—is by treating the intercept as just another predictor which happens to have all 1’s in its column of X and has a diﬀerent prior. This is log_lik
+0 100 200 300 400
+0.0
+2.5
+5.0
+7.5 rank count log_lik
+0.00 0.25 0.50 0.75 1.00
+−0.75
+−0.50
+−0.25
+0.00
+0.25 theoretical CDF sample ECDF
+Figure 31.7: Rank and ECDF plot for the log likelihood for the ﬁrst version of the logistic regression submodel, using the same 10 simulations as in Figure 31.5.
+⏎
+⏎
+⏎
+
+=== p.493 ===
+31. SIMULATION-BASED CALIBRATION CHECKING IN MODEL DEVELOPMENT WORKFLOW beta[1] beta[2] beta[1] beta[2]
+6 -
+5 1
+0.4 -
+0.4 -
+4 -
+0.2 -
+0.24 -
+3 -
+0.00.02 -
+2 -
+-0.2-
+-0.20 -
+-0.4 -
+-0.4 - count beta[3] log lik beta[3] log_lik
+5 -
+5 -
+0.4 -
+0.4 1
+4 -
+4 -
+0.2 -
+0.2 -
+3 -
+3 -
+0.0
+0.02-
+2 -
+-0.2-
+-0.2 -
+1 -
+0 -
+-0.4 -
+-0.4 -L
+50 100 150 200
+50 100 150 200
+0.00 0.25 0.50 0.75 1.00
+0.00 0.25 0.50 0.75 1.00 rank theoretical CDF sample ECDF
+Figure 31.8: Rank and ECDF plots for the second version of the logistic regression submodel (intercept merged with predictors) using 10 simulations .~ also how most common regression modeling packages handle the situation. We thus modify our Stan code to:
+data { int<lower=0> N_obs;
+array[N_obs] int<lower=0, upper=1> y;
+int<lower=1> N_predictors;
+matrix[N_obs, N_predictors] X;
+} parameters { vector [N_predictors] beta;
+} model { target += bernoulli_logit_lpmf(y | X*beta) ;
+target += normal_lpdf (beta[1] | 0, 2);
+target += normal_lpdf (beta | 0, 1);
+}
+This looks cleaner, but you may notice one additional issue that we created during the rewrite, that will quickly manifest if we use SBC. We also need to modify our simulation code in R to include intercept in the design matrix, but in R we will keep the explicit loop to decrease chances of having the same problem in both R and Stan.
+Running SBC with 10 simulations results in Figure 31.8, signaling a potential problem with beta [1] (the intercept). The reason for the failure is that we have included two separate statements for prior for beta [1]. This example shows that the log_lik term is not magic, as it does not signal this failure earlier than beta [1].
+To avoid the problem, we need to modify the last line of the model block to target += normal_lpdf(beta[2:N_predictors] | 0, 1);
+At this point, the model will pass all SBC checks as it finally matches the simulator.
+T
+1 -
+31. SIMULATION-BASED CALIBRATION CHECKING IN MODEL DEVELOPMENT WORKFLOW beta[3] log_lik beta[1] beta[2]
+50 100 150 200
+50 100 150 200 rank count beta[3] log_lik
+−0.4
+−0.2
+0.0
+0.2
+0.4
+−0.4
+−0.2
+0.0
+0.2
+0.4 beta[1] beta[2]
+0.00 0.25 0.50 0.75 1.00
+0.00 0.25 0.50 0.75 1.00
+−0.4
+−0.2
+0.0
+0.2
+0.4
+−0.4
+−0.2
+0.0
+0.2
+0.4 theoretical CDF sample ECDF
+Figure 31.8: Rank and ECDF plots for the second version of the logistic regression submodel (intercept merged with predictors) using 10 simulations.
+also how most common regression modeling packages handle the situation. We thus modify our Stan code to:
+data { int<lower=0> N_obs;
+array[N_obs] int<lower=0, upper=1> y;
+int<lower=1> N_predictors;
+matrix[N_obs, N_predictors] X;
+} parameters { vector[N_predictors] beta;
+} model { target += bernoulli_logit_lpmf(y | X*beta);
+target += normal_lpdf(beta[1] | 0, 2);
+target += normal_lpdf(beta | 0, 1);
+}
+This looks cleaner, but you may notice one additional issue that we created during the rewrite, that will quickly manifest if we use SBC. We also need to modify our simulation code in R to include intercept in the design matrix, but in R we will keep the explicit loop to decrease chances of having the same problem in both R and Stan.
+Running SBC with 10 simulations results in Figure 31.8, signaling a potential problem with beta[1] (the intercept).The reason for the failure is that we have included two separate statements for prior for beta[1]. This example shows that the log_lik term is not magic, as it does not signal this failure earlier than beta[1].
+To avoid the problem, we need to modify the last line of the model block to target += normal_lpdf(beta[2:N_predictors] | 0, 1);
+At this point, the model will pass all SBC checks as it ﬁnally matches the simulator.
+⏎
+
+=== p.494 ===
+31.4. PUTTING IT TOGETHER
+31.4 Putting it together
+Since we now believe both submodels work well, we can try to put them together by substituting the theta parameter of the mixture submodel with predictions for probability from the logistic regression.
+This is our Stan code:
+data { int<lower=0> N_obs;
+int y[N_obs] ;
+int<lower=1> N_predictors;
+matrix[N_obs, N_predictors] X;
+} parameters { ordered [2] mu;
+vector[N_predictors] beta;
+} model { vector[N_obs] theta = inv_logit (X * beta) ;
+for (n in 1:N_obs) { target += log_mix (theta [n], poisson_log_lpmf(y[n] | mu[1]), poisson_log_lpmf(y[n] | mu[2]));
+} target += normal_lpdf(mu | 3, 1);
+target += normal_lpdf(beta[1] | 0, 2);
+target += normal_lpdf(beta[2:N_predictors] | 0, 1);
+}
+And here is the accompanying simulator in R:
+N_obs <- 50
+N_predictors <- 3 mu <- sort(rnorm(2, 3, 1)) beta <- c(rnorm(1, 0, 2), rnorm(N_predictors - 1 , 0, 1))
+X <- matrix(rnorm(N_predictors * N_obs, 0, 1), nrow=N_obs, ncol=N_predictors)
+X[,1] <- 1 # Intercept y <- array (NA, N_obs) for (n in 1:N_obs) { linpred <- 0 for (p in 1:N_predictors) { linpred <- linpred + X[n, p] * beta[p]
+} theta <- plogis (linpred) if (runif(1) < theta) y[n] <- rpois (1, exp (mu [1] ) ) else y[n] <- rpois (1, exp (mu [2]))
+}
+Running SBC for this model will result in many fits that do not converge. This is for reasons already discussed when developing the mixture submodel: if the simulated data are actually consistent with coming all from the same component, the model fails. It is a bit worse for the combined model, as there is an additional mechanism that can produce problematic data: beyond mu [1] being similar to mu [2] if the theta values from logistic submodel are extreme, we can now actually draw all observations from the same component.
+As we did before, we could simply ignore the problematic fits for SBC, but since we might want to run a lot of simulations to verify the final model, it might be worth putting some effort into avoiding fitting the model to problematic data and wasting computational effort.
+The general idea is that although we might not want to or be able to express a key assumption
+31.4. PUTTING IT TOGETHER
+31.4
+Putting it together
+Since we now believe both submodels work well, we can try to put them together by substituting the theta parameter of the mixture submodel with predictions for probability from the logistic regression.
+This is our Stan code:
+data { int<lower=0> N_obs;
+int y[N_obs];
+int<lower=1> N_predictors;
+matrix[N_obs, N_predictors] X;
+} parameters { ordered[2] mu;
+vector[N_predictors] beta;
+} model { vector[N_obs] theta = inv_logit(X * beta);
+for (n in 1:N_obs) { target += log_mix(theta[n], poisson_log_lpmf(y[n] | mu[1]), poisson_log_lpmf(y[n] | mu[2]));
+} target += normal_lpdf(mu | 3, 1);
+target += normal_lpdf(beta[1] | 0, 2);
+target += normal_lpdf(beta[2:N_predictors] | 0, 1);
+}
+And here is the accompanying simulator in R:
+N_obs <- 50
+N_predictors <- 3 mu <- sort(rnorm(2, 3, 1)) beta <- c(rnorm(1, 0, 2), rnorm(N_predictors - 1 , 0, 1))
+X <- matrix(rnorm(N_predictors * N_obs, 0, 1), nrow=N_obs, ncol=N_predictors)
+X[,1] <- 1 # Intercept y <- array(NA, N_obs) for (n in 1:N_obs) { linpred <- 0 for (p in 1:N_predictors) { linpred <- linpred + X[n,p] * beta[p]
+} theta <- plogis(linpred) if (runif(1) < theta) y[n] <- rpois(1, exp(mu[1])) else y[n] <- rpois(1, exp(mu[2]))
+}
+Running SBC for this model will result in many ﬁts that do not converge. This is for reasons already discussed when developing the mixture submodel: if the simulated data are actually consistent with coming all from the same component, the model fails. It is a bit worse for the combined model, as there is an additional mechanism that can produce problematic data: beyond mu[1] being similar to mu[2] if the theta values from logistic submodel are extreme, we can now actually draw all observations from the same component.
+As we did before, we could simply ignore the problematic ﬁts for SBC, but since we might want to run a lot of simulations to verify the ﬁnal model, it might be worth putting some eﬀort into avoiding
+ﬁtting the model to problematic data and wasting computational eﬀort.
+The general idea is that although we might not want to or be able to express a key assumption
+
+=== p.495 ===
+31. SIMULATION-BASED CALIBRATION CHECKING IN MODEL DEVELOPMENT WORKFLOW
+Has divergent transitions
+20 -
+15 -
+10 -
+0 - count
+No divergent transitions
+20 -
+1510 -
+Fano factor
+Figure 31.9: Ratios of variance to mean for simulated datasets, showing datasets that produced divergent transitions separately from the rest. The vertical blue line indicates the proposed threshold of 1.8 .~ of the model (here that the two mixture components are distinct) by priors on model parameters, we still may be able to set up a prior on the scale of the data. If we remove simulations based on criteria that only depend on data (and not on parameters of the model), the validity of SBC will not be compromised. And it turns out that for this model we can easily spot problematic datasets before fitting them.
+For Poisson-distributed variables, the ratio of variance to mean is always 1. So if the components are too similar, the data should resemble a Poisson distribution and have variance close to the mean, while if the components are distinct, we would expect to observe a variance that is larger than the mean.
+Figure 31.9 shows the histogram of variance divide by mean for fits that had at least one divergent transitions and for fits that showed no problems. Here, we can safely reject datasets where the variance is more than 1.8 times the mean; as long as the ratio of variance to mean is larger in the real dataset, we have not compromised our checks in any way.
+This leads to an acceptably low number of problematic fits, and the model passes SBC checks with 500 simulations neatly. We can now quantify the remaining uncertainty about the match between the R simulator and Stan program with a coverage plot, as shown in Figure 31.10. Some differences in coverage are still consistent with our simulation results in some places. For example, the observed coverage of the 95% posterior interval for beta[1] (the intercept) is reasonably consistent with the actual coverage lying somewhere between 93% and 97%. Narrowing down the scope of possible discrepancies is possible but becomes increasingly computationally costly.
+Finally, we can use this simulation exercise to understand what can be learned from an experiment matching the simulations from 50 observations and 3 predictors. Figure 31.11 plots the true values simulated by the generator against the posterior means and 90% intervals. We get precise information about mu and a decent picture about all beta elements, but the remaining uncertainty is large. One way to see this, for example, is to compute the proportion of times that the 90% posterior interval for beta[2] excludes zero. It turns out this frequency is only around 50%. Depending on your aims, this might be a reason to plan for a larger sample size.
+31. SIMULATION-BASED CALIBRATION CHECKING IN MODEL DEVELOPMENT WORKFLOW
+No divergent transitions
+Has divergent transitions
+Fano factor count
+Figure 31.9: Ratios of variance to mean for simulated datasets, showing datasets that produced divergent transitions separately from the rest. The vertical blue line indicates the proposed threshold of 1.8.
+of the model (here that the two mixture components are distinct) by priors on model parameters, we still may be able to set up a prior on the scale of the data. If we remove simulations based on criteria that only depend on data (and not on parameters of the model), the validity of SBC will not be compromised. And it turns out that for this model we can easily spot problematic datasets before
+ﬁtting them.
+For Poisson-distributed variables, the ratio of variance to mean is always 1. So if the components are too similar, the data should resemble a Poisson distribution and have variance close to the mean, while if the components are distinct, we would expect to observe a variance that is larger than the mean.
+Figure 31.9 shows the histogram of variance divide by mean for ﬁts that had at least one divergent transitions and for ﬁts that showed no problems. Here, we can safely reject datasets where the variance is more than 1.8 times the mean; as long as the ratio of variance to mean is larger in the real dataset, we have not compromised our checks in any way.
+This leads to an acceptably low number of problematic ﬁts, and the model passes SBC checks with 500 simulations neatly. We can now quantify the remaining uncertainty about the match between the R simulator and Stan program with a coverage plot, as shown in Figure 31.10. Some diﬀerences in coverage are still consistent with our simulation results in some places. For example, the observed coverage of the 95% posterior interval for beta[1] (the intercept) is reasonably consistent with the actual coverage lying somewhere between 93% and 97%. Narrowing down the scope of possible discrepancies is possible but becomes increasingly computationally costly.
+Finally, we can use this simulation exercise to understand what can be learned from an experiment matching the simulations from 50 observations and 3 predictors. Figure 31.11 plots the true values simulated by the generator against the posterior means and 90% intervals. We get precise information about mu and a decent picture about all beta elements, but the remaining uncertainty is large. One way to see this, for example, is to compute the proportion of times that the 90% posterior interval for beta[2] excludes zero. It turns out this frequency is only around 50%. Depending on your aims, this might be a reason to plan for a larger sample size.
+⏎
+
+=== p.496 ===
+31.5. GENERAL LESSONS FROM THE CALIBRATION EXAMPLE beta[1] beta[2] beta[3]
+5.0% -
+2.5%-
+5% -
+0.0%-
+0.0%
+-2.5%-
+0% -
+-2.5%
+-5.0%
+-5.0%
+-5% -
+0% 25% 50% 75% 100% mu[1] mu[2]
+5.0% -
+0% - W
+2.5% -
+0.0%
+-5%-
+-2.5%
+-5.0%-
+0% 25% 50% 75% 100%
+0% 25% 50% 75% 100% central interval width
+Figure 31.10: Comparison of actual and expected coverage of central posterior intervals. The black line shows the difference between nominal and observed coverage for all possible central interval widths. The gray area represents approximate uncertainty about the coverage as derived from the
+Beta distribution. Horizontal blue line indicates perfect calibration. ⏎ beta[1] beta[2] beta[3]
+5.0
+3 -
+2 -
+2 -
+2.51 -
+0.00 -
+0 -
+-2.5-
+-2 -
+-2-
+-5.0
+-3 -
+-3
+-3 -2 -1 0 1 2 3
+-2 mu[1] mu[2]
+4 -
+52 -
+2 3 4 5 6
+Mean, 90% CI
+Figure 31.11: Plotting simulated true value against posterior mean and 90% interval for the final version of the model after 500 simulations. ~
+31.5 General lessons from the calibration example
+Building models you can trust is hard work, and it is easy to make mistakes. Despite the models presented here being relatively simple, diagnosing the problems in them was not straightforward and required nontrivial background knowledge. For this reason, moving in small steps during model development is crucial and can save time, compared to trying to diagnose the same problems in a
+300-line Stan program with 50 parameters.
+Even though we were only implementing a model, we needed to slightly update the mathematical
+-1.
+Simulated value
+2.5% -
+Coverage diff
+31.5. GENERAL LESSONS FROM THE CALIBRATION EXAMPLE mu[1] mu[2] beta[1] beta[2] beta[3]
+0%
+25% 50% 75% 100%
+0%
+25% 50% 75% 100%
+0%
+25% 50% 75% 100%
+−5.0%
+−2.5%
+0.0%
+2.5%
+−5%
+0%
+5%
+−5.0%
+−2.5%
+0.0%
+2.5%
+5.0%
+−5.0%
+−2.5%
+0.0%
+2.5%
+5.0%
+−5%
+0% central interval width
+Coverage diff
+Figure 31.10: Comparison of actual and expected coverage of central posterior intervals. The black line shows the diﬀerence between nominal and observed coverage for all possible central interval widths. The gray area represents approximate uncertainty about the coverage as derived from the
+Beta distribution. Horizontal blue line indicates perfect calibration.
+mu[1] mu[2] beta[1] beta[2] beta[3]
+−3
+−3
+−2
+−1
+−2
+−3
+−2
+−1
+−2
+−5.0
+−2.5
+0.0
+2.5
+5.0
+Mean, 90% CI
+Simulated value
+Figure 31.11: Plotting simulated true value against posterior mean and 90% interval for the ﬁnal version of the model after 500 simulations.
+31.5
+General lessons from the calibration example
+Building models you can trust is hard work, and it is easy to make mistakes. Despite the models presented here being relatively simple, diagnosing the problems in them was not straightforward and required nontrivial background knowledge. For this reason, moving in small steps during model development is crucial and can save time, compared to trying to diagnose the same problems in a
+300-line Stan program with 50 parameters.
+Even though we were only implementing a model, we needed to slightly update the mathematical
+⏎
+⏎
+
+=== p.497 ===
+31. SIMULATION-BASED CALIBRATION CHECKING IN MODEL DEVELOPMENT WORKFLOW description of the model to make it amenable to computational methods. This is often happens in practice: simulations can often tell us a lot of useful things about our model.
+31.6 Exercises
+31.1 When can we get away with fitting linear regression to binary data? You can explore this question by simulating data from a logistic regression, then fitting a linear regression, then looping this procedure to compute the coverage of the estimates.
+(a) Simulate independent binary data, yi, i = 1, ... , n, from the model, Pr(yi = 1) = logit-1 (a+ bxi + Ozi), where the xi's are drawn uniformly from in the range [0, 100] and the zi's are randomly set to 0 or 1. The "cover story" here is that y represents passing or failing an exam, x is the score on a pre-test, and z is a treatment.
+To do this simulation, you will need to set true values of a, b, and 0. Choose a and b so that
+60% of the students in the control group will pass the exam, with the probability of passing being 80% for students in the control group who scored 100 on the midterm.
+Choose 0 so that the average probability of passing increases by 10 percentage points under the treatment.
+Report your values for a, b, 0 and explain your reasoning (including simulation code). It's not enough just to guess.
+(b) Simulate n = 50 data points from your model, and then fit a linear regression of y on x and z. Look at the estimate and standard error for the coefficient of z. Does the true average treatment effect fall inside this interval?
+(c) Repeat your simulation in (b) 10,000 times. Compute the coverage of the normal-theory
+50% and 95% intervals (that is, the estimates ± 0.67 and 1.96 standard errors).
+31.2 Extend the model in the chapter by adding a third mixture component, then go through all the calibration checks in the chapter with this new model.
+31. SIMULATION-BASED CALIBRATION CHECKING IN MODEL DEVELOPMENT WORKFLOW description of the model to make it amenable to computational methods. This is often happens in practice: simulations can often tell us a lot of useful things about our model.
+31.6
+Exercises
+31.1 When can we get away with ﬁtting linear regression to binary data? You can explore this question by simulating data from a logistic regression, then ﬁtting a linear regression, then looping this procedure to compute the coverage of the estimates.
+(a) Simulate independent binary data, 푦푖, 푖= 1, . . . , 푛, from the model, Pr(푦푖= 1) = logit−1(푎+
+푏푥푖+ 휃푧푖), where the 푥푖’s are drawn uniformly from in the range [0, 100] and the 푧푖’s are randomly set to 0 or 1. The “cover story” here is that 푦represents passing or failing an exam,
+푥is the score on a pre-test, and 푧is a treatment.
+To do this simulation, you will need to set true values of 푎, 푏, and 휃. Choose 푎and 푏so that
+60% of the students in the control group will pass the exam, with the probability of passing being 80% for students in the control group who scored 100 on the midterm.
+Choose 휃so that the average probability of passing increases by 10 percentage points under the treatment.
+Report your values for 푎, 푏, 휃and explain your reasoning (including simulation code). It’s not enough just to guess.
+(b) Simulate 푛= 50 data points from your model, and then ﬁt a linear regression of 푦on 푥and
+푧. Look at the estimate and standard error for the coeﬃcient of 푧. Does the true average treatment eﬀect fall inside this interval?
+(c) Repeat your simulation in (b) 10,000 times. Compute the coverage of the normal-theory
+50% and 95% intervals (that is, the estimates ± 0.67 and 1.96 standard errors).
+31.2 Extend the model in the chapter by adding a third mixture component, then go through all the calibration checks in the chapter with this new model.
+
+=== p.498 ===
+Appendices
+Appendices
+
+=== p.499 ===
+Taylor & Francis
+Taylor & Francis Group http://taylorandfrancis.com
+
+=== p.500 ===
+Appendix A
+Statistical and computational workflow for
+Bayesians and non-Bayesians
+We briefly discuss how the ideas in this book apply to statistics and machine learning more generally, going through several key ideas of statistical workflow.
+A.1 Use of prior information
+Prior information can enter a statistical analysis in many places. In Bayesian inference, the specification of the data model represents prior information or assumptions, whether this be linearity, a particular functional form such as the logistic, or the structure of a neural network or Gaussian process. Further assumptions arise when specifying dependence in time series, spatial data, and other structures, and families of probability distributions. Whether chosen with relevance to the problem at hand or as conventional or default choices, these correspond to prior information or, equivalently, some partial specification of the class of problems to which a particular model would be used.
+Prior knowledge also enters into non-Bayesian methods. Design and sample size of a study will be chosen based on some balance of cost and prior assessment of possible effect sizes and the scale of variation. Prior knowledge guides the choice of transformations, regression predictors, the error distribution, and other information included in the model, as well as what is considered as data to be analyzed, along with structural aspects of a model such as the depth and number of nodes of a network and tuning parameters for regularization.
+A.2 Combining information from multiple sources
+As discussed in Section 9.1, a virtue of Bayesian inference is that it allows integration of different sources of information: different sorts of data can be modeled with different data distributions conditional on a shared set of parameters, which can in turn be allowed to vary. This sort of hierarchical modeling allows inferences to be partially pooled, so that the data analysis does not need to choose between no pooling (analyzing each source of data separately) or complete pooling
+(denying the difference between the sources). Bayesian inference can thus allow combination of data from different experiments, different scenarios, and different places and times. For example, in
+Weber et al. (2018), we fit a pharmacokinetic model using informative priors to partially pool the parameter inferences for two different, but related, drugs.
+Non-Bayesian methods can also be used to combine information, which is sometimes done using discrete rules (for example, combining datasets when their estimated parameters are not statistically significantly different from each other) and sometimes using hierarchical models fit non-Bayesianly
+(for example, using marginal maximum likelihood estimates of the hyperparameters). Data that are not on the same scale or with different measurement biases can be combined using methods such as factor analysis.
+Our point here is not to try to match each non-Bayesian method to a Bayesian model but rather to
+Appendix A
+Statistical and computational workflow for
+Bayesians and non-Bayesians
+We brieﬂy discuss how the ideas in this book apply to statistics and machine learning more generally, going through several key ideas of statistical workﬂow.
+A.1
+Use of prior information
+Prior information can enter a statistical analysis in many places. In Bayesian inference, the speciﬁcation of the data model represents prior information or assumptions, whether this be linearity, a particular functional form such as the logistic, or the structure of a neural network or Gaussian process. Further assumptions arise when specifying dependence in time series, spatial data, and other structures, and families of probability distributions. Whether chosen with relevance to the problem at hand or as conventional or default choices, these correspond to prior information or, equivalently, some partial speciﬁcation of the class of problems to which a particular model would be used.
+Prior knowledge also enters into non-Bayesian methods. Design and sample size of a study will be chosen based on some balance of cost and prior assessment of possible eﬀect sizes and the scale of variation. Prior knowledge guides the choice of transformations, regression predictors, the error distribution, and other information included in the model, as well as what is considered as data to be analyzed, along with structural aspects of a model such as the depth and number of nodes of a network and tuning parameters for regularization.
+A.2
+Combining information from multiple sources
+As discussed in Section 9.1, a virtue of Bayesian inference is that it allows integration of diﬀerent sources of information: diﬀerent sorts of data can be modeled with diﬀerent data distributions conditional on a shared set of parameters, which can in turn be allowed to vary. This sort of hierarchical modeling allows inferences to be partially pooled, so that the data analysis does not need to choose between no pooling (analyzing each source of data separately) or complete pooling
+(denying the diﬀerence between the sources). Bayesian inference can thus allow combination of data from diﬀerent experiments, diﬀerent scenarios, and diﬀerent places and times. For example, in
+Weber et al. (2018), we ﬁt a pharmacokinetic model using informative priors to partially pool the parameter inferences for two diﬀerent, but related, drugs.
+Non-Bayesian methods can also be used to combine information, which is sometimes done using discrete rules (for example, combining datasets when their estimated parameters are not statistically signiﬁcantly diﬀerent from each other) and sometimes using hierarchical models ﬁt non-Bayesianly
+(for example, using marginal maximum likelihood estimates of the hyperparameters). Data that are not on the same scale or with diﬀerent measurement biases can be combined using methods such as factor analysis.
+Our point here is not to try to match each non-Bayesian method to a Bayesian model but rather to
+
+=== p.501 ===
+A. STATISTICAL AND COMPUTATIONAL WORKFLOW FOR BAYESIANS AND NON-BAYESIANS note that, whatever general inferential framework is being used, the problem of combining different sources of information is important, and ideas such as leave-one-out predictive evaluation and simulation-based calibration checking should apply.
+A.3 Regularization
+When data are sparse, or for complicated models in which data are locally sparse-that is, not highly informative about particular parameters-it is important to regularize inferences, that is, to constrain them in some way to ensure their stability.
+In the Bayesian framework, regularization is performed by the prior distribution, which serves as a soft constraint keeping parameter inferences close to their priors. Ideally this can all go smoothly, but there can be conflict between prior and likelihood, as discussed in Section 5.9. In non-Bayesian inference, regularization can be implemented in a similar way using a penalty function-for example, penalized maximum likelihood is equivalent to posterior mode estimation. Other non-Bayesian regularization methods that can be given Bayesian interpretations include wavelet shrinkage (Donoho and Johnstone 1994; Chipman, Kolaczyk, and McCulloch 1997) and dropout in deep learning
+(Srivastava et al. 2014; Gal and Ghahramani 2016).
+Three alternatives to regularization are: (1) to use unregularized estimates which are too noisy to be useful, (2) to simplify the model (which can be considered as an extreme form of regularization in which some parameters are constrained to be exactly zero), or (3) to include more data in the analysis
+(which can be considered as a form of regularization in which any systematic differences between old and new data are assumed to be exactly zero).
+A.4 Using simulations to capture uncertainty
+An attractive feature of Bayesian simulation is that uncertainties are propagated automatically. A defining characteristic of Bayesian inference is that all uncertainties are modeled probabilistically;
+from that perspective, our workflow is not fully Bayesian. As discussed in Section 1.2, we usually operate within a framework in which we do not assume that we have enumerated all possible models of the data. And, for reasons discussed in detail in Chapter 7 of Bayesian Data Analysis, we do not usually think it makes sense to try to compute posterior probabilities of different candidate models.
+Instead we prefer to express our uncertainty about model choice using predictive model averaging, which we call Bayesian stacking, as discussed in Yao, Vehtari, Simpson, et al. (2018a) and Section
+9.6 of the present book. We can then still summarize inferences by simulations, which represent a sort of pseudo-posterior distribution that we can propagate to get simulations, and thus inferences with uncertainty, about any summaries of parameters or predictive quantities, a point we explore in
+Chapter 6.
+To continue our theme: non-Bayesian inference can do this too, with the simplest version being to take the point estimates of the parameter vector, along with an estimate of the Fisher information
+(for many models this will be the negative second derivative matrix of the log likelihood) to represent uncertainty. You can then draw from the corresponding multivariate normal distribution, which serves as a pseudo-posterior distribution for the parameter vector. Under certain conditions (see
+Appendix B of Bayesian Data Analysis), this will be asymptotically Bayesian. But in many settings the posterior is not approximately normal, and uncertainty quantification based on a point estimate and information matrix will fail. In that case there are non-Bayesian methods based on approximating the marginal likelihood (Pinheiro and Bates 2000; Rue, Martino, and Chopin 2009b). To put it another way, in non-Bayesian workflow, simulation or bootstrapping can be viewed not as an expression of uncertainty but as a computational tool to construct approximately calibrated inferences (for example,
+Krinsky and Robb 1991; DiCiccio and Efron 1996).
+A. STATISTICAL AND COMPUTATIONAL WORKFLOW FOR BAYESIANS AND NON-BAYESIANS note that, whatever general inferential framework is being used, the problem of combining diﬀerent sources of information is important, and ideas such as leave-one-out predictive evaluation and simulation-based calibration checking should apply.
+A.3
+Regularization
+When data are sparse, or for complicated models in which data are locally sparse—that is, not highly informative about particular parameters—it is important to regularize inferences, that is, to constrain them in some way to ensure their stability.
+In the Bayesian framework, regularization is performed by the prior distribution, which serves as a soft constraint keeping parameter inferences close to their priors. Ideally this can all go smoothly, but there can be conﬂict between prior and likelihood, as discussed in Section 5.9. In non-Bayesian inference, regularization can be implemented in a similar way using a penalty function—for example, penalized maximum likelihood is equivalent to posterior mode estimation. Other non-Bayesian regularization methods that can be given Bayesian interpretations include wavelet shrinkage (Donoho and Johnstone 1994; Chipman, Kolaczyk, and McCulloch 1997) and dropout in deep learning
+(Srivastava et al. 2014; Gal and Ghahramani 2016).
+Three alternatives to regularization are: (1) to use unregularized estimates which are too noisy to be useful, (2) to simplify the model (which can be considered as an extreme form of regularization in which some parameters are constrained to be exactly zero), or (3) to include more data in the analysis
+(which can be considered as a form of regularization in which any systematic diﬀerences between old and new data are assumed to be exactly zero).
+A.4
+Using simulations to capture uncertainty
+An attractive feature of Bayesian simulation is that uncertainties are propagated automatically. A deﬁning characteristic of Bayesian inference is that all uncertainties are modeled probabilistically;
+from that perspective, our workﬂow is not fully Bayesian. As discussed in Section 1.2, we usually operate within a framework in which we do not assume that we have enumerated all possible models of the data. And, for reasons discussed in detail in Chapter 7 of Bayesian Data Analysis, we do not usually think it makes sense to try to compute posterior probabilities of diﬀerent candidate models.
+Instead we prefer to express our uncertainty about model choice using predictive model averaging, which we call Bayesian stacking, as discussed in Yao, Vehtari, Simpson, et al. (2018a) and Section
+9.6 of the present book. We can then still summarize inferences by simulations, which represent a sort of pseudo-posterior distribution that we can propagate to get simulations, and thus inferences with uncertainty, about any summaries of parameters or predictive quantities, a point we explore in
+Chapter 6.
+To continue our theme: non-Bayesian inference can do this too, with the simplest version being to take the point estimates of the parameter vector, along with an estimate of the Fisher information
+(for many models this will be the negative second derivative matrix of the log likelihood) to represent uncertainty. You can then draw from the corresponding multivariate normal distribution, which serves as a pseudo-posterior distribution for the parameter vector. Under certain conditions (see
+Appendix B of Bayesian Data Analysis), this will be asymptotically Bayesian. But in many settings the posterior is not approximately normal, and uncertainty quantiﬁcation based on a point estimate and information matrix will fail. In that case there are non-Bayesian methods based on approximating the marginal likelihood (Pinheiro and Bates 2000; Rue, Martino, and Chopin 2009b). To put it another way, in non-Bayesian workﬂow, simulation or bootstrapping can be viewed not as an expression of uncertainty but as a computational tool to construct approximately calibrated inferences (for example,
+Krinsky and Robb 1991; DiCiccio and Efron 1996).
+
+=== p.502 ===
+A.5. PREDICTION, GENERALIZATION, AND CAUSAL INFERENCE
+A.5 Prediction, generalization, and causal inference
+The aims of our inferences are not always the same as the parameters in our models. We are often interested in predictions for new cases, generalization to new populations, and causal inferences, which can be expressed in terms of predictions and generalizations. Consider a regression model, p(y|x, 0), where we have inferences for the parameter vector 0. A prediction for a new value x would have the predictive distribution p(ỹ|x, 0, y), with uncertainty driven by the posterior uncertainty of 0, that is, for each draw 05, s = 1, ... , S, we could sample one draw ys ~ p(y|x, 05) and then collect these to obtain S simulations of the predictive quantity y. Generalizing to a new population is done in the same way except that & is now a vector of length Ñ representing the values of the predictors in the population of interest, and the result is an S x Ñ matrix of simulations.
+As discussed in Section 7.2, causal inference follows a similar structure except that we are now interested in differences of counterfactuals: if there is a binary treatment z, then the causal effect for a new item with predictors x is ỹ1 - yº. Typically we are interested in a population average treatment effect (PATE), which, for each posterior simulation draw es, can be written as,
+PATE'= HE i=1
+(E(y|x = Ã¡, z = 1,05) - E(y|x = Ã¡, z=0,05)),
+(A.1) where fi, i = 1, ... , Ñ, represent the values of the predictors in a population that is assumed large enough that we only care about the expected values of the outcome. The S posterior simulation draws es propagate to S values of PATES in (A.1), which we can take as draws representing the posterior distribution of the treatment effect of interest. This is all assuming the measurement and data collection process allows for causal identification; here we are focusing on the challenges of generalization within that context.
+For some simple models such as linear regression with no interactions, the population average treatment effect is a single coefficient in the model, but more generally (A.1) will have to be calculated from the fitted model.
+Prediction, generalization, and causal inference are important in non-Bayesian inference too: the larger principle is that we often want to make inferences not just for parameters in the model but for functions of parameters, observed data, and latent data, and this will require some propagation of uncertainty, especially in settings with nonlinearity and dependence of predictive quantities so that one cannot simply plug in point estimates, nor can we combine standard errors of parameters and predictions to get uncertainties for derived quantities. So even in a non-Bayesian context it will make sense to use predictive simulations using some sort of proxy for a posterior distribution.
+A.6 Visualizing model checking and model fit
+As discussed in Section 9.1, some modeling is typically required when combining data from multiple sources. Statistical inference is traditionally framed unidirectionally: you are given a model or procedure which can then be fit to data. In practice, though, our models are at best approximations and at worst the product of unthinking habit or convention, so it is important to check their fit to data and also to check that posterior inferences and predictions make sense.
+The goal here, whether in a Bayesian or non-Bayesian context, is not to "reject" null hypotheseswe know ahead of time that just about all of our models are wrong-but rather to explore their problems, and our most useful diagnostic tools will not be p-values or other numerical summaries but rather graphs that display data in comparison to fitted models, following the general principles of exploration and model checking laid out by Tukey (1977), Box (1980), and Rubin (1984). Sometimes this comparison is implicit-for example, a graph of residuals will ideally be patternless with zero average and no trend-while other times it will help to directly juxtapose graphs of observed and simulated data.
+We discuss all these sorts of model checks in Chapter 8 of this book and Chapter 6 of Bayesian
+A.5. PREDICTION, GENERALIZATION, AND CAUSAL INFERENCE
+A.5
+Prediction, generalization, and causal inference
+The aims of our inferences are not always the same as the parameters in our models. We are often interested in predictions for new cases, generalization to new populations, and causal inferences, which can be expressed in terms of predictions and generalizations. Consider a regression model,
+푝(푦|푥, 휃), where we have inferences for the parameter vector 휃. A prediction for a new value ˜푥would have the predictive distribution 푝( ˜푦| ˜푥, 휃, 푦), with uncertainty driven by the posterior uncertainty of 휃, that is, for each draw 휃푠, 푠= 1, . . . , 푆, we could sample one draw ˜푦푠∼푝( ˜푦| ˜푥, 휃푠) and then collect these to obtain 푆simulations of the predictive quantity ˜푦. Generalizing to a new population is done in the same way except that ˜푥is now a vector of length ˜푁representing the values of the predictors in the population of interest, and the result is an 푆× ˜푁matrix of simulations.
+As discussed in Section 7.2, causal inference follows a similar structure except that we are now interested in diﬀerences of counterfactuals: if there is a binary treatment 푧, then the causal eﬀect for a new item with predictors ˜푥is ˜푦1 −˜푦0. Typically we are interested in a population average treatment eﬀect (PATE), which, for each posterior simulation draw 휃푠, can be written as,
+PATE푠= 1
+˜푁
+˜푁
+Õ
+푖=1
+(E(푦|푥= ˜푥푖, 푧= 1, 휃푠) −E(푦|푥= ˜푥푖, 푧= 0, 휃푠)) ,
+(A.1) where ˜푥푖, 푖= 1, . . . , ˜푁, represent the values of the predictors in a population that is assumed large enough that we only care about the expected values of the outcome. The 푆posterior simulation draws 휃푠propagate to 푆values of PATE푠in (A.1), which we can take as draws representing the posterior distribution of the treatment eﬀect of interest. This is all assuming the measurement and data collection process allows for causal identiﬁcation; here we are focusing on the challenges of generalization within that context.
+For some simple models such as linear regression with no interactions, the population average treatment eﬀect is a single coeﬃcient in the model, but more generally (A.1) will have to be calculated from the ﬁtted model.
+Prediction, generalization, and causal inference are important in non-Bayesian inference too: the larger principle is that we often want to make inferences not just for parameters in the model but for functions of parameters, observed data, and latent data, and this will require some propagation of uncertainty, especially in settings with nonlinearity and dependence of predictive quantities so that one cannot simply plug in point estimates, nor can we combine standard errors of parameters and predictions to get uncertainties for derived quantities. So even in a non-Bayesian context it will make sense to use predictive simulations using some sort of proxy for a posterior distribution.
+A.6
+Visualizing model checking and model fit
+As discussed in Section 9.1, some modeling is typically required when combining data from multiple sources. Statistical inference is traditionally framed unidirectionally: you are given a model or procedure which can then be ﬁt to data. In practice, though, our models are at best approximations and at worst the product of unthinking habit or convention, so it is important to check their ﬁt to data and also to check that posterior inferences and predictions make sense.
+The goal here, whether in a Bayesian or non-Bayesian context, is not to “reject” null hypotheses— we know ahead of time that just about all of our models are wrong—but rather to explore their problems, and our most useful diagnostic tools will not be 푝-values or other numerical summaries but rather graphs that display data in comparison to ﬁtted models, following the general principles of exploration and model checking laid out by Tukey (1977), Box (1980), and Rubin (1984). Sometimes this comparison is implicit—for example, a graph of residuals will ideally be patternless with zero average and no trend—while other times it will help to directly juxtapose graphs of observed and simulated data.
+We discuss all these sorts of model checks in Chapter 8 of this book and Chapter 6 of Bayesian
+
+=== p.503 ===
+A. STATISTICAL AND COMPUTATIONAL WORKFLOW FOR BAYESIANS AND NON-BAYESIANS
+Data Analysis, but these principles apply more generally. Non-Bayesian statistical methods typically do not employ fully generative models: if there is a data model p(y|0) but no prior distribution p(0), then we can perform predictive simulations, but they will have to be conditional on some point estimate of 0 or a distribution representing uncertainty about the parameters. Again, Bayesian methods of generative simulation and predictive comparison can be used for non-Bayesian purposes, in this case the goal of finding problems with model fit. Indeed, exploratory data analysis more generally can be enhanced by explicit generative models (Gelman 2003, 2004a; Hullman and Gelman
+2021). Predictive model evaluation should be part of any statistical workflow.
+A.7Fitting a sequence of models rather than focusing on just one
+Statistical and machine learning theory and methods focus on fitting, and perhaps checking, one model at a time. When multiple models are fit, the goal is typically to pick one or to average over them. We discuss model selection and averaging in Chapter 9 of this book and Chapter 7 of Bayesian
+Data Analysis, but here we want to emphasize the idea that models exist in relation to each other.
+Examples include regressions in which predictions are added one at a time; models in pharmacology with one, two, three, or more compartments; mixture models with increasing numbers of components;
+multilevel models in which more and more parameters are allowed to vary; and adding dimensions to a factor analysis.
+In all these cases, there are several motivations to start simple and add complexity one step at a time. To start with, simpler models are typically easier to understand. Not always-for example, when predicting an outcome that is constrained to fall between 0 and 1, a nonlinear S curve with asymptotes can be easier to parse than a linear regression where we have to worry about boundary issues-but typically a model with fewer parameters and simpler functional forms will be easier to interpret, a useful starting point even if further complexity is unavoidable.
+The next point is that complicated models can often be best understood in relation to simpler special cases. If we start with a comparison of averages in treatment and control groups, and then account for pre-treatment variables one at a time, we can see what each additional adjustment does to the estimated causal effect. A related point is that this sort of comparison can be valuable in itself: for understanding an analysis it is useful to know, for example, that the treatment group in a clinical trial was older than the control group and that the benefit of the treatment appeared larger after adjusting for age. Even something as simple as age adjustment can be tricky (Gelman and Auerbach 2016); our point is that these adjustments, however complicated, can often be best understood in steps.
+Another benefit of building up models one step at a time is that sometimes we can reach the pleasant state of having a model that fits well and does the job. At this point it can be helpful to try adding a bit more complexity, just to show that this additional step is not necessary. Again, even setting aside questions of model choice, this extra model can help our understanding.
+The final benefit of fitting a sequence of models is computational. Simpler models are often easier to fit-although not always, as adding hierarchical structure to a model can enhance computational stability and improve posterior geometry-and, once we have successfully fit one model, we can use its inferences as a starting point when moving forward. This is related to the methods presented in
+Section 12.4 for using modeling ideas to address computing problems.
+Again, all these ideas apply with non-Bayesian inference as well. So even if you are not thinking of your model or method in terms of priors and posteriors, we think it should be valuable for your data-analytic workflow to include bridges between models of varying complexity.
+A.8 Initial values and tuning parameters
+When performing inference for a parameter vector 0, the initial values are the values of 0 used to start the computation, and they can often be chosen based on inferences from simpler versions of the model. The tuning parameters are the settings on the algorithm (for example, in Hamiltonian Monte
+A. STATISTICAL AND COMPUTATIONAL WORKFLOW FOR BAYESIANS AND NON-BAYESIANS
+Data Analysis, but these principles apply more generally. Non-Bayesian statistical methods typically do not employ fully generative models: if there is a data model 푝(푦|휃) but no prior distribution
+푝(휃), then we can perform predictive simulations, but they will have to be conditional on some point estimate of 휃or a distribution representing uncertainty about the parameters. Again, Bayesian methods of generative simulation and predictive comparison can be used for non-Bayesian purposes, in this case the goal of ﬁnding problems with model ﬁt. Indeed, exploratory data analysis more generally can be enhanced by explicit generative models (Gelman 2003, 2004a; Hullman and Gelman
+2021). Predictive model evaluation should be part of any statistical workﬂow.
+A.7
+Fitting a sequence of models rather than focusing on just one
+Statistical and machine learning theory and methods focus on ﬁtting, and perhaps checking, one model at a time. When multiple models are ﬁt, the goal is typically to pick one or to average over them. We discuss model selection and averaging in Chapter 9 of this book and Chapter 7 of Bayesian
+Data Analysis, but here we want to emphasize the idea that models exist in relation to each other.
+Examples include regressions in which predictions are added one at a time; models in pharmacology with one, two, three, or more compartments; mixture models with increasing numbers of components;
+multilevel models in which more and more parameters are allowed to vary; and adding dimensions to a factor analysis.
+In all these cases, there are several motivations to start simple and add complexity one step at a time. To start with, simpler models are typically easier to understand. Not always—for example, when predicting an outcome that is constrained to fall between 0 and 1, a nonlinear S curve with asymptotes can be easier to parse than a linear regression where we have to worry about boundary issues—but typically a model with fewer parameters and simpler functional forms will be easier to interpret, a useful starting point even if further complexity is unavoidable.
+The next point is that complicated models can often be best understood in relation to simpler special cases. If we start with a comparison of averages in treatment and control groups, and then account for pre-treatment variables one at a time, we can see what each additional adjustment does to the estimated causal eﬀect. A related point is that this sort of comparison can be valuable in itself: for understanding an analysis it is useful to know, for example, that the treatment group in a clinical trial was older than the control group and that the beneﬁt of the treatment appeared larger after adjusting for age. Even something as simple as age adjustment can be tricky (Gelman and Auerbach 2016); our point is that these adjustments, however complicated, can often be best understood in steps.
+Another beneﬁt of building up models one step at a time is that sometimes we can reach the pleasant state of having a model that ﬁts well and does the job. At this point it can be helpful to try adding a bit more complexity, just to show that this additional step is not necessary. Again, even setting aside questions of model choice, this extra model can help our understanding.
+The ﬁnal beneﬁt of ﬁtting a sequence of models is computational. Simpler models are often easier to ﬁt—although not always, as adding hierarchical structure to a model can enhance computational stability and improve posterior geometry—and, once we have successfully ﬁt one model, we can use its inferences as a starting point when moving forward. This is related to the methods presented in
+Section 12.4 for using modeling ideas to address computing problems.
+Again, all these ideas apply with non-Bayesian inference as well. So even if you are not thinking of your model or method in terms of priors and posteriors, we think it should be valuable for your data-analytic workﬂow to include bridges between models of varying complexity.
+A.8
+Initial values and tuning parameters
+When performing inference for a parameter vector 휃, the initial values are the values of 휃used to start the computation, and they can often be chosen based on inferences from simpler versions of the model. The tuning parameters are the settings on the algorithm (for example, in Hamiltonian Monte
+
+=== p.504 ===
+A.9. SIMULATED-DATA EXPERIMENTATION
+Carlo these are the step size, mass matrix, and number of steps per iteration), which themselves must be initialized and are then tuned during an adaptation or warmup stage, as discussed in Section 11.3.
+It is appealing for fitting algorithms to run entirely on their own. Unfortunately, initial values can matter, even in simple optimization problems, as we show with an example in Section 11.2. For problems where default initialization does not work, it is important for reproducibility purposes to include starting points in publicly-available code. Similarly, as algorithms become more complicated, they can require more care in tuning parameters; again, it can make sense to start with values that have already worked with simpler versions of a model.
+Initial values and tuning parameters can be important for non-Bayesian computation as well, and our point here is that choosing these is part of any computational workflow.
+A.9 Simulated-data experimentation
+There are lots of ways that computation can fail-including programming errors, nonidentified models, and difficult geometry that make it challenging for HMC or other algorithms to traverse the target distribution-and so it is important to check that our computations are doing what they are supposed to be doing. This is not just a problem of an algorithm working in general-converging to the target distribution in a reasonable time and with computational stability-but also working for the particular model and data at hand.
+Chapter 6 discusses how to use simulations to experiment with models, and Chapters 14 and
+31 show how Bayesian computations can be checked using simulation from the prior predictive distribution: the idea is to draw a "true value" of the parameter vector @true from the prior distribution, p(0), then simulate hypothetical data y from the data model, p(y|@true), then draw posterior simulations
+Apost from the posterior distribution, p(0|y). It is that last step that is typically the most challenging.
+When this simulation procedure is repeated many times, the joint distribution, p (@true, y, @post) should be symmetric in (@true, epost): that is, the joint distribution should be identical whether computed forward or backward.
+Similar ideas can be applied for non-Bayesian methods but with the challenge that, with no prior distribution, there is also no joint distribution of data and parameters, and thus no extended distribution, p(true, y, @post). Instead, computation can be checked by setting @true to a fixed value-not drawing it from a nonexistent prior-then simulating yletrue, then performing inference on 0, and finally repeating this procedure many times and evaluating the statistical properties of the inferences, for example checking that unbiased estimates actually have the correct expected value under simulation and checking that confidence intervals have their nominal coverage. Except asymptotically or with very simple models, these statistical properties will be only approximate and will depend on the true parameter values, and so it will make sense to perform these simulation checks for reasonable choices of Otrue.
+Even when this sort of non-Bayesian simulation checking is not exact, it should still be usefuleven necessary-when we want to build trust in complex fitting algorithms in statistics and machine learning. Being able to recover true parameter values under ideal conditions is a minimum requirement of any inferential computation, and simulation is a general way to check this.
+A.10 Understanding methods by applying them to multiple problems
+In this book we have emphasized the importance of fitting multiple models to data, as an example of the more general idea that applied data analysis should follow the principles of scientific investigation, including hypothesizing, data collection, and evaluation. In this case, the hypotheses are not statistical assumptions such as "the data are normally distributed," "the relation is linear," or "the effect is zero," but workflow conjectures such as "a linear regression model will be good enough for this problem,"
+"Stan will fit this model in reasonable time," or "Existing data will give us sufficient accuracy for our current inferential goals." Meanwhile, data collection within workflow refers not to collection of
+A.9. SIMULATED-DATA EXPERIMENTATION
+Carlo these are the step size, mass matrix, and number of steps per iteration), which themselves must be initialized and are then tuned during an adaptation or warmup stage, as discussed in Section 11.3.
+It is appealing for ﬁtting algorithms to run entirely on their own. Unfortunately, initial values can matter, even in simple optimization problems, as we show with an example in Section 11.2. For problems where default initialization does not work, it is important for reproducibility purposes to include starting points in publicly-available code. Similarly, as algorithms become more complicated, they can require more care in tuning parameters; again, it can make sense to start with values that have already worked with simpler versions of a model.
+Initial values and tuning parameters can be important for non-Bayesian computation as well, and our point here is that choosing these is part of any computational workﬂow.
+A.9
+Simulated-data experimentation
+There are lots of ways that computation can fail—including programming errors, nonidentiﬁed models, and diﬃcult geometry that make it challenging for HMC or other algorithms to traverse the target distribution—and so it is important to check that our computations are doing what they are supposed to be doing. This is not just a problem of an algorithm working in general—converging to the target distribution in a reasonable time and with computational stability—but also working for the particular model and data at hand.
+Chapter 6 discusses how to use simulations to experiment with models, and Chapters 14 and
+31 show how Bayesian computations can be checked using simulation from the prior predictive distribution: the idea is to draw a “true value” of the parameter vector 휃true from the prior distribution,
+푝(휃), then simulate hypothetical data 푦from the data model, 푝(푦|휃true), then draw posterior simulations
+휃post from the posterior distribution, 푝(휃|푦). It is that last step that is typically the most challenging.
+When this simulation procedure is repeated many times, the joint distribution, 푝(휃true, 푦, 휃post) should be symmetric in (휃true, 휃post): that is, the joint distribution should be identical whether computed forward or backward.
+Similar ideas can be applied for non-Bayesian methods but with the challenge that, with no prior distribution, there is also no joint distribution of data and parameters, and thus no extended distribution,
+푝(휃true, 푦, 휃post). Instead, computation can be checked by setting 휃true to a ﬁxed value—not drawing it from a nonexistent prior—then simulating 푦|휃true, then performing inference on 휃, and ﬁnally repeating this procedure many times and evaluating the statistical properties of the inferences, for example checking that unbiased estimates actually have the correct expected value under simulation and checking that conﬁdence intervals have their nominal coverage. Except asymptotically or with very simple models, these statistical properties will be only approximate and will depend on the true parameter values, and so it will make sense to perform these simulation checks for reasonable choices of 휃true.
+Even when this sort of non-Bayesian simulation checking is not exact, it should still be useful— even necessary—when we want to build trust in complex ﬁtting algorithms in statistics and machine learning. Being able to recover true parameter values under ideal conditions is a minimum requirement of any inferential computation, and simulation is a general way to check this.
+A.10
+Understanding methods by applying them to multiple problems
+In this book we have emphasized the importance of ﬁtting multiple models to data, as an example of the more general idea that applied data analysis should follow the principles of scientiﬁc investigation, including hypothesizing, data collection, and evaluation. In this case, the hypotheses are not statistical assumptions such as “the data are normally distributed,” “the relation is linear,” or “the eﬀect is zero,” but workﬂow conjectures such as “a linear regression model will be good enough for this problem,”
+“Stan will ﬁt this model in reasonable time,” or “Existing data will give us suﬃcient accuracy for our current inferential goals.” Meanwhile, data collection within workﬂow refers not to collection of
+
+=== p.505 ===
+A. STATISTICAL AND COMPUTATIONAL WORKFLOW FOR BAYESIANS AND NON-BAYESIANS actual measurements 

@@ -1,0 +1,958 @@
+ over land,8 we delete these using SSTlandmask. Further, in order to consider whole years only, we take the ﬁrst 396 months (33 years) of the data, containing SST values spanning 1970–2002.
+delete_rows <- which(SSTlandmask == 1)
+SSTdata <- SSTdata[-delete_rows, 1:396]
+From (2.10) recall that prior to carrying out an SVD, we need to put the data set into spacewide format, mean-correct it, and then standardize it. Since SSTdata is in time-wide format, we ﬁrst transpose it to make it space-wide.
+8The land SST data are “pseudo-data,” and just there to help analysts re-grid the SST data to different resolutions.
+
+=== p.90 ===
+Lab 2.3: Exploratory Data Analysis
+## Put data into space-wide form
+Z <- t(SSTdata) dim(Z)
+## [1]
+396 2261
+Note that Z is of size 396 × 2261, and it is hence in space-wide format as required. Equation
+(2.10) is implemented as follows.
+## First find the matrix we need to subtract:
+spat_mean <- apply(SSTdata, 1, mean) nT <- ncol(SSTdata)
+## Then subtract and standardize:
+Zspat_detrend <- Z - outer(rep(1, nT), spat_mean)
+Zt <- 1/sqrt(nT - 1)*Zspat_detrend
+Finally, to carry out the SVD we run
+E <- svd(Zt)
+The SVD returns a list E containing the matrices V, U, and the singular values diag(D). The matrix V contains the EOFs in space-wide format. We change the column names of this matrix, and append the lon-lat coordinates to it as follows.
+V <- E$v colnames(E$v) <- paste0("EOF", 1:ncol(SSTdata)) # label columns
+EOFs <- cbind(SSTlonlat[-delete_rows, ], E$v) head(EOFs[, 1:6])
+## lon lat
+EOF1
+EOF2
+EOF3
+EOF4
+## 16 154 -29 -0.004915064 -0.012129566 -0.02882162 8.540892e-05
+## 17 156 -29 -0.001412275 -0.002276177 -0.02552841 6.726077e-03
+## 18 158 -29
+0.000245909
+0.002298082 -0.01933020 8.591251e-03
+## 19 160 -29
+0.001454972
+0.002303585 -0.01905901 1.025538e-02
+## 20 162 -29
+0.002265778
+0.001643138 -0.02251571 1.125295e-02
+## 21 164 -29
+0.003598762
+0.003910823 -0.02311128 1.002285e-02
+The matrix U returned from svd contains the principal component time series in widetable format (i.e., each column corresponds to a time series associated with an EOF). Here we use the function gather in the package tidyr that reverses the operation spread. That is, the function takes a spatio-temporal data set in wide-table format and puts it into longtable format. We instruct the function to gather every column except the column denoting time, and we assign the key–value pair EOF-PC:
+
+=== p.91 ===
+Exploring Spatio-Temporal Data
+TS <- data.frame(E$u) %>%
+# convert U to data frame mutate(t = 1:nrow(E$u)) %>%
+# add a time field gather(EOF, PC, -t)
+# put columns (except time)
+# into long-table format with
+# EOF-PC as key-value pair
+Finally, the normalized time series are given by:
+TS$nPC <- TS$PC * sqrt(nT-1)
+We now can use the visualization tools discussed earlier to visualize the EOFs and the
+(normalized) principal component time series during July 2003. In Figures 2.20 and 2.21, we show the ﬁrst three EOFs and the ﬁrst three principal component time series. We can use the following code to illustrate the ﬁrst EOF:
+ggplot(EOFs) + geom_tile(aes(x = lon, y = lat, fill = EOF1)) + fill_scale(name = "degC") + theme_bw() + xlab("Longitude (deg)") + ylab("Latitude (deg)")
+Plotting of other EOFs and principal component time series is left as an excercise to the reader. The EOFs reveal interesting spatial structure in the residuals. The second EOF is a west–east gradient, while the third EOF again reveals a temporally dependent north–south gradient. This north–south gradient has a lower effect in the initial part of the time series, and a higher effect towards the end.
+EOFs can also be constructed by using eof in the package spacetime. With the latter, one must cast the data into an STFDF object using the function stConstruct before calling the function eof. The last example in the help ﬁle of stConstruct shows how one can do this from a space-wide matrix. The function eof uses prcomp (short for principal component analysis) to ﬁnd the EOFs, which in turn uses svd.
+Spatio-Temporal Canonical Correlation Analysis
+We can carry out a canonical correlation analysis (CCA) using the package CCA in R. One cannot implement CCA on the raw data since T < n. Instead we carry out CCA on the
+SST projected onto EOF space, speciﬁcally the ﬁrst 10 EOFs which explain just over 74% of the variance of the signal (you can show this from the singular values in the object E). In this example we consider the problem of long-lead prediction, and we check whether SST is a useful predictor for SST in 7 months’ time. To this end, we split the data set into two parts, one containing SST and another containing SST lagged by 7 months.
+nEOF <- 10
+EOFset1 <- E$u[1:(nT-7), 1:nEOF] * sqrt(nT - 1)
+EOFset2 <- E$u[8:nT, 1:nEOF] * sqrt(nT - 1)
+
+=== p.92 ===
+Lab 2.3: Exploratory Data Analysis
+The CCA is carried out by running the function cancor.
+cc <- cancor(EOFset1, EOFset2)
+# compute CCA options(digits = 3)
+# print to three d.p.
+print(cc$cor[1:5])
+# print
+## [1] 0.843 0.758 0.649 0.584 0.463 print(cc$cor[6:10])
+## [1] 0.4137 0.3067 0.2058 0.0700 0.0273
+The returned quantity cc$cor provides the correlations between the canonical variates of the unshifted and shifted SSTs in EOF space. The correlations decrease, as expected, but the ﬁrst two canonical variates are highly correlated. The time series of the ﬁrst canonical variables can be found by multiplying the EOF weights with the computed coefﬁcients as follows (see (2.13) and (2.14)).
+CCA_df <- data.frame(t = 1:(nT - 7),
+CCAvar1 = (EOFset1 %*% cc$xcoef[,1])[,1],
+CCAvar2 = (EOFset2 %*% cc$ycoef[,1])[,1])
+A plot can be made using standard ggplot2 commands.
+t_breaks <- seq(1, nT, by = 60)
+# breaks for x-labels year_breaks <- seq(1970,2002,by=5)
+# labels for x-axis g <- ggplot(CCA_df) + geom_line(aes(t, CCAvar1), col = "dark blue") + geom_line(aes(t, CCAvar2), col = "dark red") + scale_x_continuous(breaks = t_breaks, labels = year_breaks) + ylab("CCA variables") + xlab("Year") + theme_bw()
+The plot of the time series of the ﬁrst canonical variables is shown in Figure 2.23. The plot shows a high correlation between the ﬁrst pair of canonical variables. What are these canonical variables? They are simply a linear combination of the EOFs, where the linear weights are given in cc$xcoef[,1] and cc$ycoef[,1], respectively.
+EOFs_CCA <- EOFs[,1:4] # first two columns are lon-lat
+EOFs_CCA[,3] <- c(as.matrix(EOFs[,3:12]) %*% cc$xcoef[,1])
+EOFs_CCA[,4] <- c(as.matrix(EOFs[,3:12]) %*% cc$ycoef[,1])
+Plotting of the weights as spatial maps is straightforward and left as an exercise. We plot weights (recall these are just linear combination of EOFs) for the lagged SSTs and the unlagged SSTs in Figure 2.24.
+
+=== p.93 ===
+
+
+=== p.94 ===
+Chapter 3
+Spatio-Temporal Statistical Models
+As you read this chapter and the next two, remind yourself that what you see in data may be different than what you might expect to see. Your view might be obstructed and/or not in sharp focus. Spatial predictive models can ﬁll in the gaps and clear up your vision, but what you see in the data is still a “guess” at what is really there. We use statistical prediction methods that quantify these guesses with their associated prediction variances. Now, up the ante – include time as well and try to forecast the future . . . even in places where there are no current or past data! We show how this is possible in the pages that follow.
+Spatio-temporal prediction based on spatio-temporal statistical modeling is a central theme of this book. Importantly, our type of prediction comes with prediction variances that quantify the uncertainty in the prediction. Predicting the future is notoriously hard, but at least the spatio-temporal prediction variances can quantify how hard it is – if you use the
+“right” model! In this spatio-temporal setting, what if your goal is not to predict new values but to study the impact of covariates on a response? As we shall see, the same statistical models that are useful for prediction also allow us to infer important relationships between covariates and responses.
+We see three principal goals for spatio-temporal statistical modeling:
+1. predicting a plausible value of a response variable at some location in space within the time span of the observations and reporting the uncertainty of that prediction;
+2. performing scientiﬁc inference about the importance of covariates on the response variable in the presence of spatio-temporal dependence; and
+3. forecasting the future value of the response variable at some location, along with the uncertainty of that forecast.
+It is important to note that our observations associated with each of these goals will always include measurement error and will often be incomplete, in the sense that there are some locations in space and time that have missing observations. When modeling to accomplish
+
+=== p.95 ===
+Spatio-Temporal Statistical Models any of the goals above, we have to be able to take into account these data issues, and also that our model is almost surely “wrong.” As the famous aphorism by George Box goes,
+“all models are wrong but some are useful” (Box, 1976, 1979). Our task is to maximize the
+“usefulness” and to minimize the “wrongness.”
+The primary purpose of this chapter is to present an example illustrating each of the three goals given above, along with a potential modeling solution that initially does not account for a spatio-temporal error process. This will allow us to illustrate some of the beneﬁts and shortcomings of standard approaches and show why it is often better to consider statistical models that do account for spatio-temporal dependent errors (see Chapters
+4 and 5). This will also give you a chance to use some of the visualization and exploratory techniques you learned in Chapter 2, and the R Labs at the end of this chapter will further develop your R programming and analysis skills for spatio-temporal data, in preparation for later chapters.
+3.1
+Spatio-Temporal Prediction
+To start with, consider the prediction (i.e., “interpolation”) of maximum daily temperatures on 15 July 1993 at the location denoted by the triangle in the top panel of Figure 3.1, given observations on the same variable on the same date at 138 measurement locations in the central USA (NOAA data set). We seek a predictor, and it is easy to imagine visually how we might construct one – we somehow just combine the nearest observations. Indeed, as mentioned in Section 1.2.2, Tobler’s “law” suggests that we should give more weight to nearby observations when we interpolate. But, why stop with just space? We also have other observations at different time points, so we should consider nearby observations in both space and time, as shown in the bottom panel of Figure 3.1. We have already shown in Chapter 2 (e.g., Figure 2.9) that there is strong spatio-temporal dependence in these data.
+Since we have observations at times before and after 15 July 1993, this application is an example of smoothing – that is, we seek a smoothing predictor. If we only had observations up to 15 July, then we would seek a ﬁltering predictor for the entire temperature ﬁeld on
+15 July 1993, and a forecasting predictor for the entire ﬁeld at any time after 15 July 1993.
+Discussion of the distinction between the three types of spatio-temporal predictor is given in Section 1.3.
+Deterministic Prediction
+Perhaps the simplest way to perform spatio-temporal prediction would be to follow Tobler’s law and simply average the data in such a way as to give more weight to the nearest observations in space and time. The most obvious way to do this is through inverse distance weighting (IDW). Suppose we have spatio-temporal data given by
+{Z(s11; t1), Z(s21; t1), . . . , Z(sm11; t1), . . . , Z(s1T ; tT ), Z(s2T ; tT ), . . . , Z(smT T ; tT )},
+
+=== p.96 ===
+Spatio-Temporal Prediction
+Figure 3.1: Top: NOAA maximum daily temperature observations for 15 July 1993 (degrees Fahrenheit). Bottom: NOAA maximum daily temperature observations for 01, 15, and 30 July 1993 (degrees Fahrenheit). The triangle corresponds to a spatial location and time point {s0; t0} for which we would like to obtain a prediction of the maximum daily temperatures.
+where for each time tj we have mj observations. Then the IDW predictor at some location s0 and time t0 (where, in this smoothing-predictor case, we assume that t1 ≤t0 ≤tT ) is given by bZ(s0; t0) =
+T
+X j=1 mj
+X i=1 wij(s0; t0)Z(sij; tj),
+(3.1)
+
+=== p.97 ===
+Spatio-Temporal Statistical Models where wij(s0; t0) ≡ ewij(s0; t0)
+PT k=1
+Pmk
+ℓ=1 ewℓk(s0; t0) ,
+(3.2) ewij(s0; t0) ≡ d((sij; tj), (s0; t0))α ,
+(3.3) d((sij; ti), (s0; t0)) is the “distance” between the spatio-temporal location (sij; tj) and the prediction location (s0; t0), and the power coefﬁcient α is a positive real number that controls the amount of smoothing (e.g., often α = 2, but it does not have to be). The notation makes this look more complicated than it actually is: IDW is simply a weighted average of the data points, giving the closest locations more weight (while requiring that the weights sum to 1). You are free to choose your preferred distance d(·, ·); a simple one is the Euclidean distance (although this implicitly treats space and time in the same way, which may not be appropriate; see Section 4.2.3). Note that if we were interested in predicting at a different spatio-temporal location, we would necessarily get different weights, but in a way that respects Tobler’s ﬁrst law of geography. Also note that some practitioners require an “exact interpolator” in the sense that if the prediction location (s0; t0) corresponds to a data location, they want the prediction to be exactly the same as the data value (so, not a smoothed estimate there). The formula in (3.1) gives an exact interpolator. Thus, bZ(s0; t0) = Z(skℓ; tℓ) if a data location (skℓ; tℓ) corresponds to the prediction location
+(s0; t0) (since α > 0, (s0; t0) being a data location implies that the right-hand side of (3.3) is inﬁnite, so it gets a weight of 1 in (3.2)). As discussed in Cressie (1993, p. 379), exact interpolators can be problematic when one has measurement uncertainty, and one way to obtain a smoothing predictor is to use weights in (3.3) proportional to 1/(d(·, ·) + c)α, where c > 0. (Setting c = 0 reverts to the exact interpolator.)
+R tip: Computing distances between a single set of coordinates can be done in base
+R using the function dist. To compute distances between two sets of coordinates, it is more convenient to use the function rdist in the package ﬁelds, or the function spDists in the package sp, both of which take two sets of coordinates as arguments.
+The latter also works with Spatial objects deﬁned in the package sp.
+The left panel in Figure 3.2 shows predictions of maximum temperature for six days within the month of July 1993 using 30 days of July 1993 data, where data from 14 July
+1993 was omitted. These predictions were obtained using IDW with α = 5. In this example, setting α to a smaller value (such as 2) gives a smoother surface since more weight is given to observations that are “far” from the prediction locations. In deterministic interpolators, smoothing parameters such as α are usually chosen using a procedure known as cross-validation (see Technical Note 3.1 and the left panel in Figure 3.3). From the
+
+=== p.98 ===
+Spatio-Temporal Prediction
+Figure 3.2: Predictions of Tmax in degrees Fahrenheit for the maximum temperature in the NOAA data set within a square box enclosing the domain of interest for six days (each
+ﬁve days apart) spanning the temporal window of the data, 01 July 1993 to 30 July 1993, using (left) inverse distance weighting functionality from the R package gstat with inverse distance power α = 5 and (right) a Gaussian radial basis kernel with bandwidth θ = 0.5.
+Data for 14 July 1993 were omitted from the original data set.
+IDW prediction in Figure 3.2, we observe that our predictions on the day with no data look smoother than those on days for which we have data. We shall see in Chapter 4 that this is typical of most predictors, including stochastic ones that are optimal in the sense of minimizing the mean squared prediction error (MSPE).
+In general, IDW is a type of spatio-temporal kernel predictor. That is, in (3.3) we can let ewij(s0; t0) = k((sij; tj), (s0; t0); θ), where k((sij; tj), (s0; t0); θ) is a kernel function (i.e., a function that quantiﬁes the similarity between two locations) that depends on the distance between (sij; tj) and (s0; t0) and some bandwidth parameter, θ. Speciﬁcally, the bandwidth controls the “width” of the kernel, so a larger bandwidth averages more observations (and produces smoother prediction
+ﬁelds) than a narrow bandwidth. A classic example of a kernel function is the Gaussian radial basis kernel k((sij; tj), (s0; t0); θ) ≡exp
+
+−1
+θd((sij; tj), (s0; t0))2
+ ,
+(3.4) where the bandwidth parameter θ is proportional to the variance parameter in a normal
+(Gaussian) distribution. Many other kernels exist (e.g., tricube, bisquare, Epanechnikov), some of which have compact support (i.e., provide zero weight beyond a certain distance threshold). If we write d(·, ·)α = exp(α log d(·, ·)), it is clear that α in IDW plays the role of the bandwidth parameter and IDW has non-compact support. The right panel of
+Figure 3.2 shows an interpolation of the NOAA temperature data using a Gaussian radial
+
+=== p.99 ===
+Spatio-Temporal Statistical Models
+Figure 3.3: The leave-one-out cross-validation score CV(m) (see Technical Note 3.1) for different values of α and θ when doing IDW prediction (left) and Gaussian kernel prediction
+(right) of maximum temperature in the NOAA data set in July 1993.
+basis kernel with θ = 0.5. As in IDW, θ is usually chosen by cross-validation (see the right panel in Figure 3.3).
+Traditional implementations of deterministic methods do not explicitly account for measurement uncertainty in the data nor do they provide model-based estimates of the prediction uncertainty. One might argue that, for non-exact interpolators, one is implicitly removing (ﬁltering or smoothing) the observation error with the averaging that takes place as part of the interpolation. However, there is no mechanism to incorporate explicit knowledge of the magnitude of the measurement error. Regarding prediction uncertainty of deterministic predictors, we can get estimates of the overall quality of predictions by doing cross-validation (see Technical Note 3.1). Recall that we have also suggested using crossvalidation to select the degree of smoothing (e.g., the α parameter in IDW and, more generally, the θ parameter in the kernel-based prediction). As an example, in Figure 3.3 we show the leave-one-out cross-validation (LOOCV) MSPE score for different values of α and θ
+(lower cross-validation scores are better) when doing IDW and Gaussian kernel smoothing for the NOAA maximum temperature data set in July 1993. These cross-validation analyses suggest that α = 5 and θ = 0.6 are likely to give the best out-of-sample predictions for this speciﬁc example. In addition, note that the lowest cross-validation score for the Gaussian kernel smoother is lower (i.e., better) than the lowest cross-validation score for IDW. This suggests that the Gaussian kernel smoother is likely to be a better predictor than the IDW smoother for these data.
+Cross-validation can also be used to compare models through their predictions, as the following Technical Note 3.1 explains.
+
+=== p.100 ===
+Spatio-Temporal Prediction
+Technical Note 3.1: Cross-Validation
+Cross-validation seeks to evaluate model predictions by splitting up the data into a training sample and a validation sample, then ﬁtting the model with the training sample and evaluating it with the validation sample. In K-fold cross-validation we randomly split the available data into K roughly equal-size components (or “folds”). Each fold is held out, the model is trained on the remaining K −1 folds, and then the model is evaluated on the fold that was held out. Speciﬁcally, for k = 1, . . . , K folds, ﬁt the model with the kth fold removed, and obtain predictions bZ(−k) i for i = 1, . . . , mk, where mk is the number of data in the kth fold. We then select a metric by which we evaluate the predictions relative to the held-out samples. For example, if we were interested in the mean squared prediction error (MSPE), we would compute MSPEk = (1/mk) Pmk i=1(Zi −bZ(−k) i
+)2 for the mk observations in the kth fold, k = 1, . . . , K. The K-fold cross-validation score is then
+CV(K) = 1
+K
+K
+X k=1
+MSPEk.
+It has been shown empirically that good choices for the number of folds are K = 5 and
+K = 10.
+A special case of K-fold cross-validation occurs when K = m. This is called leaveone-out cross-validation (LOOCV). In this case, only a single observation is used for validation and the remaining observations are used to make up the training set. This is repeated for all m observations. The LOOCV score is then
+CV(m) = 1 m m
+X i=1
+MSPEi.
+LOOCV typically has low bias as an estimate of the expected squared error of a test sample, but it can also have high variance. This is why the choice of K = 5 or K = 10 often provides a better compromise between bias and variance. It is also the case that
+LOOCV can be computationally expensive to implement in general, since it requires the model to be ﬁtted m times (although there are notable exceptions such as with the predicted residual error sum of squares (PRESS) statistic in multiple linear regression models; see Appendix B). For more details on cross-validation, see Hastie et al. (2009,
+Section 7.10).
+R tip: K-fold cross-validation is an “embarrassingly parallel” problem since all the K validations can be done simultaneously. There are several packages in R that enable this,
+
+=== p.101 ===
+Spatio-Temporal Statistical Models with parallel and foreach among the most popular. The vignettes in these packages contain more information on how to use them for multicore computing.
+3.2
+Regression (Trend-Surface) Estimation
+In Section 3.1 we presented some simple deterministic predictors to obtain predictions at spatio-temporal locations given a spatio-temporal data set. We can also use a basic statistical regression model to obtain predictions for such data, assuming that all of the spatiotemporal dependence can be accounted for by “trend” (i.e., covariate) terms. Such a model has the advantage of being exceptionally simple to implement in almost any software package. In addition, a regression model explicitly accounts for model error (usually assumed independent), and it also allows us to obtain a model-based prediction-error variance, although cross-validation scores still provide useful insight into model performance.
+Consider a regression model that attempts to account for spatial and temporal trends.
+To make the notation a bit simpler, we consider the case where we have observations at discrete times {tj : j = 1, . . . , T} for all spatial data locations {si : i = 1, . . . , m}. For example,
+Z(si; tj) = β0 + β1X1(si; tj) + . . . + βpXp(si; tj) + e(si; tj),
+(3.5) where β0 is the intercept and βk (k > 0) is a regression coefﬁcient associated with
+Xk(si; tj), the kth covariate at spatial location si and time tj. We also assume for the moment iid errors such that e(si; tj) ∼indep. N(0, σ2 e) for all {si; tj} where there are data, and note that N(µ, σ2) corresponds to a normal distribution with mean µ and variance σ2. The covariates Xk(si; tj) may describe explanatory features, such as elevation, that vary spatially but are temporally invariant (on the scales of interest here), time trends
+(such as an overall seasonal effect) that are spatially invariant but temporally varying, or other variables such as humidity, that are both spatially and temporally varying. We might also consider spatio-temporal “basis functions” that can be used to reconstruct the observed data.
+We take a little space here to discuss basis functions beyond the brief explanation given in Chapter 1. What are basis functions? Imagine that we have a complex curve or surface in space. We are often able to decompose this curve or surface as a linear combination of some “elemental” basis functions. For example,
+Y (s) = α1φ1(s) + α2φ2(s) + . . . + αrφr(s),
+(3.6) where {αi} are constants and {φi(s)} are known basis functions. We can think of the coefﬁcients {αi} as weights that describe how important each basis function is in representing the function Y (s). The basis functions can be local with compact support, or can
+
+=== p.102 ===
+Regression (Trend-Surface) Estimation
+Figure 3.4: Left: Local (top) and global (bottom) basis functions over a one-dimensional spatial domain. Different colors are used to denote different basis functions. Right: Linear combination (red curve) of the individual basis functions (dashed lines depicted in the left panels). In this case, the coefﬁcients {αi} give the relative importance of the basis functions
+(curves).
+be global, taking values across the whole domain (see Figure 3.4). In statistics, when Y (s) is a random process, we typically assume the basis functions are known and the coefﬁcients
+(weights) are random. The expression in (3.6) could be written as a function of time t, or most generally as a function of s and t. In time series, the domain over which the basis functions take their values is the one-dimensional real line, whereas in spatial statistics, the domain is typically one-dimensional space (see Figure 3.4) or two-dimensional space (see
+Figure 3.5); in spatio-temporal statistics, the domain is over both space and time. Examples of basis functions include polynomials, splines, wavelets, sines and cosines, among many others. We often construct spatio-temporal basis functions via a tensor product of spatial basis functions and temporal basis functions (see Technical Note 4.1).
+Now consider the maximum daily temperature Tmax in the NOAA data set for the month of July 1993, where we have observations at m = 138 common spatial locations
+{si : i = 1, . . . , m} for {tj : j = 1, . . . , T = 31} days. In this case, we could account for spatial trends by allowing the covariates {Xk} to correspond to the spatio-temporal coordinate, and/or their transformations and interactions. For example, let si ≡(s1,i, s2,i)′, and consider a linear model with the following basis functions:
+• overall mean: X0(si; tj) = 1, for all si and tj;
+• linear in lon-coordinate: X1(si; tj) = s1,i, for all tj,
+• linear in lat-coordinate: X2(si; tj) = s2,i, for all tj;
+• linear time (day) trend: X3(si; tj) = tj, for all si;
+
+=== p.103 ===
+Spatio-Temporal Statistical Models
+Spatial Basis Functions
+φ(s)
+Coefﬁcients
+α1
+×
+
+
+−0.626
+0.184
+−0.836
+1.595
+0.330
+−0.820
+0.487
+0.738
+0.576
+
+
+=
+α2
+×
+
+
+−0.305
+1.512
+0.390
+−0.621
+−2.215
+1.125
+−0.045
+−0.016
+0.944
+
+
+=
+Process
+Y1(s)
+Y2(s)
+Figure 3.5: Two-dimensional spatial basis functions and associated coefﬁcients α1 and α2 that lead to two different spatial-process realizations, Y1(s) and Y2(s), respectively.
+• lon–lat interaction: X4(si; tj) = s1,i s2,i, for all tj;
+• lon–t interaction: X5(si; tj) = s1,i tj, for all s2,i;
+• lat–t interaction: X6(si; tj) = s2,i tj, for all s1,i;
+• additional spatial-only basis functions: Xk(si; tj) = φk−6(si), k = 7, . . . , 18, for all tj (see Figure 3.6).
+Note that the space and time coordinates used in X0, . . . , X6 can be thought of as basis functions; we choose the separate notation between these latitude, longitude, and time trend covariates and the spatial-only basis functions (denoted {φk : k = 1, . . . , 12}) given in
+Figure 3.6 for the sake of interpretability. In this example, there is an intercept and p = 18 regression coefﬁcients.
+The regression model given in (3.5) can be ﬁtted via ordinary least squares (OLS), in which case we ﬁnd estimates of the parameters β0, β1, . . . , βp that minimize the residual sum of squares,
+RSS =
+T
+X j=1 m
+X i=1
+(Z(si; tj) −bZ(si; tj))2.
+(3.7)
+
+=== p.104 ===
+Regression (Trend-Surface) Estimation
+Figure 3.6: The time-invariant basis functions, φ1(s), . . . , φ12(s), used for regression prediction of maximum temperature data from the NOAA data set for July 1993.
+We denote these estimates by {bβ0, bβ1, . . . , bβp} and we write bZ(s; t) = bβ0 + bβ1X1(s; t) +
+. . . + bβpXp(s; t). (We also obtain an estimate of the variance parameter, namely bσ2 e =
+RSS/(mT −p −1).) This then allows us to get predictions for a mean response, or a new response, Z(s0; t0), at any location {s0; t0} for which we have covariates. We can also obtain uncertainty estimates for these predictions. The formulas for these estimates and predictors are most easily seen from a matrix representation, as shown in Technical
+Note 3.3. Figure 3.7 shows the predictions and the prediction standard errors (assuming the regression model with an intercept and p = 18) for the maximum temperature data in the NOAA data set in July 1993, with 14 July 1993 omitted when ﬁtting the model. The predictions are much smoother than those found using kernel smoothing (Figure 3.2), a direct result of using basis functions that are spatio-temporally smooth. This is not always the case, and using covariates that are highly spatially varying (e.g., from topography) will yield predictions that also vary substantially with space. Note also from Figure 3.7 that the
+
+=== p.105 ===
+Spatio-Temporal Statistical Models
+Figure 3.7: Regression predictions (left) and associated prediction standard errors (right) of maximum temperature (in degrees Fahrenheit) within a square box enclosing the domain of interest for six individual days (each 5 days apart) in July 1993 using the R function lm.
+Data for 14 July 1993 were purposely omitted from the original data set during ﬁtting.
+prediction standard errors do not show much structure because the Xs are accounting for most of the spatio-temporal variation in the data. Uncertainty increases at the domain edges where prediction becomes extrapolation.
+It is important to mention here that the regression model given in equation (3.5) does not explicitly account for measurement errors in the responses, and thus that variation due to measurement error is confounded with the variation due to lack of ﬁt in the residual variance σ2 e. We account explicitly for this measurement-error variation (and small-scale spatio-temporal variation) in Chapters 4 and 5. In addition, note that the regression predictor can be considered a type of kernel predictor (see Appendix B).
+R tip: Basis functions such as those depicted in Figure 3.6 can be easily constructed using the package FRK, which we explore further in Chapter 4. Basis functions can be constructed at multiple resolutions, can be spatial-only (as used here) or also spatiotemporal. See Lab 3.2 for more details.
+3.2.1
+Model Diagnostics: Dependent Errors
+When we ﬁrst learn how to do regression modeling in statistics, we gain an appreciation for the importance of model diagnostics to verify the assumptions of the model. For example, we look for the presence of outliers, inﬂuential observations, non-constant error variance, non-normality, dependence in the errors, and so forth (see, for example, Kutner et al., 2004).
+It is particularly important to consider the possibility of dependent errors in the case where
+
+=== p.106 ===
+Regression (Trend-Surface) Estimation
+Figure 3.8: Empirical spatio-temporal semivariogram of the residuals after ﬁtting a linear model to daily maximum temperatures in the NOAA data set during July 2003, computed using the function variogram in gstat.
+the data are indexed in space or time (see Chapter 6 for more detailed discussion about model evaluation). From an exploratory perspective, one can calculate the spatio-temporal covariogram (or semivariogram), discussed in Chapter 2, from the residuals, be(si; tj) ≡
+Z(si; tj)−bZ(si; tj), and look for dependence structure as a function of spatial and temporal lags. As seen in Figure 3.8, there is ample spatial and temporal structure in the residuals.
+It is instructive to compare Figure 3.8 with the empirical semivariogram calculated from the original data set and given in Figure 2.17. The former has a lower sill, and therefore the basis functions and the other covariates have been able to explain some of the spatiotemporal variability in the data, but clearly not all of it.
+More formally, one can apply a statistical test for temporal dependence such as the
+Durbin–Watson test (see Technical Note 3.2), and if the data correspond to areal regions in two-dimensional space, one can use a test for spatial dependence such as Moran’s I test (see Technical Note 3.2). In looking at spatio-temporal dependence, we can consider the “space-time index” (STI) approach of Henebry (1995), which is a type of Moran’s I statistic for spatio-temporal data (see Cressie and Wikle, 2011, p. 303). This approach was developed for areal regions that have a known adjacency structure. In principle, this can be extended to the case of spatio-temporal data with continuous spatial support; see
+Lab 3.2.
+
+=== p.107 ===
+Spatio-Temporal Statistical Models
+Alternatively, we can consider a spatio-temporal analog to the Durbin–Watson test.
+Cressie and Wikle (2011, p.131) give a statistic based on the empirical (spatial) semivariogram that can be extended to the spatio-temporal setting. In particular, let
+F ≡ bγe(||h1||; τ1) bσ2e
+−1 , where bγe(||h1||; τ1) is the empirical semivariogram estimate at the smallest possible spatial
+(||h1||) and temporal (τ1) lags (see Technical Note 2.1), and bσ2 e is the regression-errorvariance estimate (see Technical Note 3.3). If this value of F is “large,” we reject the null hypothesis of spatio-temporal independence. We can evaluate what is “large” in this case by doing a permutation test of the null hypothesis of independence, which does not depend on any distributional assumptions on the test statistic, F. In this case, the data locations
+(in space and time) are randomly permuted and F is calculated for many such permutation samples. If the statistic F calculated with the observed data is below the 2.5th percentile or above the 97.5th percentile of these permutation samples, then we reject the null hypothesis of spatio-temporal independence (at the 5% level of signiﬁcance), which suggests that the data are dependent.
+Technical Note 3.2: Durbin–Watson and Moran’s I Tests
+One of the most used tests for serial dependence in time-series residuals is the Durbin–
+Watson test (e.g., Kutner et al., 2004, p. 487). Let bet = Zt−bZt be the residual from some
+ﬁtted time-series model for which we have T observations {Zt}. The Durbin–Watson test statistic is given by d =
+PT t=2(bet −bet−1)2
+PT t=1 be2 t
+.
+The intuition for this test is that if residuals are highly (positively) correlated, then bet − bet−1 is small relative to bet and so, as d gets closer to 0, there is more evidence of positive serial dependence (e.g., a “rule of thumb” suggests that values less than 1 indicate strong positive serial dependence). In contrast, as the value of d gets larger (it is bounded above by 4), it is indicative of no positive serial dependence. This test can be formalized with appropriate upper and lower critical values for d, and statistical software packages can easily calculate these, as well as the analogous test for negative serial dependence.
+One of the most commonly used tests for spatial dependence for spatial lattice data is
+Moran’s I test (e.g., Waller and Gotway, 2004, Section 7.4). This test can be applied to the data directly, or to the residuals from some spatial regression model. Let {Zi :
+i = 1, . . . , m} represent spatially referenced data (or residuals) for m spatial locations.
+Then, Moran’s I statistic is calculated as
+I = m Pm i=1
+Pm j=1 wij(Zi −¯Z)(Zj −¯Z)
+(Pm i=1
+Pm j=1 wij)(Pm i=1(Zi −¯Z)2) ,
+(3.8)
+
+=== p.108 ===
+Regression (Trend-Surface) Estimation where ¯Z = (1/m) Pm i=1 Zi is the spatial mean and wij are spatial adjacency “weights” between locations i and j (where we require wii = 0, for all i = 1, . . . , m). Thus,
+Moran’s I statistic is simply a weighted form of the usual Pearson correlation coefﬁcient, where the weights are the spatial proximity weights, and it takes values between −1 and
+1. If (3.8) is positive, then neighboring regions tend to have similar values, and if it is negative, then neighboring regions tend to have different values. Appropriate critical values or p-values are easily obtained in many software packages.
+Note that there are additional measures of temporal dependence (e.g., the Ljung–Box test; see Shumway and Stoffer, 2006, p.129) and spatial dependence (e.g., the Geary C test; see Waller and Gotway, 2004, Section 7.4).
+It is very common, when studying environmental phenomena, that a linear model of some covariates will not explain all the observed spatio-temporal variability. Thus, ﬁtting such a model will frequently result in residuals that are spatially and temporally correlated.
+This is not surprising, since several environmental processes are certainly more complex than could be described by simple geographical and temporal trend terms. In Figure 3.9 we show the time series of the residuals at two observation locations (81.38◦W, 35.73◦N) and
+(83.32◦W, 37.60◦N), respectively, and the spatial residuals between 24 July and 31 July
+1993. The residual time series exhibit considerable temporal correlation (i.e., residuals close together in time tend to be more similar than residuals far apart in time), and the spatial residuals exhibit clear spatial correlation (i.e., residuals close together in space tend to be more similar than residuals far apart in space). In Lab 3.2 we go further and use the
+Durbin–Watson and Moran’s I tests to reject the null hypotheses of no temporal or spatial correlation in these residuals.
+Given that our diagnostics have suggested there is spatio-temporal dependence in the errors after ﬁtting the trend surface, what can we do? Readers who are familiar with more complicated regression procedures might suggest that we could use a generalized least squares (GLS) procedure that explicitly accounts for the dependence in the errors. That is, GLS relaxes the assumption of independence in the errors, so that e(si; tj) and e(sℓ; tk) could be correlated. In this case, the vector of errors, e ≡(e(s1; t1), . . . , e(sm; tT ))′, has the multivariate normal distribution e ∼N(0, Ce), where Ce is a spatio-temporal covariance matrix. But do we know in advance what this covariance matrix is? Typically, no
+– and it is further complicated by the fact that to predict at spatio-temporal locations for which we do not have data, we need to know what the error dependence is between any two locations in time and space within our prediction domain, not just those for which we have observations! This aspect of spatio-temporal prediction will be a primary focus of Chapter
+4.
+One might ask, what is the problem with ignoring the dependence in the errors when doing OLS regression? The answer depends somewhat on the goal. It is fairly easy to show
+
+=== p.109 ===
+Spatio-Temporal Statistical Models
+Figure 3.9: (Top) Temporal residuals at station 3810 (black line) and station 3889 (red line), and (bottom) spatial residuals between 24 and 31 July 1993, inclusive, when ﬁtting the regression (trend) model described in Section 3.2 to the maximum temperature data in the NOAA data set in July 1993 (but recall that in the ﬁtting we excluded data from 14 July
+1993). The triangles denote the two station locations.
+that the OLS parameter estimates and predictions are still unbiased even if one has ignored the dependence in the errors. But ignoring the dependence tends to give inappropriate standard errors and prediction standard errors. In the case of positive dependence (which is the most common case in spatio-temporal data – recall Tobler’s law), the standard errors and prediction standard errors are underestimated if one ignores dependence, giving a false sense of how good the estimates and predictions really are. This issue comes up again in
+Section 3.2.2.
+
+=== p.110 ===
+Regression (Trend-Surface) Estimation
+Technical Note 3.3: Ordinary Least Squares Regression: Matrix Representation
+Consider an m-dimensional response vector, Z = (Z1, . . . , Zm)′, and an m × (p + 1) matrix of predictors, X, where we assume that the ﬁrst column of this matrix contains a vector of 1s for the model intercept. That is,
+X =
+
+ x11
+. . .
+x1p x21
+. . .
+x2p
+...
+...
+...
+...
+xm1
+. . .
+xmp
+
+.
+Then the regression equation is given by
+Z = Xβ + e, where β is a (p + 1)-dimensional parameter vector, and the error vector, e
+=
+(e1, . . . , em)′, has the multivariate normal distribution e ∼N(0, σ2 eI), where I is an m × m identity matrix. The ordinary least squares parameter estimates are given by bβ = (X′X)−1X′Z, and the variance–covariance matrix for these estimates is given by bσ2 e(X′X)−1, with bσ2 e = (1/(m−p−1)) P i(Zi−bZi)2. The estimated mean response and prediction, bZi, is given by bZi = x′ ibβ, where x′ i is the ith row of X. Further, the variance of the jth regression-coefﬁcient estimator, bβj, is given by the jth diagonal element of bσ2
+ǫ (X′X)−1. If bZi is an estimate of the mean response, then an estimate of its variance is given by bσ2 e(x′ i(X′X)−1xi). If one is predicting a new observation, say Zh, the prediction is bZh = x′ hbβ, and the prediction variance is estimated by bσ2 e(1 + x′ h(X′X)−1xh).
+Derivations and details can be found in textbooks on multiple regression (see, for example, Kutner et al., 2004).
+3.2.2
+Parameter Inference for Spatio-Temporal Data
+In many scientiﬁc applications of spatio-temporal modeling, one may only be interested in whether the covariates (the Xs) are important in the model for explanation rather than for prediction. Such examples typically include scientiﬁcally meaningful covariates, such as a habitat covariate (X) related to the relative abundance (Z) of an animal in some area, or whether some demographic variable (X) is associated with household income (Z). In this section, for illustration we again consider the maximum temperature data in the NOAA data set – speciﬁcally, we consider the regression model given in Section 3.2, but our focus here is on the regression parameters. For example, do we need the longitude-by-latitude spatial interaction term (X4) or the latitude-by-day term (X6) in the regression?
+
+=== p.111 ===
+Spatio-Temporal Statistical Models
+Table 3.1: Estimated regression coefﬁcients and the standard errors (within parentheses) for the linear regression model of Section 3.2 when using ordinary least squares (OLS) and generalized least squares (GLS). One, two, and three asterisks are used to denote signiﬁcance at the 10%, 5%, and 1% levels of signiﬁcance, respectively.
+Dependent variable:
+Max. Temperature (◦F)
+ˆβols (SE(ˆβols))
+ˆβgls (SE(ˆβgls))
+Intercept
+192.240∗∗(97.854)
+195.320∗∗(98.845)
+Longitude
+1.757 (1.088)
+1.780 (1.097)
+Latitude
+−1.317 (2.556)
+−0.974 (2.597)
+Day
+−1.216∗∗∗(0.134)
+−1.237∗∗∗(0.136)
+Longitude × Latitude
+−0.026 (0.028)
+−0.022 (0.029)
+Longitude × Day
+−0.023∗∗∗(0.001)
+−0.023∗∗∗(0.001)
+Latitude × Day
+−0.019∗∗∗(0.002)
+−0.019∗∗∗(0.002)
+α1
+16.647∗∗∗(4.832)
+19.174∗∗∗(4.849)
+α2
+18.528∗∗∗(3.056)
+16.224∗∗∗(3.125)
+α3
+−6.607∗∗(3.172)
+−4.204 (3.199)
+α4
+30.545∗∗∗(4.370)
+27.500∗∗∗(4.493)
+α5
+14.739∗∗∗(2.747)
+13.957∗∗∗(2.759)
+α6
+−17.541∗∗∗(3.423)
+−15.779∗∗∗(3.461)
+α7
+28.472∗∗∗(3.552)
+25.985∗∗∗(3.613)
+α8
+−27.348∗∗∗(3.164)
+−25.230∗∗∗(3.202)
+α9
+−10.235∗∗(4.457)
+−7.401 (4.556)
+α10
+10.558∗∗∗(3.327)
+8.561∗∗(3.396)
+α11
+−22.758∗∗∗(3.533)
+−19.834∗∗∗(3.569)
+α12
+21.864∗∗∗(4.813)
+17.771∗∗∗(5.041)
+Observations
+3,989
+3,989
+Note:
+∗p < 0.1; ∗∗p < 0.05; ∗∗∗p < 0.01
+The middle column of Table 3.1 shows the OLS parameter estimates and their standard errors (i.e., square root of their variances) from the OLS ﬁt of this regression model, assuming independent errors. The standard errors suggest that longitude, latitude, and the longitude–latitude interaction, are not important in the model given all of the other variables included in the model, based on the observation that their conﬁdence intervals cover zero.
+It might be surprising to think that latitude is not important here, since we saw in Chapter 2 that there is a clear latitudinal dependence in temperature for these data (it is typically cooler the further north you go in the central USA). But recall that when interpreting parameters
+
+=== p.112 ===
+Regression (Trend-Surface) Estimation in multiple regression we are considering their importance in the presence of all of the other variables in the model. Thus, this result may be due to the fact that there are interactions of the latitude effect with longitude and/or time, or it could be due to other factors. We discuss some of these below.
+As discussed in Section 3.2, the residuals from this regression ﬁt exhibit spatio-temporal dependence, and thus the OLS assumption of independent errors is violated, which calls into question the validity of the standard errors given in the middle column of Table 3.1.
+As already mentioned, in the case of positive dependence (present in the residuals here) the standard errors are underestimated, potentially implying that a covariate is important in the model when it really is not. In the right-hand column we show the estimates and standard errors after ﬁtting using GLS, where the covariance of the errors is assumed, a priori, to be a function of distance in space and time, speciﬁcally constructed from a Gaussian kernel with bandwidth 0.5 (see Lab 3.2 for details). Note that all the standard errors are larger, and some of our conclusions have changed regarding which effects are signiﬁcant, and which are not.
+Readers who are familiar with regression analysis may also recall that there are other factors that might affect the standard errors given in Table 3.1. For example, the presence of moderate to serious multicollinearity in the covariates (e.g., when some linear combination of Xs is approximately equal to one or more of the other X variables) can inﬂate the standard errors. In Lab 3.2, we see the effect of adding another basis function, φ13(s), that is a slightly noisy version of φ5(s). Without φ13(s), the effect of φ5(s) is considered signiﬁcant in the model (see Table 3.1). However, the estimate of α5 is not signiﬁcant at the 1% level when both φ5(s) and φ13(s) are included in the model.
+Inference can also be affected by confounding, in which interpretation or signiﬁcance is substantially altered when an important variable is ignored, or perhaps when an extraneous variable is included in the model. Since we typically do not know or have access to all of the important variables in a regression, this is often a problem. Indeed, one of the interpretations of dependent errors in spatial, time-series, and spatio-temporal models is that they probably represent the effects of covariates that were left out of the model. As we describe in Chapter 4, this implies that there can be confounding between the spatio-temporally dependent random errors and covariates of primary interest, which can affect parameter inference and accompanying interpretations. But, if our goal is spatio-temporal prediction, this confounding is not necessarily a bad thing, since building dependence into the model is somewhat of an “insurance policy” against our model missing important covariates.
+R tip: Several excellent packages can be used to neatly display results from models in R, such as xtable and stargazer. All tables in this chapter were produced using stargazer.
+
+=== p.113 ===
+Spatio-Temporal Statistical Models
+3.2.3
+Variable Selection
+As mentioned in the previous section, it can be the case that when p (the number of covariates) is fairly large, we do not believe that all of them are truly related to the response, and we are interested in choosing which are the most important. This is generally called variable selection. Outside the context of regression, Chapter 6 considers the more general problem of model selection.
+It would be ideal if we could test all possible combinations of all p covariates and determine which one gives the best predictive ability. This can be done if p is small, but it quickly becomes problematic for large p as there are 2p possible models that would have to be considered, assuming all of them have an intercept parameter. Alternatively, we can consider a best subsets procedure that uses a special algorithm (such as the “leaps and bounds algorithm”) to efﬁciently ﬁnd a few of the best models for a given number of covariates
+(see, for example, Kutner et al., 2004).
+Another option is to use an automated selection algorithm such as forward selection. In this case, we start with a model that includes just the intercept, and then we ﬁnd which covariate reduces the error sums of squares (or some other chosen model-selection criterion) the most. That covariate is added to the model, and we then consider which of the remaining (p −1) gives the best two-variable model. We continue this until some pre-speciﬁed stopping rule is reached. In the context of the regression with the NOAA data set, Table 3.2 shows the best candidate models for one to four variables (in addition to the intercept), as obtained by the forward-selection algorithm using the function step in R; here the Akaike information criterion (AIC, see Section 6.4.4) was adopted as the model-selection criterion.
+Note how the residual standard error decreases sharply with the inclusion of one covariate
+(in this case, latitude) and slowly thereafter. We have already seen that there is considerable correlation between maximum temperature and latitude, so this is not surprising. As further evidence of this, note that latitude, which was not signiﬁcant in the full model, is the single most important variable according to forward stepwise selection. But when the latitude-by-day interaction term enters the model, the parameter estimate for latitude decreases noticeably. For comparison, Table 3.3 shows the same forward-selection analysis but now using the residual sum of squares (RSS) as the model-selection criterion. Note that this still has latitude as the most important single variable, but the longitude-by-day interaction is the second variable entered into the model (followed by the latitude-by-day variable), and the day variable is not included. This shows that the choice of criterion can make a substantial difference when doing stepwise selection: the AIC criterion penalizes for model complexity (i.e., the number of variables in the model), whereas the RSS criterion does not.
+Alternative stepwise methods include backward-selection and mixed-selection algorithms (see James et al., 2013, Chapter 6). Note that no stepwise procedure is guaranteed to give the best model other than for the single-covariate case, but these methods can provide potential candidate models that are reasonable. It is also important to realize that the
+
+=== p.114 ===
+Regression (Trend-Surface) Estimation
+Table 3.2: Estimated regression coefﬁcients for the linear regression model of Section 3.2 when using ordinary least squares to estimate the parameters and forward selection based on the AIC, starting from the intercept-only model. One, two, and three asterisks are used to denote signiﬁcance at the 10%, 5%, and 1% levels of signiﬁcance, respectively. Note that the residual standard error when ﬁtting the full model (p = 18) was 4.22.
+Dependent variable:
+Max. Temperature (◦F)
+ˆβols
+(1)
+(2)
+(3)
+(4)
+(5)
+Intercept
+88.673∗∗∗
+148.940∗∗∗
+147.840∗∗∗
+136.810∗∗∗
+138.420∗∗∗
+Latitude
+−1.559∗∗∗
+−1.559∗∗∗
+−1.274∗∗∗
+−1.273∗∗∗
+Day
+0.069∗∗∗
+0.755∗∗∗
+0.755∗∗∗
+Latitude × Day
+−0.018∗∗∗
+−0.018∗∗∗
+Longitude
+0.019
+Observations
+3,989
+3,989
+3,989
+3,989
+3,989
+Residual Std. Error
+7.726
+4.710
+4.669
+4.626
+4.625
+Note:
+∗p < 0.1; ∗∗p < 0.05; ∗∗∗p < 0.01 forward-selection procedure can be used in the “large p, small n” case where one has more covariates p than observations n, at least up to models of size n −1, which is increasingly common in “big data” statistical-learning applications (James et al., 2013). (Note that in this book we prefer to use m instead of n to represent sample size for spatio-temporal data.)
+The subset-selection methods discussed above penalize model complexity at the expense of model ﬁt by removing variables. This is a manifestation of a common problem in statistics, balancing the trade-off between variance and bias. That is, these methods trade some bias for variance reduction by removing variables. Another approach to this problem in regression is to constrain the least squares estimates in such a way that the regression coefﬁcients are regularized (or shrunk) towards zero, hence adding bias. The two most-used approaches for regularization in regression are ridge regression and the lasso. These are brieﬂy described in Technical Note 3.4.
+Technical Note 3.4: Ridge and Lasso Regression
+Recall that the OLS spatio-temporal regression estimates are found by minimizing the
+RSS given in (3.7). One can consider a regularization in which a penalty term is added to the RSS that effectively shrinks the regression parameter estimates towards zero. Specif-
+
+=== p.115 ===
+Spatio-Temporal Statistical Models
+Table 3.3: Same as Table 3.2 but using a forward-selection criterion given by the total residual sum of squares.
+Dependent variable:
+Max. Temperature (◦F)
+ˆβols
+(1)
+(2)
+(3)
+(4)
+(5)
+Intercept
+88.673∗∗∗
+148.940∗∗∗
+147.780∗∗∗
+140.420∗∗∗
+122.020∗∗∗
+Latitude
+−1.559∗∗∗
+−1.560∗∗∗
+−1.366∗∗∗
+−0.838∗∗∗
+Longitude × Day
+−0.001∗∗∗
+−0.006∗∗∗
+−0.011∗∗∗
+Latitude × Day
+−0.012∗∗∗
+−0.023∗∗∗
+α10
+−6.927∗∗∗
+Observations
+3,989
+3,989
+3,989
+3,989
+3,989
+Residual Std. Error
+7.726
+4.710
+4.661
+4.607
+4.470
+Note:
+∗p < 0.1; ∗∗p < 0.05; ∗∗∗p < 0.01 ically, consider estimates of β that come from a penalized (regularization) form of the
+RSS given by
+T
+X j=1 m
+X i=1
+[Z(si; tj) −(β0 + β1X1(si; tj) + . . . + βpXp(si; tj))]2 + λ p
+X
+ℓ=1
+|βℓ|q,
+(3.9) where λ is a tuning parameter and Pp
+ℓ=1 |βℓ|q is the penalty term. Note that the penalty term does not include the intercept parameter β0. When q = 2, the estimates, say bβR, are said to be ridge regression estimates, and when q = 1 the estimates, say bβL, are lasso estimates. Clearly, q = 2 corresponds to the square of an L2-norm penalty and q = 1 corresponds to an L1-norm penalty; recall that the L2-norm of a vector a = (a1, . . . , aq)′ is given by qPq k=1 a2 k, and the L1-norm is given by Pq k=1 |ak|.
+Thus, minimizing (3.9) with respect to the regression coefﬁcients subject to these penalty constraints attempts to balance the model ﬁt (variance) given by the ﬁrst term and shrinking the parameters towards zero (adding bias) via the penalty term. It is clear that both the ridge-regression estimates, bβR, and the lasso estimates, bβL, should be closer to zero than the equivalent OLS estimates. (When λ = 0, the ridge or lasso estimates are just the OLS estimates.) A potential advantage of the lasso is that it can shrink parameters exactly to zero (unlike ridge regression, which only shrinks towards zero). This provides a more explicit form of variable selection. More general regularization in re-
+
+=== p.116 ===
+Spatio-Temporal Forecasting gression can be achieved by assigning prior distributions to the parameters β and considering the analysis from a Bayesian perspective. Indeed, both ridge and lasso regression have equivalent Bayesian formulations. In practice, one selects the tuning parameter λ by cross-validation. Note also that these penalized regression estimates are not scaleinvariant, so one typically scales (and centers) the Xs when implementing ridge or lasso regression. See James et al. (2013) for more information about these procedures.
+3.3
+Spatio-Temporal Forecasting
+As an example of the third goal of spatio-temporal modeling, suppose we want to forecast the sea surface temperature (SST) in the tropical Paciﬁc Ocean six months from now. For example, the top left panel of Figure 3.10 shows SST anomalies, which are just deviations from long-term monthly averages, for April 1997, and the bottom right panel shows the
+SST anomalies for October 1997. You might ask why we would be interested in predicting
+SST six months ahead. As it turns out, the so-called El Niño Southern Oscillation (ENSO) phenomenon is in this region, which is characterized by frequent (but not regular) periods of warmer-than-normal and cooler-than-normal ocean temperatures, and ENSO has a dramatic effect on worldwide weather patterns and associated impacts (e.g., droughts, ﬂoods, tropical storms, tornadoes). Thus, being able to predict these warmer (El Niño) or cooler (La Niña) periods can help with resource and disaster planning. The series of plots shown in Figure
+3.10 corresponds to a major El Niño event.
+One way we might try to forecast the SST anomalies into the future is to use regression.
+For example, the Southern Oscillation Index (SOI) is a well-known indicator of ENSO that is regularly recorded; here we consider it at monthly time steps. In what follows, we use the SOI index at time t (e.g., April 1997) to forecast the SST at time t + τ (e.g.,
+October 1997, where τ = 6 months). We do this for each spatial location separately, so that each oceanic pixel in the domain shown in Figure 3.10 gets its own simple linear regression (including an intercept coefﬁcient and a coefﬁcient corresponding to the lagged
+SOI value). The top panels in Figure 3.11 show the intercept (left) and SOI regression coefﬁcient (right) for the regression ﬁt at each location. Note the fairly distinct pattern in these coefﬁcients that corresponds to the El Niño warm region in Figure 3.10 – clearly, these estimated regression coefﬁcients exhibit quite strong spatial dependencies. The middle panels in Figure 3.11 show contour plots of the the actual anomalies for October 1997
+(left), as well as the pixelwise simple-linear-regression forecast based on SOI from April
+1997 (right; note the different color scale). The associated regression-forecast prediction standard error (see Technical Note 3.3) is given in the bottom panel.
+It is clear that although the forecast in the middle-right panel of Figure 3.10 captures the broad El Niño feature, it is very biased towards a cooler anomaly than that observed.
+
+=== p.117 ===
+Spatio-Temporal Statistical Models
+Figure 3.10: Tropical Paciﬁc Ocean SST anomalies for April, June, August, and October
+1997. This series of plots shows the onset of the extreme El Niño event that happened in the Northern Hemisphere in the fall of 1997.
+This illustrates that we likely need additional information to perform a long-lead forecast of SST, something we discuss in more detail using dynamic models in Chapter 5. This example also shows that it might be helpful to account for the fact that these regressioncoefﬁcient estimates show such strong spatial dependence. This is often the case in timeseries regressions at nearby spatial locations, and we shall see another example of this in
+Section 4.4.
+R tip: Fitting multiple models to groups of data in a single data frame in long format has been made easy and computationally efﬁcient using functions in the packages tidyr, purrr, and broom. Take a look at Labs 3.2 and 3.3 to see how multiple models, predictions, and tests can be easily carried out using these packages.
+3.4
+Non-Gaussian Errors
+You have probably already heard about the normal distribution that was used to describe the regression errors in the previous sections. The name “normal” seems to imply that any other distribution is abnormal – not so! Data that are binary or counts or skewed are common and of great interest to scientists and statisticians. Consequently, in spatial and spatio-temporal statistics we use the terminology Gaussian distribution and “Gau” instead of “N,” which
+
+=== p.118 ===
+Non-Gaussian Errors
+Figure 3.11: Top: Spatially varying estimated intercept (left) and spatially varying estimated regression coefﬁcient of lagged SOI (right) in a simple linear regression of lagged
+SOI on the SST anomalies at each oceanic spatial location (ﬁtted individually). Middle:
+Contour plots of SST anomalies for October 1997 (left) and six-month-ahead forecast
+(right) based on a simple linear regression model regressed on the SOI value in April 1997.
+Note the different color scales. Bottom: Prediction standard error for the forecast (see
+Technical Note 3.3).
+falls into line with the well-known Gaussian processes deﬁned in time or in Euclidean space
+(see Section 4.2). There are many off-the-shelf methods that can be used for non-Gaussian modeling – both from the statistics perspective and from the machine-learning perspective.
+By “machine learning” we are referring to methods that do not explicitly account for the random spatio-temporal nature of the data. From the statistical perspective, we could simply use a generalized linear model (GLM) or a generalized additive model (GAM) to analyze spatio-temporal data.
+3.4.1
+Generalized Linear Models and Generalized Additive Models
+The basic GLM has two components, a random component and a systematic component.
+The random component assumes that observations, conditioned on their respective means and (in some cases) scaling parameters, are independent and come from the exponential family of distributions. That is,
+Z(si; tj)|Y (si; tj), γ ∼indep. EF(Y (si; tj); γ),
+(3.10)
+
+=== p.119 ===
+Spatio-Temporal Statistical Models where EF(·) refers to the exponential family, Y (si; tj) is the mean, and γ is a scale parameter (see, for example, McCulloch and Searle, 2001, for details). Members of the exponential family include common distributions such as the normal (Gaussian), Poisson, binomial, and gamma distributions.
+The systematic component of the GLM then speciﬁes a relationship between the mean response and the covariates. In particular, the systematic component consists of a link function that transforms the mean response and then expresses this transformed mean in terms of a linear function of the covariates. In our notation, this is given by g(Y (s; t)) = β0 + β1X1(s; t) + β2X2(s; t) + . . . + βpXp(s; t),
+(3.11) where g(·) is some speciﬁed monotonic link function. Note that in a classic GLM there is no additive random effect term in (3.11), but this can be added to make the model a generalized linear mixed model (GLMM), where “mixed” refers to having both ﬁxed and random effects in the model for g(Y (s; t)).
+The GAM is also composed of a random component and a systematic component. The random component is the same as for the GLM, namely (3.10). In addition, like the GLM, the systematic component of the GAM also considers a transformation of the mean response related to the covariates, but it assumes a more ﬂexible function of the covariates. That is, g(Y (s; t)) = β0 + f1(X1(s; t)) + f2(X2(s; t)) + . . . + fp(Xp(s; t)),
+(3.12) where the functions {fk(·)} can have a speciﬁed parametric form (such as polynomials in the covariate), or, more generally, they can be some smooth function speciﬁed semiparametrically or nonparametrically. Often, fk(·) is written as a basis expansion (see Wood,
+2017, for more details). Thus, the GLM is a special parametric case of the GAM. These models can be quite ﬂexible. Again, note that a random effect can be added to (3.12), as with the GLM, in which case the model becomes a generalized additive mixed model
+(GAMM).
+As with normal (Gaussian) error regression, so long as covariates (or functions of these in the case of GAMs) are available at any location in the space-time domain, GLMs or
+GAMs can be used for spatio-temporal prediction. Whether or not this accommodates sufﬁciently the dependence in the observations depends on the speciﬁc data set and the covariates that are available. A straightforward way to ﬁt a GLM in R is to use the function glm.
+In Lab 3.4 we ﬁt a GLM to the Carolina wren counts in the BBS data set, where we assume a Poisson response and a log link. We consider the same classes of covariates used in the regression example in Section 3.2, where the response was Tmax in the NOAA data set.
+The latent mean surface is given by (3.11) (with estimated regression parameters β) and is illustrated in Figure 3.12. This latent spatial surface captures the large-scale trends, but it is unable to reproduce the small-scale spatial and temporal ﬂuctuations in the Carolina wren intensity, and the residuals show both temporal and spatial correlation. We could accommodate this additional dependence structure by adding more basis functions and treating their
+
+=== p.120 ===
+Non-Gaussian Errors
+Figure 3.12: Prediction of log Y (·) for the Carolina wren sighting data set on a grid between t = 1 (the year 1994) and t = 21 (2014) based on a Poisson response model, implemented with the function glm. The log of the observed count is shown in circles using the same color scale.
+regression coefﬁcients as ﬁxed effects, but this will likely result in overﬁtting. In Chapter 4 we explore the use of random effects to circumvent this problem.
+Recall that it is useful to consider residuals in the linear-regression context to evaluate the model ﬁt and potential violations of model assumptions. In the context of GLMs, we typically consider a special type of residual when the data are not assumed to come from a
+Gaussian distribution. Technical Note 3.5 deﬁnes so-called deviance residuals and Pearson
+(chi-squared) residuals, which are often used for GLM model evaluation (see, for example,
+McCullagh and Nelder, 1989). Heuristically, examining these residuals for spatio-temporal structure can often suggest that additional spatial, temporal, or spatio-temporal random effects are needed in the model, or that a different response model is warranted (e.g., to account for over-dispersion; see Lab 3.4).
+Technical Note 3.5: Deviance and Pearson Residuals
+One way to consider the agreement between a model and data is to compare the predictions of the model to a “saturated” model that ﬁts the data exactly. In GLMs, this corresponds to the notion of deviance. Speciﬁcally, suppose we have a model for an m-vector of data Z that depends on parameters θmodel and has a log-likelihood given by
+
+=== p.121 ===
+Spatio-Temporal Statistical Models
+ℓ(Z; θmodel). We then deﬁne the deviance as
+D(Z; bθmodel) = 2{ℓ(Z; bθsat) −ℓ(Z; bθmodel)} = m
+X i=1
+D(Zi; bθmodel), where ℓ(Z; bθsat) is the log-likelihood for the so-called saturated model, which is the model that has one parameter per observation (i.e., that ﬁts the data exactly). Note that
+D(Zi; bθmodel) corresponds to the contribution of observation Zi to the deviance given the parameter estimates θmodel. The deviance is just 2 times the log-likelihood ratio of the full (saturated) model relative to the reduced model of interest. We then deﬁne the deviance residual as rd,i ≡sign(Zi −bµi) q
+D(Zi; bθmodel),
+(3.13) where bµi corresponds to E(Zi|bθmodel), the estimate of the mean response from the model given parameter estimates, bθmodel. The sign(·) function in (3.13) assigns the sign of the residual to indicate whether the mean response is less than or greater than the observation. In practice, we often consider standardized deviance residuals (see, for example, McCullagh and Nelder, 1989).
+Alternatively, we can deﬁne a standardized residual that more directly considers the difference between the data and the estimated mean response. That is, rp,i ≡(Zi −bµi)2
+V (bµi) , where V (bµi) is called the variance function, and it is generally a function of the mean response (except when the likelihood is Gaussian). The speciﬁc form of the variance function depends on the form of the data likelihood. The unsigned residual, rp,i, is known as a Pearson residual (or Pearson chi-squared residual) because the sum of these residuals for all i = 1, . . . , m gives a Pearson chi-squared statistic, which can be used for formal hypothesis tests of model adequacy (see, for example, McCullagh and Nelder,
+1989).
+3.5
+Hierarchical Spatio-Temporal Statistical Models
+The previous sections showed that it may be possible to accomplish the goals of spatiotemporal modeling without using specialized methodology. However, it was also clear from those examples that there are some serious limitations with the standard methodology. In
+
+=== p.122 ===
+Chapter 3 Wrap-Up particular, our methods should be able to include measurement uncertainty explicitly, they should have the ability to predict at locations in time or space, and they should allow us to perform parameter inference when there are dependent errors. In the remainder of this book we shall describe models that can deal with these problems.
+To put our spatio-temporal statistical models into perspective, we consider a hierarchical spatio-temporal model that includes at least two stages. Speciﬁcally, observations
+= true process + observation error,
+(3.14) true process
+= regression component + dependent random process,
+(3.15) where (3.14) and (3.15) are the ﬁrst two stages of the hierarchical-statistical-model paradigm presented in Chapter 1. There are two general approaches to modeling the last term in (3.15): the descriptive approach and the dynamic approach; see Section 1.2.1. The descriptive approach is considered in Chapter 4 and offers a more traditional perspective.
+In that case, the dependent random process in (3.15) is deﬁned in terms of the ﬁrst-order and second-order moments (means, variances, and covariances) of its marginal distribution. This framework is not particularly concerned with the underlying causal structure that leads to dependence in the random process. Rather, it is most useful for the ﬁrst two goals presented in Section 1.2: spatio-temporal prediction and parameter inference.
+In contrast, we consider the dynamic approach in Chapter 5. In that case, the modeling effort is focused on conditional distributions that describe the evolution of the dependent random process in time; it is most useful for the third goal – forecasting (but also can be used for the other two goals). We note that the conditional perspective can also be considered in the context of mixed-effects descriptive models, with or without a dynamic speciﬁcation, as we discuss in Section 4.4.
+3.6
+Chapter 3 Wrap-Up
+The primary purpose of this chapter was to discuss in detail the three goals of spatiotemporal statistical modeling: predicting at a new location in space given spatio-temporal data; doing parameter inference with spatio-temporal data; and forecasting a new value at a future time. We have also emphasized the importance of quantifying the uncertainty in our predictions, parameter estimates, and forecasts. We showed that deterministic methods for spatio-temporal prediction are sensible in that they typically follow Tobler’s law and give more weight to nearby observations in space and time; however, they do not provide direct estimates of the prediction uncertainty. We then showed that one could use a (linear) regression model with spatio-temporal data and that, as long as the residuals do not have spatio-temporal dependence, it is easy to obtain statistically optimal predictions and, potentially, statistically optimal forecasts. With respect to parameter inference, we showed that the linear-regression approach is again relevant but that our inference can be misleading in the presence of unmodeled extra variation, dependent errors, multicollinearity, and confounding. Finally, we showed that standard generalized linear models or generalized
+
+=== p.123 ===
+Spatio-Temporal Statistical Models additive models can be used for many problems with non-Gaussian data. But again, without random effects to account for extra variation and dependence, these models are likely to give inappropriate prediction uncertainty and inferences.
+The methods presented in this chapter are very common throughout the literature, and the references provided in the chapter are excellent places to ﬁnd additional background material. Of course, topics such as interpolation, regression, and generalized linear models are discussed in a wide variety of textbooks and online resources, and the interested reader should have no trouble ﬁnding additional references.
+In the next two chapters, we explore what to do when there is spatio-temporal dependence beyond what can be explained by covariates. We shall cover descriptive models that focus more on the speciﬁcation of spatio-temporal covariance functions in Chapter 4, and dynamic models that focus explicitly on the evolution of spatial processes through time in
+Chapter 5. These two chapters together make up the “protein” in the book, and the material in them will have a decidedly more technical ﬂavor. More powerful, more ﬂexible, but more complex, dependent processes require a higher technical level than is usually found in introductory statistical-modeling courses. That said, we maintain an emphasis on describing the motivations for our methods and on their implementation in the associated R Labs.
+Lab 3.1: Deterministic Prediction Methods
+Inverse Distance Weighting
+Inverse distance weighting (IDW) is one of the simplest deterministic spatio-temporal interpolation methods. It can be implemented easily in R using the function idw in the package gstat, or from scratch, and in this Lab we shall demonstrate both approaches. We require the following packages.
+library("dplyr") library("fields") library("ggplot2") library("gstat") library("RColorBrewer") library("sp") library("spacetime") library("STRbook")
+We consider the maximum temperature ﬁeld in the NOAA data set for the month of
+July 1993. These data can be obtained from the data NOAA_df_1990 using the filter function in dplyr.
+data("NOAA_df_1990", package = "STRbook")
+Tmax <- filter(NOAA_df_1990,
+# subset the data
+
+=== p.124 ===
+Lab 3.1: Deterministic Prediction Methods proc == "Tmax" &
+# only max temperature month == 7 &
+# July year == 1993)
+# year of 1993
+We next construct the three-dimensional spatio-temporal prediction grid using expand.grid. We consider a 20 × 20 grid in longitude and latitude and a sequence of 6 days regularly arranged in the month.
+pred_grid <- expand.grid(lon = seq(-100, -80, length = 20), lat = seq(32, 46, length = 20), day = seq(4, 29, length = 6))
+The function in gstat that does the inverse distance weighting, idw, takes the following arguments: formula, which identiﬁes the variable to interpolate; locations, which identiﬁes the spatial and temporal variables; data, which can take the data in a data frame;
+newdata, which contains the space-time grid locations at which to interpolate; and idp, which corresponds to α in (3.3). The larger α (idp) is, the less the smoothing. This parameter is typically set using cross-validation, which we explore later in this Lab; here we ﬁx α = 5. We run idw below with the variable Tmax, omitting data on 14 July 1993.
+Tmax_no_14 <- filter(Tmax, !(day == 14))
+# remove day 14
+Tmax_July_idw <- idw(formula = z ~ 1,
+# dep. variable locations = ~ lon + lat + day, # inputs data = Tmax_no_14,
+# data set newdata = pred_grid,
+# prediction grid idp = 5)
+# inv. dist. pow.
+The output Tmax_July_idw contains the ﬁelds lon, lat, day, and var1.pred corresponding to the IDW interpolation over the prediction grid. This data frame can be plotted using ggplot2 commands as follows.
+ggplot(Tmax_July_idw) + geom_tile(aes(x = lon, y = lat, fill = var1.pred)) + fill_scale(name = "degF") +
+# attach color scale xlab("Longitude (deg)") +
+# x-axis label ylab("Latitude (deg)") +
+# y-axis label facet_wrap(~ day, ncol = 3) +
+# facet by day coord_fixed(xlim = c(-100, -80), ylim = c(32, 46))
++
+# zoom in theme_bw()
+# B&W theme
+A similar plot to the one above, but produced using stplot instead, is shown in the left panel of Figure 3.2. Notice how the day with missing data is “smoothed out” when compared to the others. As an exercise, you can redo IDW including the 14 July 1993 in the data set, and observe how the prediction changes for that day.
+
+=== p.125 ===
+Spatio-Temporal Statistical Models
+Implementing IDW from First Principles
+It is often preferable to implement simple algorithms, like IDW, from scratch, as doing so increases code versatility (e.g., it facilitates implementation of a cross-validation study).
+Reducing dependence on other packages will also help the code last the test of time (as it becomes immune to package changes).
+We showed that IDW is a kernel predictor and yields the kernel weights given by (3.3).
+To construct these kernel weights we ﬁrst need to ﬁnd the distances between all prediction locations and data locations, take their reciprocals and raise them to the power (idp) of α.
+Pairwise distances between two arbitrary sets of points are most easily computed using the rdist function in the package ﬁelds. Since we wish to generate these kernel weights for different observation and prediction sets and different bandwidth parameters, we create a function Wt_IDW that generates the required kernel-weights matrix.
+pred_obs_dist_mat <- rdist(select(pred_grid, lon, lat, day), select(Tmax_no_14, lon, lat, day))
+Wt_IDW <- function(theta, dist_mat) 1/dist_mat^theta
+Wtilde <- Wt_IDW(theta = 5, dist_mat = pred_obs_dist_mat)
+The matrix Wtilde now contains all the ˜wij described in (3.3); that is, the (k, l)th element in Wtilde contains the distance between the kth prediction location and the lth observation location, raised to the power of 5, and reciprocated.
+Next, we compute the weights in (3.2). These are just the kernel weights normalized by the sum of all kernel weights associated with each prediction location. Normalizing the weights at every location can be done easily using rowSums in R.
+Wtilde_rsums <- rowSums(Wtilde)
+W <- Wtilde/Wtilde_rsums
+The resulting matrix W is the weight matrix, sometimes known as the inﬂuence matrix. The predictions are then given by (3.1), which is just the inﬂuence matrix multiplied by the data.
+z_pred_IDW <- as.numeric(W %*% Tmax_no_14$z)
+One can informally verify the computed predictions by comparing them to those given by idw in gstat. We see that the two results are very close; numerical mismatches of this order of magnitude are likely to arise from the slightly different way the IDW weights are computed in gstat (and it is possible that you get different, but still small, mismatches on your computer).
+summary(Tmax_July_idw$var1.pred - z_pred_IDW)
+##
+Min.
+1st Qu.
+Median
+Mean
+3rd Qu.
+Max.
+## -1.62e-12 -1.85e-13
+0.00e+00 -1.00e-15
+1.99e-13
+1.16e-12
+
+=== p.126 ===
+Lab 3.1: Deterministic Prediction Methods
+Generic Kernel Smoothing and Cross-Validation
+One advantage of implementing IDW from scratch is that now we can change the kernel function to whatever we want and compare predictions from different kernel functions. We implement a kernel smoother below, where the kernel is a Gaussian radial basis function given by (3.4) with θ = 0.5.
+theta <- 0.5
+# set bandwidth
+Wt_Gauss <- function(theta, dist_mat) exp(-dist_mat^2/theta)
+Wtilde <- Wt_Gauss(theta = 0.5, dist_mat = pred_obs_dist_mat)
+Wtilde_rsums <- rowSums(Wtilde)
+# normalizing factors
+W <- Wtilde/Wtilde_rsums
+# normalized kernel weights z_pred2 <- W %*% Tmax_no_14$z
+# predictions
+The vector z_pred2 can be assigned to the prediction grid pred_grid and plotted using ggplot2 as shown above. Note that the the predictions are similar, but not identical, to those produced by IDW. But which predictions are the best in terms of squared prediction error? A method commonly applied to assess goodness of ﬁt is known as cross-validation
+(CV). CV also allows us to choose bandwidth parameters (i.e., α or θ) that are optimal for a given data set. See Section 6.1.3 for more discussion on CV.
+To carry out CV, we need to ﬁt the model using a subset of the data (known as the training set), predict at the data locations that were omitted (known as the validation set), and compute a discrepancy, usually the squared error, between the predicted and observed values. If we leave one data point out at a time, the procedure is known as leave-oneout cross-validation (LOOCV). We denote the sum of the discrepancies for a particular bandwidth parameter θ as the LOOCV score, CV(m)(θ) (note that m, here, is the number of folds used in the cross-validation; in LOOCV, the number of folds is equal the number of data points, m).
+The LOOCV for simple predictors, like kernel smoothers, can be computed analytically without having to reﬁt; see Appendix B. Since the data set is reasonably small, it is feasible here to do the reﬁtting with each data point omitted (since each prediction is just an inner product of two vectors). The simplest way to do LOOCV in this context is to compute the pairwise distances between all observation locations and the associated kernel-weight matrix, and then to select the appropriate rows and columns from the resulting matrix to do prediction at a left-out observation; this is repeated for every observation.
+The distances between all observations are computed as follows.
+obs_obs_dist_mat <- rdist(select(Tmax, lon, lat, day), select(Tmax, lon, lat, day))
+A function that computes the LOOCV score is given as follows.
+
+=== p.127 ===
+Spatio-Temporal Statistical Models
+LOOCV_score <- function(Wt_fun, theta, dist_mat, Z) {
+Wtilde <- Wt_fun(theta, dist_mat)
+CV <- 0 for(i in 1:length(Z)) {
+Wtilde2 <- Wtilde[i,-i]
+W2 <- Wtilde2 / sum(Wtilde2) z_pred <- W2 %*% Z[-i]
+CV[i] <- (z_pred - Z[i])^2
+} mean(CV)
+}
+The function takes as arguments the kernel function that computes the kernel weights
+Wt_fun; the kernel bandwidth parameter theta; the full distance matrix dist_mat; and the data Z. The function ﬁrst constructs the kernel-weights matrix for the given bandwith.
+Then, for the ith observation, it selects the ith row and excludes the ith column from the kernel-weights matrix and assigns the resulting vector to Wtilde2. This vector contains the kernel weights for the ith observation location (which is now a prediction location) with the weights contributed by this ith observation removed. This vector is normalized and then cross-multiplied with the data to yield the prediction. This is done for all i = 1, . . . , n, and then the mean of the squared errors is returned. To see which of the two predictors is
+“better,” we now simply call LOOCV_score with the two different kernel functions and bandwidths.
+LOOCV_score(Wt_fun = Wt_IDW, theta = 5, dist_mat = obs_obs_dist_mat,
+Z = Tmax$z)
+## [1] 7.78
+LOOCV_score(Wt_fun = Wt_Gauss, theta = 0.5, dist_mat = obs_obs_dist_mat,
+Z = Tmax$z)
+## [1] 7.53
+Clearly the Gaussian kernel smoother has performed marginally better than IDW in this case. But how do we know the chosen kernel bandwidths are suitable? Currently we do not, as these were set by simply “eye-balling” the predictions and assessing visually whether they looked suitable or not. An objective way to set the bandwidth parameters is to put them equal to those values that minimize the LOOCV scores. This can be done by
+
+=== p.128 ===
+Lab 3.1: Deterministic Prediction Methods simply computing LOOCV_score for a set, say 21, of plausible bandwidths and ﬁnding the minimum. We do this below for both IDW and the Gaussian kernel.
+theta_IDW <- seq(4, 6, length = 21) theta_Gauss <- seq(0.1, 2.1, length = 21)
+CV_IDW <- CV_Gauss <- 0 for(i in seq_along(theta_IDW)) {
+CV_IDW[i] <- LOOCV_score(Wt_fun = Wt_IDW, theta = theta_IDW[i], dist_mat = obs_obs_dist_mat,
+Z = Tmax$z)
+CV_Gauss[i] <- LOOCV_score(Wt_fun = Wt_Gauss, theta = theta_Gauss[i], dist_mat = obs_obs_dist_mat,
+Z = Tmax$z)
+}
+The plots showing the LOOCV scores as a function of α and θ for the IDW and Gaussian kernels, respectively (Figure 3.3), exhibit clear minima when plotted, which is very typical of plots of this kind.
+par(mfrow = c(1,2)) plot(theta_IDW, CV_IDW, xlab = expression(alpha), ylab = expression(CV[(m)](alpha)), ylim = c(7.4, 8.5), type = 'o') plot(theta_Gauss, CV_Gauss, xlab = expression(theta), ylab = expression(CV[(m)](theta)), ylim = c(7.4, 8.5), type = 'o')
+The optimal inverse-power and minimum LOOCV score for IDW are theta_IDW[which.min(CV_IDW)]
+## [1] 5 min(CV_IDW)
+## [1] 7.78
+The optimal bandwidth and minimum LOOCV score for the Gaussian kernel smoother are
+
+=== p.129 ===
+Spatio-Temporal Statistical Models theta_Gauss[which.min(CV_Gauss)]
+## [1] 0.6 min(CV_Gauss)
+## [1] 7.47
+Our choice of α = 5 was therefore (sufﬁciently close to) optimal when doing IDW, while a bandwidth of θ = 0.6 is better for the Gaussian kernel than our initial choice of θ = 0.5. It is clear from the results that the Gaussian kernel predictor with θ = 0.6 has, in this example, provided superior performance to IDW with α = 5, in terms of mean-squared-prediction error.
+Lab 3.2: Trend Prediction
+There is considerable in-built functionality in R for linear regression and for carrying out hypothesis tests associated with linear models. Several packages have also been written to extend functionality, and in this Lab we shall make use of leaps, which contains functionality for stepwise regression; lmtest, which contains a suite of tests to carry out on ﬁtted linear models; and nlme, which is a package generally used for ﬁtting nonlinear mixed effects models (but we shall use it to ﬁt linear models in the presence of correlated errors).
+library("leaps") library("lmtest") library("nlme")
+In addition, we use ape, which is one of several packages that contain functionality for testing spatial or spatio-temporal independence with Moran’s I statistic; and we use FRK, which contains functionality for constructing the basis functions shown in Figure 3.6. We also make use of broom and purrr to easily carry out multiple tests on groups within our data set.
+library("ape") library("broom") library("FRK") library("purrr")
+We need the following for plotting purposes.
+library("lattice") library("ggplot2") library("RColorBrewer")
+
+=== p.130 ===
+Lab 3.2: Trend Prediction
+We also need the usual packages for data wrangling and handling of spatial/spatio-temporal objects as in the previous Labs.
+library("dplyr") library("gstat") library("sp") library("spacetime") library("STRbook") library("tidyr")
+Fitting the Model
+For this Lab we again consider the NOAA data set, speciﬁcally the maximum temperature data for the month of July 1993. These data can be extracted as follows.
+data("NOAA_df_1990", package = "STRbook")
+Tmax <- filter(NOAA_df_1990,
+# subset the data proc == "Tmax" &
+# only max temperature month == 7 &
+# July year == 1993)
+# year of 1993
+The linear model we ﬁt has the form (3.5), with the list of basis functions given in
+Section 3.2. The set of basis functions can be constructed using the function auto_basis in FRK. The function takes as arguments data, which is a spatial object; nres, which is the number of “resolutions” to construct; and type, which indicates the type of basis function to use. Here we consider a single resolution of the Gaussian radial basis function;
+see Figure 3.6.
+G <- auto_basis(data = Tmax[,c("lon","lat")] %>%
+# Take Tmax
+SpatialPoints(),
+# To sp obj nres = 1,
+# One resolution type = "Gaussian")
+# Gaussian BFs
+These basis functions evaluated at data locations are then the covariates we seek for
+ﬁtting the data. The functions are evaluated at any arbitrary location using the function eval_basis. This function requires the locations as a matrix object, and it returns the evaluations as an object of class Matrix, which can be easily converted to a matrix as follows.
+S <- eval_basis(basis = G,
+# basis functions s = Tmax[,c("lon","lat")] %>%
+# spat locations as.matrix()) %>%
+# conv. to matrix as.matrix()
+# results as matrix colnames(S) <- paste0("B", 1:ncol(S)) # assign column names
+
+=== p.131 ===
+Spatio-Temporal Statistical Models
+When ﬁtting the linear model we shall use the convenient notation “.” to denote “all variables in the data frame” as covariates. This is particularly useful when we have many covariates, such as the 12 basis functions above. Therefore, we ﬁrst remove all variables
+(except the ﬁeld id that we shall omit manually later) that we do not wish to include in the model, and we save the resulting data frame as Tmax2.
+Tmax2 <- cbind(Tmax, S) %>%
+# append S to Tmax select(-year, -month, -proc,
+# and remove vars we
+-julian, -date)
+# will not be using in
+# the model
+As we did in Lab 3.1, we also remove 14 July 1993 to see how predictions on this day are affected, given that we have no data on that day.
+Tmax_no_14 <- filter(Tmax2, !(day == 14))
+# remove day 14
+We now
+ﬁt the linear model using lm.
+The formula we use is z ~ (lon + lat + day)^2 + . which indicates that we have as covariates longitude, latitude, day, and all the interactions between them, as well as the other covariates in the data frame (the 12 basis functions) without interactions.
+Tmax_July_lm <- lm(z ~ (lon + lat + day)^2 + .,
+# model data = select(Tmax_no_14, -id))
+# omit id
+The results of this ﬁt can be viewed using summary. Note that latitude is no longer considered a signiﬁcant effect, largely because of the presence of the latitude-by-day interaction in the model, which is considered signiﬁcant. The output from summary corresponds to what is shown in Table 3.1.
+Tmax_July_lm %>% summary()
+##
+## Call:
+## lm(formula = z ~ (lon + lat + day)^2 + ., data = select(Tmax_no_14,
+##
+-id))
+##
+## Residuals:
+##
+Min
+1Q Median
+3Q
+Max
+## -17.51
+-2.48
+0.11
+2.66
+14.17
+##
+## Coefficients:
+##
+Estimate Std. Error t value Pr(>|t|)
+## (Intercept) 192.24324
+97.85413
+1.96
+0.04953 *
+## lon
+1.75692
+1.08817
+1.61
+0.10649
+## lat
+-1.31740
+2.55563
+-0.52
+0.60624
+
+=== p.132 ===
+Lab 3.2: Trend Prediction
+## day
+-1.21646
+0.13355
+-9.11
+< 2e-16 ***
+## B1
+16.64662
+4.83240
+3.44
+0.00058 ***
+## B2
+18.52816
+3.05608
+6.06
+1.5e-09 ***
+## B3
+-6.60690
+3.17176
+-2.08
+0.03731 *
+## B4
+30.54536
+4.36959
+6.99
+3.2e-12 ***
+## B5
+14.73915
+2.74687
+5.37
+8.5e-08 ***
+## B6
+-17.54118
+3.42308
+-5.12
+3.1e-07 ***
+## B7
+28.47220
+3.55190
+8.02
+1.4e-15 ***
+## B8
+-27.34815
+3.16432
+-8.64
+< 2e-1

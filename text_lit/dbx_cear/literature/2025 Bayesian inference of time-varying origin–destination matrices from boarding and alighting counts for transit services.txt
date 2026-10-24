@@ -1,0 +1,1042 @@
+=== p.1 ===
+Contents lists available at ScienceDirect
+Transportation Research Part B journal homepage: www.elsevier.com/locate/trb
+Bayesian inference of time-varying origin–destination matrices from boarding and alighting counts for transit services
+Xiaoxu Chen , Zhanhong Cheng , Lijun Sun
+∗
+Department of Civil Engineering, McGill University, Montreal, QC H3A 0C3, Canada
+A R T I C L E I N F O
+Keywords:
+Origin–destination matrix estimation
+Bayesian inference
+Markov chain Monte Carlo
+Matrix factorization
+Gaussian process
+Transit services
+A B S T R A C T
+Origin–destination (OD) demand matrices are crucial for transit agencies to design and operate transit systems. This paper presents a novel temporal Bayesian model designed to estimate transit OD matrices at the individual bus-journey level from boarding and alighting counts at bus stops. Our approach begins by modeling the number of alighting passengers at subsequent bus stops, given a boarding stop, through a multinomial distribution parameterized by alighting probabilities. Given the large scale of the problem, we generate alighting probabilities with a latent variable matrix and factorize it into a mapping matrix and a temporal matrix, thereby substantially reducing the number of parameters. To further encode a temporally-smooth structure in the parameters, we impose a Gaussian process prior on the columns of the temporal factor matrix. For model inference, we develop a two-stage algorithm with the Markov chain
+Monte Carlo (MCMC) method. In the first stage, latent OD matrices are sampled conditional on model parameters using a Metropolis–Hastings sampling algorithm with a Markov model-based proposal distribution. In the second stage, we sample model parameters conditional on latent OD matrices using slice and elliptical slice sampling algorithms. We assess the proposed model using real-world data collected from three bus routes with varying numbers of stops, and the results demonstrate that our model achieves accurate posterior mean estimation and outperforms the widely used iterative proportional fitting (IPF) method. Additionally, our model can provide uncertainty quantification for the OD demand matrices, thus benefiting many downstream planning/operational tasks that require robust decisions.
+1. Introduction
+The origin–destination (OD) matrix for a bus route captures passenger flows from one stop to another, serving as a comprehensive representation of passenger demand. These matrices can be defined either in an aggregated manner (e.g., overall demand during morning rush hours) or in detail for each bus journey. An accurate estimation of the OD matrices and a good understanding of how these matrices evolve over time are critical for transit agencies in making planning and operational decisions, such as route design (Ahern et al., 2022), service scheduling (Martínez et al., 2014), timetabling (Sun et al., 2014a), and fleet allocation (Gkiotsalitis et al., 2019).
+Estimating OD matrices for transit systems from available operational data has been an important application and a longstanding research question for both practitioners and researchers (Hussain et al., 2021; Mohammed and Oke, 2023). A traditional approach to collecting transit OD matrices is through onboard surveys. This approach, as expected, is time-consuming and laborintensive (Agrawal et al., 2017). More importantly, there could be systematic bias when using the OD matrix obtained from a specific
+∗Corresponding author.
+E-mail addresses: xiaoxu.chen@mail.mcgill.ca (X. Chen), zhanhong.cheng@mcgill.ca (Z. Cheng), lijun.sun@mcgill.ca (L. Sun).
+https://doi.org/10.1016/j.trb.2025.103278
+Received 28 November 2024; Received in revised form 8 May 2025; Accepted 17 June 2025
+Transportation Research Part B 199 (2025) 103278
+Available online 28 July 2025
+0191-2615/© 2025 The Authors.
+Published by Elsevier Ltd.
+This is an open access article under the CC BY-NC-ND license
+( http://creativecommons.org/licenses/by-nc-nd/4.0/ ).
+
+=== p.2 ===
+Fig. 1. The first panel presents the passenger occupancy (y-axis) against the stop number (x-axis). The next four panels present the OD matrices. The first OD matrix is the real OD matrix of a specific bus trip. The last three OD matrices are estimated with different methods. The second matrix is estimated using the
+‘‘first on first off’’ principle, which assumes that passengers who board first will alight first. The third matrix is estimated with the ‘‘last on first off’’ principle, which assumes that the last passengers to board are the first ones to alight at subsequent stops. The last matrix is estimated from our proposed method, and it shows a similar pattern to the real OD matrix.
+bus journey as the base to estimate the overall demand profile due to the inherent randomness in bus operations. For example, the
+OD matrices of two consecutive bus journeys could differ substantially from each other when bus bunching occurs. The emergence of advanced data collection techniques has offered alternative solutions to collect/estimate OD data. For example, automated fare collection (AFC) systems in cities such as Beijing and Singapore can register both the boarding and alighting transactions of passenger trips (Sun et al., 2014b). For such cases, the AFC data contains the complete information of the OD matrices. However, most cities around the world adopt a ‘‘tap-in-only’’ AFC system without recording the alighting information, thus no longer allowing direct inference of OD matrices. Although there exists a large body of literature on inferring passenger alighting stops from ‘‘tap-in-only’’
+AFC data based on the trip chain continuity assumption (see e.g., Trépanier et al., 2007; Assemi et al., 2020; Hussain et al., 2021;
+Cerqueira et al., 2022; Mohammed and Oke, 2023), these methods are often inaccurate for infrequent transit users (Cheng et al.,
+2021). A more prevalent data collection technique is the Automated Passenger Counting (APC) system, which registers the boarding and alighting counts when the bus arrives at a bus stop. APC systems have been widely used by transit agencies and allow one to estimate the number of passengers onboard during the trip in real time. However, because boarding/alighting counts are in fact column/row sums of an OD matrix, we cannot directly infer the OD matrices from APC data.
+A bus-journey-level OD matrix refers to the passenger OD flow matrix for a specific bus trip along a route—that is, it captures the number of passengers who board at a given stop and alight at a downstream stop during a single vehicle journey. The focus of this study is to infer time-varying OD matrices from boarding/alighting counts with high temporal resolution (i.e., at the bus-journey level). The challenges in inferring time-varying OD matrices from APC data are summarized as follows: (1) Transit OD flows need to rely on discrete count models and the likelihood structures are more complicated than continuous models. While OD matrix estimation can be approached using deterministic methods, e.g., iterative proportional fitting (IPF), likelihood-based statistical models offer the advantage of probabilistic inference and uncertainty quantification, which are critical given the underdetermined nature of the problem. However, likelihood functions for discrete models are often more complex than those for continuous models:
+they involve combinatorial constraints and often result in posteriors without closed-form expressions. For instance, estimating an OD matrix that satisfies observed marginal constraints requires enumerating or sampling from a large, discrete solution space, which is computationally challenging (Vardi, 1996; Hazelton, 2010). In contrast, continuous models (e.g., Gaussian likelihoods) often allow closed-form solutions or are amenable to gradient-based optimization methods. (2) OD matrices are not static, and timevarying models are needed to characterize how demand evolves over time. For example, we expect the OD demand matrices in two consecutive hours to be similar, while the matrix during the morning rush hour should be substantially different from the one during the evening rush hour. When considering individual buses, the variability in OD matrices between adjacent bus journeys can depend on the reliability and uniformity of the operation. In scenarios where services are regular and consistent, the OD matrices observed from two consecutive journeys are likely to be similar. However, in the case of service interruptions or irregularities, such as bus bunching or delays, the OD matrices can differ significantly from one journey to the next. (3) A model that takes entries in the OD matrix as parameters will involve a larger number of parameters and become difficult to estimate, not to mention when estimating time-varying OD matrices. (4) Due to the underdetermined nature of the linear inverse problem, the set of feasible solutions for OD matrices is extraordinarily large. The application of likelihood-based methods for discrete count data in this context would involve an exhaustive enumeration of all possible OD matrices and therefore will face practical computational limitations, especially when considering bus routes with a large number of stops. For a given set of boarding/alighting counts along a bus journey, Fig. 1 shows the real OD matrix together with potential solutions estimated with different assumptions. We can observe that these solutions could be substantially different from each other. (5) When making operational and planning decisions, we are more interested in the distribution of the underlying OD demand, rather than a point estimate.
+While most previous studies have attempted to solve these challenges and have provided various solutions, the time-varying nature of OD matrices in transit systems has not been well explored. Previous studies on OD matrix estimation in transit systems have focused mainly on static models (e.g., Ben-Akiva et al., 1985; Zhao et al., 2007; Li, 2009; Hazelton, 2010; Blume et al., 2022;
+Amblard et al., 2022). These models estimate OD matrices based on data collected over a fixed period, assuming that passenger demand and travel patterns remain constant during that time. While effective for capturing long-term average travel behaviors, static models fail to account for the dynamic nature of passenger demand that occurs throughout the day. Existing dynamic OD matrix
+
+=== p.3 ===
+estimation methods (e.g. Hazelton, 2008; Cho et al., 2009; Pitombeira-Neto et al., 2020) have been primarily designed for road traffic rather than transit systems. These studies typically rely on Kalman filter-based models, where OD flows in road traffic are assumed to follow Gaussian distributions. However, this assumption does not hold for bus-journey OD flows, which exhibit different statistical properties, such as discreteness, over-dispersion, zero inflation, and non-Gaussian distribution. As a result, existing dynamic OD matrix estimation methods developed for road traffic are not directly applicable to transit systems. Therefore, there is a need to develop a tailored estimation method specifically designed to infer time-varying OD matrices in transit systems.
+In this paper, we develop a temporal Bayesian model for inferring transit OD matrices at the individual bus level. To model the discrete count data, we assume that the number of alighting passengers at subsequent bus stops, given a boarding stop, follows a multinomial distribution. To better characterize the temporal patterns in passenger demand, we assume that the parameters
+(i.e., assignment probabilities) of the multinomial distribution vary smoothly over time, thus allowing for building a time-varying model using counts observed from a limited number of bus journeys. We introduce a latent variable matrix and use it to parameterize the time-varying multinomial distributions through the softmax transformation. In addition, we propose using matrix factorization to parameterize the latent matrix as the product of a mapping factor matrix and a temporal factor matrix, which substantially reduces the number of parameters. To encode a temporally smooth structure in the matrix, we impose Gaussian process priors on the columns of the temporal factor matrix, which consequently ensure that the assignment probabilities vary smoothly over time. For model inference, we develop a two-stage algorithm based on MCMC. In the first stage, we sample latent OD matrices conditional on parameters using the Metropolis–Hastings sampling algorithm with the proposal distribution proposed by Hazelton (2010), which efficiently bypasses the need to enumerate the large number of feasible OD matrices that align with observed boarding and alighting counts for each bus trip. In the second stage, we sample model parameters conditional on latent OD matrices obtained from the first stage. The key challenge in this step is to efficiently sample latent Gaussian processes with non-Gaussian likelihood, where the posterior no longer has an analytical formulation. To address this issue, we use elliptical slice sampling (ESS), an efficient algorithm developed by Murray et al. (2010), to sample the temporal factor matrix. We evaluate our proposed model using real-world APC data and true OD matrices from three bus routes in an anonymous city. We compare the performance of the proposed temporal model to a non-temporal variant, and the results show that the temporal Bayesian model outperforms the non-temporal variant, confirming the importance and value of developing a time-varying model. In addition, we also compare our model with the widely used (iterative proportional fitting) IPF method, and the results show that our model can achieve superior performance in deterministic estimation.
+While our work builds upon the work of Hazelton (2010), it introduces several significant methodological and practical contributions that advance dynamic OD matrix estimation for public transit systems:
+• Trip-level dynamic modeling: We develop a probabilistic framework to estimate time-varying OD matrices at the individual bus-journey level using only boarding and alighting counts from APC systems. Unlike prior approaches that estimate static or time-aggregated OD flows (e.g., Ben-Akiva et al., 1985; Zhao et al., 2007; Li, 2009; Hazelton, 2010; Blume et al., 2022; Amblard et al., 2022), our model captures fine-grained temporal dynamics and operational variability across bus trips, addressing a critical gap in the literature where existing dynamic OD matrix estimation methods developed for road traffic are not applicable to transit systems (e.g. Hazelton, 2008; Cho et al., 2009; Pitombeira-Neto et al., 2020).
+• Multinomial OD formulation: Instead of assuming independent Poisson counts for OD entries, we adopt a multinomial formulation in which alighting probabilities are conditioned on observed boardings. This better reflects the discrete, constrained structure of passenger movements and facilitates more realistic inference of passenger distributions.
+• Low-rank GP-based parameterization: We introduce a softmax parameterization combined with low-rank matrix factorization, where the temporal factors follow a Gaussian process prior. This enables smooth variation of alighting probabilities over time while reducing the parameter space, improving estimation in sparse data settings.
+• Scalable Bayesian inference: We develop an efficient MCMC-based inference algorithm that combines Metropolis–Hastings with ESS to handle the non-Gaussian likelihood.
+The remainder of this paper is organized as follows. In Section 2, we review the literature on static OD estimation methods for transit systems and dynamic OD estimation approaches for road traffic. In Section 3, we define the problem and introduce the notation used throughout the paper. In Section 4, we introduce the proposed temporal Bayesian model. We elaborate on the theoretical underpinnings of our approach and explain how it addresses those identified challenges. Section 5 develops an efficient inference algorithm based on MCMC, in which elliptical slice sampling is used to sample the temporal factor matrix. We then evaluate the effectiveness and performance of our proposed model based on real-world data in Section 6. Finally, Section 7 summarizes our key findings and discusses future research directions.
+2. Literature review
+OD matrix estimation approaches are generally distinguished into road traffic and transit OD estimation, and further categorized into static and dynamic estimation methods. While our work focuses on transit OD matrix estimation, it is essential to consider the relevant literature on OD matrix estimation for road traffic as well. Understanding the OD estimation approaches in road traffic can provide valuable insights and potential techniques applicable to transit systems. Therefore, we review OD matrix estimation from two key perspectives: static estimation and dynamic estimation. By analyzing both static and dynamic approaches in road traffic and transit systems, we aim to highlight the research gaps in transit OD matrix estimation.
+
+=== p.4 ===
+2.1. Static OD matrix inference
+Static OD matrix inference involves estimating the OD matrix for a road or transit network under the assumption that travel patterns remain constant over a specific period. In the OD matrix estimation for a transit network, the IPF method has long been the primary solution adopted by transit agencies to estimate OD matrices from APC data. IPF estimates OD matrices by adjusting a reference/seed matrix derived from additional data sources such as onboard surveys (Ben-Akiva et al., 1985; Ji et al., 2014). Using the observed counts (i.e., row/column sums), the OD matrix is adjusted through an iterative process: For each row in the matrix, each entry is multiplied by a constant, ensuring that the sum of the row is in accordance with the actual count. Then, this adjustment is applied to each column. This process is repeated iteratively for both rows and columns until the matrix entries converge (Lamond and Stewart, 1981). There are several major issues associated with the IPF method. First, the accuracy of IPF is highly dependent on the quality of the seed matrix, while in practice creating a good seed matrix is not an easy task — it has the same number of variables as in the OD matrix. In general, these seed matrices come from onboard surveys. However, as mentioned above, the seed matrix obtained could be biased to represent and reproduce the true demand patterns of OD, and thus the quality of the seed matrix becomes very important for IPF. Second, IPF often struggles with the issue of zeros in the seed matrix (Ben-Akiva et al.,
+1985), which will remain zero in all iterations. In cases where the reference matrix contains an entire row or column of zeros but the corresponding actual boarding or alighting counts are not zeros, IPF will fail to find a feasible solution. Third, from a statistical perspective, the estimated matrix after convergence is no longer a ‘‘count’’ matrix, thus violating the underlying ‘‘count’’ nature of passenger demand. This solution is acceptable when we have a large number of passengers; however, at the journey level, the true
+OD matrix is likely to be a sparse count matrix, and modeling it using continuous values will result in biased estimation.
+Bayesian statistical solutions are developed to combine prior information with observed boarding and alighting counts to achieve accurate inference (Li, 2009; Hazelton, 2010; Blume et al., 2022). In contrast to deterministic IPF, Bayesian statistical models have the capability to generate posterior distributions for the elements in the OD matrix, thus providing estimates along with their associated uncertainties. In general, these models treat OD matrix estimation as a linear inverse problem and focus on estimating the alighting probabilities instead of the counts (see e.g., Li and Cassidy, 2007; Ji et al., 2015). A landmark work in probabilistic inference is the Bayesian approach proposed by Li (2009), which incorporates a Markov model to describe the relationships between the entries of a transit OD matrix. This approach assumes that the probability of an onboard passenger alighting at the next approaching stop is independent of his/her boarding stop. In other words, the onboard passengers are assumed to be memoryless. While this innovative approach reduces the model parameters significantly and enables elegant likelihood construction, the Markov assumption is too restrictive and unrealistic for practical applications. To address this limitation, Hazelton (2010) introduced a novel Bayesian method for static OD matrix inference. A key challenge in building the statistical model is that the calculation of the likelihood of observed counts requires an enumeration of all possible OD matrices (with elements being counts) that match the marginal counts.
+To tackle this challenge, Hazelton (2010) developed a two-stage sampling algorithm for model inference using the MCMC method.
+The first stage samples latent OD matrices using the Markov model by Li (2009) as the proposal distribution. The second stage samples model parameters conditional on the OD matrices in the first stage. Amblard et al. (2022) proposed a Bayesian Markov model for reconstructing OD matrices using AFC and APC data. Their approach is scalable and well-suited for large transit networks, leveraging a Markovian assumption where alighting probabilities are independent of boarding location. However, this assumption limits the ability to capture temporal origin-dependent travel patterns that are often present in real-world transit behavior. Moreover, the model does not explicitly address journey-level temporal variation over OD matrices. Blume et al. (2022) developed a Bayesian inference approach to estimate the static OD matrix in large-scale networked transit systems but considering elements as continuous random variables. This problem is approached as an inverse linear regression, and the posterior distributions of OD matrix entries are estimated using Hamiltonian Monte Carlo. However, their method estimates aggregated OD matrices over fixed time windows and assumes the flows follow a Gaussian distribution, which is not appropriate for low-volume, journey-level bus data with discrete counts and heavy-tailed patterns. In contrast, our model estimates dynamic, bus-journey-level OD matrices using a multinomial framework, which better captures the discrete and structured nature of APC data. Overall, the statistical methods summarized above are essentially designed for static OD inference, and they generally require many observed bus journeys to estimate one single OD matrix.
+2.2. Dynamic OD matrix inference
+Dynamic OD matrix inference involves estimating OD matrices that change over time, capturing the variations in travel patterns throughout the day or over longer periods. Dynamic OD estimation has been extensively studied in road traffic, but it has received less attention in transit systems. We here review the methodologies and advancements in dynamic OD estimation within the context of road traffic.
+Dynamic OD estimation methods in road traffic can generally be classified into two main categories: optimization-based models, which are more suited for offline estimation, and Kalman filter-based models, which are applicable for both offline and online estimation (Pitombeira-Neto et al., 2020). Cremer and Keller (1987) introduced pioneering approaches for estimating dynamic OD flow proportions in traffic facilities, utilizing both optimization and Kalman filter models. Their methods were designed to estimate
+OD flows in scenarios where total entering and exiting flows are observed, providing a foundation for dynamic OD estimation in traffic systems. Building on this work, Cascetta et al. (1993) advanced the field by extending static optimization models to handle dynamic conditions. In their approach, assignment matrices, which determine how traffic flows are distributed across the network, are estimated exogenously, allowing for more accurate modeling of time-varying traffic patterns. Chang and Wu (1994) developed
+
+=== p.5 ===
+the dynamic OD flow estimation model using an extended Kalman filter specifically designed for freeway corridors, providing a method to adapt OD estimates in real-time as new data becomes available. Sherali and Park (2001) introduced a parametric optimization approach to estimate time-dependent trip tables or path flows based on link traffic volumes for a road network. Their model aims to find path flows that strike a balance between the least-cost OD paths and those that best match the observed link flows. This compromise allows for a more accurate estimation of time-dependent traffic patterns by integrating both cost-efficiency and traffic data into the estimation process. Ashok and Ben-Akiva (2002) introduced a novel model for estimating and predicting time-dependent OD matrices, with a key contribution being the explicit modeling of the dynamic assignment matrix that connects OD flows to link volumes. This approach systematically accounts for the uncertainty in travel times and route choice fractions, which are critical components of the assignment matrix. The empirical results suggest that using the proposed stochastic assignment matrix can yield more accurate results compared to conventional models that rely on a fixed assignment matrix. Zhou and Mahmassani (2007) developed a dynamic OD estimation and prediction model that is integral to real-time dynamic traffic assignment systems. The model utilizes a structural state space approach to incorporate regular demand patterns, structural deviations, and random fluctuations, employing a polynomial trend filter to capture real-time demand changes. By integrating a Kalman filtering framework, the model adaptively updates the regular demand pattern estimates using new daily observations. Hazelton (2008) proposed to estimate a sequence of OD matrices from daily link count data by recommending a parsimonious parameterization to facilitate the application of standard statistical estimation techniques. The study introduces a multivariate Gaussian model for the link counts, grounded in an overdispersed Poisson process, and emphasizes the use of Bayesian methods to incorporate prior information effectively. Cho et al.
+(2009) addressed the limitations of previous time-dependent OD estimation methods that typically assume prior knowledge of the
+OD matrix by developing a novel approach combining Gibbs sampling and Kalman filtering within a state space model. The proposed solution algorithm incorporates parallel chain convergence control and demonstrates improved efficiency and speed through a parallel computing structure. Xie and Duthie (2015) formulated the dynamic OD demand estimation problem as an excess-demand dynamic traffic assignment (DTA) problem within an expanded network using dummy paths. This innovative approach allows for the application of existing DTA solution methods and software tools to derive path flow patterns in the expanded network, which in turn provides the OD demand patterns in the original network. Hazelton and Parry (2016) addressed the estimation of dynamic
+OD flows by incorporating a learning mechanism in route choices. They assumed that route flows evolve according to a Markovian transition kernel and that route choices are governed by a logit model, where the utility of each route is a function of past route costs. They proposed the corresponding MCMC method to estimate OD flows and route choice parameters. Pitombeira-Neto et al.
+(2020) proposed a dynamic hierarchical Bayesian model for estimating day-to-day OD flows in transportation networks, leveraging traffic link volume data collected over several days. The model is structured in three levels: at the first level, a dynamic Gaussian model captures the temporal evolution of OD flows; at the second level, the assignment of route flows is modeled based on OD flows, with route choice probabilities influenced by user-predicted route costs that depend on past experiences and a learning parameter controlling the memory length of users. Finally, at the third level, the model describes the observed link volumes as a function of the route flows, with the covariance matrices of OD flows and link volumes modeled through variance functions.
+There are some research gaps in the current literature on transit OD matrix estimation. Firstly, while existing static models can indeed use multi-day count data to estimate OD matrices for specific periods within a day, such as morning peak hours, by pooling data across multiple days to increase sample size and improve estimation accuracy, these static models assume that the parameters within each period are static, which may not hold true in practical scenarios where passenger demand and travel patterns should vary within these periods. This limitation highlights the need for more flexible models that can capture the inherent variability within such periods. Secondly, dynamic OD matrix inference has been extensively studied in the context of road traffic, with much less focus on transit systems. In road traffic, many studies rely on Kalman filter-based models, which are well-suited to real-time estimation and adjustment of OD matrices as new data becomes available. These models often assume that OD flows follow a
+Gaussian distribution, which is appropriate given the large volumes of traffic data and the continuous nature of vehicle flow on roads. However, the assumption of Gaussian distribution does not hold in this context, as bus-journey data typically exhibit different statistical properties, such as over-dispersion and zero inflation, which are common in count data. Consequently, applying road traffic-based dynamic models to transit systems can lead to inaccurate estimations and an inability to fully capture the variability and dynamics of passenger demand in public transit. This gap underscores the need for specialized dynamic OD inference models tailored to the unique characteristics of transit systems.
+3. Problem definition
+Consider a bus route comprising 𝑆 stops at which passengers can board and alight. Let 𝑢𝑖 and 𝑣𝑖 denote the numbers of boarding passengers and alighting passenger at stop 𝑖, respectively, for 𝑖= 1, 2, … , 𝑆. Such boarding/alighting counts are available from the APC systems. In general, we will see neither alighting passengers at stop 1 nor boarding passengers at stop 𝑆, so we can fix
+𝑣1 = 𝑢𝑆= 0.
+For a bus journey (i.e., a trip from stop 1 to stop 𝑆), we denote by 𝑦𝑖,𝑗 the number of passengers who board at stop 𝑖 and alight at stop 𝑗, which cannot be observed directly. We define 𝑤𝑖 as the number of passengers on the bus immediately after leaving stop
+𝑖. This can be expressed recursively as
+𝑤𝑖= 𝑤𝑖−1 + 𝑢𝑖−𝑣𝑖
+(𝑖= 1, 2, … , 𝑆) ,
+(1) with the initial condition 𝑤0 = 0. Let 𝑧𝑖,𝑗 represent the unobserved number of passengers who board at stop 𝑖 and remain on the bus as it approaches stop 𝑗. The relationships among these variables are given by
+𝑧𝑗,𝑗+1 = 𝑢𝑗
+(𝑗= 2, … , 𝑆) ,
+(2)
+
+=== p.6 ===
+Fig. 2. A graphical representation of notations in a bus route. There is a bus route with 𝑆 stops. 𝑢𝑖 and 𝑣𝑖 are boarding and alighting counts of passengers at stop 𝑖, respectively; 𝑦𝑖,𝑗 is the number of passengers boarding at stop 𝑖 and alighting at stop 𝑗; 𝑤𝑖 is the number of passengers on the bus immediately after leaving stop 𝑖; 𝑧𝑖,𝑗 is the number of passengers boarded at stop 𝑖 and are on the bus as it approaches stop 𝑗.
+𝑧𝑖,𝑗+1 = 𝑧𝑖,𝑗−𝑦𝑖,𝑗
+(𝑖= 1, 2, … , 𝑗−1; 𝑗= 2, … , 𝑆) ,
+(3)
+𝑤𝑗=
+𝑗∑
+𝑖=1
+𝑧𝑖,𝑗
+(𝑗= 2, … , 𝑆) .
+(4)
+These notations of a bus route are graphically represented in Fig. 2. Let 𝒖= (𝑢1, 𝑢2, … , 𝑢𝑆
+)⊤ and 𝒗= (𝑣1, 𝑣2, … , 𝑣𝑆
+)⊤ be the vectors of boarding and alighting counts at the stops, respectively; we then denote by 𝒙= (𝒖⊤, 𝒗⊤)⊤= (𝑢1, 𝑢2, … , 𝑢𝑆, 𝑣1, 𝑣2, … , 𝑣𝑆
+)⊤ as the aggregation of observed counts for a bus trip.
+Our study aims to infer the OD matrix 𝒀= (𝑦𝑖,𝑗
+)
+𝑆×𝑆. For a bus route/service, it is clear that passengers can only travel to downstream stops. Thus, we fix 𝑦𝑖,𝑗= 0 for all cases where 𝑖≥𝑗, and focus exclusively on the upper-triangular part of 𝒀. We denote by 𝒚𝑖 the number of passengers traveling from the 𝑖th stop to the subsequent stops along the bus route. For instance,
+𝒚1 = (𝑦1,2, 𝑦1,3, … , 𝑦1,𝑆
+)⊤ denotes the passenger counts from the initial stop to all subsequent stops along the route. This definition continues to 𝒚𝑆−1 = (𝑦𝑆−1,𝑆
+), which represents the number of passengers traveling from the second-to-last stop to the last stop. Next, we stack these passenger counts into a single OD vector 𝒚= (𝒚⊤
+1 , 𝒚⊤
+2 , … , 𝒚⊤
+𝑆−1
+)⊤∈R𝑆(𝑆−1)∕2. Although 𝒚 is not directly observable, its relationship with the observed boarding and alighting counts can be expressed as follows:
+𝑆
+∑
+𝑗=𝑖+1
+𝑦𝑖,𝑗= 𝑢𝑖
+(𝑖= 1, 2, … , 𝑆−1) ,
+(5) and
+𝑗−1
+∑
+𝑖=1
+𝑦𝑖,𝑗= 𝑣𝑗
+(𝑗= 2, … , 𝑆−1) .
+(6)
+This relationship can be encapsulated as
+𝒙= 𝐀𝒚,
+(7) where both 𝒙 and 𝒚 are count-valued vectors, and 𝐀 is a 2𝑆× 𝑆(𝑆−1)∕2 binary routing matrix defined by
+𝑎𝑖,𝑗=
+⎧
+⎪
+⎪
+⎪
+⎪
+⎪
+⎨
+⎪
+⎪
+⎪
+⎪
+⎪⎩
+1, if 𝑖= 1, … , 𝑆 and
+𝑗= 𝑆(𝑖−1) −𝑖(𝑖+ 1) ∕2 + 𝑘 for 𝑘= 𝑖+ 1, … , 𝑆,
+1, if 𝑖= 𝑆+ 1, … , 2𝑆 and
+𝑗= 𝑆(𝑘−2) −𝑘(𝑘+ 1) ∕2 + 𝑖 for 𝑘= 1, … , 𝑖−𝑆−1,
+0, otherwise.
+(8)
+Notably, the 𝑆th and (𝑆+ 1)th rows of 𝐀 contain only zero elements, corresponding to the non-existent boarding and alighting counts at the terminal and initial stops, respectively. Although these two rows of 𝐀 are redundant, they can maintain a direct correspondence between the row indices of the matrix and the bus stop numbers. Using a bus route with six stops as an example,
+
+=== p.7 ===
+the linear relationship between the observation 𝒙 and the OD vector 𝒚 can be expressed as
+⎡
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢⎣
+𝑢1
+𝑢2
+𝑢3
+𝑢4
+𝑢5
+𝑢6
+𝑣1
+𝑣2
+𝑣3
+𝑣4
+𝑣5
+𝑣6
+⎤
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥⎦
+⏟⏟⏟
+𝒙
+=
+⎡
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢⎣
+⎤
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥⎦
+⏟⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏟⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏞⏟
+𝐀
+⎡
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢
+⎢⎣
+𝑦1,2
+𝑦1,3
+𝑦1,4
+𝑦1,5
+𝑦1,6
+𝑦2,3
+𝑦2,4
+𝑦2,5
+𝑦2,6
+𝑦3,4
+𝑦3,5
+𝑦3,6
+𝑦4,5
+𝑦4,6
+𝑦5,6
+⎤
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥
+⎥⎦
+⏟⏟⏟
+𝒚
+.
+(9)
+To account for multiple bus journeys, we extend the notation to include a bus index 𝑛, which represents the 𝑛th bus journey, with 𝒙𝑛= (𝒖𝑛⊤, 𝒗𝑛⊤)⊤ and 𝒚𝑛= (𝒚𝑛
+⊤, … , 𝒚𝑛
+𝑆−1
+⊤)⊤. To effectively model the dynamic/time-varying nature of OD matrices/vectors, our model incorporates temporal information. Specifically, we denote by 𝑡𝑛 the departure time at the initial stop for the 𝑛th bus trip/journey. For a total of 𝑁 bus journeys over a studied period, we define = {𝒙𝑛∣𝑛= 1, 2, … , 𝑁} as the set of observed boarding and alighting counts and 𝒕= (𝑡1, 𝑡2, … , 𝑡𝑁)⊤ as the vector of observed departure time. The primary objective is to estimate the set of
+OD vectors, denoted as = {𝒚𝑛∣𝑛= 1, 2, … , 𝑁}, using observed data set  and 𝒕. This problem is challenging because the number of unknown quantities (OD vector) is much larger than the number of observations (boarding and alighting counts) in the linear system expressed by Eq. (7), resulting in a challenging statistical linear inverse problem (Vardi, 1996; Hazelton, 2010). We denote by
+(𝒙𝑛) = {𝒚𝑛∣𝒙𝑛= 𝐀𝒚𝑛} the solution space that encompasses all feasible OD vectors consistent with the observation 𝒙𝑛. In general, the solution space could be very large even for a route with a modest number of stops.
+4. Bayesian model formulation
+4.1. Likelihood for static and time-varying models
+Hazelton (2010) models the entries in the OD matrix using Poisson distributions and introduces a set of intensity parameters.
+However, the exact OD entries in two consecutive matrices (e.g., 𝑦𝑛
+𝑖,𝑗 and 𝑦𝑛+1
+𝑖,𝑗) could vary substantially due to operational randomness and factors such as bus bunching, and it becomes problematic to use a fixed Poisson intensity to model both observations. To address this limitation, we can safely assume that the alighting probabilities are universal for both journeys, and the variation in 𝑦𝑖,𝑗 is due to the variation in the boarding counts 𝑢𝑖. In this paper, we therefore consider each row in the OD matrix as a realization from a multinomial distribution and treat the alighting probabilities for each bus stop as model parameters.
+In terms of notation, let 𝜆𝑛
+𝑖,𝑗 be the probability that a passenger boarding at stop 𝑖 will alight at stop 𝑗 during the 𝑛th bus trip. Furthermore, let 𝝀𝑛
+𝑖=
+(
+𝜆𝑛
+𝑖,𝑖+1, … , 𝜆𝑛
+𝑖,𝑆
+)⊤ be the alighting probabilities of downstream stops for a passenger boarding at stop
+𝑖, and the sum of these probabilities is one, i.e., ∑𝑆
+𝑗=𝑖+1 𝜆𝑛
+𝑖,𝑗= 1. Next, let 𝝀𝑛=
+(
+𝝀𝑛
+⊤, … , 𝝀𝑛
+𝑆−1
+⊤)⊤ denote probabilities for all the corresponding OD entries of the 𝑛th bus trip. Assuming that passengers make decisions independently, 𝒚𝑛
+𝑖 follows a multinomial distribution 𝒚𝑛
+𝑖∼Multinomial (𝑢𝑛
+𝑖, 𝝀𝑛
+𝑖
+). Specifically, it can be represented as
+𝑝(𝒚𝑛
+𝑖∣𝑢𝑛
+𝑖, 𝝀𝑛
+𝑖
+) = 𝑢𝑛
+𝑖!
+𝑆
+∏
+𝑗=𝑖+1
+𝜆𝑛
+𝑖,𝑗
+𝑦𝑛
+𝑖,𝑗
+𝑦𝑛
+𝑖,𝑗! ,
+(10) and the likelihood of observing 𝒙𝑛 becomes
+𝐿(𝝀𝑛) = 𝑝(𝒙𝑛∣𝝀𝑛) =
+∑
+𝒚𝑛
+𝑝(𝒙𝑛∣𝒚𝑛, 𝝀𝑛) 𝑝(𝒚𝑛∣𝝀𝑛)
+=
+∑
+𝒚𝑛∈(𝒙𝑛)
+𝑝(𝒚𝑛∣𝝀𝑛)
+=
+∑
+𝒚𝑛∈(𝒙𝑛)
+𝑆−1
+∏
+𝑖=1
+𝑢𝑛
+𝑖!
+𝑆
+∏
+𝑗=𝑖+1
+𝜆𝑛
+𝑖,𝑗
+𝑦𝑛
+𝑖,𝑗
+𝑦𝑛
+𝑖,𝑗! .
+(11)
+Clearly, such a model is not identifiable if we have only one bus journey. Hazelton (2010) assumes that over a certain period of time we have access to repeated and independent observations of 𝒙 following the same distribution with parameters 𝝀. Under such an assumption, 𝝀 becomes identifiable. For modeling multiple bus journeys in a day, we expect 𝝀𝑛
+𝑖 to vary smoothly from one bus
+
+=== p.8 ===
+to the next (or over time). In this case, we need an effective parameterization that produces time-varying multinomial probabilities.
+Since 𝝀𝑖 is the parameter of a multinomial distribution, Hazelton (2010) in the discussion on non-Poisson boarding process suggested using conjugate Dirichlet priors for 𝝀𝑖, which can model the uncertainty about 𝝀𝑖. However, in practice, it becomes challenging to adapt the Dirichlet distribution and encode temporal dynamics to generate time-varying samples of {𝝀𝑛
+𝑖}. Specifically, using Dirichlet distributions to model time-varying multinomial probabilities has been explored in dynamic topic models (Blei and Lafferty, 2006).
+In our problem, applying a similar strategy would require one Dirichlet-distributed latent variable per stop and per bus journey. For a route with 𝑆 stops and 𝑁 bus journeys, this would result in a latent space of size (𝑆−1) (𝑆−2) 𝑁∕2, creating a high-dimensional model that is difficult to estimate.
+4.2. Parameterization of time-varying assignment probabilities
+As mentioned, although the Dirichlet distribution is a natural prior for modeling 𝝀𝑖 in the discussion by Hazelton (2010), it is difficult to adapt it to dynamic/time-varying processes. To address this issue and effectively characterize the time-varying nature of
+𝝀𝑛
+𝑖, we employ a natural softmax parameterization:
+𝝀𝑛
+𝑖= Softmax (𝜌𝑮𝑛
+𝑖
+) =
+⎛
+⎜
+⎜
+⎜
+⎜
+⎜
+⎜
+⎜
+⎜
+⎜
+⎜
+⎜
+⎜
+⎜⎝ exp
+(
+𝜌𝐺𝑛
+𝑖,𝑖+1
+)
+1+∑𝑆−1
+𝑗=𝑖+1 exp
+(
+𝜌𝐺𝑛
+𝑖,𝑗
+) exp
+(
+𝜌𝐺𝑛
+𝑖,𝑖+2
+)
+1+∑𝑆−1
+𝑗=𝑖+1 exp
+(
+𝜌𝐺𝑛
+𝑖,𝑗
+)
+⋮ exp
+(
+𝜌𝐺𝑛
+𝑖,𝑆−1
+)
+1+∑𝑆−1
+𝑗=𝑖+1 exp
+(
+𝜌𝐺𝑛
+𝑖,𝑗
+)
+1+∑𝑆−1
+𝑗=𝑖+1 exp
+(
+𝜌𝐺𝑛
+𝑖,𝑗
+)
+⎞
+⎟
+⎟
+⎟
+⎟
+⎟
+⎟
+⎟
+⎟
+⎟
+⎟
+⎟
+⎟
+⎟⎠ ,
+(12) where 𝑮𝑛
+𝑖
+=
+(
+𝐺𝑛
+𝑖,𝑖+1, 𝐺𝑛
+𝑖,𝑖+2, … , 𝐺𝑛
+𝑖,𝑆−1
+)⊤
+∈R𝑆−𝑖−1, and 𝜌> 0 is the temperature parameter, which can help to learn good sharpness/smoothness of the probability distribution. Next, we denote the collection of 𝑮𝑛
+𝑖 over 𝑁 bus journeys by the matrix
+𝑮𝑖= [𝑮1
+𝑖, 𝑮2
+𝑖, … , 𝑮𝑁
+𝑖
+] .
+(13)
+Now we can see that 𝑮𝑖 contains (𝑆−𝑖−1) × 𝑁 parameters to be estimated. It should also be noted that there is no need to introduce 𝑮𝑆−1 as there is only one possible alighting stop, i.e., stop 𝑆, and we always have 𝜆𝑛
+𝑆−1,𝑆= 1. For dynamic models, a general approach in the literature is to impose a state-space model with Gaussian noise, for instance:
+𝑮𝑛
+𝑖∣𝑮𝑛−1
+𝑖
+∼(𝑮𝑛−1
+𝑖 , 𝜎2𝑰) .
+(14)
+This parameterization of time-varying multinomial probabilities has been used in dynamic topic models (Blei and Lafferty, 2006).
+However, for the entire bus route, we have to create a dynamic model for each bus stop 𝑖= 1, … , 𝑆−2, and the number of variables in the latent state for each bus becomes (𝑆−1) (𝑆−2) ∕2. Despite having a simple formulation, this parameterization shows several critical issues. First, we have a non-Gaussian state-space model in which the likelihood of observing 𝒙𝑛 is computationally intractable
+(see Eq. (11)). Although the likelihood of 𝒚𝑛 can be computed, estimating 𝑮𝑖 requires filtering based on the non-Gaussian likelihood, which becomes computationally prohibitive given the large dimensionality of the latent state. Second, the state transition model in Eq. (14) assumes that the (𝑆−1)(𝑆−2)∕2 latent states vary independently over time, which ignores potential structures over space and time. For example, in transportation systems, it is likely that the probabilities 𝜆𝑖,𝑘 and 𝜆𝑗,𝑘 (𝑖≠𝑗) share similar temporal patterns, which is determined by the land-use profile of stop 𝑘.
+To address these issues, we next introduce an alternative parameterization for 𝑮𝑖. Specifically, we assume 𝑮𝑖 has a low-rank structure:
+𝑮𝑖= 𝜱𝑖𝜳⊤=
+𝐷
+∑
+𝑑=1
+𝝓𝑖,𝑑𝝍⊤
+𝑑,
+(15) where 𝜱𝑖∈R(𝑆−𝑖−1)×𝐷, 𝜳𝒅∈R𝑁×𝐷, and 𝝓𝑖,𝑑 and 𝝍𝑑 are the 𝑑th column of 𝜱𝑖 and 𝜳, respectively. Stacking Eq. (15) for bus stops
+𝑖= 1, … , 𝑆−2 together, we have
+𝑮=
+⎡
+⎢
+⎢⎣
+𝑮1
+⋮
+𝑮𝑆−2
+⎤
+⎥
+⎥⎦
+=
+⎡
+⎢
+⎢⎣
+𝜱1
+⋮
+𝜱𝑆−2
+⎤
+⎥
+⎥⎦
+× 𝜳⊤= 𝜱𝜳⊤,
+(16) where we refer to 𝜱 as the mapping factor matrix and 𝜳 as the temporal factor matrix. The low-rank assumption posits that 𝐷≪𝑁 and 𝐷≪(𝑆−2)(𝑆−1)∕2, so that the factorization of 𝑮 substantially reduces the number of parameters.
+
+=== p.9 ===
+Fig. 3. Illustration of the smoothly time-varying alighting probabilities. Each row presents the profiles of the four consecutive buses: The first row presents the passenger occupancy (y-axis) against the stop number (x-axis); The second row presents the actual OD matrices; The third row presents the empirical alighting probabilities at stops.
+In order to encode temporal smoothness in 𝑮, we assume that each column 𝝍𝑑 in 𝜳 is generated from a latent Gaussian process by taking values at bus departure times 𝒕 with kernel/covariance function 𝑘𝑑
+(𝑡, 𝑡′; 𝜼𝑑
+) where 𝜼𝑑 is the vector of kernel hyperparameters.
+For example, a widely used kernel function that can produce smooth functions is the squared-exponential kernel:
+𝑘(𝑡, 𝑡′; 𝑙, 𝜎2) = 𝜎2 exp
+(
+−(𝑡−𝑡′)2
+2𝑙2
+) ,
+(17) with two hyperparamters—lengthscale 𝑙 and variance 𝜎2. We further assume the mean of the Gaussian process to be zero, and this gives for 𝑑= 1, … , 𝐷
+𝝍𝑑∼(𝟎𝑁, 𝑲𝑑
+) , [𝑲𝑑]𝑖𝑗= 𝑘𝑑(𝑡𝑖, 𝑡𝑗; 𝜼𝑑).
+(18)
+The Gaussian process factor model specified in Eqs. (16) and (18) provides an effective framework to model high-dimensional processes with a temporal structure, and it has been extensively used to model high-dimensional spatial and temporal data (see e.g., in Lopes et al., 2008; Luttinen and Ilin, 2009; Lei et al., 2022). The specification of 𝝍𝑑 in Eq. (18) facilitates temporally-smooth variations of 𝐺𝑖. Consequently, the multinomial probability 𝝀𝑖 also exhibits smooth temporal variations. This specification assumes that 𝝀𝑛
+𝑖≈𝝀𝑛+1
+𝑖 , which corresponds to a homogeneous assumption between the two groups of passengers who board bus 𝑛 and bus
+𝑛+ 1, respectively, at stop 𝑖. This assumption is reasonable, considering that both groups of passengers essentially arrive at stop 𝑖 at the same time. To illustrate this, we use empirical OD matrices and alighting probabilities from a sequence of four consecutive buses. In Fig. 3, the first row shows passenger occupancy plotted against the stop number, revealing variations in the number of passengers on different buses. The second row displays the actual OD matrices for each bus, highlighting noticeable differences in passenger flows, even between two consecutive buses. Despite these differences in the OD matrices, the third row, which presents the empirical alighting probabilities for these buses, shows a strong similarity in the alighting patterns. This consistency in alighting probabilities across different buses supports our assumption that while OD demand may fluctuate, the alighting probabilities change smoothly over time. This smooth temporal variation in alighting behavior justifies our modeling approach and indicates that it is a reasonable and effective way to capture the dynamics of transit OD passenger flow.
+4.3. Prior specification
+In our numerical experiment, for simplicity, we assume that all columns in 𝜳 are generated independently from the same Gaussian process with a squared-exponential kernel, 𝜼𝑑= {𝜎, 𝑙}, with 𝜎= 1 and 𝑙= 3600 s. We set 𝜎= 1 because 𝜱𝜳⊤= 𝜎𝜱× 1
+𝜎𝜳⊤ so it is not necessary to introduce the variance hyperparameter. For lengthscale 𝑙, we can further put a prior distribution on it to make the model fully Bayesian; however, learning covariance hyperparameters in latent Gaussian process models is known to be a challenging task with convergence issues (Murray and Adams, 2010). For model simplicity, we fix 𝑙= 1 hour based on prior knowledge.
+
+=== p.10 ===
+For factor matrix 𝜱𝑖 (𝑖= 1, … , 𝑆−2), we simply put an independent univariate Gaussian prior for each entry. Alternatively, we have the column 𝝓𝑖,𝑑 to be independent and identically distributed following a zero-mean isotropic Gaussian distribution:
+𝝓𝑖,𝑑∼(𝟎𝑆−𝑖−1, 𝜎2
+0𝑰) ,
+𝑑= 1, … , 𝐷,
+(19) where we set hyperparameter 𝜎2
+0 = 1.
+As the temperature parameter has to be positive, we use Gaussian prior on the log-transformed 𝜌:
+log (𝜌) ∼
+(
+𝜇𝜌, 𝜎2
+𝜌
+) ,
+(20) where we set hyperparameters 𝜇𝜌= ln(0.1) and 𝜎2
+𝜌= 1.
+The overall data generation process can be summarized as:
+• Draw the temperature parameter 𝜌: log (𝜌) ∼
+(
+𝜇𝜌, 𝜎2
+𝜌
+) ;
+• Draw mapping factor matrix 𝜱: 𝝓𝑖,𝑑∼(𝟎𝑆−𝑖−1, 𝜎2
+0𝑰) , 𝑖= 1, … , 𝑆−1, 𝑑= 1, … , 𝐷;
+• Draw temporal factor matrix 𝜳: 𝝍𝑑∼(𝟎, 𝑲𝑑
+) , 𝑑= 1, … , 𝐷;
+• Obtain parameter matrices {𝑮𝑖
+}𝑆−1
+𝑖=1 : 𝑮𝑖= ∑𝐷
+𝑑=1 𝝓𝑖,𝑑𝝍𝑑, 𝑖= 1, … , 𝑆−1;
+• Obtain parameters {𝝀𝑛
+𝑖
+}𝑁,𝑆−1
+𝑛=1,𝑖=1: 𝝀𝑛
+𝑖= Softmax (𝜌𝑮𝑛
+𝑖
+) , 𝑛= 1, … , 𝑁, 𝑖= 1, … , 𝑆−1;
+• Draw OD trip vectors
+{
+𝒚𝑛= (𝒚𝑛
+⊤, … , 𝒚𝑛
+𝑆−1
+⊤)⊤}𝑁
+𝑛=1:
+𝒚𝑛
+𝑖∼Multinomial (𝑢𝑖, 𝝀𝑛
+𝑖
+) , 𝑛= 1, … , 𝑁, 𝑖= 1, … , 𝑆−1;
+• Obtain boarding and alighting observations {𝒙𝑛}𝑁
+𝑛=1: 𝒙𝑛= 𝐀𝒚𝑛, 𝑛= 1, … , 𝑁;
+5. Bayesian inference
+In this section, we focus on performing Bayesian inference for the proposed model using MCMC. Let 𝛩= {𝜱, 𝜳, 𝜌} be the set of model parameters. Given  and 𝒕, our aim is to infer the posterior distributions of 𝛩 and . The joint posterior of 𝛩 and  can be specified by
+𝑝(𝛩, ∣, 𝒕) = 𝑝(𝛩∣, 𝒕) 𝑝(∣)
+∝𝑝(𝛩∣𝒕) 𝑝(∣𝛩) 𝑝(∣)
+∝𝑝(𝛩∣𝒕)
+𝑁
+∏
+𝑛=1
+𝑝(𝒚𝑛∣𝛩) 𝐼(𝒚𝑛∈(𝒙𝑛)) ,
+(21) where 𝐼(𝐸) is the indicator variable for the event 𝐸. The factorization of the posterior distribution in Eq. (21) naturally provides a two-stage iterative sampling algorithm: (1) draw  conditional on 𝛩 and , and (2) draw 𝛩 conditional on  and 𝒕.
+There are two critical challenges in the sampling process. First, for the sampling of OD vector 𝒚𝑛, computing the likelihood of observing 𝒙𝑛 in Eq. (11) involves the enumeration of all solutions in (𝒙𝑛), which becomes computationally intractable. Second, columns in the temporal 𝜳 are in fact latent Gaussian processes with strong dependencies, which require careful consideration when designing the MCMC method.
+For the first challenge, Hazelton (2010) has provided an effective Metropolis–Hastings sampling solution to generate a candidate
+OD vector 𝒚𝑛 from (𝒙𝑛) rather than trying to enumerate it. This Metropolis–Hastings sampling strategy can be directly integrated into our time-varying model without much adaptation. We briefly illustrate this approach in Section 5.1.
+5.1. Conditional sampling of OD vectors
+The subsection gives a brief summary of the method to sample the OD vector 𝒚𝑛 conditional on parameters 𝛩 and boarding/alighting counts 𝒙𝑛 developed by Hazelton (2010). The conditional distribution of  is given by
+𝑝(∣𝛩, ) ∝
+𝑁
+∏
+𝑛=1
+𝑝(𝒚𝑛∣𝛩) 𝐼(𝒚𝑛∈(𝒙𝑛)) .
+(22)
+The Metropolis–Hastings approach for sampling 𝒚𝑛 is summarized as follows.
+• Sample candidate 𝒚∗ from proposal distribution 𝑞𝑛: Let 𝒛∗
+𝑗=
+(
+𝑧∗
+1,𝑗, … , 𝑧∗
+𝑗−1,𝑗
+)⊤ , where 𝑧∗
+𝑖,𝑗 be the candidate number of passengers who boarded at stop 𝑖 and are currently on the bus as it approaches stop 𝑗. This approach assumes that the passengers on board have the same alighting probability at any stop. Consequently, one can randomly sample
+(
+𝑦∗
+1,𝑗, … , 𝑦∗
+𝑗−1,𝑗
+) at stop 𝑗 from
+𝒛∗
+𝑗 with the constraint ∑𝑗−1
+𝑖=1 𝑦∗
+𝑖,𝑗= 𝑣𝑗. Then 𝒛∗
+𝑗+1 can be updated with Eqs. (2) and (3), which can be used for the sampling at stop 𝑗+ 1. The Markov chain
+{
+𝒛∗
+𝑗
+} has transition probability given by
+𝜋𝑗+1 = 𝑃
+(
+𝒛∗
+𝑗+1 ∣𝒛∗
+𝑗
+)
+=
+{(𝑤𝑗−1
+𝑣𝑗
+)}−1 𝑗−1
+∏
+𝑖=1
+(
+𝑧∗
+𝑖,𝑗
+𝑦∗
+𝑖,𝑗
+)
+.
+(23)
+Through the process, we can sample 𝒚∗ and calculate the probability density by 𝑞𝑛(𝒚∗) = ∏𝑁−1
+𝑗=1 𝜋𝑗.
+
+=== p.11 ===
+Algorithm 1 Elliptical slice sampling for each column 𝝍𝑑 of factor matrix 𝜳.
+Input: Current state 𝝍𝑑, covariance matrix 𝑲𝑑, likelihood function 𝐿(𝝍𝑑)
+Output: a new state 𝝍′
+𝑑
+1: Choose ellipse: 𝝂∼(𝟎𝑁, 𝑲𝑑
+)
+2: Log-likelihood threshold: 𝛾∼Uniform (0, 1) , log 𝑐= log 𝐿(𝝍𝑑
+) + log 𝛾
+3: Draw an initial sampling range: 𝜃∼Uniform [0, 2𝜋] , 𝜃min = 𝜃−2𝜋, 𝜃max = 𝜃
+4: 𝝍′
+𝑑= 𝝍𝑑cos 𝜃+ 𝝂sin 𝜃
+5: if log 𝐿(𝝍′
+𝑑
+) > log 𝑐 then
+6:
+return 𝝍′
+𝑑
+7: else
+8:
+Shrink the sampling range and try a new point:
+9:
+if 𝜃≤0 then: 𝜃min = 𝜃 else: 𝜃max = 𝜃
+10:
+𝜃∼Uniform [𝜃min, 𝜃max
+]
+11:
+GoTo Step 4.
+12: end if
+• Update the OD vector: Accept 𝒚∗ with probability min
+(
+1,
+𝑝(𝒚∗∣𝛩)𝑞𝑛(𝒚𝑛)
+𝑝(𝒚𝑛∣𝛩)𝑞𝑛(𝒚∗)
+)
+. If candidate 𝒚∗ is accepted, then 𝒚𝑛 is updated to equal
+𝒚∗. If the candidate is not accepted, 𝒚𝑛 remains unchanged.
+It should be noted that OD vectors for all bus journeys can be sampled in a parallel manner because they are conditionally independent given model parameters and observed counts. The independent proposal assumes that passengers are memoryless, which corresponds to a hypergeometric distribution. While this assumption simplifies the sampling process, it may not be sufficiently accurate when the 𝜆𝑗 column exhibits significant heterogeneity. In scenarios where there is considerable variation in 𝜆𝑗, the independent proposal might fail to capture the true distribution of passenger behavior effectively. To address this potential limitation, the noncentral hypergeometric distribution could be used as the proposal distribution to account for the weights associated with different alighting probabilities (McCullagh, 1989; Carvalho, 2014). This distribution adjusts the sampling process to reflect the varying probabilities more accurately, thus enhancing the precision of the OD flow estimates. However, the use of noncentral hypergeometric distribution introduces additional complexities in sampling and likelihood calculation. We leave the exploration of this approach to future research.
+5.2. Conditional sampling of model parameters
+The second stage is to sample the model parameters, including the temperature parameter 𝜌, the mapping factor matrix 𝜱 and the temporal factor matrix 𝜳, conditional on . For these three parameters, a straightforward solution is to use Gibbs sampling to sequentially sample from:
+• 𝑝(𝜱∣𝜳, 𝜌, ),
+• 𝑝(𝜳∣𝜱, 𝜌, ),
+• 𝑝(𝜌∣𝜳, 𝜱, ).
+However, as mentioned, since the likelihood is multinomial, we can no longer derive the analytical posterior distributions for 𝜱 and 𝜳. We next introduce in detail the solution for sampling 𝜳.
+Given the independent assumption for the columns in 𝜳, we can sample the whole matrix in a column-based manner. Taking the column 𝝍𝑑 as an example, we can update 𝝍𝑑 conditional on 𝜳∶,ℎ,ℎ≠𝑑, which represents the matrix obtained by removing the
+𝑑th column vector from 𝜳. The posterior distribution 𝑝(𝝍𝑑∣, 𝜱, 𝜳∶,ℎ,ℎ≠𝑑, 𝜌) is proportional to the product of the multinomial likelihood 𝐿(𝝍𝑑) = 𝑝(∣𝝍𝑑, 𝜳∶,ℎ,ℎ≠𝑑, 𝜱, 𝜌) and the Gaussian process prior specified by (𝝍𝑑; 𝟎𝑁, 𝑲𝑑
+). The problem becomes sampling a latent Gaussian process in a non-conjugate setting. For such problems, Murray et al. (2010) has developed an ESS method that can efficiently explore the parameter space without the need for manually tuning of step sizes or the proposal distributions.
+This efficiency is achieved by proposing new samples in a manner that directly leverages the underlying correlation structure of the Gaussian process, and ESS has shown superior performance over other methods. Therefore, we use ESS to update 𝑝(𝝍𝑑
+) and summarize the procedure in Algorithm 1. The calculation of likelihood 𝐿(𝝍𝑑) is straightforward following Eq. (10):
+𝐿(𝝍𝑑
+) = 𝑝(∣𝜱, 𝜳, 𝜌) =
+𝑁
+∏
+𝑛=1
+𝑝(𝒚𝑛∣𝝀𝑛) ,
+(24) where 𝝀𝑛 are computed using the current values of all parameters.
+For sampling 𝜱, a straightforward approach is to use an element-wise Metropolis-Hasting algorithm given the independent prior. However, as 𝜱 contains a large number of entries, entry-by-entry sampling is computationally too expensive due to the considerable cost of likelihood evaluation. For efficiency, we sample 𝜱 in a block-based manner, i.e., updating 𝜱𝑖 one by one for
+𝑖= 1, … , 𝑆−2. For a given block 𝝓𝑖, we can once again use elliptical slice sampling to update each column 𝝓𝑖,𝑑 in 𝜱𝑖. The likelihood
+
+=== p.12 ===
+Algorithm 2 Slice sampling for temperature parameter 𝜌.
+Input: Current state 𝜌, likelihood function 𝐿(𝜌), slice sampling scale 𝜖
+Output: a new state 𝜌′
+1: Log-likelihood threshold: 𝛾∼Uniform (0, 1) , log 𝑐= log 𝐿(𝜌) + log 𝑝(𝜌) + log 𝛾
+2: Draw an initial sampling range: 𝜅∼Uniform [0, 𝜖], 𝜌min = 𝜌−𝜅, 𝜌max = 𝜌min + 𝜖
+3: 𝜌′ ∼Uniform [𝜌min, 𝜌max
+]
+4: if log 𝐿(𝜌′) + log 𝑝(𝜌′) > log 𝑐 then
+5:
+return 𝜌′
+6: else
+7:
+Shrink the sampling range:
+8:
+if 𝜌′ < 𝜌 then: 𝜌min = 𝜌′ else: 𝜌max = 𝜌′
+9:
+GoTo Step 3.
+10: end if
+Algorithm 3 Metropolis-within-Gibbs sampling for parameters and OD estimation.
+Input: Observations and prior parameters , 𝒕, 𝜎, 𝑙, 𝜎2
+0, 𝜎2
+𝜌, 𝜇𝜌; random initialized factor matrix 𝜱 and 𝜳 from matrix normal distribution; the number of burn-in iterations 𝑀1, the number of iterations used for estimation 𝑀2
+Output: Samples of OD vectors {(𝑚)}𝑀2
+𝑚=1, samples of alighting probabilities {𝝀𝑛(𝑚)}𝑁,𝑀2
+𝑛,𝑚=1
+1: for 𝑚= 1 to 𝑀1 + 𝑀2 do
+2:
+Update alighting probabilities {𝝀𝑛(𝑚)}𝑁
+𝑛
+3:
+Sample OD vectors (𝑚) with Metropolis sampling method
+4:
+if 𝑚> 𝑀1 then
+5:
+return Collect (𝑚) and {𝝀𝑛(𝑚)}𝑁
+𝑛
+6:
+end if
+7:
+Sample temporal factor matrix 𝜳 with ESS algorithm
+8:
+Sample mapping factor matrix 𝜱 with ESS algorithm
+9:
+Sample temperature parameter 𝜌 with slice sampling algorithm
+10: end for term can be computed in the same way, and the key difference from the procedure for 𝝍𝑑 is that the prior distribution becomes
+(𝝓𝑖,𝑑; 𝟎𝑆−𝑖−1, 𝜎2
+0𝑰).
+For the temperature parameter 𝜌, the posterior distribution is 𝑝(𝜌∣𝜱, 𝜳, ) ∝𝑝(∣𝜱, 𝜳, 𝜌) 𝑝(𝜌). We propose using slice sampling for 𝜌 and the algorithm is summarized in Algorithm 2. The likelihood 𝐿(𝜌) has the same formulation as in Eq. (24).
+Finally, we summarize the overall Metropolis-within-Gibbs sampling procedure for estimating the OD vectors and parameters in
+Algorithm 3.
+5.3. Approximating posterior distribution of OD vectors
+In the Bayesian framework, the posterior distribution of an OD vector 𝒚𝑛 conditional on observed counts and departure times is obtained by integrating out the model parameters:
+𝑝(𝒚𝑛∣, 𝒕) = ∫𝑝(𝒚𝑛∣𝒙𝑛, 𝛩) 𝑝(𝛩∣, 𝒕) 𝑑𝛩≈1
+𝑀
+𝑀
+∑
+𝑚=1
+𝑝(𝒚𝑛∣𝒙𝑛, 𝛩(𝑚)) ,
+(25) where 𝑀 is the number of samples used for posterior approximation, and 𝛩(𝑚) denotes the 𝑚th sample in the stationary Markov chain. Therefore, the posterior distributions of OD vectors are approximated by the set of samples {(𝑚)}𝑀
+𝑚=1 during the sampling process, where (𝑚) denotes the 𝑚th sample in the Markov chain.
+6. Experiments
+Here we conduct numerical experiments using real-world data to evaluate the performance of our proposed model.
+6.1. Data and experiment settings
+To evaluate our approach, we use high-quality AFC data from three distinct bus routes in a city — a short route with 22 stops, a medium route with 40 stops, and a long route with 72 stops. These bus routes are in operation daily between 6:00 AM and
+11:00 PM. The short route operates 103 bus runs daily with a peak frequency of 8.5 buses/hour and an off-peak frequency of 5.5 buses/hour; the medium route operates 85 bus runs daily with a peak frequency of 7.0 buses/hour and an off-peak frequency of
+
+=== p.13 ===
+Fig. 4. One-week boarding and alighting passenger flows of buses at stops. There are two panels: the left shows the boarding counts and the right presents the alighting counts. The 𝑥-axis represents different bus IDs and the 𝑦-axis represents the stop IDs. The color indicates the volume of passenger flows. (For interpretation of the references to color in this figure legend, the reader is referred to the web version of this article.)
+Fig. 5. One-week OD vectors/flows of all buses. The 𝑥-axis represents different bus IDs and the 𝑦-axis represents the OD pair IDs. The color indicates the volume of flows. (For interpretation of the references to color in this figure legend, the reader is referred to the web version of this article.)
+Fig. 6. Histograms of empirical OD flows for three representative OD pairs.
+4.5 buses/hour; the long route operates 68 bus runs daily with a peak frequency of 6.0 buses/hour and an off-peak frequency of
+4.0 buses/hour. For each bus journey, the AFC data allows us to reconstruct the true OD matrices, serving as the ground truth. We obtain boarding/alighting counts based on the true OD matrices and then apply the proposed model to infer/estimate OD matrices based on the counts. This enables us to directly evaluate the performance of our proposed model alongside other baseline methods by comparing the estimated OD matrices with the ground truth. Fig. 4 visualizes the boarding/alighting counts at all stops over one week (from Monday to Friday). Notably, the data reveals significant fluctuations in passenger counts within a day, delineating distinct peak and off-peak hours. Furthermore, a clear daily periodicity is evident over the course of the week. Fig. 5 presents the one-week OD vectors/flows. These passenger counts exhibit similar temporal patterns as observed in the boarding/alighting counts. Both figures demonstrate the time-varying structure of passenger demand and OD matrices, highlighting the importance of considering temporal dynamics in the estimation of OD matrices.
+To further validate the claim that OD flows in transit systems are not well-approximated by Gaussian distributions, we examined the empirical distributions of OD flows for several representative OD pairs in our dataset. Fig. 6 presents histograms of journey-level
+OD counts for three OD pairs. These distributions exhibit distinct non-Gaussian characteristics: they are discrete, heavily rightskewed, and often zero-inflated. Such patterns are common in real-world APC data, where many OD pairs have low or sporadic demand across individual bus journeys. This empirical evidence supports our decision to model OD flows using discrete distributions rather than relying on Gaussian assumptions commonly used in dynamic OD estimation for road traffic. Our framework is therefore better aligned with the statistical properties of transit journey-level OD data.
+
+=== p.14 ===
+6.2. Model comparison
+In this paper, we compare the performance of our model with the method proposed by Hazelton (2010), which we consider to be a state-of-the-art approach in transit OD matrix estimation at the bus-journey level. Hazelton’s method assumes that OD passenger flow follows a Poisson distribution with a travel rate parameter, which is then parameterized by three parameters with Gamma priors. Consequently, we refer to Hazelton’s approach as the Poisson-Gamma model in our comparisons.
+In addition, we also compare the performance of our model with the widely used IPF method (Ben-Akiva et al., 1985), which is commonly employed in practice for transit OD matrix estimation. Here, we briefly describe the IPF algorithm as follows:
+• Reference/seed matrix: We divide one day into four periods, i.e., morning peak, midday off-peak, afternoon peak, and evening off-peak hours. For each period, we randomly select three true OD matrices and calculate the average OD matrix as the reference matrix. For a more accurate comparison, we could refine the seed matrix to address these structural zeros before running the IPF method. Here, we add a small value of 0.01 to the seed matrix before applying the IPF method. This adjustment helps prevent the occurrence of structural zeroes, which can distort the OD matrix estimation. By making this modification, we ensure a more accurate and fair comparison between the IPF method and our proposed model. This small adjustment is a common practice to improve the robustness of the IPF solution, especially in cases where the seed matrix may contain many zero values. The seed matrices are initial estimates of OD matrices.
+• Scaling rows and columns: The IPF algorithm iteratively scales the rows and columns of the reference matrix to match the observed boarding and alighting counts for each bus journey. Let 𝒀 be the initial reference matrix. In each iteration, the rows of 𝒀 are scaled so that their sums match the elements of 𝒖, and then the columns of 𝒀 are scaled to match the elements of 𝒗.
+This row and column scaling can be represented as follows:
+𝑦(new)
+𝑖,𝑗
+= 𝑦𝑖,𝑗
+𝑢𝑖
+∑
+𝑗𝑦𝑖,𝑗
+(row scaling) ,
+(26)
+𝑦(new)
+𝑖,𝑗
+= 𝑦𝑖,𝑗
+𝑣𝑗
+∑
+𝑖𝑦𝑖,𝑗
+(column scaling) .
+(27)
+• Convergence: The process iterates until convergence, i.e., when the change between two iterations is below a predetermined threshold.
+We apply this IPF method to estimate all OD matrices for different periods and then compare the performance to our proposed model. In this work, we use the root mean squared error (RMSE) to evaluate the performance of point estimation based on the mean. We use the continuous rank probability score (CRPS) to evaluate the probabilistic estimation.
+• RMSE is defined as:
+RMSE =
+√
+√
+√
+√1
+𝑛
+𝑛
+∑
+𝑖=1
+(𝑦𝑖−̂ 𝑦𝑖)2,
+(28) where 𝑦𝑖,̂ 𝑦𝑖, 𝑖= 1, … , 𝑛 are the true values and estimates, respectively.
+• The continuous rank probability score is often used as a quantitative measure of probabilistic estimation; it is defined as the quadratic measure of the discrepancy between the estimated cumulative distribution function (CDF, denoted by 𝐹𝑋) and
+I(𝑥≥𝑦), the empirical CDF of the observation 𝑦:
+CRPS = ∫
+∞
+−∞
+(𝐹𝑋(𝑥) −I(𝑥≥𝑦))2 𝑑𝑥,
+(29) where I(⋅) is the indicator function, which is defined as follows: If the condition inside the parentheses is true, then I(⋅) equals
+1. In many applications, the distribution of estimates is not available in analytic form, but only through simulated samples
+𝑋1, … , 𝑋𝑛. In this case, the CRPS can be calculated by
+CRPS = 1
+𝑛
+𝑛
+∑
+𝑖=1
+||𝑋𝑖−𝑦|| −
+2𝑛2
+𝑛
+∑
+𝑖=1
+𝑛
+∑
+𝑗=1
+|||𝑋𝑖−𝑋𝑗||| .
+(30)
+We use the average CRPS of all observations as one metric. Essentially, the CRPS calculates the mean squared difference between the estimated probabilities and the observed outcome, integrated over all possible threshold values. Lower CRPS values indicate better estimation.
+6.3. Estimation results
+We implement the developed MCMC algorithm and run a total of 100,000 iterations to sample the model parameters. The code was developed and implemented using Python 3.11 on a laptop with an 11th Gen Intel(R) Core(TM) i9-11950H @ 2.60 GHz processor and 32 GB DDR3 RAM. The run times for 10,000 iterations were 3063 s for the short route, 3447 s for the medium route, and 6119 s for the long route. These run times demonstrate that the proposed method is computationally feasible and practical for real-world applications, even for longer routes with more stops. We use the first 95,000 iterations as ‘‘burn-in’’ and the last
+
+=== p.15 ===
+Fig. 7. Posterior samples of 𝜳 with rank 𝐷= 4. We show 100 samples of 𝜳. Samples of different columns are plotted in different colors. (For interpretation of the references to color in this figure legend, the reader is referred to the web version of this article.)
+Table 1
+Log-likelihood of different models for OD matrices estimation.
+Static model
+(without GP)
+Temporal Bayesian model (with GP)
+𝐷= 1
+𝐷= 2
+𝐷= 4
+𝐷= 6
+Short route
+Mean
+−35 328.77
+−34 829.07
+−33 728.49
+−33 064.69
+−32 874.45
+Standard deviation
+98.63
+86.65
+79.14
+86.75
+85.54
+Medium route
+Mean
+−63 599.00
+−62 915.15
+−62 141.88
+−61 652.34
+−61 539.26
+Standard deviation
+165.46
+150.24
+134.89
+156.80
+123.00
+Long route
+Mean
+−47 449.85
+−47 078.95
+−46 179.38
+−45 722.42
+−45 722.37
+Standard deviation
+158.43
+139.10
+134.59
+134.88
+124.12
+𝑀2 = 5000 iterations to approximate the posterior distributions. As an example, Fig. 7 shows the 100 randomly selected samples of
+𝜳 with rank 𝐷= 4. Although we use a simple squared-exponential kernel function in the prior, the posterior samples of 𝜳 still show a clear daily periodic pattern, which confirms the consistent time-dependent characteristics of travel demand. While the temporal factors may appear to have correlations in their temporal tendencies, they are not strictly correlated. In addition, the temporal factors are not required to be independent. We impose a Gaussian process prior on the temporal factors, which naturally allows for correlations between them. In fact, correlated temporal factors are commonly observed in matrix factorization approaches to spatiotemporal data analysis (e.g., Yu et al., 2016; Chen and Sun, 2021). It is common for real-world spatiotemporal data to exhibit a certain degree of correlation. We selected the rank 𝐷 based on the log-likelihood criterion, ensuring that the chosen rank optimally balances the model’s ability to fit the data while reducing computational complexity.
+To assess the importance of key components in our model, we conduct an ablation study focused on the role of temporal dynamics and the Gaussian process (GP) prior. Specifically, we compare a non-temporal (static) baseline, a temporal model without the GP prior, and temporal models with GP priors of increasing rank. These comparisons help quantify the impact of temporal modeling and structured regularization on estimation performance. The non-temporal baseline is implemented by setting rank 𝐷= 1 and
+𝜳= 𝟏𝑁×1. This ensures that the 𝑁 journeys share the same alighting probabilities. We then compare it against a temporal model with 𝐷= 1 in which 𝜳 is drawn from a Gaussian process. This isolates the effect of introducing time variation alone. As shown in Table 1, considering a temporal component (even with 𝐷= 1) can greatly enhance the quality of the model, confirming the importance of designing a model with time-varying parameters for OD estimation. Next, we evaluate the effect of increasing the rank 𝐷. Higher ranks allow the model to capture more complex temporal variations. The results show that performance improves with rank, but the marginal benefit becomes small when 𝐷≥4. Based on this trade-off between performance and model complexity, we use 𝐷= 4 in the following analysis.
+Fig. 8 presents true and estimated OD flows at the journey level derived from the baseline methods and our model for the three routes. Because IPF is a deterministic method, for the Bayesian method, we use the posterior mean as the estimated demand for model evaluation. The diagonal line of each plot presents the reference line of perfect estimation, where the estimated flows would align exactly with the true flows. The method with the dots closer to the reference line gives more accurate estimation. We can observe that the dots obtained from our model are closer to the reference line for all bus routes, indicating that our model outperforms the IPF method and the Poisson-Gamma model. Each red and green scatter includes an error bar, representing the standard deviation of the estimation, which provides a visual indication of the uncertainty inherent in our proposed method and
+Poisson-Gamma model. Overall, both our Bayesian model and the Poisson-Gamma model demonstrate robust estimation capabilities.
+Moreover, we use RMSE and CRPS to compare the performance of our Bayesian model and the baseline methods. We observe that both the proposed model and the Poisson-Gamma model achieve significantly lower RMSE values compared to those obtained from the IPF method, demonstrating their superior performance. Furthermore, when comparing our model to the Poisson-Gamma model, our proposed method shows a slight but consistent improvement in estimation accuracy. This comparison also serves as an ablation
+
+=== p.16 ===
+Fig. 8. True and estimated OD flow of our proposed and baseline models for different routes. These three scatter plots illustrate the actual versus estimated OD flows for the short, medium, and long bus routes. The red scatters represent the estimates from our proposed model, while the blue and green scatters correspond to the IPF method and the Poisson-Gamma model, respectively. Each red and green scatter is accompanied by an error bar that indicates the standard deviation of the estimation, providing a visual representation of the uncertainty associated with each method. At the top of each plot, we present the RMSE and CRPS for each method, offering a quantitative measure of their performance in estimating the OD flows. (For interpretation of the references to color in this figure legend, the reader is referred to the web version of this article.)
+Fig. 9. True and estimated OD vectors of all buses on the short bus route. There are three panels displaying the OD vectors/flows of all buses: the first is the true OD flows, the second is estimated with the IPF method, and the last is derived from our proposed model. The 𝑥-axis represents different bus IDs and the
+𝑦-axis represents the OD pair IDs. The color represents the volume of passenger flows. (For interpretation of the references to color in this figure legend, the reader is referred to the web version of this article.) study on parameterization: while the Poisson-Gamma model assumes Poisson-distributed OD flows with parametric Gamma priors, our model directly parameterizes alighting probabilities through a softmax transformation with low-rank Gaussian process structure.
+The improved performance of our method demonstrates the effectiveness of our parameterization. Fig. 9 shows the estimated OD vectors of all buses with the IPF method and our model on the short route. The results of the medium and long routes are shown in
+Appendix A. Upon inspection, the OD vectors estimated by our model exhibit a closer resemblance to the true OD vectors compared to those generated by the IPF method. This observation underscores the superior performance of our model over the IPF method in accurately capturing and representing the OD flows.
+In Fig. 10, we visualize how the posterior mean of {𝝀𝑛
+1}, i.e., the vector of alighting probabilities for the first stop, varies with the sequence of journeys. As can be seen, the parameters show clear time-varying characteristics with substantial differences from morning to evening. Moreover, we can observe that while there are slight day-to-day variations in the parameters, the temporal patterns of the parameters exhibit clear similarity/periodicity across days, which is consistent with the estimate of 𝜳 (see Fig. 7).
+In addition to journey-level analysis, transit agencies often use aggregated OD matrices during a certain time period as a proxy for travel demand, serving as input for downstream operational tasks such as timetabling and fleet allocation. To get temporally aggregated OD matrices, we can simply aggregate those OD matrices derived from each bus journey over a defined time window.
+In practice, the period/window of interest by operators typically includes morning peak (commuting for work/school trips), midday off-peak, afternoon peak (commuting for home trips), and evening off-peak. Specifically, we define the periods/windows as morning peak (7:00–9:00 AM), midday off-peak (9:00 AM–5:00 PM), afternoon peak (5:00–7:00 PM), and evening off-peak (7:00–11:00 PM).
+We aggregate the estimated OD matrices of all buses into OD matrices of the four periods and further calculate the average hourly
+OD matrices of the periods to validate the performance of our model. For aggregated OD matrices, the journey-based IPF model is expected to perform poorly due to overfitting. A more appropriate benchmark is to fit a single IPF model for each period using aggregated marginal counts. We refer to this approach as ‘‘aggregated IPF’’. Fig. 11 provides aggregated hourly OD matrices for different periods for all bus routes. These scatter plots present the hourly variability in performance and reveal temporal patterns in the estimation accuracy of our model. We can see that our model outperforms aggregated IPF and achieves accurate estimations of different periods for all bus routes.
+
+=== p.17 ===
+Fig. 10. Temporal patterns of 𝝀1 for different bus routes. There are three panels for different bus routes. Each panel presents the alighting probabilities of downstream stops (from 2 to 𝑆) for a passenger boarding at the initial stop. The cumulative alighting probabilities of the stops are shown in order (i.e., stop 2 to stop 𝑆) from the bottom to the top.
+A unique advantage of Bayesian inference is that we can get the posterior distributions associated with each entry in the journeylevel OD matrix. Fig. 12 presents estimations with uncertainties (95% credible interval) of all buses on the short route. The results of the medium and long routes are shown in Appendix B. As can be seen, the presented entries indeed vary substantially over the sequence of journeys. This further supports our choice of using the alighting probability instead of demand intensity to build the time-varying model. We can see that the performance of the estimations varies across different buses and OD pairs. In most cases, we observe good uncertainty quantification where the true values align closely with the mean estimates and fall within the 95% credible intervals. Overall, the model demonstrates robust estimation results with high-quality uncertainty quantification.
+7. Conclusion and discussion
+In this paper, we propose a novel temporal Bayesian model for inferring transit OD matrices at the individual bus journey level based on boarding/alighting counts at each stop. Given a boarding stop, we model the number of alighting passengers at subsequent bus stops with a multinomial distribution parameterized by a vector of alighting probabilities, and we assume that these probabilities vary smoothly over time. Given the scale of the problem, we design an efficient and effective parameterization using a matrix factorization model with a mapping factor matrix and a temporal factor matrix. In particular, we impose Gaussian process priors on the temporal factor matrix, thus ensuring temporal smoothness in the estimated alighting probabilities. For model inference, we develop an efficient two-stage algorithm based on the MCMC method. Our approach can effectively capture the dynamic nature of OD matrices and bypass the exhaustive enumeration of feasible OD matrices which aligns with observed boarding and alighting counts. We evaluate the proposed model using real-world data, and the results confirm its effectiveness in terms of accurate OD matrix estimation and robust uncertainty quantification.
+Our proposed method differs from the work by Hazelton (2010) in three key aspects. Firstly, Hazelton (2010) used the Poisson distribution to model the passenger counts in their work. However, the Poisson distribution is not well-suited for modeling the passenger counts of bus trips due to the complex characteristics of bus operations, such as bus bunching. In contrast, our work considers each row in the OD matrix as a realization from a multinomial distribution and treats the alighting probabilities for each bus stop as model parameters. This approach is more reasonable and better suited to the nature of bus passenger count data. Secondly, we extend Hazelton (2010) from inferring static demand to time-varying demand. Our model explicitly captures the temporal variations in OD flows by employing a Bayesian framework with time-varying parameters. This allows for a more accurate and realistic representation of passenger demand over time. Thirdly, to effectively model the temporal dynamics with reduced computational complexity, we introduced softmax parameterization of the alighting probabilities and a matrix factorization reparameterization, where the temporal factor matrix follows a Gaussian process prior. This innovation ensures smoothly timevarying alighting probabilities and significantly enhances the model’s ability to handle limited data scenarios, providing a robust framework for capturing time-varying passenger demand.
+
+=== p.18 ===
+Fig. 11. True and estimated average hourly OD flow of IPF and our model for different routes. The panels are shown in three rows (represent the short, medium, and long routes, respectively) and four columns (represent the period of morning peak, midday off-peak, afternoon peak, and evening off-peak, respectively).
+Each panel shows the actual and estimated average hourly OD flow of a route during a specific period. Red scatters are estimated from our proposed model, blue scatters are from the IPF method, and green scatters are from the aggregated IPF method. (For interpretation of the references to color in this figure legend, the reader is referred to the web version of this article.)
+Our approach has potential implications for both practice and research. First, the proposed temporal Bayesian model can produce posterior distributions for transit OD matrices. It is important to note that distributions are more valuable than point estimates.
+This is because the associated uncertainty in travel demand distributions could benefit many downstream operational tasks, such as network design and service scheduling, where it is important to make decisions for a range of possible scenarios. Second, we find that the inferred model parameters are highly interpretable. The learned patterns could help agencies better understand how travel demand varies spatially and temporally and further improve the design of transit networks. Third, the estimated alighting probabilities from our model can be leveraged to estimate OD matrices for bus journeys where boarding and alighting counts are not available. Here, we provide a possible specific method. Let 𝛿𝑡
+𝑗 represent the passenger arrival rate at stop 𝑗 during time period
+𝑡. For a bus 𝑖 arriving at stop 𝑗 during period 𝑡, the boarding count 𝑢𝑖𝑗 is modeled as 𝑢𝑖𝑗∼Poisson
+(
+ℎ𝑖𝑗𝛿𝑡
+𝑗
+) , where ℎ𝑖𝑗 is the headway between bus 𝑖 and its predecessor at stop 𝑗. To account for variations across 𝑇 periods, we define the arrival rate vector for stop
+𝑗 as 𝜹𝑗=
+[
+𝛿1
+𝑗, … , 𝛿𝑇
+𝑗
+]⊤
+∈R𝑇 and parameterize it as 𝜹𝑗= exp (𝝑𝑗
+). A Gaussian process prior is imposed on 𝝑𝑗 to ensure smooth temporal variation, with covariance matrix defined by a kernel function. This allows us to estimate the arrival rate vector 𝜹𝑗 for each stop 𝑗 and infer the boarding counts 𝑢𝑖𝑗 using observed headways. Once the boarding counts are estimated, they are combined with the alighting probabilities derived from our model to estimate the OD matrix 𝒀𝑖 for the bus journey. Specifically, each row of the OD matrix is computed as the product of the boarding count and the corresponding alighting probability vector. This yields
+𝒀𝑖𝑗= 𝑢𝑖𝑗𝜦𝑖𝑗, where 𝜦𝑖𝑗 is the 𝑗th row of the alighting probability matrix estimated by our model. Additionally, the column sums of
+𝒀𝑖 provide the estimated alighting counts for the bus.
+It shoud be noted that our model assumes that the APC data is error-free or meets specific constraints, specifically that all boarding and alighting counts are non-negative and that passenger occupancy on each segment is non-negative as well. These constraints are crucial because the model relies on accurate boarding and alighting counts to sample the OD matrix effectively. If the APC data does not adhere to these constraints — due to errors, gaps, or inconsistencies — the model will be unable to accurately sample and estimate the OD matrix, leading to potential failures in the estimation process. To address this issue, it is important to correct any errors or inconsistencies in the APC data before applying our model. This can involve ensuring that the data meets
+
+=== p.19 ===
+Fig. 12. Estimation with the uncertainty of some OD pairs on the short bus route. There are four panels and each panel is for a specific OD pair. The 𝑥-axis represents the bus IDs and the 𝑦-axis represents the OD flow. The blue dots represent the true OD flows of buses, the black line represents the estimated mean of the OD flows, and the red shade areas represent the estimated 95% confidence intervals. (For interpretation of the references to color in this figure legend, the reader is referred to the web version of this article.) the necessary constraints, such as non-negative counts and valid occupancy levels. There are established methods for correcting
+APC data in the literature (e.g., Furth et al., 2005; Barabino et al., 2014; Ji et al., 2015; Roncoli et al., 2023), which focus on identifying and rectifying data inaccuracies. Implementing such data correction techniques is essential to ensure that the APC data is suitable for use in our model, thereby enabling reliable and accurate OD matrix estimation. While our approach is designed to effectively infer OD matrices for bus trips under typical operating conditions, it is important to acknowledge certain limitations in its application. Specifically, the method relies on data collected over several consecutive weeks, which helps to capture the regular and smoothly time-varying patterns in passenger behavior. However, this approach does not account for irregular events such as special occasions, seasonal changes, or significant disruptions like major traffic accidents, all of which can markedly influence bus operations and passenger behavior. In scenarios where these factors are significant, additional methods or adjustments may be required to accurately reflect the true dynamics of passenger behavior. Future work could explore integrating or developing complementary approaches to address this specific challenge. Moreover, we could extend the proposed model to incorporate more prior information from additional data sources such as AFC data, which might improve the accuracy of OD matrices inference. In addition, we recognize that applying our proposed approach to an entire bus network, which comprises numerous routes, could present significant computational challenges. These challenges arise from the large volume of data and the necessity to process multiple routes simultaneously. The high computational demand could make it difficult to implement the method efficiently on a large scale. To mitigate this issue, one potential solution is to employ parallel computing, which would allow each bus route to be processed independently. This approach could significantly reduce computational time, making the method more practical for large-scale applications across entire transit networks. In future work, we plan to explore and implement these optimizations to enhance the scalability and feasibility of our approach in real-world settings. Lastly, while our current model employs a Markov proposal for sampling the OD matrix, we recognize that this effective approach may not be the most efficient option available.
+To enhance the efficiency of the sampling process, more advanced global sampling techniques could be considered. One such approach is the dynamic Markov basis (Hazelton et al., 2021), which offers a more efficient global sampling mechanism. This method could potentially outperform the current Markov proposal by exploring the sample space more thoroughly and reducing the convergence time in the MCMC process. In future work, we plan to explore the integration of dynamic Markov basis sampling into our methodology. This enhancement would not only improve the computational performance of the model but also potentially increase the accuracy and robustness of the OD matrix estimates, particularly in scenarios with more intricate passenger flow patterns.
+CRediT authorship contribution statement
+Xiaoxu Chen: Writing – review & editing, Software, Formal analysis, Writing – original draft, Methodology, Conceptualization.
+Zhanhong Cheng: Writing – review & editing, Formal analysis, Validation, Conceptualization. Lijun Sun: Writing – review & editing, Supervision, Funding acquisition, Conceptualization, Writing – original draft, Methodology, Formal analysis.
+
+=== p.20 ===
+Acknowledgments
+This research is supported in part by the Canadian Statistical Sciences Institute (CANSSI) Collaborative Research Teams (CRT) grants and in part by the Natural Sciences and Engineering Research Council (NSERC) of Canada. X. Chen acknowledges the funding support from the China Scholarship Council (CSC).
+Appendix A. True and estimated OD vectors of all buses
+See Figs. A.1 and A.2.
+Fig. A.1. True and estimated OD vectors of all buses on the medium bus route.
+Fig. A.2. True and estimated OD vectors of all buses on the long bus route.
+
+=== p.21 ===
+Appendix B. Estimation with uncertainty of some OD pairs
+See Figs. B.1 and B.2.
+Fig. B.1. Estimation with the uncertainty of some OD pairs on the medium bus route.
+Fig. B.2. Estimation with the uncertainty of some OD pairs on the long bus route.
+References
+Agrawal, A.W., Granger-Bevan, S., Newmark, G.L., Nixon, H., 2017. Comparing data quality and cost from three modes of on-board transit surveys. Transp.
+Policy 54, 70–79.
+Ahern, Z., Paz, A., Corry, P., 2022. Approximate multi-objective optimization for integrated bus route design and service frequency setting. Transp. Res. Part B:
+Methodol. 155, 1–25.
+Amblard, V., Dib, A., Cherrier, N., Barthe, G., 2022. A Bayesian Markov model for station-level origin-destination matrix reconstruction. In: Joint European
+Conference on Machine Learning and Knowledge Discovery in Databases. Springer, pp. 538–553.
+
+=== p.22 ===
+Ashok, K., Ben-Akiva, M.E., 2002. Estimation and prediction of time-dependent origin-destination flows with a stochastic mapping to path flows and link flows.
+Transp. Sci. 36 (2), 184–198.
+Assemi, B., Alsger, A., Moghaddam, M., Hickman, M., Mesbah, M., 2020. Improving alighting stop inference accuracy in the trip chaining method using neural networks. Public Transp. 12, 89–121.
+Barabino, B., Di Francesco, M., Mozzoni, S., 2014. An offline framework for handling automatic passenger counting raw data. IEEE Trans. Intell. Transp. Syst.
+15 (6), 2443–2456.
+Ben-Akiva, M., Macke, P.P., Hsu, P.S., 1985. Alternative methods to estimate route-level trip tables and expand on-board surveys. Transp. Res. Rec. 1037, 1–11.
+Blei, D.M., Lafferty, J.D., 2006. Dynamic topic models. In: Proceedings of the 23rd International Conference on Machine Learning. pp. 113–120.
+Blume, S.O., Corman, F., Sansavini, G., 2022. Bayesian origin-destination estimation in networked transit systems using nodal in-and outflow counts. Transp.
+Res. Part B: Methodol. 161, 60–94.
+Carvalho, L., 2014. A Bayesian statistical approach for inference on static origin–destination matrices in transportation studies. Technometrics 56 (2), 225–237.
+Cascetta, E., Inaudi, D., Marquis, G., 1993. Dynamic estimators of origin-destination matrices using traffic counts. Transp. Sci. 27 (4), 363–373.
+Cerqueira, S., Arsenio, E., Henriques, R., 2022. Inference of dynamic origin–destination matrices with trip and transfer status from individual smart card data.
+Eur. Transp. Res. Rev. 14 (1), 42.
+Chang, G.-L., Wu, J., 1994. Recursive estimation of time-varying origin-destination flows from traffic counts in freeway corridors. Transp. Res. Part B: Methodol.
+28 (2), 141–160.
+Chen, X., Sun, L., 2021. Bayesian temporal factorization for multidimensional time series prediction. IEEE Trans. Pattern Anal. Mach. Intell. 44 (9), 4659–4673.
+Cheng, Z., Trépanier, M., Sun, L., 2021. Probabilistic model for destination inference and travel pattern mining from smart card data. Transportation 48 (4),
+2035–2053.
+Cho, H.-J., Jou, Y.-J., Lan, C.-L., 2009. Time dependent origin-destination estimation from traffic count without prior information. Netw. Spat. Econ. 9, 145–170.
+Cremer, M., Keller, H., 1987. A new class of dynamic methods for the identification of origin-destination flows. Transp. Res. Part B: Methodol. 21 (2), 117–132.
+Furth, P.G., Strathman, J.G., Hemily, B., 2005. Making automatic passenger counts mainstream: Accuracy, balancing algorithms, and data structures. Transp.
+Res. Rec. 1927 (1), 206–216.
+Gkiotsalitis, K., Wu, Z., Cats, O., 2019. A cost-minimization model for bus fleet allocation featuring the tactical generation of short-turning and interlining options.
+Transp. Res. Part C: Emerg. Technol. 98, 14–36.
+Hazelton, M.L., 2008. Statistical inference for time varying origin–destination matrices. Transp. Res. Part B: Methodol. 42 (6), 542–552.
+Hazelton, M.L., 2010. Statistical inference for transit system origin-destination matrices. Technometrics 52 (2), 221–230.
+Hazelton, M., Mcveagh, M., Van Brunt, B., 2021. Geometrically aware dynamic Markov bases for statistical linear inverse problems. Biometrika 108 (3), 609–626.
+Hazelton, M.L., Parry, K., 2016. Statistical methods for comparison of day-to-day traffic models. Transp. Res. Part B: Methodol. 92, 22–34.
+Hussain, E., Bhaskar, A., Chung, E., 2021. Transit OD matrix estimation using smartcard data: Recent developments and future research challenges. Transp. Res.
+Part C: Emerg. Technol. 125, 103044.
+Ji, Y., Mishalani, R.G., McCord, M.R., 2014. Estimating transit route OD flow matrices from APC data on multiple bus trips using the IPF method with an iteratively improved base: Method and empirical evaluation. J. Transp. Eng. 140 (5), 04014008.
+Ji, Y., Mishalani, R.G., McCord, M.R., 2015. Transit passenger origin–destination flow estimation: Efficiently combining onboard survey and large automatic passenger count datasets. Transp. Res. Part C: Emerg. Technol. 58, 178–192.
+Lamond, B., Stewart, N.F., 1981. Bregman’s balancing method. Transp. Res. Part B: Methodol. 15 (4), 239–248.
+Lei, M., Labbe, A., Wu, Y., Sun, L., 2022. Bayesian kernelized matrix factorization for spatiotemporal traffic data imputation and kriging. IEEE Trans. Intell.
+Transp. Syst. 23 (10), 18962–18974.
+Li, B., 2009. Markov models for Bayesian analysis about transit route origin–destination matrices. Transp. Res. Part B: Methodol. 43 (3), 301–310.
+Li, Y., Cassidy, M.J., 2007. A generalized and efficient algorithm for estimating transit route ODs from passenger counts. Transp. Res. Part B: Methodol. 41 (1),
+114–125.
+Lopes, H.F., Salazar, E., Gamerman, D., 2008. Spatial dynamic factor analysis. Bayesian Anal. 3 (4), 759–792.
+Luttinen, J., Ilin, A., 2009. Variational Gaussian-process factor analysis for modeling spatio-temporal data. Adv. Neural Inf. Process. Syst. 22.
+Martínez, H., Mauttone, A., Urquhart, M.E., 2014. Frequency optimization in public transportation systems: Formulation and metaheuristic approach. European
+J. Oper. Res. 236 (1), 27–36.
+McCullagh, P., 1989. Generalized Linear Models, second ed. Chapman and Hall/CRC.
+Mohammed, M., Oke, J., 2023. Origin-destination inference in public transportation systems: A comprehensive review. Int. J. Transp. Sci. Technol. 12 (1),
+315–328.
+Murray, I., Adams, R.P., 2010. Slice sampling covariance hyperparameters of latent Gaussian models. Adv. Neural Inf. Process. Syst. 23.
+Murray, I., Adams, R., MacKay, D., 2010. Elliptical slice sampling. In: Proceedings of the Thirteenth International Conference on Artificial Intelligence and
+Statistics. JMLR Workshop and Conference Proceedings, pp. 541–548.
+Pitombeira-Neto, A.R., Loureiro, C.F.G., Carvalho, L.E., 2020. A dynamic hierarchical Bayesian model for the estimation of day-to-day origin-destination flows in transportation networks. Netw. Spat. Econ. 20, 499–527.
+Roncoli, C., Chandakas, E., Kaparias, I., 2023. Estimating on-board passenger comfort in public transport vehicles using incomplete automatic passenger counting data. Transp. Res. Part C: Emerg. Technol. 146, 103963.
+Sherali, H.D., Park, T., 2001. Estimation of dynamic origin–destination trip tables for a general network. Transp. Res. Part B: Methodol. 35 (3), 217–235.
+Sun, L., Jin, J.G., Lee, D.-H., Axhausen, K.W., Erath, A., 2014a. Demand-driven timetable design for metro services. Transp. Res. Part C: Emerg. Technol. 46,
+284–299.
+Sun, L., Tirachini, A., Axhausen, K.W., Erath, A., Lee, D.-H., 2014b. Models of bus boarding and alighting dynamics. Transp. Res. Part A: Policy Pr. 69, 447–460.
+Trépanier, M., Tranchant, N., Chapleau, R., 2007. Individual trip destination estimation in a transit smart card automated fare collection system. J. Intell. Transp.
+Syst. 11 (1), 1–14.
+Vardi, Y., 1996. Network tomography: Estimating source-destination traffic intensities from link data. J. Amer. Statist. Assoc. 91 (433), 365–377.
+Xie, C., Duthie, J., 2015. An excess-demand dynamic traffic assignment approach for inferring origin-destination trip matrices. Netw. Spat. Econ. 15, 947–979.
+Yu, H.-F., Rao, N., Dhillon, I.S., 2016. Temporal regularized matrix factorization for high-dimensional time series prediction. Adv. Neural Inf. Process. Syst. 29.
+Zhao, J., Rahbee, A., Wilson, N.H., 2007. Estimating a rail passenger trip origin-destination matrix using automatic data collection systems. Comput.- Aided Civ.
+Infrastruct. Eng. 22 (5), 376–387.
+Zhou, X., Mahmassani, H.S., 2007. A structural state space model for real-time traffic origin–destination demand estimation and prediction in a day-to-day learning framework. Transp. Res. Part B: Methodol. 41 (8), 823–840.

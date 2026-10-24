@@ -1,0 +1,1219 @@
+
+=== p.1 ===
+Validating Bayesian Inference
+Algorithms with Simulation-Based
+Calibration
+Sean Talts, Michael Betancourt, Daniel Simpson, Aki Vehtari, Andrew
+Gelman
+Abstract. Verifying the correctness of Bayesian computation is challenging.
+This is especially true for complex models that are common in practice, as
+these require sophisticated model implementations and algorithms. In this
+paper we introduce simulation-based calibration (SBC), a general procedure
+for validating inferences from Bayesian algorithms capable of generating
+posterior samples. This procedure not only identiﬁes inaccurate computation
+and inconsistencies in model implementations but also provides graphical
+summaries that can indicate the nature of the problems that arise. We argue
+that SBC is a critical part of a robust Bayesian workﬂow, as well as being
+a useful tool for those developing computational algorithms and statistical
+software.
+1. INTRODUCTION
+Powerful algorithms and computational resources are facilitating Bayesian modeling in an
+increasing range of applications. Conceptually, constructing a Bayesian analysis is straight-
+forward. We ﬁrst deﬁne a joint distribution over the parameters, θ, and measurements, y, with
+the speciﬁcation of a prior distribution and likelihood,
+π(y,θ) = π(y | θ)π(θ).
+Conditioning this joint distribution on an observation, ˜y, yields a posterior distribution,
+π(θ | ˜y) ∝π(˜y,θ),
+that encodes information about the system being analyzed.
+Implementing this Bayesian inference in practice, however, can be computationally chal-
+lenging when applied to large and structured datasets. We must make our model rich enough
+to capture the relevant structure of the system being studied while simultaneously being able
+to accurately work with the resulting posterior distribution. Unfortunately, every algorithm
+in computational statistics requires that the posterior distribution possesses certain favorable
+properties in order to be successful. Consequently the overall performance of an algorithm is
+sensitive to the details of the model and the observed data, and an algorithm that works well
+in one analysis can fail spectacularly in another.
+As we move towards creating sophisticated, bespoke models with each analysis, we stress
+the algorithms in our statistical toolbox. Moreover, the complexity of these models provides
+abundant opportunity for mistakes in their speciﬁcation. We must verify both that our code is
+implementing the model we think it is and that our inference algorithm is able to perform the
+ISERP, Columbia University, New York. (e-mail: sean.talts@gmail.com). Symplectomorphic LLC.,
+New York. (e-mail: betan@symplectomorphic.com). Department of Statistical Sciences, University of
+Toronto, Toronto. (e-mail: simpson@utstat.toronto.edu). Department of Computer Science, Aalto
+University, Finland. (e-mail: Aki.Vehtari@aalto.ﬁ). Department of Statistics and Department of
+Political Science, Columbia University, New York. (e-mail: gelman@stat.columbia.edu).
+1
+arXiv:1804.06788v2  [stat.ME]  21 Oct 2020
+
+=== p.2 ===
+2
+S. TALTS ET AL.
+necessary computations accurately. While we always get some result from a given algorithm,
+we have no idea how good it might be without some form of validation.
+Fortunately, the structure of the Bayesian joint distribution allows for the validation of any
+Bayesian computational method capable of producing samples from the posterior distribution,
+or an approximation thereof. This includes not only Monte Carlo methods but also determin-
+istic methods that yield approximate posterior distributions amenable to exact sampling, such
+as integrated nested Laplace approximation (INLA) (Rue, Martino and Chopin, 2009; Rue
+et al., 2017) and automatic differentiation variational inference (ADVI) (Kucukelbir et al.,
+2017). In this paper we introduce Simulation-Based Calibration (SBC), a corrected imple-
+mentation of the ideas of Cook, Gelman and Rubin (2006) for validating these algorithms in
+a generic and straightforward way within the scope of a given Bayesian joint distribution.
+We begin with a discussion the natural self-consistency of samples from the Bayesian joint
+distribution and previous validation methods that have exploited this behavior. Next we intro-
+duce the simulation-based calibration framework and examine the qualitative interpretation
+of the SBC output, how it identiﬁes how the algorithm being validated might be failing, and
+how it can be incorporated into a robust Bayesian workﬂow. Finally, we consider some use-
+ful extensions of SBC before demonstrating the application of the procedure over a range of
+analyses.
+2. SELF-CONSISTENCY OF THE BAYESIAN JOINT DISTRIBUTION
+The most straightforward way to validate a computed posterior distribution is to compare
+computed expectations with the exact values. An immediate problem with this, however, is
+that we know the true posterior expectation values for only the simplest models. These simple
+models, moreover, typically have a different structure to the models of interest in applications.
+This motivates us to construct a validation procedure that does not require access to the exact
+expectations, or any other property of the true posterior distribution.
+A popular alternative to comparing the computed and true expectation values directly is to
+deﬁne a ground truth ˜θ, simulate data from that ground truth, ˜y ∼π(y | ˜θ), and then quantify
+how well the computed posterior recovers the ground truth in some way. Unfortunately this
+approach is ﬂawed, as demonstarted in a simple example.
+Consider the model
+y | µ ∼N(µ,12)
+µ ∼N(0,12),
+and an attempt at veriﬁcation that uses the single ground truth value ˜µ = 0. If we simulate
+from this model and draw the plausible, but extreme, data value ˜y = 2.1, then the true posterior
+will be µ | ˜y ∼N(1.05,0.52). As ˜µ is more than two posterior standard deviations from the
+posterior mean, we might be tempted to say that recovery has not been successful. On the
+other hand, imagine that we accidentally used code that exactly ﬁts an identical model but
+with the variance for both the likelihood and prior set to 10 instead of 1. In this case, the
+incorrectly computed posterior would be N(1.05,52) and we might conclude that the code
+correctly recovered the posterior.
+Consequently, the behavior of the algorithm in any individual simulation will not char-
+acterize the ability of the inference algorithm to ﬁt that particular model in any meaningful
+way. In the example above, it might lead us to conclude that the incorrectly coded analysis
+worked as desired, while the correctly coded analysis failed. In order to properly characterize
+an analysis we need to at the very least consider multiple ground truths.
+Which ground truths, however, should we consider? An algorithm might be able to re-
+cover a posterior constructed from data generated from some parts of the parameter space
+while faring poorly on data generated from other parts of parameter space. In Bayesian in-
+ference a proper prior distribution quantiﬁes exactly which parameter values are relevant and
+hence should be considered when evaluating an analysis. This immediately suggests that we
+consider the performance of an algorithm over the entire Bayesian joint distribution, ﬁrst
+
+=== p.3 ===
+SIMULATION-BASED CALIBRATION
+3
+sampling a ground truth from the prior, ˜θ ∼π(θ), and then data from the corresponding data
+generating process, ˜y ∼π(y | ˜θ). We can then build inferences for each simulated observation
+˜y and then compare the recovered posterior distribution to the sampled parameter ˜θ.
+Advantageously, this procedure also deﬁnes a natural condition for quantifying the faith-
+fulness of the computed posterior distributions, regardless of the structure of the model itself.
+Integrating the exact posteriors over the Bayesian joint distribution returns the prior distribu-
+tion,
+(1)
+π(θ) =
+Z
+d˜y d˜θ π(θ | ˜y)π(˜y | ˜θ)π(˜θ).
+In other words, for any model the average of any exact posterior expectation with respect
+to data generated from the Bayesian joint distribution reduces to the corresponding prior
+expectation.
+Consequently, any discrepancy between the data averaged posterior (1) and the prior dis-
+tribution indicates some error in the Bayesian analysis. This error can come either from inac-
+curate computation of the posterior or a mis-implementation of the model itself. Well-deﬁned
+comparisons of these two distributions then provides a generic means of validating the anal-
+ysis, at least within the scope of the modeling assumptions.
+3. EXISTING VALIDATION METHODS EXPLOITING THE BAYESIAN JOINT
+DISTRIBUTION
+The self-consistency of the data-averaged posterior (1) and the prior is not a novel observa-
+tion. This behavior has been exploited in at least two earlier methods for validating Bayesian
+computational algorithms.
+Geweke (2004) proposed a Gibbs sampler targeting the Bayesian joint distribution that
+alternatively samples from the posterior, π(θ | y), and the likelihood, π(y | θ). If an algo-
+rithm can generate accurate posterior samples, then this Gibbs sampler will produce accurate
+samples from the Bayesian joint distribution, and the marginal parameter samples will be
+indistinguishable from any sample of the prior distribution. The author recommended quan-
+tifying the consistency of the marginal parameter samples and a prior sample with z-scores
+of each parameter mean, with large z-scores indicating a failure of the algorithm to produce
+accurate posterior samples.
+The main challenge with this method is that the diagnostic z-scores will be meaningful
+only once the Gibbs sampler has converged. Unfortunately, the data and the parameters will
+be strongly correlated in a generative model and the convergence of this Gibbs sampler will
+be slow, making it challenging to identify when the diagnostics can be considered.
+Cook, Gelman and Rubin (2006) avoided the auxiliary Gibbs sampler entirely by consid-
+ering cumulative distribution function (CDF) values (quantiles) approximated using samples
+from the simulated posterior distribution. They use the notation θ to represent any scalar
+model parameter or function of parameters. They noted that if ˜θ ∼π(θ) and ˜y ∼π(y | ˜θ) then
+the exact posterior CDF values for each parameter,
+q(˜θ) =
+Z
+dθ π(θ | ˜y)I[θ < ˜θ],
+will be uniformly distributed provided that the posteriors are absolutely continuous. Conse-
+quently any deviation from the uniformity of the computed posterior CDF values indicates a
+failure in the implementation of the analysis.
+The authors suggest quantifying the uniformity of these CDF values by transforming them
+into z-scores with an application of the inverse normal CDF. The absolute value of the z-
+scores can then be visualized to identify deviations from normality of, and hence uniformity
+of the CDF values. At the same time these deviations can be quantiﬁed with a χ2 test.
+This procedure works well in certain examples, as demonstrated by Cook, Gelman and
+Rubin (2006), but it can run into problems with MCMC samples as the empirical CDF values
+only asymptotically approach the true values. Without a central limit theorem and sufﬁciently
+
+=== p.4 ===
+4
+S. TALTS ET AL.
+small autocorrelations, the estimated quantiles from ﬁnite MCMC samples will not follow
+the uniform distribution assumed in Cook, Gelman and Rubin (2006). These issues make it
+difﬁcult to determine whether a deviation from normality is due to pre-asymptotic behavior
+or biases in the posterior computations. In addition the description of the algorithm in Cook,
+Gelman and Rubin (2006) is incomplete in that it neglected to mention the continuity correc-
+tion used for its quantile computation, as implemented in Cook (2006).
+In particular, because there are only L + 1 positions in a posterior sample of size L in
+between which the prior sample ˜θ can fall, an empirically approximated CDF value of the
+prior draw ˜θ within the posterior sample θ,
+q = 1
+L
+L
+X
+l=1
+I[θ < ˜θ],
+is fundamentally discrete, taking one of L + 1 evenly spaced values on [0,1]. This discretiza-
+tion causes artifacts when visualizing the CDF values and it requires some continuity correc-
+tions for the ﬁnite instances where the estimated CDF value equals 0 or 1. At the same time,
+autocorrelation in the simulations creates dependence in the estimated CDF values and modi-
+ﬁes the distributions of test statistics that were worked out implicitly assuming independence,
+a point recognized in the recent correction (Gelman, 2017). With attempts at smoothing, we
+may ﬁx visual artifacts but we have found no exact proofs of distribution for these continuous
+estimators.
+To demonstrate these issues, we run most of the Cook, Gelman and Rubin (2006) procedure
+for a straightforward linear regression model (Listings 1 and 2 in the Appendix) in Stan 2.17.1
+(Carpenter et al., 2017). The Φ−1 transformation is not deﬁned at 0 or 1, a problem with the
+underlying framework that was approximately avoided in Cook (2006) by adding an offset 0.5
+to the estimated quantiles as a continuity correction (Blom, 1958). Here, we avoid the need for
+continuity corrections entirely by visualizing the estimated quantiles with a carefully-binned
+histogram. For both plots in Figure 1, we generated 10,000 draws from the prior predictive
+π(y) and ﬁt the Stan model on each of these, taking 100 post-warmup draws from the posterior
+for each draw from the prior predictive. For this evaluation, we used a histogram of both α
+and β parameters together in the same plot, as it was already evident that non-uniformities
+had been found from the combined plot.
+Although Stan is known to be extremely accurate for this analysis, a histogram of the em-
+pirical CDF values demonstrates strong deviations from uniformity (Figure 1) that immedi-
+ately suggests algorithmic problems that aren’t there. We also see evidence of autocorrelation
+in the posterior sample manifesting in the histogram, an issue we consider more thoroughly
+in Section 5.1.
+4. SIMULATION-BASED CALIBRATION
+We can work around the discretization artifacts of Cook, Gelman and Rubin (2006) by
+considering a similar consistency criterion that is immediately compatible with sampling-
+based algorithms. In this section we introduce simulation-based calibration (SBC) based on
+comparing histograms of rank statistics to the discrete uniform distribution that would arise
+if the analysis has been correctly implemented.
+SBC requires just one assumption: that we have a generative model for our data. Given
+such a model, we can run any given algorithm over many simulated observations and the self
+consistency condition (1) provides a target to verify that the algorithm is accurate over that
+ensemble, and hence sufﬁciently calibrated for the assumed model. This calibration ensures
+that certain one dimensional test statistics are correctly distributed under the assumed model
+and is similar to checking the coverage of a credible interval under the assumed model.
+Importantly, this calibration is limited exclusively to the computational aspect of our anal-
+ysis. It offers no guarantee that the posterior will cover the ground truth for any single ob-
+servation or that the model will be rich enough to capture the truth at all. Understanding
+the range of posterior behaviors for a given observation requires a more careful sensitivity
+
+=== p.5 ===
+SIMULATION-BASED CALIBRATION
+5
+ 0
+ 0.2
+ 0.4
+ 0.6
+ 0.8
+ 1
+Quantile
+FIG 1. The procedure of Cook, Gelman and Ru-
+bin (2006) applied to a linear regression analy-
+sis with Stan indicates signiﬁcant problems despite
+the analysis itself being correct. In particular, the
+histogram of estimated CDF values (red) exhibits
+strong systematic deviations from the variation ex-
+pected of a uniform histogram (gray).
+ 0
+ 20
+ 40
+ 60
+ 80
+ 100
+Rank Statistic
+FIG 2. SBC Algorithm 2 applied to a linear regres-
+sion analysis indicates no issues as the empirical
+rank statistics (red) are consistent with the varia-
+tion expected of a uniform histogram (gray).
+analysis while validating the model assumptions themselves requires a study of predictive
+performance, such as posterior predictive checks (PPCs, e.g., Gelman et al. (2013), chapter
+6). Where SBC uses draws from the joint prior distribution π(θ,y), PPCs use the posterior
+predictive distribution for predicting new data ˜y, π(˜y|y). We view both of these checks as a
+vital part of a robust Bayesian workﬂow.
+In this section we ﬁrst demonstrate the expected behavior of rank statistics under a proper
+analysis and construct the SBC procedure to exploit this behavior. We then demonstrate how
+deviations from the expected behavior are interpretable and help identify the exact nature of
+implementation error.
+4.1 Validating Consistency With Rank Statistics
+Consider the sequence of samples from the Bayesian joint distribution and resulting poste-
+riors,
+˜θ ∼π(θ)
+˜y ∼π(y | ˜θ)
+{θ1,...,θL} ∼π(θ | ˜y).
+(2)
+The relationship (1) implies that the prior sample, ˜θ, and an exact posterior sample,
+{θ1,...,θL}, will be distributed according to the the same distribution. Consequently, for any
+one-dimensional random variable, f : Θ →R, the rank statistic of the prior sample relative to
+the posterior sample,
+r({f(θ1),...,f(θL)},f(˜θ)) =
+L
+X
+l=1
+I[f(θl) < f(˜θ)] ∈[0,L],
+will be uniformly distributed across the integers [0,L].
+THEOREM 1.
+Let ˜θ ∼π(θ), ˜y ∼π(y | ˜θ), and {θ1,...,θL} ∼π(θ | ˜y) for any joint distri-
+bution π(y,θ). The rank statistic of any one-dimensional random variable over θ is uniformly
+distributed over the integers [0,L].
+The proof is given in Appendix B.
+There are many ways of testing the uniformity of the rank statistics, but the SBC procedure,
+outlined in Algorithm 1, exploits a histogram of rank statistics for a given random variable to
+
+=== p.6 ===
+6
+S. TALTS ET AL.
+Algorithm 1 SBC generates a histogram from an ensemble of rank statistics of prior samples
+relative to corresponding posterior samples. Any deviation from uniformity of this histogram
+indicates that the posterior samples are inconsistent with the prior samples. For a multidimen-
+sional problem the procedure is repeated for each parameter or quantity of interest to give
+multiple histograms.
+Initialize a histogram with bins centered around 0,...,L.
+for n in N do
+Draw a prior sample, ˜θ ∼π(θ)
+Draw a simulated data set, ˜y ∼π(y | ˜θ)
+Draw posterior samples {θ1,...,θL} ∼π(θ | ˜y)
+for each one-dimensional random variable, f do
+Compute the rank statistic r({f(θ1),...,f(θL)},f(˜θ)) as deﬁned in (4.1)
+Increment the histogram with r({f(θ1),...,f(θL)},| f(˜θ))
+Analyze the histogram for uniformity.
+enable visual inspection of uniformity (Figure 3). We ﬁrst sample N draws from the Bayesian
+joint distribution. For each replicated generated dataset we then sample L exact draws from
+the posterior distribution and compute the corresponding rank statistic. We then bin the L
+rank statistics in a histogram spanning the L+1 possible values, {0,...,L}. If only correlated
+posteriors samples can be drawn then the procedure can be modiﬁed as discussed in Section
+5.1.
+In order to help identify deviations, each histogram is complemented with a gray band
+indicating 99% of the variation expected from a uniform histogram. Formally, the verti-
+cal extent of the band extends from the 0.005 percentile to the 0.995 percentile of the
+Binomial(N,(L + 1)−1) distribution so that under uniformity we expect that, on average,
+the counts in only one bin in a hundred will deviate outside this band.
+In complex problems computational resources often limit the number of replications, N,
+and hence the sensitivity of the resulting SBC histogram. In order to reduce the noise from
+small replications it can be beneﬁcial to uniformly bin the histogram, for example by pairing
+neighboring ranks together into a single bin to give B = L/2 total bins. Our experiments
+have shown that keeping N/B ≈20 lead to a good trade-off between the expressiveness of
+the binned histogram and the necessary variance reduction. Choosing L + 1 to be divisible
+by a large power of 2 makes this re-binning easier; for example, instead of generating 1000
+draws in a problem with known computational limitations, one could sample 1024−1 = 1023
+draws from the posterior distributions.
+Regardless of the binning, however, it will be difﬁcult to identify sufﬁciently small devi-
+ations in the SBC histogram and it can be useful to consider alternative visualizations of the
+rank statistics. We consider this Section 5.2.
+4.2 Interpreting SBC
+What makes the SBC procedure particularly useful is that the deviations from uniformity
+in the SBC histogram can indicate how the computed posteriors are incorrect. We follow an
+observation from the forecast calibration literature (Anderson, 1996; Hamill, 2001), which
+suggests that the way the rank histogram deviates from uniformity can indicate bias or mis-
+calibration of the computed posterior distributions.
+A histogram without any appreciable deviations is shown in Figure 3. The histogram of
+rank statistics is consistent with the expected uniform behavior, here shown with the 99%
+interval in light gray and the median in dark gray.
+Figure 4 demonstrates the deviation from uniformity exhibited by correlated posterior sam-
+ples. The correlation between the posterior samples causes them to cluster relative to the
+proceeding prior sample, biasing the ranks to extremely small or large values. The similar-
+ity to Figure 1 is no coincidence. We describe how to process correlated posterior samples
+generated from Markov chain Monte Carlo algorithms in Section 5.1.
+
+=== p.7 ===
+SIMULATION-BASED CALIBRATION
+7
+ 0
+ 2
+ 4
+ 6
+ 8
+ 10
+Rank Statistic
+FIG 3. Uniformly distributed rank statistics are
+consistent with the ranks being computed from in-
+dependent samples from the exact posterior of a
+correctly speciﬁed model.
+ 0
+ 2
+ 4
+ 6
+ 8
+ 10
+Rank Statistic
+FIG 4. The spikes at the boundaries of the SBC
+histogram indicate that posterior samples possess
+non-negligible autocorrelation.
+Prior
+Computed
+Data-Averaged Posterior
+f(θ)
+(a)
+ 0
+ 2
+ 4
+ 6
+ 8
+ 10
+Rank Statistic
+(b)
+FIG 5. A symmetric, ∩-shaped distribution indicates that the computed data-averaged posterior distribution (dark
+red) is overdispersed relative to the prior distribution (light red). This implies that on average the computed
+posterior will be wider than the true posterior.
+Next, consider a computational algorithm that produces, on average, posteriors that are
+overdispersed relative to the true posterior. When averaged over the Bayesian joint distribu-
+tion this results in a data-averaged posterior distribution (1) that is overdispersed relative to the
+prior distribution (Figure 5a), and hence rank statistics that are biased towards the extremes
+that manifests as a characteristic ∩-shaped histogram (Figure 5b).
+Conversely, an algorithm that computes posteriors that are, on average, under-dispersed
+relative to the true posterior produces a histogram of rank statistics with a characteristic ∪
+shape (Figure 6).
+Finally, we might have an algorithm that produces posteriors that are biased above or below
+the true posterior. This bias results in a data-averaged posterior distribution biased in the same
+direction relative to the prior distribution (Figure 7a) and rank statistics that are biased in the
+opposite direction (Figure 7b). For example, posterior samples biased to smaller values results
+in higher rank statistics, where as posterior samples biased to larger values results in lower
+rank statistics.
+A misbehaving analysis can in general manifest many of these deviations at once. Because
+each deviation is relatively distinct from the others, however, in practice the systematic devi-
+ations are readily separated into the different behaviors if they are large enough.
+4.3 Simulation-Based Calibration Plays a Vital Role in a Robust Bayesian Workﬂow
+SBC is one of the few tools for evaluating the critical but frequently unexamined choice of
+computational method made in any Bayesian analysis. We have already argued that perfor-
+mance on a single simulated observation is, at best, a blunt instrument. Moreover, while most
+
+=== p.8 ===
+8
+S. TALTS ET AL.
+Prior
+Computed
+Data-Averaged Posterior
+f(θ)
+(a)
+ 0
+ 2
+ 4
+ 6
+ 8
+ 10
+Rank Statistic
+(b)
+FIG 6. A symmetric ∪shape indicates that the computed data-averaged posterior distribution (dark red) is under-
+dispersed relative to the prior distribution (light red). This implies that on average the computed posterior will be
+narrower than the true posterior.
+Prior
+Computed
+Data-Averaged Posterior
+f(θ)
+(a)
+ 0
+ 2
+ 4
+ 6
+ 8
+ 10
+Rank Statistic
+(b)
+FIG 7. Asymmetry in the rank histogram indicates that the computed data-averaged posterior distribution (dark
+red) will be biased in the opposite direction relative to the prior distribution (light red). This implies that on
+average the computed posterior will be biased in the same opposite direction.
+theoretical results only provide asymptotic comfort, SBC adapts to the speciﬁc model design
+under consideration.
+Furthermore, because SBC validates accuracy through one-dimensional random variables
+we can use carefully chosen random variables to make targeted assessments of an analysis
+based on our inferential needs and priorities. As these needs and priorities change we can run
+SBC again to verify the analysis anew.
+The downside of using SBC in practice is that it is expensive; instead of ﬁtting a single
+observation we have to ﬁt N simulated observations before even considering the measured
+data. These ﬁts, however, are embarrassingly parallel, which makes it possible to leverage
+access to computational resources through multicore personal computers, computing clusters,
+and cloud computing. For example, all of the examples in Section 6 were run on clusters and
+took, at most, a few hours.
+The procedure can be sped up further by reducing the number of independent draws needed
+from the posterior at the cost of losing some sensitivity. Even a few simulations are useful to
+catch gross problems in an analysis.
+5. EXTENDING SIMULATION-BASED CALIBRATION
+SBC provides a straightforward procedure for validating simulation-based algorithms ap-
+plied to Bayesian analyses, but the procedure can be limited in a few circumstances. In this
+section we discuss some small modiﬁcations that allow SBC to remain useful in some com-
+mon practical circumstances.
+
+=== p.9 ===
+SIMULATION-BASED CALIBRATION
+9
+5.1 Mitigating the Effect of Autocorrelation
+As we saw in Section 4.2, SBC histograms will deviate from uniformity if the posterior
+samples are dependent, making it difﬁcult to identify any bias in the samples. Unfortunately
+this limits the utility of the ideal SBC procedure when applied to Markov chain Monte Carlo
+(MCMC) algorithms. Given the popularity of these algorithms in practice, and the consequent
+need for validation schemes, we turn now to ameliorating the effects of autocorrelation with
+an appropriate thinning scheme.
+Under certain ergodicity conditions, Markov chain Monte Carlo estimators achieve a cen-
+tral limit theorem,
+1
+Neﬀ
+Neff
+X
+n=1
+f(θn) ∼N
+
+E[f], V[f]
+Neﬀ[f]
+
+,
+where E[f] is the posterior expectation of a function f, V[f] is the variance of f, and Neﬀ[f]
+is the effective sample size for f,
+Neﬀ[f] =
+Nsamp
+1 + 2P∞
+m=0 ρm[f],
+with ρm[f] the lag-m autocorrelation of f, which we estimate from the realized Markov chain
+(Gelman et al., 2013, Ch. 11). In words, Nsamp correlated samples contains roughly the same
+information as Neﬀexact samples when estimating the expectation of f.
+This suggests that thinning a Markov chain by keeping only every T states so that
+2P∞
+m=T ρm[f] < ϵ should yield a sample with negligible autocorrelation. In practice, we
+have observed that when Neﬀ[f] ≤N, thinning by ⌈N/Neﬀ[f]⌉reduces the autocorrelation
+sufﬁciently to produce samples that are well-suited for the SBC giving us (Algorithm 2).
+Some MCMC algorithms, such as dynamic HMC, can produce antithetic Markov chains with
+Neﬀ[f] > N. In such cases, we suggest ﬁrst thinning by 2, which removes the negative odd
+lag correlations, and then thin as suggested above.
+By carefully thinning the autocorrelated samples we should be able to signiﬁcantly reduce
+the ∪shape demonstrated in Figure 4 and maximize the sensitivity to any remaining issues
+with the model or algorithm. As the rank statistic is closely related to cumulative distribution
+function P(f(θ) ≤f∗), we suggest computing minimum Neﬀ[P] with f∗being empirical
+quantiles of f(θ) (e.g. 19 equispaced quantiles). When running the SBC procedure over mul-
+tiple quantities of interest we suggest thinning the chain just once using the largest thinning
+value determined with the above procedure over all quantities.
+Algorithm 2 Simulation-based calibration can be applied to the correlated posterior samples
+generated by a Markov chain provided that the Markov chain can be thinned to L effective
+samples at each iteration.
+Initialize a histogram with bins centered around 0,...,L.
+for n in N do
+draw a prior sample ˜θ ∼π(θ)
+draw a simulated data set ˜y ∼π(y | ˜θ)
+run a Markov chain for L′ iterations to generate the correlated posterior samples,
+{θ1,...,θL′} ∼π(θ | ˜y)
+compute the effective sample size, Neﬀ[f] of {θ1,...,θL′} for the function f
+if Neﬀ[f] < L then
+rerun the Markov for L′ · L/Neﬀ[f] iterations
+uniformly thin the correlated sample to L states and truncate any leftover draws at L
+compute the rank statistic r({f(θ1),...,f(θL)},f(˜θ)) as deﬁned in (4.1)
+increment the histogram with r({f(θ1),...,f(θL)},f(˜θ))
+Analyze the histogram for uniformity.
+
+=== p.10 ===
+10
+S. TALTS ET AL.
+Although some autocorrelation will remain in a sample that has been thinned by effective
+sample size, our experience has been that this strategy is sufﬁcient to remove the autocorrela-
+tion artifacts from the SBC histogram. If desired, more conservative thinning strategies such
+as the truncation rules of Geyer (1992) can remove autocorrelation completely from the sam-
+ple. A sample thinned with these rules is typically much smaller than the sample achieved by
+thinning based on the effective sample size, and we have not seen any signiﬁcant beneﬁt for
+SBC from the increased computation time needed for these more elaborate thinning methods
+to date.
+Deviations that cannot be mitigated by thinning provide strong evidence that the Markov
+chain Monte Carlo estimators do not follow a central limit theorem and the Markov chains
+are not adequately exploring the target parameter space. This is particularly useful given that
+establishing central limit theorems for particular Markov chains and particular target distri-
+butions is a notoriously challenging problem even in relatively simple circumstances.
+5.2 Simulation-Based Calibration for Small Deviations
+The SBC histogram provides a general and interpretable means of identifying deviations
+from uniformity of the rank statistics and hence inaccuracies in our posterior computation,
+at least when the inaccuracies are large enough. For small deviations, however, the SBC his-
+togram may not be sensitive enough for the deviations to be evident and other visualization
+strategies may be advantageous.
+One option is to bin the SBC histogram multiple times to see if any deviation persists re-
+gardless of the binning. This approach, however, is ungainly to implement when there are
+many parameters and can be difﬁcult to interpret. In particular, considering multiple his-
+tograms introduces a vulnerability to multiple testing biases.
+Another approach is to pair the SBC histogram with the empirical cumulative distribution
+function (ECDF) which reduces variation at small and large ranks, making it easier to identify
+deviations around those values (Figure 8b). The deviation of the empirical CDF away from the
+expected uniform behavior is especially useful for identifying these small deviations (Figure
+8c).
+More subtle deviations can be isolated by considering more particular summary statistics,
+such as ranks quantiles or averages. While these have the potential to identify small biases
+they can also be harder to interpret and not as sensitive to the systematic deviations that
+manifest in the SBC histogram. Identifying a robust suite of diagnostic statistics is an open
+area of research and at present we recommend using the SBC histogram whenever possible.
+6. EXPERIMENTS
+In this section we consider the application of SBC on a series of examples that demonstrates
+the utility of the procedure for identifying and correcting incorrectly implemented analyses.
+For each example we implement the SBC procedure using posterior samples L = 100 so
+that, if the algorithm is properly calibrated, then the rank statistics will follow a U[0,100]
+discrete uniform distribution. The experiments in Section 6.1 through Section 6.3 used N =
+10,000 replicated observations while the experiment in Section 6.4 used N = 1000 replicated
+observations.
+6.1 Misspeciﬁed Prior
+Let’s ﬁrst consider the case where we build our posterior using a different prior than that
+which we use to generate prior samples. This is not an uncommon mistake, even when models
+are speciﬁed in probabilistic programming languages.
+Consider the linear regression model that we used before (Listing 2 in the Appendix) but
+with the prior on β modiﬁed to N(0,12). With the prior samples still drawn according to
+N(0,102), we expect that the posterior for β will be under-dispersed relative to the prior even
+when the computation is exact. This should then lead to the deviation demonstrated in Figure
+6 and, indeed, we see the characteristic ∪shape in the SBC histogram for β (Figure 9).
+
+=== p.11 ===
+SIMULATION-BASED CALIBRATION
+11
+ 0
+ 2
+ 4
+ 6
+ 8
+ 10
+Rank Statistic
+(a)
+ 0
+ 0.25
+ 0.5
+ 0.75
+ 1
+ 0
+ 2
+ 4
+ 6
+ 8
+ 10
+ECDF
+Rank Statistic
+(b)
+-0.05
+-0.025
+ 0
+ 0.025
+ 0.05
+ 0
+ 2
+ 4
+ 6
+ 8
+ 10
+ECDF Difference
+Rank Statistic
+(c)
+FIG 8. In order to emphasize small deviations at low and large ranks we can pair the (a) SBC histogram with
+the corresponding (b) empirical cumulative distribution function (dark red) along with the variation expected
+of the empirical cumulative distribution function under uniformity. (c) Deviations are often easier to identify by
+subtracting the expected uniform behavior from the empirical cumulative distribution function.
+ 0
+ 20
+ 40
+ 60
+ 80
+ 100
+Rank Statistic
+FIG 9. When the data are simulated using a much wider prior than was used to ﬁt the model, the SBC histogram
+for a regression parameter β exhibits a characteristic ∪-shape.
+6.2 Biased Markov chain Monte Carlo
+Hierarchical models implemented with a centered parameterization (Papaspiliopoulos,
+Roberts and Sköld, 2007) are known to exhibit a challenging geometry that can cause MCMC
+algorithms to return biased posterior samples. While some algorithms, such as Hamiltonian
+Monte Carlo (Neal et al., 2011; Betancourt and Girolami, 2013) provide diagnostics capable
+of identifying this problem, these diagnostics are not available for general MCMC algorithms.
+Consequently the SBC procedure will be particularly useful in hierarchical models if it can
+identify this problem.
+Here we consider a hierarchical model of the eight schools data set Rubin (1981) using
+a centered parameterization (Listing 3 in the Appendix). In this example the centered pa-
+
+=== p.12 ===
+12
+S. TALTS ET AL.
+ 0
+ 20
+ 40
+ 60
+ 80
+ 100
+Rank Statistic
+(a)
+ 0
+ 20
+ 40
+ 60
+ 80
+ 100
+Rank Statistic
+(b)
+FIG 10. Even without thinning, the underlying Markov chains, the SBC histograms for θ[1] and τ in the 8 schools
+centered parameterization of Section 6.2 demonstrate that Hamiltonian Monte Carlo yields samples that are bi-
+ased towards larger values of τ than were used to generate the data.
+ 0
+ 20
+ 40
+ 60
+ 80
+ 100
+Rank Statistic
+(a)
+ 0
+ 20
+ 40
+ 60
+ 80
+ 100
+Rank Statistic
+(b)
+FIG 11. Once thinned (a), the SBC histogram for τ from the 8 schools non-centered parameterization in Section 6.2
+show no evidence of bias. Without thinning, the SBC histogram for τ in the same model, (b), exhibits characteristic
+signs of autocorrelation in the posterior samples.
+rameterization exhibits a classic funnel shape that contracts into a region of strong curvature
+around small values of τ, making it difﬁcult for most Markov chain methods to adequately
+explore.
+The SBC rank histogram for τ produced from Algorithm 1 clearly demonstrates that the
+posterior samples from Stan’s dynamic Hamiltonian Monte Carlo extension of the NUTS
+algorithm (Hoffman and Gelman, 2014; Betancourt, 2017) are biased below the prior sam-
+ples, consistent with the known pathology (Figure 11b). Here we used Algorithm 1 instead
+of 2 because the algorithm’s unfaithfulness is evident over the deviation caused by the au-
+tocorrelation. Moreover, the extra computation required to return L = 100 effective samples
+post-thinning is impractical here as the centered parameterization, among other failing HMC
+diagnostics, has a low effective sample size per sample rate.
+The corresponding non-centered parameterization should behave much better. Indeed, the
+SBC histogram thinned using Algorithm 2 (Figure 11) shows no deviation from uniformity
+as we expected given that Hamiltonian Monte Carlo is known to yield accurate computation
+for this analysis. If the SBC histogram is computed without thinning (Figure 11), the auto-
+correlation manifests as a large spikes at L = 100, consistent with the discussion in Section
+5.1.
+6.3 ADVI can fail for simple models
+We next consider automatic differentiation variational inference (ADVI) applied to our
+linear regression model (Listing 2 in the Appendix). In particular, we run the implementation
+
+=== p.13 ===
+SIMULATION-BASED CALIBRATION
+13
+ 0
+ 20
+ 40
+ 60
+ 80
+ 100
+Rank Statistic
+FIG 12. The SBC histogram resulting from applying ADVI on the simple linear regression model indicates that the
+algorithm is strongly biased towards larger values of β in the true posterior.
+of ADVI in Stan 2.17.1 that returns exact samples from a variational approximation to the
+posterior. Here we use Algorithm 1 again because we know that ADVI does not produce
+autocorrelated posterior samples.
+Algorithm 1 immediately identiﬁes that the variational approximation found by ADVI
+drastically underestimates the posterior for the slope, β (Figure 12). Compare this with the
+results from Hamiltonian Monte Carlo (Figure 2), which yields a rank histogram consistent
+with uniformity.
+6.4 INLA is slightly biased for spatial disease prevalence mapping
+Finally let’s consider a sophisticated spatial model for HIV prevalence ﬁt to data from the
+2003 Demographic Health Survey in Kenya (Corsi et al., 2012). We follow the experimental
+setup of (Wakeﬁeld, Simpson and Godwin, 2016) and ﬁt the model using INLA.
+The data were collected by dividing Kenya into 400 enumeration areas (EAs) and in the ith
+EA randomly sampling mi households, with the jth household containing Nij people. Both
+mi and Nij are chosen to be consistent with the Kenya DHS 2003 AIDS recode. The number
+of positive responses yij is modeled as
+yij ∼Bin(Nij,pij)
+pij = logit−1(β0 + S(xi) + ϵij),
+where S(·) is a Gaussian process, xi is the centroid of the ith EA, and ϵij are iid Gaussian
+error terms with standard deviation τ. Following the computation reasoning of Wakeﬁeld,
+Simpson and Godwin (2016) we approximate S(·) using the stochastic partial differential
+equation approximation (Lindgren, Rue and Lindström, 2011) to a Gaussian process with
+isotropic covariance function
+c(x1,x2;ρ,σ) =
+√
+8σ2
+ρ
+∥x1 −x2∥K1
+√
+8
+ρ ∥x1 −x2∥
+
+,
+where ρ is the distance at which the spatial correlation between points is approximately 0.1,
+σ is the pointwise standard deviation, and K1(·) is a modiﬁed Bessel function of the second
+kind.
+To complete the model, we must specify priors on β0, ρ, σ, and τ. We specify a
+N(−2.5,1.52) prior on the logit baseline prevalence β0. This prior is based on the national
+HIV prevalence across the world ranges from 0.3% to 20% (Central Intelligence Agency,
+2018). We use penalized complexity priors (Simpson et al., 2017; Fuglstad et al., 2019) on
+the remaining parameters tuned to ensure Pr(ρ < 0.1) = Pr(σ > 1) = Pr(τ > 1) = 0.1.
+One of the quantities of interest for this model is the average prevalence over a subregion
+A of Kenya,
+1
+|A|
+Z
+A
+logit−1(β0 + S(x))dx.
+
+=== p.14 ===
+14
+S. TALTS ET AL.
+ 0
+ 20
+ 40
+ 60
+ 80
+ 100
+Rank Statistic
+(a)
+ 0
+ 0.25
+ 0.5
+ 0.75
+ 1
+ 0
+ 20
+ 40
+ 60
+ 80
+ 100
+ECDF
+Rank Statistic
+(b)
+-0.05
+-0.025
+ 0
+ 0.025
+ 0.05
+ 0
+ 20
+ 40
+ 60
+ 80
+ 100
+ECDF Difference
+Rank Statistic
+(c)
+FIG 13. (a) The SBC histogram for the average prevalence of a spatial model doesn’t exhibit any obvious devia-
+tions, although the large span of the expected variation (gray) suggests that this test maybe too noisy to capture
+some potentially important discrepancies. (b) The empirical cumulative distribution function (dark red), how-
+ever, shows that there is a small deviation at low ranks beyond the variation expected from a uniform distribution
+(gray). (c) The deviation is more evident by looking at the difference between the empirical cumulative distribution
+function and the stepwise-linear behavior expected of a discrete uniform distribution.
+Wakeﬁeld, Simpson and Godwin (2016) suggested ﬁtting this model using the R-INLA pack-
+age to speed up the computation. As the quantity of interest is a non-linear transformation of
+a number of parameters, we need to use the R-INLA’s approximate posterior sampler, which
+is a relatively recent feature (Seppä et al., 2019).
+Figure 13a shows the SBC histogram for N = 1000 replications to which are limited given
+the relatively high cost to run INLA in this model. The histogram shows that all of the ranks
+fall within the gray bars, but the large span of the bars indicates that the visual diagnostic
+may be too noisy to capture some potentially important discrepancies. In our tests, we saw
+that it’s common for deviations from a uniform distribution to be sufﬁciently severe that this
+histogram will still exhibit the signs of a poorly ﬁtting procedure. Hence for a more ﬁne-
+scale view of the ﬁt we follow the recommendation in Section 5.2 and consider the ECDF
+(Figure 13b, c). Here we see that low ranks are seen slightly more often in the computed
+ranks than we would expect from a uniform distribution.
+It is not surprising that INLA exhibits some bias in this example. Binomial data with low
+expected counts does not contain much information, which poses some problems for the
+Laplace approximation. Even though this feature is only present when the observed values of
+yij/Nij are close to zero, the SBC procedure is a sufﬁciently sensitive instrument to identify
+the problem. Overall, we would view INLA as a good approximation in a country like Kenya
+where the national prevalence is around 5.4%, while it would be inappropriate in Australia
+where the prevalence is 0.1% (Central Intelligence Agency, 2018). If we repeated this type
+of survey in a country with only 0.1% prevalence, however, then we would end up with too
+many zero observations for the method to be useful.
+
+=== p.15 ===
+SIMULATION-BASED CALIBRATION
+15
+7. CONCLUSION
+In this paper, we introduce simulation-based calibration (SBC), a readily-implemented pro-
+cedure that can identify sources of poorly implemented analyses, including biased computa-
+tional algorithms or incorrect model speciﬁcations. The visualizations produced by the pro-
+cedure allow us to not only identify that a problem exists but also learn how the problem will
+affect resulting inferences. The ability to both identify and interpret these issues makes SBC
+an important step in a robust Bayesian workﬂow.
+Our reliance on interpreting the SBC diagnostic through visualization, however, can be a
+limitation in practice, especially when dealing with models featuring a large number of pa-
+rameters. One immediate direction for future work is to develop reliable numerical summaries
+that quantify deviations from uniformity of each SBC histogram and provide automated di-
+agnostics that can ﬂag certain parameters for closer inspection.
+Global summaries, such as a χ2 goodness-of-ﬁt test of the SBC histogram with respect to
+a uniform response, are natural options, but we found they did not perform particularly well
+in the above examples. The reason for this is that the deviation from uniformity tends to occur
+in only a few systematic ways, as discussed in Section 4.2, whereas these tests consider only
+global behavior and hence do not exploit these known failure modes. A potential alternative
+is to report a number of summaries that are designed to be sensitive to the speciﬁc types of
+deviation from uniformity we might expect to see.
+Another future direction is deriving the expected behavior of the SBC histograms in the
+presence of autocorrelation and dropping the thinning requirement of SBC. This could even
+be done empirically, using the output of chains with known autocorrelations to calibrate the
+deviations in the rank histograms. These calibrated deviations could be used to deﬁne a sense
+of effective sample size for any algorithm capable of generating samples, not just Markov
+chain Monte Carlo.
+Finally, the SBC histograms are only able to assess the calibration of one-dimensional pos-
+terior summaries. This is a limitation, especially in situations where the quantities of interest
+are naturally multivariate. An interesting extension of this methodology would be to incorpo-
+rate some of the advances in multivariate calibration of probabilistic forecasts (Gneiting et al.,
+2008; Thorarinsdottir, Scheuerer and Heinz, 2013).
+Acknowledgements. We thank Bob Carpenter, Chris Ferro, and Mitzi Morris for their help-
+ful comments. The plot in Figure 13(c) shares the same derivation as the inla.ks.plot
+function written by Finn Lindgren and found in the R-INLA package. We thank the Academy
+of Finland (grant 313122), Sloan Foundation (grant G-2015-13987), U.S. National Science
+Foundation (grant CNS-1730414), Ofﬁce of Naval Research (grants N00014-15-1-2541,
+N00014-16-P-2039, and N00014-19-1-2204), Defense Advanced Research Projects Agency
+(grant DARPA BAA-16-32), Institute of Education Sciences (grant R305D190048), and
+Schmidt Futures for partial support of this research.
+REFERENCES
+CENTRAL INTELLIGENCE AGENCY (2018). Country comparison :: HIV/AIDS - Adult prevalence rate.
+World Factbook. https://www.cia.gov/library/publications/the-world-factbook/rankorder/2155rank.html. Ac-
+cessed: 2018-04-04.
+ANDERSON, J. L. (1996). A method for producing and evaluating probabilistic forecasts from ensemble model
+integrations. Journal of Climate 9 1518–1530.
+BETANCOURT, M. (2017). A conceptual introduction to Hamiltonian Monte Carlo. arXiv:1701.02434.
+BETANCOURT, M. J. and GIROLAMI, M. (2013). Hamiltonian Monte Carlo for hierarchical models.
+arXiv:1701.02434.
+BLOM, G. (1958). Statistical Estimates and Transformed Beta-Variables. Wiley; New York.
+CARPENTER, B., GELMAN, A., HOFFMAN, M., LEE, D., GOODRICH, B., BETANCOURT, M., BRUBAKER, M.,
+GUO, J., LI, P. and RIDDELL, A. (2017). Stan: A probabilistic programming language. Journal of Statistical
+Software, Articles 76 1–32.
+COOK, S. (2006). BayesValidate (R package). https://CRAN.R-project.org/package=BayesValidate.
+COOK, S. R., GELMAN, A. and RUBIN, D. B. (2006). Validation of software for Bayesian models using posterior
+quantiles. Journal of Computational and Graphical Statistics 15 675–692.
+
+=== p.16 ===
+16
+S. TALTS ET AL.
+CORSI, D. J., NEUMAN, M., FINLAY, J. E. and SUBRAMANIAN, S. (2012). Demographic and health surveys: a
+proﬁle. International Journal of Epidemiology 41 1602–1613.
+FUGLSTAD, G.-A., SIMPSON, D., LINDGREN, F. and RUE, H. (2019). Constructing priors that penalize the
+complexity of Gaussian random ﬁelds. Journal of the American Statistical Association 114 445–452.
+GELMAN, A. (2017). Correction to Cook, Gelman, and Rubin (2006). Journal of Computational and Graphical
+Statistics 26 940.
+GELMAN, A., CARLIN, J. B., STERN, H. S., DUNSON, D. B., VEHTARI, A. and RUBIN, D. B. (2013). Bayesian
+Data Analysis, third edition. CRC Press.
+GEWEKE, J. (2004). Getting it right: Joint distribution tests of posterior simulators. Journal of the American
+Statistical Assocation 98 799–804.
+GEYER, C. J. (1992). Practical Markov chain Monte Carlo. Statistical Science 473–483.
+GNEITING, T., STANBERRY, L. I., GRIMIT, E. P., HELD, L. and JOHNSON, N. A. (2008). Assessing probabilistic
+forecasts of multivariate quantities, with an application to ensemble predictions of surface winds. Test 17 211.
+HAMILL, T. M. (2001). Interpretation of rank histograms for verifying ensemble forecasts. Monthly Weather
+Review 129 550–560.
+HOFFMAN, M. D. and GELMAN, A. (2014). The no-U-turn sampler: Adaptively setting path lengths in Hamilto-
+nian Monte Carlo. Journal of Machine Learning Research 15 1351–1381.
+KUCUKELBIR, A., TRAN, D., RANGANATH, R., GELMAN, A. and BLEI, D. M. (2017). Automatic differentia-
+tion variational inference. Journal of Machine Learning Research 18 430–474.
+LINDGREN, F., RUE, H. and LINDSTRÖM, J. (2011). An explicit link between Gaussian ﬁelds and Gaussian
+Markov random ﬁelds: The stochastic partial differential equation approach. Journal of the Royal Statistical
+Society: Series B (Statistical Methodology) 73 423–498.
+NEAL, R. M. et al. (2011). MCMC using Hamiltonian dynamics. In Handbook of Markov Chain Monte Carlo
+(S. Brooks, A. Gelman, G. L. Jones and X. L. Meng, eds.) CRC Press.
+PAPASPILIOPOULOS, O., ROBERTS, G. O. and SKÖLD, M. (2007). A general framework for the parametrization
+of hierarchical models. Statistical Science 22 59–73.
+RUBIN, D. B. (1981). Estimation in parallel randomized experiments. Journal of Educational Statistics 6 377–
+401.
+RUE, H., MARTINO, S. and CHOPIN, N. (2009). Approximate Bayesian inference for latent Gaussian models by
+using integrated nested Laplace approximations. Journal of the Royal Statistical Society: Series B (Statistical
+Methodology) 71 319–392.
+RUE, H., RIEBLER, A., SØRBYE, S. H., ILLIAN, J. B., SIMPSON, D. P. and LINDGREN, F. K. (2017). Bayesian
+computing with INLA: A review. Annual Review of Statistics and its Application 4 395–421.
+SEPPÄ, K., RUE, H., HAKULINEN, T., LÄÄRÄ, E., SILLANPÄÄ, M. J. and PITKÄNIEMI, J. (2019). Estimating
+multilevel regional variation in excess mortality of cancer patients using integrated nested Laplace approxima-
+tion. Statistics in Medicine 38 778–791.
+SIMPSON, D., RUE, H., RIEBLER, A., MARTINS, T. G., SØRBYE, S. H. et al. (2017). Penalising model compo-
+nent complexity: A principled, practical approach to constructing priors. Statistical Science 32 1–28.
+THORARINSDOTTIR, T. L., SCHEUERER, M. and HEINZ, C. (2013). Assessing the calibration of high-
+dimensional ensemble forecasts using rank histograms. Journal of Computational and Graphical Statistics
+25 105–122.
+WAKEFIELD, J., SIMPSON, D. and GODWIN, J. (2016). Comment: Getting into Space with a Weight Problem.
+Journal of the American Statistical Association 111 1111–1118.
+
+=== p.17 ===
+SIMULATION-BASED CALIBRATION
+17
+APPENDIX A: CODE LISTINGS
+We advise the reader to keep in mind that the Stan modeling language parameterizes the
+normal distribution using the mean and standard deviation whereas we have used a mean and
+variance parameterization throughout this text.
+1 data {
+2
+int<lower=1> N;
+3
+real X[N];
+4 }
+5
+6 generated quantities {
+7
+real beta;
+8
+real alpha;
+9
+real y[N];
+10
+11
+beta = normal_rng(0, 10);
+12
+alpha = normal_rng(0, 10);
+13
+14
+for (n in 1:N)
+15
+y[n] = normal_rng(X[n] * beta + alpha, 1.2);
+16 }
+LISTING 1. Data generating process for linear regression
+1 data {
+2
+int<lower=1> N;
+3
+vector[N] X;
+4
+vector[N] y;
+5 }
+6
+7 parameters {
+8
+real beta;
+9
+real alpha;
+10 }
+11
+12 model {
+13
+beta ∼normal(0, 10);
+14
+alpha ∼normal(0, 10);
+15
+16
+y ∼normal(X * beta + alpha, 1.2);
+17 }
+LISTING 2. Inference model for linear regression
+1 data {
+2
+int<lower=0> J;
+3
+real y[J];
+4
+real<lower=0> sigma[J];
+5 }
+6
+7 parameters {
+8
+real mu;
+9
+real<lower=0> tau;
+10
+real theta[J];
+11 }
+12
+13 model {
+14
+mu ∼normal(0, 5);
+15
+tau ∼normal(0, 5);
+16
+theta ∼normal(mu, tau);
+
+=== p.18 ===
+18
+S. TALTS ET AL.
+17
+y ∼normal(theta, sigma);
+18 }
+LISTING 3. 8 schools, centered parameterization
+1 data {
+2
+int<lower=0> J;
+3
+real y[J];
+4
+real<lower=0> sigma[J];
+5 }
+6
+7 parameters {
+8
+real mu;
+9
+real<lower=0> tau;
+10
+real theta_tilde[J];
+11 }
+12
+13 transformed parameters {
+14
+real theta[J];
+15
+for (j in 1:J)
+16
+theta[j] = mu + tau * theta_tilde[j];
+17 }
+18
+19 model {
+20
+mu ∼normal(0, 5);
+21
+tau ∼normal(0, 5);
+22
+theta_tilde ∼normal(0, 1);
+23
+y ∼normal(theta, sigma);
+24 }
+LISTING 4. 8 schools, non-centered parameterization
+APPENDIX B: PROOF OF THEOREM 1
+THEOREM 2.
+Let ˜θ ∼π(θ), ˜y ∼π(y | ˜θ), and {θ1,...,θL} sampled independently from
+π(θ | ˜y) for any joint distribution π(y,θ). The rank statistic of any one-dimensional random
+variable over θ is uniformly distributed over the integers [0,L].
+PROOF. Consider the one-dimensional random variable f : Θ →R and let ˜f = f(˜θ) be
+the evaluation of the random variable with respect to the prior sample with fl = f(θl) the
+evaluation of the random variable with respect to one draw from the posterior sample. Sim-
+ilarly let π(f) and π(f | ˜y) denote the pushforward probability density function of the prior
+density function and posterior density function, respectively.
+Without loss of generality we can relabel the elements of the posterior sample such that
+they are ordered with respect to the random variable,
+f1 ≤f2 ≤... ≤fL−1 ≤fL.
+We can then write the probability mass function of the prior rank statistic as
+π(r) =
+Z
+df dy π(y,f)
+L!
+r!(L −r)!P[fl < f] · P[fl ≥f]
+=
+L!
+r!(L −r)!
+Z
+df dy π(y,f)P[fl < f] · P[fl ≥f]
+=
+L!
+r!(L −r)!
+Z
+df dy π(y,f)
+" r
+Y
+l=1
+Z f
+−∞
+dfl π(fl | f,y)
+#"
+L
+Y
+l=r+1
+Z ∞
+f
+dfl π(fl | f,y)
+#
+
+=== p.19 ===
+SIMULATION-BASED CALIBRATION
+19
+=
+L!
+r!(L −r)!
+Z
+df dy π(y,f)
+Z f
+−∞
+dfl π(fl | f,y)
+r Z ∞
+f
+dfl π(fl | f,y)
+L−r
+=
+L!
+r!(L −r)!
+Z
+df dy π(y,f)
+Z f
+−∞
+dfl π(fl | f,y)
+r 
+1 −
+Z f
+−∞
+dfl π(fl | f,y)
+L−r
+Once we condition on an observation the distribution of the posterior samples is indepen-
+dent of the conditioning model conﬁguration,
+π(fl | f,y) = π(fl | y).
+Consequently
+π(r) =
+L!
+r!(L −r)!
+Z
+df dy π(y,f)
+Z f
+−∞
+dfl π(fl | y)
+r 
+1 −
+Z f
+−∞
+dfl π(fl | y)
+L−r
+=
+L!
+r!(L −r)!
+Z
+df dy π(f | y)π(y)
+Z f
+−∞
+dfl π(fl | y)
+r 
+1 −
+Z f
+−∞
+dfl π(fl | y)
+L−r
+=
+L!
+r!(L −r)!
+Z
+dy π(y)
+Z
+df π(f | y)
+Z f
+−∞
+dfl π(fl | y)
+r 
+1 −
+Z f
+−∞
+dfl π(fl | y)
+L−r
+Now because the model used to simulate data and construct posterior distributions is the
+same we have
+π(fl | y) = π(f | y).
+This allows us to consider the change of variables
+u(y) =
+Z f
+−∞
+df′ π(f′ | y)
+which gives
+π(r) =
+L!
+r!(L −r)!
+Z
+dy π(y)
+Z
+du[u]r [1 −u]L−r
+=
+L!
+r!(L −r)!
+Z
+dy π(y)r!(L −r)!
+(L + 1)!
+=
+L!
+r!(L −r)!
+r!(L −r)!
+(L + 1)!
+Z
+dy π(y)
+=
+1
+L + 1
+Z
+dy π(y)
+=
+1
+L + 1,
+consistent with a uniform distribution over the L + 1 possible ranks, as desired.

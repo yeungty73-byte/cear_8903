@@ -1,0 +1,65 @@
+# ERROR_CODES.md — unique fail-point registry
+
+Every distinct fail point in the pipeline prints a unique bracketed code so a
+crash or anomaly on the PM's machine can be localized from a single log line,
+without a stack trace and without FERPA-protected content. Non-fatal codes
+skip the offending unit and continue; fatal codes exit with a unique,
+documented process exit code.
+
+Namespace: E1xx `script.py` · E2xx `pii_redaction.py` · E3xx `metrics.py` ·
+E4xx `drift_analysis.py`.
+
+## E1xx — script.py (ingestion)
+
+| Code | Fail point | Severity | Behaviour | Exit |
+|------|-----------|----------|-----------|------|
+| E101 | Semester argument not SSYY (SP/SU/FA + 2 digits) | fatal | exit | 11 |
+| E102 | Cannot write `output/structure.txt` | fatal | exit | 12 |
+| E103 | `data/` directory missing | warn | structure written, clean stop | 0 |
+| E104 | No semester folders in requested range | warn | structure written, clean stop | 0 |
+| E105 | Semester folder lacks `submissions/` | skip folder | continue | — |
+| E106 | Student folder has no PDF | skip record | continue, counted | — |
+| E107 | Multiple PDFs in student folder | warn | first (alphabetical) used, counted | — |
+| E108 | pdfplumber failed or returned empty | fallback | PyMuPDF attempted | — |
+| E109 | Both extractors failed | skip record | continue, counted as Failed | — |
+| E110 | PII redaction raised on a record | skip record, **fail closed** | record withheld from all outputs | — |
+| E111 | Output file open/write failure | fatal | exit | 13 |
+
+## E2xx — pii_redaction.py
+
+| Code | Fail point | Severity | Behaviour | Exit |
+|------|-----------|----------|-----------|------|
+| E201 | Salt unreadable and uncreatable (env `CS8903_PII_SALT` unset, `pii_salt.txt` unwritable) | fatal | exit (raised into caller) | 21 |
+| E202 | Zero student names harvested from folder structure | warn | pattern-only redaction proceeds | — |
+| E203 | Redaction regex failed to compile | fatal | exit (raised into caller) | 22 |
+
+## E3xx — metrics.py
+
+| Code | Fail point | Severity | Behaviour | Exit |
+|------|-----------|----------|-----------|------|
+| E301 | `output/parsed_essays.jsonl` missing | fatal | exit | 31 |
+| E302 | Malformed JSONL line (line number logged) | skip line | continue, counted | — |
+| E303 | Legacy raw PII fields (`student_name`/`student_id`) in input | warn | hashed + dropped on the fly | — |
+| E304 | Empty text after redaction-token stripping | skip record | continue, counted | — |
+| E305 | Metric computation raised | skip record | continue, counted | — |
+| E306 | `metrics.jsonl` open/write failure | fatal | exit | 32 |
+| E307 | Cohort aggregation or CSV write failure | fatal | exit | 33 |
+
+## E4xx — drift_analysis.py
+
+| Code | Fail point | Severity | Behaviour | Exit |
+|------|-----------|----------|-----------|------|
+| E401 | `output/metrics.jsonl` missing | fatal | exit | 41 |
+| E402 | Malformed JSONL line (line number logged) | skip line | continue, counted | — |
+| E403 | Zero usable records after validation | fatal | exit | 42 |
+| E404 | Record missing a required metric column | skip record | continue, counted | — |
+| E405 | Standardisation failure | fatal | exit | 43 |
+| E406 | Short series (< 6 semesters) | warn | results flagged exploratory | — |
+| E407 | Change-point scan failed for one signal | skip signal | remaining signals still run | — |
+| E408 | Output file open/write failure | fatal | exit | 44 |
+
+## Exit-code summary
+
+`0` clean (including E103/E104 soft stops) · `11-13` ingestion fatals ·
+`21-22` PII-layer fatals · `31-33` metrics fatals · `41-44` drift fatals ·
+`99` smoke-test PII leak (dev-only, `make_test_data.py`).

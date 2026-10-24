@@ -1,0 +1,654 @@
+\documentclass{acm_proc_article-sp}
+\usepackage[utf8]{inputenc}
+
+\renewcommand{\paragraph}[1]{\vskip 6pt\noindent\textbf{#1 }}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{url}
+
+\title{Dual-Branch Attention Mechanisms for Autonomous Satellite Anomaly
+Detection in Earth Observation Systems}
+
+
+% Add imagehandling
+
+\numberofauthors{2}
+\author{
+\alignauthor Timothy Leung \\
+        \affaddr{Georgia Institute of Technology}\\
+       \email{\href{mailto:tleung37@gatech.edu}{\nolinkurl{tleung37@gatech.edu}}}
+\and }
+
+\date{}
+
+%Remove copyright shit
+\permission{}
+\conferenceinfo{} {}
+\CopyrightYear{}
+\crdata{}
+
+
+% tightlist command for lists without linebreak
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+
+
+
+\PassOptionsToPackage{hyphens}{url}
+\usepackage{xurl}
+\usepackage[final]{microtype}
+\setlength{\emergencystretch}{2em}
+\tolerance=2000
+\hbadness=9999
+\pagenumbering{arabic}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{wrapfig}
+\usepackage{float}
+\usepackage{colortbl}
+\usepackage{pdflscape}
+\usepackage{tabu}
+\usepackage{threeparttable}
+\usepackage{threeparttablex}
+\usepackage[normalem]{ulem}
+\usepackage{makecell}
+\usepackage{xcolor}
+
+\begin{document}
+
+
+\maketitle
+
+\begin{abstract}
+Current satellite anomaly detection benchmarks ignore the non-stationary
+dynamics of spacecraft operational modes and are subject to
+Point-Adjustment (PA) evaluation bias. This proposal presents a
+systematic evaluation of dual-branch attention mechanisms, comparing
+DCdetector's contrastive representation learning against Anomaly
+Transformer's association discrepancy across three operational regimes
+(Cruise, Maneuver, Eclipse) on NASA's SMAP and MSL benchmark datasets. A
+unified ablation framework isolates NT-Xent contrastive loss from
+KL-divergence association scoring on a controlled Transformer backbone.
+Cross-mission generalization to ESA's OPS-SAT CubeSat benchmark is
+evaluated via Domain Adversarial Training with a Gradient Reversal
+Layer. By adopting Affiliation-F1 and HMM-based mode stratification,
+this work establishes methodologically rigorous baselines for spacecraft
+health monitoring under operational non-stationarity. Results are
+targeted for dissemination at the ACM SIGKDD conference and IEEE
+Aerospace Conference.
+\end{abstract}
+
+\pagenumbering{arabic}
+\pagestyle{plain}
+\thispagestyle{plain}
+
+\section{Introduction}\label{introduction}
+
+Climate change intensifies the frequency and severity of extreme weather
+events, demanding rapid detection and response to wildfires, floods, and
+polar ice loss. Earth observation satellites---including NASA's
+Terra/Aqua missions and ESA's Sentinel constellation---generate
+continuous multivariate telemetry streams capturing atmospheric
+conditions and vegetation indices. However, satellite anomalies (sensor
+degradation, power subsystem faults, thermal regulation failures)
+corrupt observational data, leading to false climate alerts or missed
+critical events.
+
+Current operational workflows introduce 3--5 hour latencies between
+satellite data acquisition and the availability of processed Level 2
+products for ground station manual review (National Aeronautics and
+Space Administration, 2025). This Information Age (AoI) gap critically
+constrains emergency response: Sentinel-3's thermal signatures are
+detected within 12-hour orbital revisit cycles, but 5-hour processing
+delays force responders to act on stale intelligence, often missing the
+critical 2--4 hour window when fires remain containable (Chiang \&
+Ulloa, 2019).
+
+Autonomous anomaly detection systems promise sub-10-minute detection
+latency by monitoring spacecraft health telemetry in real-time. Recent
+deep learning methods---specifically transformer-based
+architectures---achieve 85--97\% F1 scores on NASA's SMAP and MSL
+benchmark datasets (Hundman et al., 2018). However, significant research
+gaps remain: standard benchmarks ignore the non-stationary dynamics of
+spacecraft operational modes (Blázquez-García et al., 2021) and often
+suffer from Point-Adjustment (PA) bias, which overestimates model
+efficacy (Schmidl et al., 2022). Furthermore, it remains unknown how
+these architectures generalize from deep-space missions to Low-Earth
+Orbit (LEO) constellations (Ruszczak et al., 2025).
+
+\section{Related Work}\label{related-work}
+
+Anomaly detection in multivariate time series has converged on two
+dominant paradigms, distinguished by how they define ``normality.''
+Reconstruction-based methods---including LSTM-NDT (Hundman et al.,
+2018), TranAD (Tuli et al., 2022), and MTAD-GAT (Zhao et al.,
+2020)---train encoder-decoder architectures to minimise reconstruction
+error on normal data, flagging windows whose error exceeds a learned
+threshold. While computationally efficient, this paradigm suffers a
+fundamental weakness: high-capacity models reconstruct anomalous
+patterns nearly as well as normal ones, collapsing the detection margin
+(Pang et al., 2021). TranAD partially addresses this via adversarial
+training (89.15\% F1 on SMAP), and MTAD-GAT adds dual graph attention
+for inter-channel correlation modelling (90.13\% F1 on SMAP), but both
+remain bounded by reconstruction quality as the detection signal.
+
+Representation-based methods offer a structural alternative. DCdetector
+(Yang et al., 2023) eliminates the reconstruction objective entirely,
+using dual-attention contrastive alignment between patch-wise and
+in-patch views to learn representations where anomalies exhibit high
+inter-branch inconsistency (96.97\% F1 on SMAP). Anomaly Transformer (Xu
+et al., 2021) occupies a hybrid position: it uses reconstruction as a
+secondary signal but derives its primary anomaly score from Association
+Discrepancy---the KL divergence between a Gaussian temporal-locality
+prior and learned self-attention weights (96.69\% F1 on SMAP). The
+Variable-Temporal Transformer (Kang \& Kang, 2024) demonstrates that
+explicit inter-variable attention yields a further 8.7 F1 point
+improvement over single-dimension transformers (97.8\% F1 on SMAP).
+However, none of these studies stratify evaluation by spacecraft
+operational mode or correct for Point-Adjustment (PA) bias, which
+Schmidl et al.~(2022) demonstrate inflates reported F1 scores by 5--15
+percentage points on standard benchmarks.
+
+Cross-mission generalization has received little systematic attention.
+Blázquez-García et al.~(2021) establish that satellite maneuvers and
+eclipse transitions constitute \emph{subsequence
+outliers}---statistically distinct from the global distribution yet
+operationally expected---but no study has used this taxonomy to stratify
+detector evaluation. The OPS-SAT benchmark (Ruszczak et al., 2025)
+provides the first ESA LEO CubeSat anomaly dataset, enabling transfer
+learning evaluation from NASA deep-space platforms to LEO bus telemetry.
+Domain Adversarial Neural Networks (Ganin \& Lempitsky, 2015) offer a
+principled mechanism for bridging such mission-specific distribution
+shifts, but their application to spacecraft telemetry remains
+unexplored.
+
+\section{Research Questions}\label{research-questions}
+
+\subsection{RQ1: Operational Mode Performance
+Comparison}\label{rq1-operational-mode-performance-comparison}
+
+How do dual-branch attention mechanisms---specifically DCdetector's
+contrastive representation learning (Yang et al., 2023) versus Anomaly
+Transformer's association discrepancy (Xu et al., 2021)---compare in
+anomaly detection performance (Affiliation-F1, Precision, Recall) when
+stratified by spacecraft operational mode (Cruise, Maneuver, Eclipse) on
+SMAP and MSL datasets, and to what extent does mode-specific
+thresholding reduce false positives during ``expected transients''?
+
+\subsection{RQ2: Architectural Component
+Ablation}\label{rq2-architectural-component-ablation}
+
+Following the theoretical framework of Pang et al.~(2021), which
+architectural mechanisms---NT-Xent contrastive loss
+(representation-based) or KL-divergence association discrepancy
+(reconstruction-based)---contribute most significantly to \(\Delta F1\)
+improvements over a single-branch Standard Transformer Autoencoder
+baseline when evaluated on non-stationary satellite telemetry?
+
+\subsection{RQ3: Cross-Mission Generalization
+Analysis}\label{rq3-cross-mission-generalization-analysis}
+
+Do dual-branch detectors trained on NASA deep-space telemetry generalize
+to ESA LEO bus telemetry (OPS-SAT benchmark), and which domain
+adaptation technique---Few-shot Fine-tuning or Domain Adversarial
+Training using a Gradient Reversal Layer (Ganin \& Lempitsky,
+2015)---most effectively bridges the distribution shift between
+heterogeneous satellite missions?
+
+\section{Intellectual Merit and Broad
+Impacts}\label{intellectual-merit-and-broad-impacts}
+
+\subsection{Intellectual Merit}\label{intellectual-merit}
+
+This work makes three methodologically novel contributions to
+time-series anomaly detection. First, it provides the \textbf{first
+systematic ablation study comparing representation-based contrastive
+learning (DCdetector) against reconstruction-based association
+discrepancy (Anomaly Transformer)} on a unified backbone, isolating loss
+function contributions from structural priors on identical
+non-stationary telemetry. Second, operational mode stratification via
+unsupervised HMM segmentation, distinguishing subsequence outliers
+(maneuvers, eclipses) from true anomalies per Blázquez-García et
+al.~(2021)---addresses a critical evaluation gap absent from all prior
+benchmark studies. Third, by adopting Affiliation-F1 (Schmidl et al.,
+2022), this research corrects the PA bias that has systematically
+overestimated detector efficacy across the literature, establishing more
+credible performance baselines for the spacecraft health monitoring
+community.
+
+\subsection{Broad Impacts}\label{broad-impacts}
+
+Reducing anomaly detection latency from hours to minutes has direct
+consequences for climate disaster response. Sentinel-3's 5-hour data
+processing gap forces emergency services to commit resources based on
+stale thermal intelligence, frequently missing the 2--4 hour window in
+which wildfires remain containable (Chiang \& Ulloa, 2019).
+Sub-10-minute autonomous detection converts satellite data from a
+retrospective record into a real-time decision support system.
+
+Beyond immediate disaster response, this work enables the
+\textbf{democratisation of space-based climate monitoring}.
+Mega-constellations such as Planet Labs' 200+ Dove satellites and
+SpaceX's Starlink constellation generate telemetry volumes that are
+operationally unmanageable without autonomous anomaly detection. By
+establishing that lightweight dual-branch detectors can be trained and
+deployed on standard research GPUs (NVIDIA V100, 16GB VRAM) within 185
+hours of compute, this research demonstrates feasibility for
+institutions in developing nations that lack the engineering bandwidth
+for manual telemetry review. All code will be released under the MIT
+License to maximise accessibility.
+
+\section{Methodology}\label{methodology}
+
+\subsection{Resources, Datasets, and Computational
+Infrastructure}\label{resources-datasets-and-computational-infrastructure}
+
+The proposed research requires three primary high-dimensional telemetry
+datasets, verified data access, and a high-performance computing
+environment.
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{NASA SMAP and MSL Benchmarks:} Curated by Hundman et
+  al.~(2018), serving as the ``Source Domain.'' They contain 55
+  multivariate telemetry channels from 25 and 27 subsystems,
+  respectively. Anomalies are ground-truth labeled by NASA engineers via
+  Incident Surprise Anomaly (ISA) reports. \textbf{Data access:} Active
+  NASA Earthdata Login account confirmed; datasets retrieved via the
+  telemanom repository (\url{https://github.com/khundman/telemanom}).
+\item
+  \textbf{ESA OPS-SAT Benchmark:} The ``Target Domain'' for
+  cross-mission generalization, consisting of 62 channels of bus
+  telemetry from a 3U CubeSat (Ruszczak et al., 2025). \textbf{Data
+  access:} Available via the ESA Kelvins portal
+  (\url{https://kelvins.esa.int/ops-sat-anomaly-detection/}) under open
+  science protocols.
+\item
+  \textbf{Computational Hardware:} Experiments will utilize the Georgia
+  Tech PACE cluster, which provides NVIDIA V100 (16GB VRAM) and A100
+  (40GB VRAM) GPU nodes via SLURM. Batch sizes of \(N \ge 64\) are
+  within node memory limits.
+\item
+  \textbf{Software Stack:} PyTorch 2.1, \texttt{scikit-learn} for metric
+  computation, \texttt{hmmlearn} for unsupervised HMM mode segmentation,
+  and \texttt{kaleido}/\texttt{matplotlib} for t-SNE and MMD
+  visualisation. All dependencies are available via \texttt{conda} in
+  PACE's standard ML environment module.
+\end{itemize}
+
+\subsection{Data Pre-processing and Mode
+Stratification}\label{data-pre-processing-and-mode-stratification}
+
+Raw telemetry requires normalization to ensure high-magnitude channels
+do not dominate low-magnitude channels.
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Normalization:} All sequences normalized via Z-score
+  standardization (zero mean, unit variance) computed on training-set
+  statistics to handle non-stationary sensor drifts.
+\item
+  \textbf{Windowing:} Data segmented into overlapping windows of
+  \(W = 100\) timesteps (stride of 1), consistent with Anomaly
+  Transformer requirements (Xu et al., 2021).
+\item
+  \textbf{HMM-Based State Discovery:} An Unsupervised HMM with three
+  hidden states is trained on the training split. Following
+  Blázquez-García et al.~(2021), satellite maneuvers and eclipse
+  transitions are categorized as subsequence outliers relative to the
+  global steady-state distribution but treated as ``expected
+  transients'' within operational context. HMM states (Cruise, Maneuver,
+  Eclipse) are assigned post-hoc to test windows, enabling stratified
+  evaluation of whether detectors incorrectly flag operationally normal
+  subsequences as system failures.
+\end{itemize}
+
+\subsection{Procedure}\label{procedure}
+
+The study follows a sequential pipeline to isolate architectural impact.
+
+\subsubsection{Phase I: Stratified Evaluation
+(RQ1)}\label{phase-i-stratified-evaluation-rq1}
+
+Official implementations of DCdetector (Yang et al., 2023) and Anomaly
+Transformer (Xu et al., 2021) are deployed. To ensure results are not
+inflated by ``Point Adjustment'' bias (Schmidl et al., 2022),
+Affiliation-F1 and Precision-Recall AUC are computed per HMM-derived
+mode subset. This reveals whether DCdetector's contrastive clusters or
+Anomaly Transformer's association discrepancies are more resilient to
+non-stationary operational dynamics.
+
+\subsubsection{Phase II: Unified Ablation Study
+(RQ2)}\label{phase-ii-unified-ablation-study-rq2}
+
+Following Pang et al.~(2021), Reconstruction vs.~Representation learning
+is compared using a Unified Transformer Backbone (4 layers, 128-dim
+embeddings, 8 attention heads) to isolate mechanisms under an
+``all-else-equal'' ablation protocol (Pang et al., 2021).
+
+\paragraph{Component 1 --- Contrastive Alignment (NT-Xent
+Loss)}\label{component-1-contrastive-alignment-nt-xent-loss}
+
+For a batch of \(N\) windows, dual-branch representations
+\((z_i^{(a)}, z_i^{(b)})\) are trained to maximize agreement via:
+
+\[
+\mathcal{L}_{\text{NT-Xent}} = -\frac{1}{N}\sum_{i=1}^{N} \log
+\frac{\exp\left(\text{sim}(z_i^{(a)}, z_i^{(b)}) / \tau\right)}
+{\sum_{k=1}^{N}\mathbf{1}_{[k\neq i]}\exp\left(\text{sim}(z_i^{(a)}, z_k^{(b)}) / \tau\right)}
+\] where \(\text{sim}(u,v)=u^\top v / (\|u\|\|v\|)\) is cosine
+similarity and \(\tau=0.5\) (Yang et al.,2023).
+
+\paragraph{Component 2 --- Association Discrepancy
+(KL-Divergence)}\label{component-2-association-discrepancy-kl-divergence}
+
+The anomaly score is the symmetrized KL divergence between a Gaussian
+temporal-locality prior \(P\) and learned series-association \(S\),
+averaged over \(L\) layers:
+
+\[
+\text{AssDis}(X) = \frac{1}{L}\sum_{l=1}^{L}\left[\mathrm{KL}(P_l \| S_l)+\mathrm{KL}(S_l \| P_l)\right]
+\] where
+\(P_{i,j} = \frac{1}{\sigma_i\sqrt{2\pi}}\exp\left(-\frac{(i-j)^2}{2\sigma_i^2}\right)\)
+encodes temporal locality,
+\(S_{i,j}=\text{softmax}\left(\frac{Q_iK_j^\top}{\sqrt{d}}\right)\) are
+learned attention weights, and \(\sigma_i \in [1,5]\) is learnable (Xu
+et al., 2021).
+
+\paragraph{Component 3 --- Dual-Scale
+Patching}\label{component-3-dual-scale-patching}
+
+Single-scale 100-timestep windows are compared against dual-branch local
+(\(W_{\text{local}}=10\)) + global (\(W_{\text{global}}=100\)) patching,
+evaluated by \(\Delta F1\) over the single-scale baseline.
+
+\subsubsection{Phase III: Cross-Mission Alignment
+(RQ3)}\label{phase-iii-cross-mission-alignment-rq3}
+
+To handle the channel mismatch between NASA (55 channels) and ESA (62
+channels), a Domain Adversarial Neural Network (DANN; Ganin \&
+Lempitsky, 2015) is employed. A feature-level Gradient Reversal Layer
+(GRL) forces the encoder to learn mission-invariant representations,
+grounded in the cross-dataset generalization framework of Hundman et
+al.~(2018).
+
+\subsection{Data Collection
+Instruments}\label{data-collection-instruments}
+
+A modular Python-based Evaluation Framework will collect:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Raw Anomaly Scores:} Per-timestep scores from association
+  discrepancy or latent distance.
+\item
+  \textbf{Computational Logs:} Inference time per window (ms) and peak
+  GPU memory (GB).
+\item
+  \textbf{Confusion Matrices:} Per operational mode (RQ1) and per
+  mission (RQ3).
+\end{itemize}
+
+\section{Data Analysis}\label{data-analysis}
+
+\subsection{Connection from Research Questions to
+Data}\label{connection-from-research-questions-to-data}
+
+\begin{itemize}
+\item
+  \textbf{RQ1 (Operational Stratification):} I will collect predicted
+  anomaly labels and ground-truth labels for each test window, grouped
+  into HMM-derived subsets (Cruise, Maneuver, Eclipse). Affiliation-F1
+  and Precision-Recall AUC are computed per subset. \emph{Validity:}
+  Affiliation-F1 (Schmidl et al., 2022) ensures architectural resilience
+  to transients is correctly measured without PA inflation.
+\item
+  \textbf{RQ2 (Ablation):} I will collect \(\Delta F1\) scores across
+  ten model permutations. By holding the Transformer backbone constant,
+  \(\Delta F1\) is uniquely attributable to the isolated component
+  (NT-Xent vs.~KL-discrepancy), following the ``all-else-equal''
+  ablation protocol of Pang et al.~(2021).
+\item
+  \textbf{RQ3 (Generalization):} I will collect F1 scores from the
+  OPS-SAT target domain and compute Maximum Mean Discrepancy (MMD) from
+  latent space coordinates. MMD quantifies distributional distance
+  between source and target domains, measuring how effectively DANN
+  (Ganin \& Lempitsky, 2015) aligned mission-specific feature
+  distributions.
+\end{itemize}
+
+\subsection{Hypotheses and Statistical
+Testing}\label{hypotheses-and-statistical-testing}
+
+\begin{itemize}
+\item
+  \textbf{H1 (RQ1):} DCdetector will achieve higher precision than
+  Anomaly Transformer during Eclipse and Maneuver states.
+  \emph{Reasoning:} Anomaly Transformer's Gaussian prior enforces
+  temporal locality---an assumption maneuvers and eclipses directly
+  violate---producing elevated association discrepancy during expected
+  transitions and generating false positives. DCdetector's contrastive
+  clustering groups permutation-consistent representations into distinct
+  operational mode clusters, reducing misclassification of expected
+  transients as anomalies (Blázquez-García et al., 2021).
+\item
+  \textbf{H2 (RQ2):} NT-Xent Contrastive Learning will provide the
+  highest marginal \(\Delta F1\) gain in Precision over the
+  single-branch baseline. \emph{Reasoning:} Contrastive clustering
+  pushes normal and anomalous representations apart in latent space,
+  directly reducing false positives on imbalanced spacecraft telemetry.
+\item
+  \textbf{H3 (RQ3):} DANN will outperform few-shot fine-tuning by at
+  least 5 F1 percentage points on OPS-SAT. \emph{Reasoning:} Adversarial
+  alignment forces mission-invariant feature learning across SMAP/MSL
+  and OPS-SAT distributions, generalizing to structural spacecraft
+  dynamics rather than overfitting to mission-specific sensor noise
+  (Hundman et al., 2018).
+\end{itemize}
+
+\textbf{Statistical Tests:} McNemar's Test is applied to paired nominal
+predictions to determine statistical significance of error rate
+differences (\(p < 0.05\)). For continuous metrics (\(\Delta F1\), MMD),
+paired t-tests with Bonferroni correction control for multiple
+comparisons across ten ablation variants.
+
+\section{Schedule and Plan}\label{schedule-and-plan}
+
+This plan assumes a 16-week semester totalling 185 hours of effort.
+
+\begin{table}[H]
+\centering
+\caption{\label{tab:plan-table}Plan of Attack — 185 Hours Total}
+\centering
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{
+\begin{tabular}[t]{l>{\raggedright\arraybackslash}p{5cm}cr}
+\toprule
+Phase & Tasks & Weeks & Hrs\\
+\midrule
+I: Setup & SMAP/MSL/OPS-SAT acquisition; PyTorch/CUDA environment; baseline Transformer replication. & 1--2 & 20\\
+II: Pre-processing & Z-score standardization; \texttt{hmmlearn} unsupervised mode segmentation (Cruise/Maneuver/Eclipse). & 3--4 & 25\\
+III: RQ1 & DCdetector and Anomaly Transformer evaluation across stratified modes; mode-specific threshold tuning. & 5--7 & 35\\
+IV: RQ2 & Modular ablation framework (NT-Xent and KL branches); systematic 5-fold cross-validation. & 8--10 & 40\\
+V: RQ3 & Learnable Linear Projection; DANN with Gradient Reversal Layer; cross-mission transfer experiments. & 11--13 & 35\\
+\addlinespace
+VI: Synthesis & McNemar's and paired t-tests; t-SNE and MMD visualization; manuscript drafting. & 14--16 & 30\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Total Estimated Effort: 185 Hours}
+
+\subsection{Intended Publication
+Venues}\label{intended-publication-venues}
+
+Pending positive results, this work targets the following dissemination
+venues, selected for disciplinary fit with the research contributions:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{ACM SIGKDD Conference on Knowledge Discovery and Data Mining}
+  (Primary): The venue where DCdetector (Yang et al., 2023) and MTAD-GAT
+  (Zhao et al., 2020) were published; directly appropriate for the
+  contrastive learning and ablation contributions of RQ1 and RQ2.
+\item
+  \textbf{IEEE Aerospace Conference} (Secondary): Focused on spacecraft
+  systems and operational mission engineering; appropriate for the
+  mode-stratified evaluation and cross-mission generalisation
+  contributions of RQ1 and RQ3.
+\item
+  \textbf{Nature Scientific Data} (Dataset/Benchmark Extension): The
+  venue where the OPS-SAT benchmark (Ruszczak et al., 2025) was
+  published; appropriate if the cross-mission evaluation framework is
+  released as a reproducible benchmark contribution extending the
+  existing OPS-SAT dataset.
+\item
+  \textbf{Workshop Track} (Early dissemination): ICML or NeurIPS
+  workshops on machine learning for physical sciences or time-series
+  analysis, targeting mid-project feedback before full conference
+  submission.
+\end{itemize}
+
+\section{Self-Critique on Analysis and
+Plan}\label{self-critique-on-analysis-and-plan}
+
+\subsection{Feasibility}\label{feasibility}
+
+The plan is highly feasible: it avoids participant recruitment and IRB
+approval delays, and all three datasets are publicly available. GPU
+compute is the primary bottleneck; estimating 100 epochs at
+approximately 10 seconds per epoch across all ablation variants, the
+185-hour budget includes a 20\% contingency buffer for hyperparameter
+debugging and convergence failures.
+
+\subsection{Validity of Analysis}\label{validity-of-analysis}
+
+The analysis moves beyond aggregate metrics by adopting Affiliation-F1
+(Schmidl et al., 2022), directly addressing the PA validity threat
+endemic to time-series anomaly detection literature. McNemar's Test
+ensures conclusions about architectural superiority are not attributable
+to stochastic training variance. The Unified Backbone in RQ2 enforces
+parameter-count control, attributing \(\Delta F1\) improvements to
+mechanisms rather than model capacity.
+
+\subsection{Detail for Replication}\label{detail-for-replication}
+
+Sufficient implementation detail is provided: \(W = 100\), Z-score
+standardization, \(\tau = 0.5\), \(\sigma \in [1, 5]\), and specific
+benchmark splits (SMAP/MSL source domain, 30\% OPS-SAT holdout). Fixed
+random seeds and MIT-licensed code release ensure a peer researcher can
+construct a modular PyTorch repository replicating the exact stratified
+folds used here.
+
+\section{Reflection on Modifications}\label{reflection-on-modifications}
+
+The iterative review of the Research Questions surfaced four categories
+of modification that cascaded into substantive revisions across the
+Introduction and Methodology.
+
+First, feedback on RQ1's Measurable section identified a critical
+feasibility overreach: the public SMAP/MSL datasets released by Hundman
+et al.~(2018) anonymize all telemetry channels, rendering named-channel
+labeling (attitude quaternions, solar array currents) and ground command
+schedules unavailable in the public release. HMM-based operational mode
+segmentation was accordingly promoted from a contingency fallback to the
+primary stratification method, reshaping both the Pre-processing section
+and the data collection procedure in the Analysis Plan.
+
+Second, feedback on RQ1's Specific section corrected the framing of
+DCdetector's patch window size and Anomaly Transformer's Gaussian kernel
+\(\sigma\) from fixed architectural constants to tunable initialization
+values. This propagated into Phase II of the Methodology and the
+ablation design in RQ2, where both are now explicit search parameters
+rather than predetermined constraints.
+
+Third, adopting Affiliation-F1 per Schmidl et al.~(2022) in response to
+PA bias restructured the data collection plan, requiring per-timestep
+association scores rather than window-level binary predictions to ensure
+inflation-free evaluation.
+
+Fourth, integrating the Blázquez-García et al.~(2021) taxonomy of
+expected transients into RQ1's Novel and Relevant section cascaded into
+the Methodology's HMM stratification design and Hypothesis
+H1---necessitating a principled distinction between subsequence outliers
+(operationally expected) and true anomalies throughout the full analysis
+plan. Without this distinction, a naive detector treating all telemetry
+spikes as failures would be evaluated as accurate on the wrong
+criterion.
+
+\section{References}\label{references}
+
+Blázquez-García, A., Conde, A., Mori, U., \& Lozano, J. A. (2021). A
+review on outlier/anomaly detection in time-series data. \emph{ACM
+Computing Surveys (CSUR), 54}(3), 1--37.
+\href{https://doi.org/10.1145/3444690}{https://doi.org/10.1145/3444690}
+
+Chiang, S. H., \& Ulloa, N. I. (2019). Mapping and tracking forest burnt
+areas in the Indio Maiz biological reserve using Sentinel-3 SLSTR and
+VIIRS-DNB imagery. \emph{Sensors, 19}(24), 5423.
+\href{https://doi.org/10.3390/s19245423}{https://doi.org/10.3390/s19245423}
+
+Ganin, Y., \& Lempitsky, V. (2015). Unsupervised domain adaptation by
+backpropagation. In \emph{International Conference on Machine Learning}
+(pp.~1180--1189). PMLR.
+\href{http://proceedings.mlr.press/v37/ganin15.pdf}{http://proceedings.mlr.press/v37/ganin15.pdf}
+
+Hundman, K., Constantinou, V., Laporte, C., Colwell, I., \& Soderstrom,
+T. (2018). Detecting spacecraft anomalies using LSTMs and nonparametric
+dynamic thresholding. In \emph{Proceedings of the 24th ACM SIGKDD
+International Conference on Knowledge Discovery \& Data Mining}
+(pp.~387--395). ACM.
+\href{https://doi.org/10.1145/3219819.3219845}{https://doi.org/10.1145/3219819.3219845}
+
+Kang, H., \& Kang, P. (2024). Transformer-based multivariate time series
+anomaly detection using inter-variable attention mechanism.
+\emph{Knowledge-Based Systems, 290}, 111507.
+\href{https://doi.org/10.1016/j.knosys.2024.111507}{https://doi.org/10.1016/j.knosys.2024.111507}
+
+National Aeronautics and Space Administration. (2025, March 23).
+\emph{Data latency}. NASA Earthdata.
+\href{https://www.earthdata.nasa.gov/learn/earth-observation-data-basics/data-latency}{https://www.earthdata.nasa.gov/learn/earth-observation-data-basics/data-latency}
+
+Pang, G., Shen, C., Cao, L., \& van den Hengel, A. (2021). Deep learning
+for anomaly detection: A review. \emph{ACM Computing Surveys, 54}(2),
+1--38. \url{https://doi.org/10.48550/arXiv.2007.02500}
+
+Ruszczak, B., Kotowski, K., Evans, D., \& Nalepa, J. (2025). The OPS-SAT
+benchmark for detecting anomalies in satellite telemetry.
+\emph{Scientific Data, 12}(1), 710.
+\url{https://doi.org/10.1038/s41597-025-05035-3}
+
+Schmidl, S., Wenig, P., \& Papenbrock, T. (2022). Anomaly detection in
+time series: A comprehensive evaluation. \emph{Proceedings of the VLDB
+Endowment, 15}(9), 1779--1797.
+\url{https://doi.org/10.14778/3538598.3538602}
+
+Tuli, S., Casale, G., \& Jennings, N. R. (2022). TranAD: Deep
+transformer networks for anomaly detection in multivariate time series
+data. \emph{Proceedings of the VLDB Endowment, 15}(6), 1201--1214.
+\url{https://doi.org/10.14778/3514061.3514067}
+
+Xu, J., Wu, H., Wang, J., \& Long, M. (2021). Anomaly transformer: Time
+series anomaly detection with association discrepancy. \emph{arXiv
+preprint arXiv:2110.02642}. \url{https://arxiv.org/abs/2110.02642}
+
+Yang, Y., Zhang, C., Zhou, T., Wen, Q., \& Sun, L. (2023). DCdetector:
+Dual attention contrastive representation learning for time series
+anomaly detection. In \emph{Proceedings of the 29th ACM SIGKDD
+Conference on Knowledge Discovery and Data Mining} (pp.~3033--3045).
+ACM. \url{https://doi.org/10.1145/3580305.3599295}
+
+Zhao, H., Wang, Y., Duan, J., Huang, C., Cao, D., Tong, Y., Xu, B., Bai,
+J., Tong, J., \& Zhang, Q. (2020). Multivariate time-series anomaly
+detection via graph attention network. In \emph{Proceedings of the 2020
+IEEE International Conference on Data Mining (ICDM)} (pp.~841--850).
+IEEE. \url{https://doi.org/10.1109/ICDM50108.2020.00093}
+\setlength{\parindent}{0in}
+
+
+\end{document}

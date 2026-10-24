@@ -1,0 +1,1162 @@
+j[i] + XiB, Oy), for i =1, ... , n aj ~ normal(µ,oa), for j =1, ... , J.
+This works fine if oa is well estimated from data and has relatively narrow posterior but runs into problems when the posterior is relatively wide and the likelihood for each group is weak, as illustrated in Section 12.3. Alternatively we can write the model as yi ~ normal(p+oašj[i] + XiB, y), for i = 1, ... , n
+šj ~ normal(0, 1), for j = 1, ... , J.
+This is mathematically the same model as above, but now it's parameterized in terms of og and § rather than o a and a = p + 0af. This fixes the geometry of the posterior distribution, as discussed
+29. SAMPLING PROBLEMS WITH LATENT VARIABLES: NO VEHICLES IN THE PARK
+Going through the table from the top:
+• We’ve already talked about the intercept.
+• The coeﬃcient for male_name is 0.07: people in this experiment are slightly more likely to say that someone with a male name is violating the rules. This is a small eﬀect (and we can legitimately call it a causal eﬀect, assuming that the male or female names were assigned at random), shifting the estimated probability of “Yes, this violates the rule” from 0.24 (recall, that’s the mean of 푦in the data) to logit−1(logit(0.24) + 0.07) = 0.253.
+• The coeﬃcient for white_name is 0.08: people in this experiment are slightly more likely to say that someone with a white name is violating the rules: again, the estimated eﬀect is small, an estimated increase of 1.5 percentage points in the probability of a Yes response.
+• People who skipped more questions are more likely to say, “Yes, this violates the rule.” This eﬀect is not so small: comparing a person who skipped 10 questions to someone who skipped none, the predicted probability of saying Yes increases from 0.24 to logit−1(logit(0.24) + 0.03 · 10) = 0.30.
+This could, however, have something to do with the fact that the questions came in two groups, and the average rate of Yes responses diﬀers from the ﬁrst to the second group.
+• We conclude our understanding of the ﬁtted model by interpreting the error variances. The distributions of respondent and item intercepts have estimated standard deviations of around
+2, which is a big number on the logit scale: roughly speaking, the model estimates that about two-thirds of respondent intercepts are in the range (−1.92, 1.92), and about two-thirds of item intercepts are in the range (−2.33, 2.33). A shift of ± 2 on the logit scale is big when you convert it to probabilities. If you start with that probability of 0.24, subtracting or adding 2 on the logit scale takes you to logit−1(logit(0.24) −2) = 0.05 or logit−1(logit(0.24) + 2) = 0.70 on the probability scale. So, as we’ve already seen in Figures 29.1 and 29.2, there’s lots of variation across respondents and items.
+29.4
+Fitting a Bayesian model
+All the above is ﬁne. Sometimes, though, lme4 doesn’t work so well. It can yield degenerate estimates for varying-intercept, varying slope models (see for example here) and, more generally, has the usual problems of point estimation that it understates uncertainty and can produce noisy estimates. So by default we prefer to use full Bayesian inference and Stan, even if it’s slower. This time, when we try to ﬁt a model using rstanarm or brms with the same formula we used with lme4, sampling is too slow for us (100–400 times slower than lme4), and the convergence diagnostics reveal that the Markov chains did not mix well.
+To understand the problem we write the corresponding model directly in Stan so that we can see what is making the posterior so challenging to sample in this case. Before showing the code we discuss alternative ways to write the model in the context of a simple varying-intercept model (in R formula syntax, x + (1 | group)) with measurements 푖and groups 푗[푖]:
+푦푖
+∼ normal(푎푗[푖] + 푋푖훽, 휎푦), for 푖= 1, . . . , 푛
+푎푗
+∼ normal(휇, 휎푎), for 푗= 1, . . . , 퐽.
+This works ﬁne if 휎푎is well estimated from data and has relatively narrow posterior but runs into problems when the posterior is relatively wide and the likelihood for each group is weak, as illustrated in Section 12.3. Alternatively we can write the model as
+푦푖
+∼ normal(휇+ 휎푎휉푗[푖] + 푋푖훽, 휎푦), for 푖= 1, . . . , 푛
+휉푗
+∼ normal(0, 1), for 푗= 1, . . . , 퐽.
+This is mathematically the same model as above, but now it’s parameterized in terms of 휎푎and 휉 rather than 휎푎and 푎= 휇+ 휎푎휉. This ﬁxes the geometry of the posterior distribution, as discussed
+
+=== p.470 ===
+29.4. FITTING A BAYESIAN MODEL in Section 12.3. The bad news is that it fails in the opposite scenario in which likelihood for each group is strong. As Bayesian methods are most useful when there is uncertainty, and hierarchical models are most useful when there is a need to borrow information across the groups, this alternative parameterization is the default parameterization in rstanarm and brms. The first parameterization is known as centered, and the second is known as non-centered.
+Non-centered parameterization
+Although this code is not exactly the same as underlying code used by rstanarm and brms, the relevant parts are the same. We use a weak prior, and the results are not sensitive to its details.
+data { int<lower=0> N, J, K, L;
+array[N] int<lower=0, upper=1> y;
+array [N] int<lower=1, upper=]> respondent;
+array[N] int<lower=1, upper=K> item;
+matrix [N, L] X;
+} parameters { real a;
+vector [L] b;
+real<lower=0> sigma_respondent, sigma_item;
+vector<multiplier=sigma_respondent>[]] a_respondent;
+vector<multiplier=sigma_item>[K] a_item;
+} model { a_respondent ~ normal(0, sigma_respondent) ;
+a_item ~ normal(0, sigma_item);
+b ~ normal(0, 1);
+{sigma_respondent, sigma_item} ~ normal(0, 3);
+y ~ bernoulli_logit_glm(X, a + a_respondent[ respondent] + a_item[item], b) ;
+}
+The line y ~ bernoulli_logit_glm(X, a + a_respondent[ respondent] + a_item[item], b) ;
+is equivalent to y ~ bernoulli_logit(X*b + a + a_respondent[ respondent] + a_item[item] ) ;
+but is more efficient. b are the predictor coefficients, a is the global intercept, and a_respondent and a_item are the varying intercepts. The code uses the non-centered parameterization via
+<multiplier =... > in the variable declaration.
+When experimenting with different parameterizations, we move quickly by running only 200 warmup iterations and 200 sampling iterations. We examine the posterior summary:
+variable mean median sd mad q5 q95 rhat ess_bulk ess_tail
+Lp.
+-1.5e+04 -1.5e+04 50.36 53.19 -1.5e+04 -1.5e+04 1.05 a
+-2.8e+00 -2.7e+00
+0.43
+0.38 -3.5e+00 -2.1e+00 1.09 b[1]
+7.0e-02
+7.0e-02
+0.03
+0.03
+2.0e-02
+1.2e-01 1.00 b [2]
+9.0e-02
+8.0e-02
+0.03
+0.01
+0.01
+3.0e-02
+5.0e-02 1.01 b [4]
+1.0e-02
+1.0e-02
+0.00
+0.00
+1.0e-02
+2.0e-02 1.00 sigma_respondent
+2.0e+00 1.04 sigma_item
+1.9e+00
+2.5e+00
+1.9e+00
+2.4e+00
+0.04
+0.35
+0.04
+0.34
+1.9e+00
+2.0e+00
+3.1e+00 1.04
+0.03
+3.0e-02
+1.4e-01 1.00 b[3]
+4.0e-02
+4.0e-02
+We see some suspiciously high R values and low effective sample sizes. We didn't get divergence
+29.4. FITTING A BAYESIAN MODEL in Section 12.3. The bad news is that it fails in the opposite scenario in which likelihood for each group is strong. As Bayesian methods are most useful when there is uncertainty, and hierarchical models are most useful when there is a need to borrow information across the groups, this alternative parameterization is the default parameterization in rstanarm and brms. The ﬁrst parameterization is known as centered, and the second is known as non-centered.
+Non-centered parameterization
+Although this code is not exactly the same as underlying code used by rstanarm and brms, the relevant parts are the same. We use a weak prior, and the results are not sensitive to its details.
+data { int<lower=0> N, J, K, L;
+array[N] int<lower=0, upper=1> y;
+array[N] int<lower=1, upper=J> respondent;
+array[N] int<lower=1, upper=K> item;
+matrix[N, L] X;
+} parameters { real a;
+vector[L] b;
+real<lower=0> sigma_respondent, sigma_item;
+vector<multiplier=sigma_respondent>[J] a_respondent;
+vector<multiplier=sigma_item>[K] a_item;
+} model { a_respondent ~ normal(0, sigma_respondent);
+a_item ~ normal(0, sigma_item);
+b ~ normal(0, 1);
+{sigma_respondent, sigma_item} ~ normal(0, 3);
+y ~ bernoulli_logit_glm(X, a + a_respondent[respondent] + a_item[item], b);
+}
+The line y ~ bernoulli_logit_glm(X, a + a_respondent[respondent] + a_item[item], b);
+is equivalent to y ~ bernoulli_logit(X*b + a + a_respondent[respondent] + a_item[item]);
+but is more eﬃcient. b are the predictor coeﬃcients, a is the global intercept, and a_respondent and a_item are the varying intercepts.
+The code uses the non-centered parameterization via
+<multiplier=...> in the variable declaration.
+When experimenting with diﬀerent parameterizations, we move quickly by running only 200 warmup iterations and 200 sampling iterations. We examine the posterior summary:
+variable mean median sd mad q5 q95 rhat ess_bulk ess_tail lp__
+-1.5e+04 -1.5e+04 50.36 53.19 -1.5e+04 -1.5e+04 1.05 a
+-2.8e+00 -2.7e+00
+0.43
+0.38 -3.5e+00 -2.1e+00 1.09 b[1]
+7.0e-02
+7.0e-02
+0.03
+0.03
+2.0e-02
+1.2e-01 1.00 b[2]
+9.0e-02
+8.0e-02
+0.03
+0.03
+3.0e-02
+1.4e-01 1.00 b[3]
+4.0e-02
+4.0e-02
+0.01
+0.01
+3.0e-02
+5.0e-02 1.01 b[4]
+1.0e-02
+1.0e-02
+0.00
+0.00
+1.0e-02
+2.0e-02 1.00 sigma_respondent
+1.9e+00
+1.9e+00
+0.04
+0.04
+1.9e+00
+2.0e+00 1.04 sigma_item
+2.5e+00
+2.4e+00
+0.35
+0.34
+2.0e+00
+3.1e+00 1.04
+We see some suspiciously high b푅values and low eﬀective sample sizes. We didn’t get divergence
+
+=== p.471 ===
+29. SAMPLING PROBLEMS WITH LATENT VARIABLES: NO VEHICLES IN THE PARK
+-1 -
+20 -
+Chain
+-2 - a sum(a_item)
+-20
+-40
+-3
+-2
+-1
+Iteration a
+Figure 29.3: (a) MCMC traceplot for model parameter a in the first Stan model for "vehicles in the park" data; (b) Scatterplot of MCMC draws of a and sum(a_item).
+warnings, so the reason is unlikely to be a funnel-shaped posterior. We also didn't get maximum treedepth exceedence warnings, which often result from high posterior correlations.
+As the effective sample size is low for the parameter a, we look at its trace plot, shown in Figure
+29.3a. There clearly is high autocorrelation. As we have 51953 observations, we would expect the posterior for a to be narrow, but now the posterior standard deviation is 0.4.
+Examining the model code, we remember the discussion in Section 12.3 about competing parameters and identifiability, and see the problem in this line of the Stan program:
+y ~ bernoulli_logit_glm(X, a + a_respondent[respondent] + a_item[item], b) ;
+The parameters a, a_respondent, and a_item all shift the total intercept. If a increases, the total intercept stays the same if all the values of a_respondent or a_item get lower at the same time. These parameters are not well identified alone. Let's check the diagnostics for a_respondent and a_item:
+variable mean median sd mad q5 a_respondent [1]
+-0.41
+-0.43
+1.74
+1.89 -3.29 a_respondent [2]
+-0.37
+-0.33
+0.67
+0.68 -1.53 a_respondent [3]
+1.33
+1.34
+0.52
+0.54
+0.49 q95
+2.41
+0.63
+2.17
+1.04 rhat ess_bulk ess_tail
+1.00
+1.01
+1.00
+1.01 a_item[1]
+8.56
+8.52
+0.49 a_item [2]
+3.34
+3.28
+0.43
+0.44
+0.36
+7.81
+2.70
+0.39 -1.37
+9.42
+4.11
+0.06
+1.09
+1.09
+1.08
+1.10 a_item[4]
+-0.99
+-0.74
+-1.04
+0.44
+0.44
+0.37 -1.64 -0.18
+...
+a_respondent [4]
+-0.59
+-0.56
+1.10
+1.14 -2.44
+. . .
+The effective sample sizes are high for a_respondent but low for a_item. As each a_respondent depends on a smaller number of observations, the related uncertainty swamps the autocorrelation due to the dependence. Figure 29.3b shows the scatterplot of a and the sum of a_item, illustrating the strong correlation.
+Sum-to-zero constraint
+We can remove the identifiability problem by constraining the parameter vectors a_respondent and a_item to each have a sum of zero. This can be easily achieved in Stan with sum_to_zero_vector data type. In addition to potentially improving sampling speed, the sum-to-zero constraint reduces posterior dependence and improves interpretability of the marginal posteriors of the parameters.
+There is some awkwardness to this model: with the sum of the respondent and item effects constrained to zero, some extra mathematical effort is required when making inferences for new items and new respondents. As the sum_to_zero_vector data type does not allow a multiplier argument, we need to
+-3 - a_item[3]
+-0.70
+29. SAMPLING PROBLEMS WITH LATENT VARIABLES: NO VEHICLES IN THE PARK
+−3
+−2
+−1
+Iteration a
+Chain
+−40
+−20
+−3
+−2
+−1 a sum(a_item)
+Figure 29.3: (a) MCMC traceplot for model parameter a in the ﬁrst Stan model for “vehicles in the park” data; (b) Scatterplot of MCMC draws of a and sum(a_item).
+warnings, so the reason is unlikely to be a funnel-shaped posterior. We also didn’t get maximum treedepth exceedence warnings, which often result from high posterior correlations.
+As the eﬀective sample size is low for the parameter a, we look at its trace plot, shown in Figure
+29.3a. There clearly is high autocorrelation. As we have 51953 observations, we would expect the posterior for a to be narrow, but now the posterior standard deviation is 0.4.
+Examining the model code, we remember the discussion in Section 12.3 about competing parameters and identiﬁability, and see the problem in this line of the Stan program:
+y ~ bernoulli_logit_glm(X, a + a_respondent[respondent] + a_item[item], b);
+The parameters a, a_respondent, and a_item all shift the total intercept. If a increases, the total intercept stays the same if all the values of a_respondent or a_item get lower at the same time. These parameters are not well identiﬁed alone. Let’s check the diagnostics for a_respondent and a_item:
+variable mean median sd mad q5 q95 rhat ess_bulk ess_tail a_respondent[1]
+-0.41
+-0.43
+1.74
+1.89 -3.29
+2.41
+1.00 a_respondent[2]
+-0.37
+-0.33
+0.67
+0.68 -1.53
+0.63
+1.01 a_respondent[3]
+1.33
+1.34
+0.52
+0.54
+0.49
+2.17
+1.00 a_respondent[4]
+-0.59
+-0.56
+1.10
+1.14 -2.44
+1.04
+1.01
+...
+a_item[1]
+8.56
+8.52
+0.49
+0.44
+7.81
+9.42
+1.08 a_item[2]
+3.34
+3.28
+0.43
+0.36
+2.70
+4.11
+1.10 a_item[3]
+-0.70
+-0.74
+0.44
+0.39 -1.37
+0.06
+1.09 a_item[4]
+-0.99
+-1.04
+0.44
+0.37 -1.64 -0.18
+1.09
+...
+The eﬀective sample sizes are high for a_respondent but low for a_item. As each a_respondent depends on a smaller number of observations, the related uncertainty swamps the autocorrelation due to the dependence. Figure 29.3b shows the scatterplot of a and the sum of a_item, illustrating the strong correlation.
+Sum-to-zero constraint
+We can remove the identiﬁability problem by constraining the parameter vectors a_respondent and a_item to each have a sum of zero. This can be easily achieved in Stan with sum_to_zero_vector data type. In addition to potentially improving sampling speed, the sum-to-zero constraint reduces posterior dependence and improves interpretability of the marginal posteriors of the parameters.
+There is some awkwardness to this model: with the sum of the respondent and item eﬀects constrained to zero, some extra mathematical eﬀort is required when making inferences for new items and new respondents. As the sum_to_zero_vector data type does not allow a multiplier argument, we need to
+⏎
+
+=== p.472 ===
+29.4. FITTING A BAYESIAN MODEL declare the latent values z_respondent and z_item and use transformed parameters to implement the non-centered parameterization. In the Stan program, the data block is the same as above and the remaining blocks become, parameters { real a;
+vector [L] b;
+real<lower=0> sigma_respondent, sigma_item;
+sum_to_zero_vector []] z_respondent;
+sum_to_zero_vector[K] z_item;
+} transformed parameters { vector []] a_respondent = z_respondent * sigma_respondent;
+vector [K] a_item = z_item * sigma_item;
+} model { z_respondent ~ std_normal ();
+z_item ~ std_normal();
+b ~ normal(0, 1);
+{sigma_respondent, sigma_item} ~ normal(0, 3);
+y ~ bernoulli_logit_glm(X, a + a_respondent[ respondent] + a_item[item], b) ;
+}
+The sampling time is reduced a bit, but we get a big improvement in R and effective sample size for a, as can be seen in the posterior summary:
+variable mean median sd mad a
+-2.6e+00 -2.6e+00
+0.06
+0.07 -2.7e+00 -2.5e+00 1.01 q5 q95 rhat ess_bulk ess_tail b[1]
+7.0e-02
+7.0e-02
+0.03
+0.03
+2.0e-02
+1.2e-01 1.00 b [2]
+8.0e-02
+8.0e-02
+0.03
+0.03
+3.0e-02
+1.4e-01 1.00 b[3]
+4.0e-02
+4.0e-02
+0.01
+0.01
+3.0e-02
+4.0e-02 1.01 b [4]
+1.0e-02 sigma_respondent
+1.9e+00
+1.9e+00
+0.00
+0.04
+0.00
+0.04
+1.0e-02
+1.9e+00
+2.0e+00 1.01 sigma_item
+2.5e+00
+2.4e+00
+0.37
+0.37
+1.9e+00
+3.1e+00 1.14
+The posterior standard deviation of a is now 0.06, which is much more sensible considering the data size. Comparing to lme4, coef.se for the intercept is 0.46, matching the non-constrained Bayesian model result. But R and effective sample size indicate problems with sigma_item.
+The usual way to investigate funnels in hierarchical models, is to look at the scatterplot of one of the variables and corresponding prior scale. We examine a_item and sigma_item. Instead of showing the plot for all variables in vector a_item, Figure 29.4a shows the scatterplot for a_item [1] and sigma_item.
+There is no indication of a funnel problem. This is hiding the issue, as the sampling was actually done using parameters z_respondent and z_item! Now R and effective sample size indicate problems with z_item:
+variable
+1 z_item[1]
+2 z_item [2]
+3 z_item[3]
+3.47
+3.43
+1.31
+1.30
+-0.35
+0.36 mean median
+0.52
+2.67
+1.01
+0.06 -0.47 -0.26 q5 q95
+4.38
+1.65
+1.14
+1.11
+1.14 rhat ess_bulk ess_tail
+Figure 29.4b shows that z_item[1] and log(sigma_item) are strongly correlated. As sigma_item is constrained to be positive, the sampling is actually done in log space, and we should use that also for the scatterplot. When the non-centered parameterization is used but the likelihood contribution is strong, we get strong dependence between the latent value z and sigma. In this case, we have a large number of observations per item, and the centered parameterization is likely to be a better choice.
+2.0e-02 1.00
+1.0e-02
+0.51
+0.19
+0.20
+0.06 sd mad
+29.4. FITTING A BAYESIAN MODEL declare the latent values z_respondent and z_item and use transformed parameters to implement the non-centered parameterization. In the Stan program, the data block is the same as above and the remaining blocks become, parameters { real a;
+vector[L] b;
+real<lower=0> sigma_respondent, sigma_item;
+sum_to_zero_vector[J] z_respondent;
+sum_to_zero_vector[K] z_item;
+} transformed parameters { vector[J] a_respondent = z_respondent * sigma_respondent;
+vector[K] a_item = z_item * sigma_item;
+} model { z_respondent ~ std_normal();
+z_item ~ std_normal();
+b ~ normal(0, 1);
+{sigma_respondent, sigma_item} ~ normal(0, 3);
+y ~ bernoulli_logit_glm(X, a + a_respondent[respondent] + a_item[item], b);
+}
+The sampling time is reduced a bit, but we get a big improvement in b푅and eﬀective sample size for a, as can be seen in the posterior summary:
+variable mean median sd mad q5 q95 rhat ess_bulk ess_tail a
+-2.6e+00 -2.6e+00
+0.06
+0.07 -2.7e+00 -2.5e+00 1.01 b[1]
+7.0e-02
+7.0e-02
+0.03
+0.03
+2.0e-02
+1.2e-01 1.00 b[2]
+8.0e-02
+8.0e-02
+0.03
+0.03
+3.0e-02
+1.4e-01 1.00 b[3]
+4.0e-02
+4.0e-02
+0.01
+0.01
+3.0e-02
+4.0e-02 1.01 b[4]
+1.0e-02
+1.0e-02
+0.00
+0.00
+1.0e-02
+2.0e-02 1.00 sigma_respondent
+1.9e+00
+1.9e+00
+0.04
+0.04
+1.9e+00
+2.0e+00 1.01 sigma_item
+2.5e+00
+2.4e+00
+0.37
+0.37
+1.9e+00
+3.1e+00 1.14
+...
+The posterior standard deviation of a is now 0.06, which is much more sensible considering the data size. Comparing to lme4, coef.se for the intercept is 0.46, matching the non-constrained Bayesian model result. But b푅and eﬀective sample size indicate problems with sigma_item.
+The usual way to investigate funnels in hierarchical models, is to look at the scatterplot of one of the variables and corresponding prior scale. We examine a_item and sigma_item. Instead of showing the plot for all variables in vector a_item, Figure 29.4a shows the scatterplot for a_item[1] and sigma_item.
+There is no indication of a funnel problem. This is hiding the issue, as the sampling was actually done using parameters z_respondent and z_item! Now b푅and eﬀective sample size indicate problems with z_item:
+variable mean median sd mad q5 q95 rhat ess_bulk ess_tail
+1 z_item[1]
+3.47
+3.43
+0.52
+0.51
+2.67
+4.38
+1.14
+2 z_item[2]
+1.31
+1.30
+0.20
+0.19
+1.01
+1.65
+1.14
+3 z_item[3]
+-0.36
+-0.35
+0.06
+0.06 -0.47 -0.26
+1.11
+...
+Figure 29.4b shows that z_item[1] and log(sigma_item) are strongly correlated. As sigma_item is constrained to be positive, the sampling is actually done in log space, and we should use that also for the scatterplot. When the non-centered parameterization is used but the likelihood contribution is strong, we get strong dependence between the latent value z and sigma. In this case, we have a large number of observations per item, and the centered parameterization is likely to be a better choice.
+
+=== p.473 ===
+29. SAMPLING PROBLEMS WITH LATENT VARIABLES: NO VEHICLES IN THE PARK
+1.3.
+3.5
+1.1sigma_item
+3.02.5log(sigma_item)
+0.72.00.5
+7.5
+8.0
+8.5
+9.0 a_item[1] z_item[1]
+Figure 29.4: (a) Scatterplot of MCMC draws of a_item[1] and sigma_item of the second Stan model for "vehicles in the park" data; (b) Scatterplot of MCMC draws of z_item[1] and log (sigma_item).
+In our first model, the non-centered parameterization was implemented using vector data type with <multiplier =... >, which hides the latent parameter, and it is easier to miss how to detect the problem. With the explicit latent parameterization z_item, the issue was easier to detect.
+Centered parameterization
+We switch to using the centered parameterization for both a_respondent and a_item. We could still use non-centered for a_respondent, but further experiments, not shown here, indicate that there is not much difference between the parameterizations for a_respondent, and thus we use the simpler form, which entails the following changes to the Stan program:
+parameters { real a;
+vector[L] b;
+real<lower=0> sigma_respondent, sigma_item;
+sum_to_zero_vector[]] a_respondent;
+sum_to_zero_vector[K] a_item;
+} model { a_respondent ~ normal(0, sigma_respondent) ;
+a_item ~ normal(0, sigma_item) ;
+b ~ normal(0, 1);
+{sigma_respondent, sigma_item} ~ normal(0, 3);
+y ~ bernoulli_logit_glm(X, a + a_respondent[respondent] + a_item[item], b) ;
+}
+The sampling time is reduced, and we get a big improvement in R and effective sample size for sigma_item:
+variable mean median sd mad q5 q95 rhat ess_bulk ess_tail a
+-2.6e+00 -2.6e+00
+0.06
+0.06 -2.7e+00 -2.5e+00 1.01 b[1]
+7.0e-02
+7.0e-02
+0.03
+0.03
+2.0e-02
+1.2e-01 1.01 b[2]
+8.0e-02
+4.0e-02
+4.0e-02 b [4]
+1.0e-02 sigma_respondent
+1.9e+00
+1.9e+00
+2.4e+00
+0.04
+0.33
+0.04
+0.30
+1.9e+00
+2.0e+00
+0.00
+1.0e-02
+2.0e-02 1.01
+2.0e+00 1.01
+3.0e+00 1.00
+. . .
+sigma_item
+2.4e+00
+8.0e-02
+0.03
+0.03
+3.0e-02
+1.4e-01 1.01
+1.0e-02
+0.01
+3.0e-02
+4.0e-02 1.00
+0.00
+0.01 b[3]
+0.929. SAMPLING PROBLEMS WITH LATENT VARIABLES: NO VEHICLES IN THE PARK
+2.0
+2.5
+3.0
+3.5
+7.5
+8.0
+8.5
+9.0 a_item[1] sigma_item
+0.5
+0.7
+0.9
+1.1
+1.3 z_item[1] log(sigma_item)
+Figure 29.4: (a) Scatterplot of MCMC draws of a_item[1] and sigma_item of the second Stan model for “vehicles in the park” data; (b) Scatterplot of MCMC draws of z_item[1] and log(sigma_item).
+In our ﬁrst model, the non-centered parameterization was implemented using vector data type with <multiplier=...>, which hides the latent parameter, and it is easier to miss how to detect the problem. With the explicit latent parameterization z_item, the issue was easier to detect.
+Centered parameterization
+We switch to using the centered parameterization for both a_respondent and a_item. We could still use non-centered for a_respondent, but further experiments, not shown here, indicate that there is not much diﬀerence between the parameterizations for a_respondent, and thus we use the simpler form, which entails the following changes to the Stan program:
+parameters { real a;
+vector[L] b;
+real<lower=0> sigma_respondent, sigma_item;
+sum_to_zero_vector[J] a_respondent;
+sum_to_zero_vector[K] a_item;
+} model { a_respondent ~ normal(0, sigma_respondent);
+a_item ~ normal(0, sigma_item);
+b ~ normal(0, 1);
+{sigma_respondent, sigma_item} ~ normal(0, 3);
+y ~ bernoulli_logit_glm(X, a + a_respondent[respondent] + a_item[item], b);
+}
+The sampling time is reduced, and we get a big improvement in b푅and eﬀective sample size for sigma_item:
+variable mean median sd mad q5 q95 rhat ess_bulk ess_tail a
+-2.6e+00 -2.6e+00
+0.06
+0.06 -2.7e+00 -2.5e+00 1.01 b[1]
+7.0e-02
+7.0e-02
+0.03
+0.03
+2.0e-02
+1.2e-01 1.01 b[2]
+8.0e-02
+8.0e-02
+0.03
+0.03
+3.0e-02
+1.4e-01 1.01 b[3]
+4.0e-02
+4.0e-02
+0.01
+0.01
+3.0e-02
+4.0e-02 1.00 b[4]
+1.0e-02
+1.0e-02
+0.00
+0.00
+1.0e-02
+2.0e-02 1.01 sigma_respondent
+1.9e+00
+1.9e+00
+0.04
+0.04
+1.9e+00
+2.0e+00 1.01 sigma_item
+2.4e+00
+2.4e+00
+0.33
+0.30
+2.0e+00
+3.0e+00 1.00
+...
+⏎
+
+=== p.474 ===
+29.4. FITTING A BAYESIAN MODEL a_item a_respondent
+Stan
+Stan
+0 -
+0 -
+-5 -
+-5 lme4 lme4
+Figure 29.5: (a) Comparison of lme4 and Stan estimates and uncertainties for item-specific latent intercepts; (b) Comparison of lme4 and Stan estimates and uncertainties for respondent-specific latent intercepts .~
+Centering predictors
+We can further reduce posterior dependence by centering the predictor values. We can do the centering in Stan code block transformed data.
+transformed data { matrix [N, L] X_c;
+for (l in 1:L) {
+X_c[, l] = X[, ]] - mean(X[, []);
+}
+} model {
+.. .
+y ~ bernoulli_logit_glm(X_c, a + a_respondent[respondent] + a_item[item], b) ;
+}
+Again the sampling time is reduced, and effective sample sizes are higher. For many purposes
+ESS are high enough, and the sampling time is now only 20 times longer than lme4 inference. Further investigation reveals that most of the time is spent in warmup iterations. With some sampler tuning, the sampling time could be made to take only 5 times longer than lme4, but as the time needed to experiment with these would take more than just using the defaults, we don't discuss them here. We expect that, in future versions of Stan and other probabilistic programming languages, the adaptation stage will be made more efficient so that such hand tuning would not be necessary.
+Refitting the final model using the default number of iterations, which is five times more than in the previous fit, the total sampling time increases only 50%, which happens because most of the time is spent in warmup, and with longer adaptation the algorithm runs more efficiently and the post-warmup sampling goes faster.
+Comparison to lme4
+As there are many observations and lme4 is also using marginalization over the latent values when estimating the standard deviations of the varying intercepts, is there much difference in the results?
+Figure 29.5 compares the point estimates (conditional mode for lme4, posterior mean for Bayes) and
+90% intervals (normal approximation for lme4, central posterior interval for Bayes) for a_item and a_respondent. There is not much difference, although the fully Bayesian inferences from Stan show slightly wider ranges, the result of averaging over the uncertainty in sigma_item and sigma_respondent.
+29.4. FITTING A BAYESIAN MODEL
+Stan a_item
+−5
+Stan a_respondent lme4
+−5 lme4
+Figure 29.5: (a) Comparison of lme4 and Stan estimates and uncertainties for item-speciﬁc latent intercepts; (b) Comparison of lme4 and Stan estimates and uncertainties for respondent-speciﬁc latent intercepts.
+Centering predictors
+We can further reduce posterior dependence by centering the predictor values. We can do the centering in Stan code block transformed data.
+transformed data { matrix[N, L] X_c;
+for (l in 1:L) {
+X_c[, l] = X[, l] - mean(X[, l]);
+}
+} model {
+...
+y ~ bernoulli_logit_glm(X_c, a + a_respondent[respondent] + a_item[item], b);
+}
+Again the sampling time is reduced, and eﬀective sample sizes are higher. For many purposes
+ESS are high enough, and the sampling time is now only 20 times longer than lme4 inference. Further investigation reveals that most of the time is spent in warmup iterations. With some sampler tuning, the sampling time could be made to take only 5 times longer than lme4, but as the time needed to experiment with these would take more than just using the defaults, we don’t discuss them here. We expect that, in future versions of Stan and other probabilistic programming languages, the adaptation stage will be made more eﬃcient so that such hand tuning would not be necessary.
+Reﬁtting the ﬁnal model using the default number of iterations, which is ﬁve times more than in the previous ﬁt, the total sampling time increases only 50%, which happens because most of the time is spent in warmup, and with longer adaptation the algorithm runs more eﬃciently and the post-warmup sampling goes faster.
+Comparison to lme4
+As there are many observations and lme4 is also using marginalization over the latent values when estimating the standard deviations of the varying intercepts, is there much diﬀerence in the results?
+Figure 29.5 compares the point estimates (conditional mode for lme4, posterior mean for Bayes) and
+90% intervals (normal approximation for lme4, central posterior interval for Bayes) for a_item and a_respondent. There is not much diﬀerence, although the fully Bayesian inferences from Stan show slightly wider ranges, the result of averaging over the uncertainty in sigma_item and sigma_respondent.
+⏎
+
+=== p.475 ===
+29. SAMPLING PROBLEMS WITH LATENT VARIABLES: NO VEHICLES IN THE PARK
+For most purposes lme4 result would be just fine and computationally faster than full Bayes for datasets of this size.
+29.5 How to choose parameterization and other tricks
+We can decide which of the centered or non-centered parameterizations to use based on a preliminary analysis of the data. We can compute the posterior for varying coefficients for each group separately and then compare the within-group posterior variance to the between-group variance of posterior means. If the within-group variance is much smaller than the between-group variance, then we have a strong likelihood, and the centered parameterization is better. If the within-group variances are not small compared to the between variance, or the computation of posterior fails for some groups due to there being few observations in those groups or separability, then the non-centered parameterization is better. If some of the groups have strong likelihood and some have weak likelihood, it is possible to use a mix of centered and non-centered parameterizations. Gorinova, Moore, and Hoffman (2020) propose an automated approach to choose the parameterization for each group in a multilevel model.
+In practice, we often just try one parameterization, and if we see convergence problems we switch to the other-but it's awkward.
+When the likelihood does not provide much information about the parameters, we can improve the posterior shape by using a more informative prior on the hierarchical scale parameter so as to make the funnel shorter. This can work, but it's not always easy: There's no generic prior that will always solve the problem, and you have to be careful not to rule out zones in parameter space that you actually want to keep in the posterior.
+For big data, instead of using full Bayes, we can use the marginal posterior mode of the group-level variance parameter. The joint mode won't work-it has a pole at (o a = 0, a = p); this is a well-known problem discussed in Chapter 5 of Bayesian Data Analysis and elsewhere-but you can work with the marginal mode of oa. That's what the R package lme4 does. This works fine in our example here, but, for harder problems, marginal-mode inference can be unstable. It often yields degenerate estimates, especially when the model includes varying slopes as well as intercepts, and even when the estimated variance parameters are not on the boundary, they can be noisy. These problems can be addressed with zero-avoiding priors (Chung et al. 2013, 2014), but this complicates the model.
+Indeed, one reason we wrote Stan in the first place was that lme4 was giving us problems when our models started to get complicated.
+There will always be new problems that can't be fit by existing methods, but default algorithms do improve. There are new HMC implementations that locally adapt to funnel-like geometries
+(Bou-Rabee et al. 2025) to alleviate sampling problems, but even with such algorithms the sampling is faster if we can transform the problem so the posterior is closer to multivariate normal.
+29.6 General lessons from the vehicles in the park example
+Even when fitting a simple model to clean data, we faced computational challenges, first in the interpretation of the parameters of the fitted model and then when fitting it using Hamiltonian Monte
+Carlo. Whenever we are adjusting for many factors or estimating a large number of latent parameters from sparse data (as here, where we have at most 27 responses for each participant), we will be thinking about multilevel modeling. Switching parameterizations can help but will not always be enough to ensure rapid mixing of chains. In this particular example we were able to do better using a sum-to-zero constraint, but the general message is that it can often help to add strong priors or some other structure to a model to enable it to be fit more stably. And it always makes sense to try fitting the model to simulated data.
+29. SAMPLING PROBLEMS WITH LATENT VARIABLES: NO VEHICLES IN THE PARK
+For most purposes lme4 result would be just ﬁne and computationally faster than full Bayes for datasets of this size.
+29.5
+How to choose parameterization and other tricks
+We can decide which of the centered or non-centered parameterizations to use based on a preliminary analysis of the data. We can compute the posterior for varying coeﬃcients for each group separately and then compare the within-group posterior variance to the between-group variance of posterior means. If the within-group variance is much smaller than the between-group variance, then we have a strong likelihood, and the centered parameterization is better. If the within-group variances are not small compared to the between variance, or the computation of posterior fails for some groups due to there being few observations in those groups or separability, then the non-centered parameterization is better. If some of the groups have strong likelihood and some have weak likelihood, it is possible to use a mix of centered and non-centered parameterizations. Gorinova, Moore, and Hoﬀman (2020) propose an automated approach to choose the parameterization for each group in a multilevel model.
+In practice, we often just try one parameterization, and if we see convergence problems we switch to the other—but it’s awkward.
+When the likelihood does not provide much information about the parameters, we can improve the posterior shape by using a more informative prior on the hierarchical scale parameter so as to make the funnel shorter. This can work, but it’s not always easy: There’s no generic prior that will always solve the problem, and you have to be careful not to rule out zones in parameter space that you actually want to keep in the posterior.
+For big data, instead of using full Bayes, we can use the marginal posterior mode of the group-level variance parameter. The joint mode won’t work—it has a pole at (휎푎= 0, 푎= 휇); this is a well-known problem discussed in Chapter 5 of Bayesian Data Analysis and elsewhere—but you can work with the marginal mode of 휎푎. That’s what the R package lme4 does. This works ﬁne in our example here, but, for harder problems, marginal-mode inference can be unstable. It often yields degenerate estimates, especially when the model includes varying slopes as well as intercepts, and even when the estimated variance parameters are not on the boundary, they can be noisy. These problems can be addressed with zero-avoiding priors (Chung et al. 2013, 2014), but this complicates the model.
+Indeed, one reason we wrote Stan in the ﬁrst place was that lme4 was giving us problems when our models started to get complicated.
+There will always be new problems that can’t be ﬁt by existing methods, but default algorithms do improve. There are new HMC implementations that locally adapt to funnel-like geometries
+(Bou-Rabee et al. 2025) to alleviate sampling problems, but even with such algorithms the sampling is faster if we can transform the problem so the posterior is closer to multivariate normal.
+29.6
+General lessons from the vehicles in the park example
+Even when ﬁtting a simple model to clean data, we faced computational challenges, ﬁrst in the interpretation of the parameters of the ﬁtted model and then when ﬁtting it using Hamiltonian Monte
+Carlo. Whenever we are adjusting for many factors or estimating a large number of latent parameters from sparse data (as here, where we have at most 27 responses for each participant), we will be thinking about multilevel modeling. Switching parameterizations can help but will not always be enough to ensure rapid mixing of chains. In this particular example we were able to do better using a sum-to-zero constraint, but the general message is that it can often help to add strong priors or some other structure to a model to enable it to be ﬁt more stably. And it always makes sense to try ﬁtting the model to simulated data.
+
+=== p.476 ===
+29.7. EXERCISES
+29.7 Exercises
+29.1 One way to expand the model in this chapter is to consider order of response as a predictor: it is possible that answers to the questions depend on the order in which they are asked.
+(a) Build some models that allow responses to depend on the order of the questions, and fit these to the data from the No Vehicles in the Park survey.
+(b) Compare the predictive performance of the models using leave-one-out cross validation and choose one of the models.
+(c) How do the inferences from your new model compare to the results in the chapter?
+29.2 Read Luu (2024), and then go to the No Vehicles in the Park website (Turner 2024) and play the game there. Answer all 27 questions. (It won't take long.) Download the dataset, which is included with the park_rule case study on this book's website.
+(a) Using these data, confirm Luu's statements that "27% of people find themselves in agreement with significantly more than 1% of other users" and that "the median user agrees with 0.16% of other users." How do you deal with missing data when making these calculations?
+(b) Come up with one or two other summaries of opinion agreement or diversity in these data, not mentioned by Luu but relevant to the questions he discusses in his article.
+(c) Fit an item-response model including variation over respondents and items. Go beyond the analysis in the chapter in some way. Summarize your results numerically and graphically,
+(d) Use the results from your fitted model to address the questions discussed by Luu. What, if anything, do you get from fitting the model that goes beyond simply reporting data summaries?
+29.3 Continuing with your new item-response model :
+(a) Make graphs to check the fit of your model to the data.
+(b) Based on the aspects of model misfit you have found, alter and improve your model.
+(c) Fit this new model to the data.
+(d) Make graphs to check the fit of the new model
+29.7. EXERCISES
+29.7
+Exercises
+29.1 One way to expand the model in this chapter is to consider order of response as a predictor: it is possible that answers to the questions depend on the order in which they are asked.
+(a) Build some models that allow responses to depend on the order of the questions, and ﬁt these to the data from the No Vehicles in the Park survey.
+(b) Compare the predictive performance of the models using leave-one-out cross validation and choose one of the models.
+(c) How do the inferences from your new model compare to the results in the chapter?
+29.2 Read Luu (2024), and then go to the No Vehicles in the Park website (Turner 2024) and play the game there. Answer all 27 questions. (It won’t take long.) Download the dataset, which is included with the park_rule case study on this book’s website.
+(a) Using these data, conﬁrm Luu’s statements that “27% of people ﬁnd themselves in agreement with signiﬁcantly more than 1% of other users" and that “the median user agrees with 0.16% of other users.” How do you deal with missing data when making these calculations?
+(b) Come up with one or two other summaries of opinion agreement or diversity in these data, not mentioned by Luu but relevant to the questions he discusses in his article.
+(c) Fit an item-response model including variation over respondents and items. Go beyond the analysis in the chapter in some way. Summarize your results numerically and graphically,
+(d) Use the results from your ﬁtted model to address the questions discussed by Luu. What, if anything, do you get from ﬁtting the model that goes beyond simply reporting data summaries?
+29.3 Continuing with your new item-response model :
+(a) Make graphs to check the ﬁt of your model to the data.
+(b) Based on the aspects of model misﬁt you have found, alter and improve your model.
+(c) Fit this new model to the data.
+(d) Make graphs to check the ﬁt of the new model
+
+=== p.477 ===
+Taylor & Francis
+Taylor & Francis Group http://taylorandfrancis.com
+
+=== p.478 ===
+Chapter 30
+Challenge of multimodality: Differential equation for planetary motion
+Next we consider a case study in which we start with a complicated model, encounter problems with our inference, and have to figure out what is going on.
+Section 12.1 alludes to measurements of a planet's motion. Let us now investigate this example from a slightly different perspective. While simple in appearance, this problem illustrates many of the concepts we have discussed and highlights that the workflow draws on both statistical and field expertise. It also cautions us that the workflow is not an automated process; each step requires careful reasoning. For many problems we have encountered, finding the right visualization tools is key to understanding our model, its limitations, and how to improve it. This example is no exception. We monitor various intermediate quantities as prescribed in Section 12.4 and make extensive use of predictive checks (Sections 5.9 and 8.2). We also illustrate the benefits of the Pathfinder algorithm
+(Zhang, Carpenter, et al. 2022) for a multimodal posterior distribution.
+30.1 Mechanistic model of motion
+We use a mechanistic model based on elementary notions of classical mechanics. This allows us to estimate quantities of physical interest, such as stellar mass, and more readily apply domain knowledge, as well as track the planet's trajectory in space and time.
+We describe the planet's motion using Newton's laws, which can be expressed as a second-order differential equation or equivalently a system of two first-order differential equations, which yields
+Hamilton's formulation:
+dq dt dp dt
+=
+푝
+푚
+=
+−k
+73 (q
+- q*), where
+· q(t) is the planet's position vector over time,
+· p(t) is the planet's momentum vector over time,
+· m is the planet's mass (assumed to be 1 in some units),
+· k = GmM, with G = 10-3, the gravitational constant in the appropriate units, and M the stellar mass, hence k = 10-3 M,
+. r = \(q-q*)' (q - q*) is the distance between the planet and the star, with q+ denoting the star's position (assumed to be fixed).
+The planet moves on a plane, hence p and q are each vectors of length 2. The differential equations tell us that the change in position is determined by the planet's momentum and that the change in momentum is itself driven by gravity.
+DOI: 10.1201/9781003044024-34
+Chapter 30
+Challenge of multimodality: Differential equation for planetary motion
+Next we consider a case study in which we start with a complicated model, encounter problems with our inference, and have to ﬁgure out what is going on.
+Section 12.1 alludes to measurements of a planet’s motion. Let us now investigate this example from a slightly diﬀerent perspective. While simple in appearance, this problem illustrates many of the concepts we have discussed and highlights that the workﬂow draws on both statistical and ﬁeld expertise. It also cautions us that the workﬂow is not an automated process; each step requires careful reasoning. For many problems we have encountered, ﬁnding the right visualization tools is key to understanding our model, its limitations, and how to improve it. This example is no exception. We monitor various intermediate quantities as prescribed in Section 12.4 and make extensive use of predictive checks (Sections 5.9 and 8.2). We also illustrate the beneﬁts of the Pathﬁnder algorithm
+(Zhang, Carpenter, et al. 2022) for a multimodal posterior distribution.
+30.1
+Mechanistic model of motion
+We use a mechanistic model based on elementary notions of classical mechanics. This allows us to estimate quantities of physical interest, such as stellar mass, and more readily apply domain knowledge, as well as track the planet’s trajectory in space and time.
+We describe the planet’s motion using Newton’s laws, which can be expressed as a second-order diﬀerential equation or equivalently a system of two ﬁrst-order diﬀerential equations, which yields
+Hamilton’s formulation:
+푑푞
+푑푡
+=
+푝
+푚
+푑푝
+푑푡
+=
+−푘
+푟3 (푞−푞∗), where
+• 푞(푡) is the planet’s position vector over time,
+• 푝(푡) is the planet’s momentum vector over time,
+• 푚is the planet’s mass (assumed to be 1 in some units),
+• 푘= 퐺푚푀, with 퐺= 10−3, the gravitational constant in the appropriate units, and 푀the stellar mass, hence 푘= 10−3푀,
+• 푟= p
+(푞−푞∗)푡(푞−푞∗) is the distance between the planet and the star, with 푞∗denoting the star’s position (assumed to be ﬁxed).
+The planet moves on a plane, hence 푝and 푞are each vectors of length 2. The diﬀerential equations tell us that the change in position is determined by the planet’s momentum and that the change in momentum is itself driven by gravity.
+DOI: 10.1201/9781003044024-34
+
+=== p.479 ===
+30. CHALLENGE OF MULTIMODALITY: DIFFERENTIAL EQUATION FOR PLANETARY MOTION
+We would like to infer the gravitational force between the star and the planet, and in particular the latent variable k. Other latent variables include the initial position and momentum of the planet, respectively qo and po, the subsequent positions of the planet, q(t), and the position of the star, q *. Realistically, an astronomer would use cylindrical coordinates, but for simplicity we stick to
+Cartesian coordinates. We record the planet's position over regular time intervals and assume measurements qobs, 1, . .. , qobs,n at times t1, ... , tn, where each observation qobs,i is two-dimensional with independent normally distributed errors, qobs,i ~ MVN(q(ti), o21).
+We follow our general workflow and fit the model using simulated data to see if we can recover the assumed parameter values. We run an HMC sampler for this model with Stan, which supports a numerical ordinary differential equation (ODE) solver. A first attempt fails dramatically: the chains do not converge and take a long time to run. This is an invitation to start with a simpler model, again working in the controlled setting offered by simulated data, where we know the true value of each parameter.
+30.2 Analyzing a simplified model
+Ideally, we would find a simplification which is more manageable but still demonstrates the issues our algorithm encounters. Our first simplified model only estimates k, with prior k ~ normal+(0, 1), and an assumed true value of k = 1. We set the other parameters of the model at m = 1, q* = (0, 0), q0 = (1,0), and po =(0,1). Since the parameter space is one-dimensional, we can compute the posterior distribution using quadrature; nevertheless we use MCMC, because our goal is to understand the challenges that frustrate our sampling algorithm.
+We run 8 chains, each with 500 iterations for the warmup phase and 500 more for the sampling phase, and we see:
+· Runtime varies widely between chains, ranging from ~ 2 seconds to ~ 2000 seconds. While not necessarily a concern in itself, this indicates the chains are behaving in substantially different ways.
+· R (Section 11.4) for some parameters are large, implying that the chains have not mixed. Typically, we are comfortable with R < 1.01. When R > 2, this is an indication that the chains are not mixing well.
+Faced with these issues, we examine traceplots, as shown in Figure 30.1. The chains seem to be stuck at local modes and do not cohesively explore the posterior space. Some chains have much lower log posterior densities than others. When doing posterior predictive checks for these chains specifically, we find that the simulated data are not consistent with the observations. For reasons we will uncover, the chains with the lowest log posterior and highest k also turn out to be the ones with the longest run times. Departing from Stan's defaults, we also plot iterations during the warmup phase. The plot now clearly indicates that which mode each chain converges to is determined by its initial value, suggesting these modes are strongly attractive for the Markov chain. A good plot can help us diagnose the problem almost instantaneously, but unfortunately, and despite our best efforts, the default plot need not be that good plot.
+It is important to figure out whether these modes describe a latent phenomenon of interest which we must account for in our analysis or whether they are caused by a mathematical artifact. Because we have the luxury of fitting a simplified model, we can exactly work out what is going on and use the gained insight for more elaborate models. Figure 30.2 plots the likelihood computed via a quadrature scheme and confirms the existence of local modes. To understand how these modes arise, we may reason about the log likelihood as a function that penalizes distance between qobs and q(k), the positions of the planet simulated for a certain value of k. Indeed, log p(qobs|k) = C ->|qobs - q(k)|12,
+30. CHALLENGE OF MULTIMODALITY: DIFFERENTIAL EQUATION FOR PLANETARY MOTION
+We would like to infer the gravitational force between the star and the planet, and in particular the latent variable 푘. Other latent variables include the initial position and momentum of the planet, respectively 푞0 and 푝0, the subsequent positions of the planet, 푞(푡), and the position of the star,
+푞∗. Realistically, an astronomer would use cylindrical coordinates, but for simplicity we stick to
+Cartesian coordinates. We record the planet’s position over regular time intervals and assume measurements 푞obs,1, . . . , 푞obs,푛at times 푡1, . . . , 푡푛, where each observation 푞obs,푖is two-dimensional with independent normally distributed errors,
+푞obs,푖∼MVN(푞(푡푖), 휎2퐼).
+We follow our general workﬂow and ﬁt the model using simulated data to see if we can recover the assumed parameter values. We run an HMC sampler for this model with Stan, which supports a numerical ordinary diﬀerential equation (ODE) solver. A ﬁrst attempt fails dramatically: the chains do not converge and take a long time to run. This is an invitation to start with a simpler model, again working in the controlled setting oﬀered by simulated data, where we know the true value of each parameter.
+30.2
+Analyzing a simplified model
+Ideally, we would ﬁnd a simpliﬁcation which is more manageable but still demonstrates the issues our algorithm encounters. Our ﬁrst simpliﬁed model only estimates 푘, with prior 푘∼normal+(0, 1), and an assumed true value of 푘= 1. We set the other parameters of the model at 푚= 1, 푞∗= (0, 0),
+푞0 = (1, 0), and 푝0 = (0, 1). Since the parameter space is one-dimensional, we can compute the posterior distribution using quadrature; nevertheless we use MCMC, because our goal is to understand the challenges that frustrate our sampling algorithm.
+We run 8 chains, each with 500 iterations for the warmup phase and 500 more for the sampling phase, and we see:
+• Runtime varies widely between chains, ranging from ∼2 seconds to ∼2000 seconds. While not necessarily a concern in itself, this indicates the chains are behaving in substantially diﬀerent ways.
+• b푅(Section 11.4) for some parameters are large, implying that the chains have not mixed. Typically, we are comfortable with b푅< 1.01. When b푅> 2, this is an indication that the chains are not mixing well.
+Faced with these issues, we examine traceplots, as shown in Figure 30.1. The chains seem to be stuck at local modes and do not cohesively explore the posterior space. Some chains have much lower log posterior densities than others. When doing posterior predictive checks for these chains speciﬁcally, we ﬁnd that the simulated data are not consistent with the observations. For reasons we will uncover, the chains with the lowest log posterior and highest 푘also turn out to be the ones with the longest run times. Departing from Stan’s defaults, we also plot iterations during the warmup phase. The plot now clearly indicates that which mode each chain converges to is determined by its initial value, suggesting these modes are strongly attractive for the Markov chain. A good plot can help us diagnose the problem almost instantaneously, but unfortunately, and despite our best eﬀorts, the default plot need not be that good plot.
+It is important to ﬁgure out whether these modes describe a latent phenomenon of interest which we must account for in our analysis or whether they are caused by a mathematical artifact. Because we have the luxury of ﬁtting a simpliﬁed model, we can exactly work out what is going on and use the gained insight for more elaborate models. Figure 30.2 plots the likelihood computed via a quadrature scheme and conﬁrms the existence of local modes. To understand how these modes arise, we may reason about the log likelihood as a function that penalizes distance between 푞obs and 푞(푘), the positions of the planet simulated for a certain value of 푘. Indeed, log 푝(푞obs|푘) = 퐶−1
+2휎||푞obs −푞(푘)||2
+2,
+
+=== p.480 ===
+30.2. ANALYZING A SIMPLIFIED MODEL log-posterior k
+0e+00 chain
+6 -
+- 1
+-1e+05-
+-
+4 -
+-2e+05.
+-3e+05
+2 -
+-
+- 8
+Figure 30.1: Traceplots for our simplified model of planetary motion. The chains fail to mix, and they converge to several different local modes, depending on their initial values. The varying log posterior suggests some modes are more consistent with the data than others. The shaded area represents draws taken during the warmup phase .~
+0e+00
+-3e+05log likelihood
+-6e+05-
+-9e+050.0
+2.5
+5.0
+7.5 k
+Figure 30.2: Log likelihood across various values of k for our simplified planetary motion model.
+There is a dominating mode near k = 1, followed by local modes as k increases. These modes are due to the cyclical trajectory, which allows the possibility of approximate aliasing. ~ where C is a constant that does not depend on k.
+Figure 30.3 displays the planet's simulated motion given different values of k. Recall that k controls the strength of the gravitational interaction: a higher value implies a closer and shorter orbit. The assumed value is k = 1. The other values of k fail to generate data consistent with the observed data. For k < 1, the trajectory can drift arbitrarily far away from the observed ellipse. But for k > 1, the simulated ellipse must be contained inside the observed ellipse, which bounds the distance between qobs and q. Finally, as we change k and rotate the ellipse, some of the observed and simulated positions happen to become relatively close, which induces local modes that appear as wiggles in the tail of the likelihood. The parameter values at the mode do not induce simulations that are in close agreement with the data; but they do better than neighboring parameter values, which is enough to create a bump in the likelihood.
+The tail modes are a mathematical artifact of the periodic structure of the data and do not
+30.2. ANALYZING A SIMPLIFIED MODEL log−posterior k
+−3e+05
+−2e+05
+−1e+05
+0e+00 chain
+Figure 30.1: Traceplots for our simpliﬁed model of planetary motion. The chains fail to mix, and they converge to several diﬀerent local modes, depending on their initial values. The varying log posterior suggests some modes are more consistent with the data than others. The shaded area represents draws taken during the warmup phase.
+−9e+05
+−6e+05
+−3e+05
+0e+00
+0.0
+2.5
+5.0
+7.5 k log likelihood
+Figure 30.2: Log likelihood across various values of 푘for our simpliﬁed planetary motion model.
+There is a dominating mode near 푘= 1, followed by local modes as 푘increases. These modes are due to the cyclical trajectory, which allows the possibility of approximate aliasing.
+where 퐶is a constant that does not depend on 푘.
+Figure 30.3 displays the planet’s simulated motion given diﬀerent values of 푘. Recall that 푘 controls the strength of the gravitational interaction: a higher value implies a closer and shorter orbit. The assumed value is 푘= 1. The other values of 푘fail to generate data consistent with the observed data. For 푘< 1, the trajectory can drift arbitrarily far away from the observed ellipse. But for 푘> 1, the simulated ellipse must be contained inside the observed ellipse, which bounds the distance between 푞obs and 푞. Finally, as we change 푘and rotate the ellipse, some of the observed and simulated positions happen to become relatively close, which induces local modes that appear as wiggles in the tail of the likelihood. The parameter values at the mode do not induce simulations that are in close agreement with the data; but they do better than neighboring parameter values, which is enough to create a bump in the likelihood.
+The tail modes are a mathematical artifact of the periodic structure of the data and do not
+⏎
+⏎
+
+=== p.481 ===
+30. CHALLENGE OF MULTIMODALITY: DIFFERENTIAL EQUATION FOR PLANETARY MOTION k=0.5
+2.
+k=1.0
+9y k=1.6
+0k=3.0 k=2.16
+-1
+-1.0
+-0.5
+0.0
+0.5
+1.0 qx
+Figure 30.3: Orbits simulated for various values of k for the planetary motion model. There is no strong degeneracy in k, but as this parameter changes, some of the simulated points by chance get closer to their observed counterparts, inducing wiggles in the tails of the log likelihood and creating local modes. For example, the 35th observation (solid dot, on the k = 1 orbit) is closer to the corresponding position simulated with k = 2.2 (cross on the blue line) than the one obtained with k = 1.6 (cross on the green line). ~ characterize a latent phenomenon of interest. Moreover they only contribute negligible probability mass. Hence, any chain that does not focus on the dominating mode wastes our precious computational resources.
+30.3 Improving the inference
+Bad Markov chain, slow Markov chain?
+Recall that the chains that yielded the lowest log posteriors were also the ones that were the slowest-an instance of the folk theorem of statistical computing (see Section 12.4). We can show that Hamilton's equations become more difficult to solve as k increases. The intuition is the following: if the gravitational interaction is strong, then the planet moves at a much faster rate. From a numerical perspective, this means each time step, dt, incurs a greater change in q(t), and the integrator's step size must be adjusted accordingly.
+There is wisdom is this anecdote: an easy deterministic problem can become difficult in a Bayesian analysis. Indeed Bayesian inference requires us to solve the problem across a range of parameter values, which means we must sometimes confront unsuspected versions of the said problem. In our experience with differential equation models in pharmacology and epidemiology, we sometimes require a more computationally expensive stiff solver to tackle difficult ODEs generated during the warmup phase.
+For other problems, slow computation can alert us that our inference is allowing for absurd parameter values and that we need either better priors or more reasonable initial points. Unfortunately this goes against the "fail fast" principle outlined in Section 12.1. We would prefer to flag potential problems quickly to reduce time wasted on dead ends.
+30. CHALLENGE OF MULTIMODALITY: DIFFERENTIAL EQUATION FOR PLANETARY MOTION k=0.5 k=1.0 k=1.6 k=2.16 k=3.0
+−1
+−1.0
+−0.5
+0.0
+0.5
+1.0 qx qy
+Figure 30.3: Orbits simulated for various values of 푘for the planetary motion model. There is no strong degeneracy in 푘, but as this parameter changes, some of the simulated points by chance get closer to their observed counterparts, inducing wiggles in the tails of the log likelihood and creating local modes. For example, the 35th observation (solid dot, on the 푘= 1 orbit) is closer to the corresponding position simulated with 푘= 2.2 (cross on the blue line) than the one obtained with
+푘= 1.6 (cross on the green line).
+characterize a latent phenomenon of interest. Moreover they only contribute negligible probability mass. Hence, any chain that does not focus on the dominating mode wastes our precious computational resources.
+30.3
+Improving the inference
+Bad Markov chain, slow Markov chain?
+Recall that the chains that yielded the lowest log posteriors were also the ones that were the slowest—an instance of the folk theorem of statistical computing (see Section 12.4). We can show that Hamilton’s equations become more diﬃcult to solve as 푘increases. The intuition is the following: if the gravitational interaction is strong, then the planet moves at a much faster rate. From a numerical perspective, this means each time step, 푑푡, incurs a greater change in 푞(푡), and the integrator’s step size must be adjusted accordingly.
+There is wisdom is this anecdote: an easy deterministic problem can become diﬃcult in a Bayesian analysis. Indeed Bayesian inference requires us to solve the problem across a range of parameter values, which means we must sometimes confront unsuspected versions of the said problem. In our experience with diﬀerential equation models in pharmacology and epidemiology, we sometimes require a more computationally expensive stiﬀsolver to tackle diﬃcult ODEs generated during the warmup phase.
+For other problems, slow computation can alert us that our inference is allowing for absurd parameter values and that we need either better priors or more reasonable initial points. Unfortunately this goes against the “fail fast” principle outlined in Section 12.1. We would prefer to ﬂag potential problems quickly to reduce time wasted on dead ends.
+⏎
+
+=== p.482 ===
+30.3. IMPROVING THE INFERENCE
+Building stronger priors
+One option is to build a more informative prior to reflect our assumption that a high value of k is implausible; or that any data generating process that suggests the planet undergoes several orbits over the observation time is unlikely. When such information is available, stronger priors can indeed improve computation. This is unfortunately not the case here. A stronger prior would reduce the density at the mode, but the wiggles in the tail of the joint would persist. Paradoxically, with more data, these wiggles become stronger: the target function is fundamentally multimodal. Our current prior, k ~ normal+(0, 1), is already inconsistent with the values k takes at the minor modes. In principle we could go a step further and add a hard constraint on orbital time or velocity to remove the modes.
+Reweighting draws from each chain
+One issue is that the Markov chains fail to transition from one mode to the other, meaning some chains sample over a region with a low probability mass. We can correct our Monte Carlo estimate using a reweighting scheme, such as stacking (Yao, Vehtari, and Gelman 2022). This strategy likely gives us reasonable Monte Carlo estimates, but: (i) we will not comprehensively explore all the modes with 8 chains, so stacking should really be treated as discarding the chains stuck at local modes and (ii) we still pay a heavy computational price, as the chains in minor modes take up to ~1000 times longer to run.
+Tuning the starting points
+We did not specify the Markov chain's starting points and instead relied on Stan's defaults, which at the time sampled the initial point from a uniform(-2, 2) over the unconstrained space, that is, the starting points are drawn from log k(0) ~ uniform(-2,2). This default, designed for unconstrained parameters on the unit scale, indulges values of k which are widely inconsistent with our prior and our domain expertise. In a non-asymptotic regime, the Markov chain does not always forget its starting point, and it is unlikely to do so here even if we run the chain for many many more iterations.
+We can therefore not ignore this tuning parameter of our algorithm. An alternative to the default is to sample k(0) from our prior, thereby imposing that the chains start in a range of values deemed reasonable. In this setup, more chains converge quickly, but still sometimes some chains get stuck.
+Further manual tuning of the initial values may have a risk of ad-hoc overfitting.
+Pathfinder to the rescue
+Rather than manually tuning the initial distribution, we can use fast approximate inference to obtain starting points for MCMC. To do so, we consider Pathfinder, a method that approximates the posterior with a mixture of normal distributions; see Section 13.2. Pathfinder uses a fast quasi-Newton L-BFGS optimizer and chooses the best normal approximation along the optimization path-here "best"' is defined as the normal approximation that minimizes the Kullback-Leibler divergence between the approximation and the posterior. Multi-Pathfinder runs many paths in parallel and uses draws from all the resulting normal approximations as proposals to obtain approximate posterior draws via importance sampling. Some of the paths get caught in minor modes, and the samples they generate are discarded because the mode has negligible density. On the other hand, draws from paths that reach the major mode are kept and then used to initialize MCMC. Pathfinder, like MCMC, is vulnerable to multimodality, but the computation for each path remains cheap, even if it is caught in a minor mode.
+In those cases, Pathfinder fails fast, unlike MCMC.
+Running 40 Pathfinder paths with the default Stan initialization, uniform(-2,2), and using importance sampling with the mixture of returned normals as the proposal, takes 15 seconds.
+Pathfinder reports that 10 out 40 runs failed, but this is not a problem as these runs failed fast! Using
+30.3. IMPROVING THE INFERENCE
+Building stronger priors
+One option is to build a more informative prior to reﬂect our assumption that a high value of 푘is implausible; or that any data generating process that suggests the planet undergoes several orbits over the observation time is unlikely. When such information is available, stronger priors can indeed improve computation. This is unfortunately not the case here. A stronger prior would reduce the density at the mode, but the wiggles in the tail of the joint would persist. Paradoxically, with more data, these wiggles become stronger: the target function is fundamentally multimodal. Our current prior, 푘∼normal+(0, 1), is already inconsistent with the values 푘takes at the minor modes. In principle we could go a step further and add a hard constraint on orbital time or velocity to remove the modes.
+Reweighting draws from each chain
+One issue is that the Markov chains fail to transition from one mode to the other, meaning some chains sample over a region with a low probability mass. We can correct our Monte Carlo estimate using a reweighting scheme, such as stacking (Yao, Vehtari, and Gelman 2022). This strategy likely gives us reasonable Monte Carlo estimates, but: (i) we will not comprehensively explore all the modes with 8 chains, so stacking should really be treated as discarding the chains stuck at local modes and (ii) we still pay a heavy computational price, as the chains in minor modes take up to ∼1000 times longer to run.
+Tuning the starting points
+We did not specify the Markov chain’s starting points and instead relied on Stan’s defaults, which at the time sampled the initial point from a uniform(−2, 2) over the unconstrained space, that is, the starting points are drawn from log 푘(0) ∼uniform(−2, 2). This default, designed for unconstrained parameters on the unit scale, indulges values of 푘which are widely inconsistent with our prior and our domain expertise. In a non-asymptotic regime, the Markov chain does not always forget its starting point, and it is unlikely to do so here even if we run the chain for many many more iterations.
+We can therefore not ignore this tuning parameter of our algorithm. An alternative to the default is to sample 푘(0) from our prior, thereby imposing that the chains start in a range of values deemed reasonable. In this setup, more chains converge quickly, but still sometimes some chains get stuck.
+Further manual tuning of the initial values may have a risk of ad-hoc overﬁtting.
+Pathfinder to the rescue
+Rather than manually tuning the initial distribution, we can use fast approximate inference to obtain starting points for MCMC. To do so, we consider Pathﬁnder, a method that approximates the posterior with a mixture of normal distributions; see Section 13.2. Pathﬁnder uses a fast quasi-Newton L-BFGS optimizer and chooses the best normal approximation along the optimization path—here “best” is deﬁned as the normal approximation that minimizes the Kullback-Leibler divergence between the approximation and the posterior. Multi-Pathﬁnder runs many paths in parallel and uses draws from all the resulting normal approximations as proposals to obtain approximate posterior draws via importance sampling. Some of the paths get caught in minor modes, and the samples they generate are discarded because the mode has negligible density. On the other hand, draws from paths that reach the major mode are kept and then used to initialize MCMC. Pathﬁnder, like MCMC, is vulnerable to multimodality, but the computation for each path remains cheap, even if it is caught in a minor mode.
+In those cases, Pathﬁnder fails fast, unlike MCMC.
+Running 40 Pathﬁnder paths with the default Stan initialization, uniform(−2, 2), and using importance sampling with the mixture of returned normals as the proposal, takes 15 seconds.
+Pathﬁnder reports that 10 out 40 runs failed, but this is not a problem as these runs failed fast! Using
+
+=== p.483 ===
+30. CHALLENGE OF MULTIMODALITY: DIFFERENTIAL EQUATION FOR PLANETARY MOTION
+0e+00Conditional log likelihood
+0.3 log likelihood
+-2e+05
+0e+00
+0.0
+-2e+05
+-4e+05
+-4e+05
+-6e+05
+-0.3
+-0.5
+0.0
+0.5
+-0.5
+0.0
+0.5
+X
+* *
+Figure 30.4: For the planetary motion example, log conditional likelihood when varying the star's position, q *: (a) All parameters are kept fixed, except for the x-coordinate of q *; (b) This time both coordinates of q* are allowed to vary. The quadrature computation allows us to expose the multimodality of the problem .~ random choice of Pathfinder draws as initial values for MCMC works well and the sampling for all eight chains takes 1 second. The convergence diagnostics now all look satisfactory. It's time to move back to the full model.
+30.4 Analyzing the full model
+In the complete model, we estimate the star's position, q*, and find that the chains converge to many different values, yielding simulations which, depending on the chain, agree or disagree with the observations. There is however, based on the traceplots, no obvious connection between the starting points and the neighborhoods of convergence. It is difficult to examine this type of connection because the model now has 7 parameters, some with strong posterior correlations. Fortunately, we can reason about the physics of the problem and realize that tweaking the star's position, q, and implicitly, r, the star-planet distance, has an effect similar to that of modifying k. Recall that dR
+=-=
+(9-9%), whence both k and r control the gravitational interaction.
+We cannot numerically integrate over all 7 parameters of the model. Instead, we look at the conditional likelihood of q*, wherein we keep all the other parameters-k, qo, and po-fixed. This amounts to investigating another simplification of our model. Figure 30.4 shows the suspected modes, thereby supporting our conjecture. At this point, with some level of confidence, we again use
+Pathfinder to initialize the Markov chains.
+Again to illustrate the robustness of the Pathfinder algorithm, we initialize the Pathfinder paths from a uniform(-2,2). Running 40 paths takes 3 seconds. 29 of 40 paths fail, but they fail fast.
+The Pareto k diagnostic (Vehtari, Simpson, et al. 2024) indicates that the obtained approximation is good. Running MCMC with 8 chains initialized with Pathfinder takes 25 seconds. All convergence diagnostics look good. Figure 30.5 shows the posterior predictive checking plots for the failing inference for the simplified model and the working inference for the full model.
+30.5 General lessons from the planetary motion example
+When we fail to fit a model, examining a simplified model can help us understand the challenges that frustrate our inference algorithm. In practice it can be difficult to find a simplification that is manageable and still exhibits the pathology we wish to understand. Reasoning about the topology
+30. CHALLENGE OF MULTIMODALITY: DIFFERENTIAL EQUATION FOR PLANETARY MOTION
+−4e+05
+−2e+05
+0e+00
+−0.5
+0.0
+0.5 q∗ x
+Conditional log likelihood
+−0.3
+0.0
+0.3
+−0.5
+0.0
+0.5 q∗ x q∗ y
+−6e+05
+−4e+05
+−2e+05
+0e+00 log likelihood
+Figure 30.4: For the planetary motion example, log conditional likelihood when varying the star’s position, 푞∗: (a) All parameters are kept ﬁxed, except for the 푥-coordinate of 푞∗; (b) This time both coordinates of 푞∗are allowed to vary. The quadrature computation allows us to expose the multimodality of the problem.
+random choice of Pathﬁnder draws as initial values for MCMC works well and the sampling for all eight chains takes 1 second. The convergence diagnostics now all look satisfactory. It’s time to move back to the full model.
+30.4
+Analyzing the full model
+In the complete model, we estimate the star’s position, 푞∗, and ﬁnd that the chains converge to many diﬀerent values, yielding simulations which, depending on the chain, agree or disagree with the observations. There is however, based on the traceplots, no obvious connection between the starting points and the neighborhoods of convergence. It is diﬃcult to examine this type of connection because the model now has 7 parameters, some with strong posterior correlations. Fortunately, we can reason about the physics of the problem and realize that tweaking the star’s position, 푞∗, and implicitly, 푟, the star-planet distance, has an eﬀect similar to that of modifying 푘. Recall that
+푑푝
+푑푡= −푘
+푟3 (푞−푞∗), whence both 푘and 푟control the gravitational interaction.
+We cannot numerically integrate over all 7 parameters of the model. Instead, we look at the conditional likelihood of 푞∗, wherein we keep all the other parameters—푘, 푞0, and 푝0—ﬁxed. This amounts to investigating another simpliﬁcation of our model. Figure 30.4 shows the suspected modes, thereby supporting our conjecture. At this point, with some level of conﬁdence, we again use
+Pathﬁnder to initialize the Markov chains.
+Again to illustrate the robustness of the Pathﬁnder algorithm, we initialize the Pathﬁnder paths from a uniform(−2, 2). Running 40 paths takes 3 seconds. 29 of 40 paths fail, but they fail fast.
+The Pareto ˆ푘diagnostic (Vehtari, Simpson, et al. 2024) indicates that the obtained approximation is good. Running MCMC with 8 chains initialized with Pathﬁnder takes 25 seconds. All convergence diagnostics look good. Figure 30.5 shows the posterior predictive checking plots for the failing inference for the simpliﬁed model and the working inference for the full model.
+30.5
+General lessons from the planetary motion example
+When we fail to ﬁt a model, examining a simpliﬁed model can help us understand the challenges that frustrate our inference algorithm. In practice it can be diﬃcult to ﬁnd a simpliﬁcation that is manageable and still exhibits the pathology we wish to understand. Reasoning about the topology
+⏎
+
+=== p.484 ===
+30.6. EXERCISES chain 1 chain 2 chain 3 chain 1 chain 2 chain 3
+1.0 -
+1.00.5 -
+0.50.0 -
+0.0-
+*
+*
+*
+-0.5-
+-0.5chain 4 chain 5 chain 6 chain 4 chain 5 chain 6
+1.0 1
+1.00.5
+0.5qy
+0.0 qy
+0.0
+*
+*
+*
+-0.5
+-0.5
+-1.0-0.5 0.0 0.5 1.0
+-1.0-0.50.0 0.5 1.0 chain 7 chain 8 chain 7 chain 8
+1.01.0 -
+0.5
+0.50.0
+0.0-
+*
+*
+-0.5
+-0.5-
+-1.0-0.5 0.0 0.5 1.0 -1.0-0.5 0.0 0.5 1.0
+-1.0-0.50.0 0.5 1.0 -1.0-0.50.0 0.5 1.0 qx qx
+Figure 30.5: For the planetary motion example, the data and posterior prediction per chain (a) for the simplified model using uniform(-2,2) initialization for MCMC, and (b) for the full models using
+Pathfinder initialization for MCMC .~ surrounding our model, as alluded to in Section 9.2, can help us in this process. A straightforward way of simplifying is to fix some of the model parameters.
+In the planetary motion example, we were confronted with a multimodal posterior distribution.
+This geometry prevented our chains from cohesively exploring the parameter space, and we should not simply combine the simulations from four chains that have not mixed. To figure out what to do, we needed to understand how the local modes arose and what was their contribution to the posterior probability mass. We did this using posterior predictive checks. Minor modes with negligible probability mass can still trap a Markov chain. The possibility of such ill-fitting modes implies we should always run multiple chains, perhaps more than our current default of four.
+This case study also raises the question of the role of starting points. Ideally a Markov chain forgets its initial value, but in a non-asymptotic regime this may not be the case. This is not a widely discussed topic but nevertheless one of central importance for practitioners and thence for
+Bayesian workflow. Just as there is no universal default prior, there is no universal default initial point. Modelers often need to depart from defaults to insure a numerically stable evaluation of the joint density and improve computation. At the same time we want dispersed initial points in order to have reliable convergence diagnostics and to potentially explore all the relevant modes. As with the tuning parameters of an inference algorithm, picking starting points can be an iterative process, with adjustments made after a first attempt at fitting the model.
+We do not advocate mindlessly discarding misbehaving chains. Rather, we should analyze where this poor behavior comes from, and whether it hints at serious flaws in our model and in our inference.
+The Pathfinder algorithm can be used to find many modes and obtain approximate posterior draws.
+If the Pareto k diagnostic for the Pathfinder approximation looks good, then the importance sampling draws used by Pathfinder can be directly used without then running MCMC. Pathfinder provides a great way to fit and fail fast. If needed, further posterior draws can be obtained using MCMC with
+Pathfinder initialization.
+30.6 Exercises
+30.1 The example in the chapter demonstrates challenges of fitting a model from simulated data.
+After using Pathfinder we were able to get stable results.
+30.6. EXERCISES chain 7 chain 8 chain 4 chain 5 chain 6 chain 1 chain 2 chain 3
+−1.0−0.5 0.0 0.5 1.0 −1.0−0.5 0.0 0.5 1.0
+−1.0−0.5 0.0 0.5 1.0
+−0.5
+0.0
+0.5
+1.0
+−0.5
+0.0
+0.5
+1.0
+−0.5
+0.0
+0.5
+1.0 qx qy chain 7 chain 8 chain 4 chain 5 chain 6 chain 1 chain 2 chain 3
+−1.0−0.5 0.0 0.5 1.0 −1.0−0.5 0.0 0.5 1.0
+−1.0−0.5 0.0 0.5 1.0
+−0.5
+0.0
+0.5
+1.0
+−0.5
+0.0
+0.5
+1.0
+−0.5
+0.0
+0.5
+1.0 qx qy
+Figure 30.5: For the planetary motion example, the data and posterior prediction per chain (a) for the simpliﬁed model using uniform(−2, 2) initialization for MCMC, and (b) for the full models using
+Pathﬁnder initialization for MCMC.
+surrounding our model, as alluded to in Section 9.2, can help us in this process. A straightforward way of simplifying is to ﬁx some of the model parameters.
+In the planetary motion example, we were confronted with a multimodal posterior distribution.
+This geometry prevented our chains from cohesively exploring the parameter space, and we should not simply combine the simulations from four chains that have not mixed. To ﬁgure out what to do, we needed to understand how the local modes arose and what was their contribution to the posterior probability mass. We did this using posterior predictive checks. Minor modes with negligible probability mass can still trap a Markov chain. The possibility of such ill-ﬁtting modes implies we should always run multiple chains, perhaps more than our current default of four.
+This case study also raises the question of the role of starting points. Ideally a Markov chain forgets its initial value, but in a non-asymptotic regime this may not be the case. This is not a widely discussed topic but nevertheless one of central importance for practitioners and thence for
+Bayesian workﬂow. Just as there is no universal default prior, there is no universal default initial point. Modelers often need to depart from defaults to insure a numerically stable evaluation of the joint density and improve computation. At the same time we want dispersed initial points in order to have reliable convergence diagnostics and to potentially explore all the relevant modes. As with the tuning parameters of an inference algorithm, picking starting points can be an iterative process, with adjustments made after a ﬁrst attempt at ﬁtting the model.
+We do not advocate mindlessly discarding misbehaving chains. Rather, we should analyze where this poor behavior comes from, and whether it hints at serious ﬂaws in our model and in our inference.
+The Pathﬁnder algorithm can be used to ﬁnd many modes and obtain approximate posterior draws.
+If the Pareto ˆ푘diagnostic for the Pathﬁnder approximation looks good, then the importance sampling draws used by Pathﬁnder can be directly used without then running MCMC. Pathﬁnder provides a great way to ﬁt and fail fast. If needed, further posterior draws can be obtained using MCMC with
+Pathﬁnder initialization.
+30.6
+Exercises
+30.1 The example in the chapter demonstrates challenges of ﬁtting a model from simulated data.
+After using Pathﬁnder we were able to get stable results.
+⏎
+
+=== p.485 ===
+30. CHALLENGE OF MULTIMODALITY: DIFFERENTIAL EQUATION FOR PLANETARY MOTION
+(a) Can you change the conditions of the simulation (the parameters of the model, the time spacing of measurements, and the number of observations) so that, even with Pathfinder, the computation has problems?
+(b) Can you change the conditions of the simulation to make the problem easier, so that HMC mixes well right out of the box, with no need for Pathfinder or other methods for avoiding bad modes?
+30.2 In the text, we work through the planetary motion model estimating only the gravitational factor k, with the other parameters m, q., qo, Po, and o pinned to their true values. Relax these constraints one at a time: for each parameter, allow it to be estimated from the data and see if the resulting Stan program mixes well and if the parameter inferences are consistent with the true parameter values used in the simulation. Any difficulties could be computational (as in the example before we used Pathfinder to get better starting points for HMC) or statistical (if informative priors are needed to obtain stable estimates).
+30. CHALLENGE OF MULTIMODALITY: DIFFERENTIAL EQUATION FOR PLANETARY MOTION
+(a) Can you change the conditions of the simulation (the parameters of the model, the time spacing of measurements, and the number of observations) so that, even with Pathﬁnder, the computation has problems?
+(b) Can you change the conditions of the simulation to make the problem easier, so that HMC mixes well right out of the box, with no need for Pathﬁnder or other methods for avoiding bad modes?
+30.2 In the text, we work through the planetary motion model estimating only the gravitational factor
+푘, with the other parameters 푚, 푞∗, 푞0, 푝0, and 휎pinned to their true values. Relax these constraints one at a time: for each parameter, allow it to be estimated from the data and see if the resulting Stan program mixes well and if the parameter inferences are consistent with the true parameter values used in the simulation. Any diﬃculties could be computational (as in the example before we used Pathﬁnder to get better starting points for HMC) or statistical (if informative priors are needed to obtain stable estimates).
+
+=== p.486 ===
+Chapter 31
+Simulation-based calibration checking in model development workflow
+We continue with an example of validating model implementations and inference in iterative model building. The process described here can be thought of as a subroutine in the full workflow: here we take a relatively precise description of a model as input and try to produce a Stan program that implements this model. Once we have a Stan program we trust, it is still necessary to validate its fit to actual data and other properties, which may trigger a need to change the model. At this point you may want to go back to simulations and make sure the modified model is implemented correctly.
+The workflow described here focuses on small models, by which we mean that the model is relatively fast to fit and we need not worry much about computation time. Once running 100 or so fits of the model becomes too costly, there are additional considerations that we briefly outline at the end of this case study. Still, many of the approaches here also apply to complex models (especially starting small and building each model component separately), and with proper separation of the model into components, one can validate big chunks of Stan code from a large model while working with small and manageable models.
+31.1 Target model
+We consider the challenge of building a two-component Poisson mixture, where the mixing ratio is allowed to vary with some predictors while the means of the components are the same for all observations:
+yi ~ Poisson (Uzi)
+Zi ~ Bernoulli(logit-1(0;))
+0i=a + BKXi,k= @ + XB
+푘 log [ {1,2} ~ normal(3,1) a ~ normal(0,2)
+Bk ~ normal(0,1).
+For a contrived example of this model, suppose there are two subspecies of an animal that are hard to observe directly but which can be identified by the droppings they leave behind. We can then take the number of droppings as noisy information about which subspecies was present at a given location.
+We observe the number of droppings at multiple locations and record some environmental predictors about the locations (for example, temperature and altitude) and want to learn something about the association between those predictors and the prevalence of the subspecies.
+This model naturally decomposes into two submodels:
+1. The mixture submodel where the mixing ratio is the same for all variables,
+2. A logistic regression to predict a binary outcome.
+DOI: 10.1201/9781003044024-35
+Chapter 31
+Simulation-based calibration checking in model development workflow
+We continue with an example of validating model implementations and inference in iterative model building. The process described here can be thought of as a subroutine in the full workﬂow: here we take a relatively precise description of a model as input and try to produce a Stan program that implements this model. Once we have a Stan program we trust, it is still necessary to validate its ﬁt to actual data and other properties, which may trigger a need to change the model. At this point you may want to go back to simulations and make sure the modiﬁed model is implemented correctly.
+The workﬂow described here focuses on small models, by which we mean that the model is relatively fast to ﬁt and we need not worry much about computation time. Once running 100 or so
+ﬁts of the model becomes too costly, there are additional considerations that we brieﬂy outline at the end of this case study. Still, many of the approaches here also apply to complex models (especially starting small and building each model component separately), and with proper separation of the model into components, one can validate big chunks of Stan code from a large model while working with small and manageable models.
+31.1
+Target model
+We consider the challenge of building a two-component Poisson mixture, where the mixing ratio is allowed to vary with some predictors while the means of the components are the same for all observations:
+푦푖∼Poisson(휇푧푖)
+푧푖∼Bernoulli(logit−1(휃푖))
+휃푖= 훼+
+Õ
+푘
+훽푘X푖,푘= 훼+ X훽 log 휇{1,2} ∼normal(3, 1)
+훼∼normal(0, 2)
+훽푘∼normal(0, 1).
+For a contrived example of this model, suppose there are two subspecies of an animal that are hard to observe directly but which can be identiﬁed by the droppings they leave behind. We can then take the number of droppings as noisy information about which subspecies was present at a given location.
+We observe the number of droppings at multiple locations and record some environmental predictors about the locations (for example, temperature and altitude) and want to learn something about the association between those predictors and the prevalence of the subspecies.
+This model naturally decomposes into two submodels:
+1. The mixture submodel where the mixing ratio is the same for all variables,
+2. A logistic regression to predict a binary outcome.
+DOI: 10.1201/9781003044024-35
+
+=== p.487 ===
+31. SIMULATION-BASED CALIBRATION CHECKING IN MODEL DEVELOPMENT WORKFLOW
+It is good practice to start small and implement and validate each of those submodels separately, and then put them together and validate the bigger model. This makes it substantially easier to locate possible problems, which can include bugs in the code, poorly specified prior distributions, and confusions or conceptual errors in the model.
+It also makes sense to start with the part of the model where we are most likely to encounter problems, as any issues we face may force us to change the model or even abandon it completely, so it is better to find that out before investing effort into the other submodels. Here the mixture submodel appears more tricky.
+31.2 Developing the mixture submodel
+To test the mixture submodel, we will assume the mixing probability 0 to be the same for all observations and estimate it along with u1 and 12.
+We start by writing code to simulate data from the model we are planning 

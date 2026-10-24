@@ -1,0 +1,593 @@
+IMENT WITH MODELS
+Data and posterior draws of fitted regression line
+Data and 80% predictive intervals
+2 - y
+..
+·
+-20
+-10
+X
+Figure 6.1: (a) Simulated data and fitted linear model y = a+bx with the regression lines corresponding to 50 posterior simulations of (a, b); (b) Simulated 80% predictive intervals corresponding to a range of predicted values x. ~ the parameters: the 80% interval for any h(0) is (h(0)(0.15), h(0)(0.95)), with the order statistics computed based on the S simulations of h(@).
+It's important to do this collapsing of uncertainty at the end, as can be seen from a simple example involving the ratio of regression coefficients. We write a simple Stan program, linear. stan, to fit linear regression, and then we set parameter values, simulate 100 data points, and fit the model in R:
+a <- 50; b <- 2; sigma <- 10
+N <- 100 x <- runif(N, 0, 10) y <- rnorm(N, a + b*x, sigma) fake <- list (N=N, x=x, y=y) linear <- cmdstan_model ( "linear. stan" ) fit <- linear$sample (data=fake) sims <- as_draws_rvars (fit$draws ( ))
+Figure 6.1a shows the data and 50 draws from the posterior distribution of the regression line.
+We can use the draws to make whatever summaries we might like, for example obtaining 80% posterior intervals for the intercept a and slope b, and their ratio a /b:
+print (quantile(sims$a, c(0.1, 0.9))) print(quantile(sims$b, c(0.1, 0.9))) print(quantile(sims$a/sims$b, c(0.1, 0.9)))
+The resulting 80% intervals are (47.6, 52.3), (1.5,2.3), and (20.6, 34.8), respectively.
+There is no particular reason we would be interested in a/b; we compute its posterior interval here just to demonstrate how directly it can be done using simulation. There would be no way of getting it from the separate inferences for a and b. For example, it is not valid to compute the ratio of the means of a and b and treat that as the posterior mean of their ratio. The parameters are typically correlated, and only in rare circumstances will this invalid procedure yield the right result. Maybe you think this is obvious, but in our experience even experienced modelers make this mistake. So if nothing else, be wary of it in others' work.
+Now suppose we want to predict the outcome for a new data point. We will label this outcome as ing, and to operate the model we need to specify the predictor, x. In the above example suppose that x = 20; we can propagate uncertainty to obtain posterior simulations and an 80% predictive interval:
+x_tilde <- 20 sims$y_tilde <- rvar_rng(rnorm, 1, mean = sims$a + sims$b * x_tilde, sd = sims$sigma) print(quantile(sims$y_tilde, c(0.1, 0.9)))
+Simulated 80% predictive intervals for ỹ
+6. USING SIMULATIONS TO CAPTURE UNCERTAINTY AND EXPERIMENT WITH MODELS
+Data and posterior draws of fitted regression line x y
+−20
+−10
+Data and 80% predictive intervals x~
+Simulated 80% predictive intervals for y~
+Figure 6.1: (a) Simulated data and ﬁtted linear model 푦= 푎+푏푥with the regression lines corresponding to 50 posterior simulations of (푎, 푏); (b) Simulated 80% predictive intervals corresponding to a range of predicted values ˜푥.
+the parameters: the 80% interval for any ℎ(휃) is (ℎ(휃)(0.1 푆), ℎ(휃)(0.9 푆)), with the order statistics computed based on the 푆simulations of ℎ(휃).
+It’s important to do this collapsing of uncertainty at the end, as can be seen from a simple example involving the ratio of regression coeﬃcients. We write a simple Stan program, linear.stan, to ﬁt linear regression, and then we set parameter values, simulate 100 data points, and ﬁt the model in R:
+a <- 50; b <- 2; sigma <- 10
+N <- 100 x <- runif(N, 0, 10) y <- rnorm(N, a + b*x, sigma) fake <- list(N=N, x=x, y=y) linear <- cmdstan_model("linear.stan") fit <- linear$sample(data=fake) sims <- as_draws_rvars(fit$draws())
+Figure 6.1a shows the data and 50 draws from the posterior distribution of the regression line.
+We can use the draws to make whatever summaries we might like, for example obtaining 80% posterior intervals for the intercept 푎and slope 푏, and their ratio 푎/푏:
+print(quantile(sims$a, c(0.1, 0.9))) print(quantile(sims$b, c(0.1, 0.9))) print(quantile(sims$a/sims$b, c(0.1, 0.9)))
+The resulting 80% intervals are (47.6, 52.3), (1.5, 2.3), and (20.6, 34.8), respectively.
+There is no particular reason we would be interested in 푎/푏; we compute its posterior interval here just to demonstrate how directly it can be done using simulation. There would be no way of getting it from the separate inferences for 푎and 푏. For example, it is not valid to compute the ratio of the means of 푎and 푏and treat that as the posterior mean of their ratio. The parameters are typically correlated, and only in rare circumstances will this invalid procedure yield the right result. Maybe you think this is obvious, but in our experience even experienced modelers make this mistake. So if nothing else, be wary of it in others’ work.
+Now suppose we want to predict the outcome for a new data point. We will label this outcome as in˜푦, and to operate the model we need to specify the predictor, ˜푥. In the above example suppose that
+˜푥= 20; we can propagate uncertainty to obtain posterior simulations and an 80% predictive interval:
+x_tilde <- 20 sims$y_tilde <- rvar_rng(rnorm, 1, mean = sims$a + sims$b * x_tilde, sd = sims$sigma) print(quantile(sims$y_tilde, c(0.1, 0.9)))
+⏎
+
+=== p.120 ===
+6.1. SIMULATION TO EXPRESS MODELING AND INFERENCE
+We can use the function rvars_rng to work with the simulations of a, b, and o as random variables
+It is perhaps clearer to do this computation inside the Stan program, using the generated quantities block. We save the expanded code in the file linear_with_pred. stan:
+data { int N;
+vector [N] x;
+vector [N] y;
+int N_tilde;
+vector[N_tilde] x_tilde;
+} parameters { real a, b;
+real<lower=0> sigma;
+} model { y ~ normal (a + b*x, sigma) ;
+} generated quantities { array[N_tilde] real y_tilde = normal_rng(a + b*x_tilde, sigma) ;
+}
+We then compile and run this program from R and extract the predictive quantity:
+linear_with_pred <- cmdstan_model ("linear_with_pred. stan") fake_2 <- list(N=N, x=x, y=y, N_tilde=1, x_tilde=20) fit_2 <- linear_with_pred$sample(data=fake_2) sims_2 <- as_draws_rvars(fit_2$draws ()) print (quantile(sims_2$y_tilde, c(0.1, 0.9)))
+We can similarly produce a posterior simulation for a vector outcome y, if we first supply a vector ñ for the predictor. For example, suppose we want to make a prediction for 100 new data points with f spaced uniformly between -20 and 20:
+N_tilde <- 100 x_tilde <- seq(-20, 20, length=N_tilde) fake_3 <- list(N=N, x=x, y=y, N_tilde=N_tilde, x_tilde=x_tilde) fit_3 <- linear_with_pred$sample(data=fake_3) sims_3 <- as_draws_rvars(fit_3$draws ( )) print(quantile(sims_3$y_tilde, c(0.1, 0.9)))
+This produces a 2 x 100 matrix of upper and lower bounds for the new outcomes corresponding to the specified values of x. We graph these, along with the data that were used to fit the model, in Figure
+6.1b. The slight lack of smoothness of the line comes because the intervals are computed using a finite number of simulation draws.
+The panels of Figures 6.1 differ in two ways. First, the uncertainty in the position of the fitted regression line is much less than the uncertainty in the predictions, which makes sense, given that the model has a nonzero error term. Second, the x-axes of the graphs have different ranges. This is because the range of the plot on the left is determined by the data, whereas the plot on the right displays predictions, and so its range is determined by the values of x for which we have decided to make predictions. We often use models to make predictions outside the range of data-if nothing else, we make decisions about the future based on data from the past, so we are necessarily extrapolating over time-and we wanted to demonstrate the idea of extrapolation even in this simple example.
+6.1. SIMULATION TO EXPRESS MODELING AND INFERENCE
+We can use the function rvars_rng to work with the simulations of 푎, 푏, and 휎as random variables
+It is perhaps clearer to do this computation inside the Stan program, using the generated quantities block. We save the expanded code in the ﬁle linear_with_pred.stan:
+data { int N;
+vector[N] x;
+vector[N] y;
+int N_tilde;
+vector[N_tilde] x_tilde;
+} parameters { real a, b;
+real<lower=0> sigma;
+} model { y ~ normal(a + b*x, sigma);
+} generated quantities { array[N_tilde] real y_tilde = normal_rng(a + b*x_tilde, sigma);
+}
+We then compile and run this program from R and extract the predictive quantity:
+linear_with_pred <- cmdstan_model("linear_with_pred.stan") fake_2 <- list(N=N, x=x, y=y, N_tilde=1, x_tilde=20) fit_2 <- linear_with_pred$sample(data=fake_2) sims_2 <- as_draws_rvars(fit_2$draws()) print(quantile(sims_2$y_tilde, c(0.1, 0.9)))
+We can similarly produce a posterior simulation for a vector outcome ˜푦, if we ﬁrst supply a vector ˜푥 for the predictor. For example, suppose we want to make a prediction for 100 new data points with ˜푥 spaced uniformly between −20 and 20:
+N_tilde <- 100 x_tilde <- seq(-20, 20, length=N_tilde) fake_3 <- list(N=N, x=x, y=y, N_tilde=N_tilde, x_tilde=x_tilde) fit_3 <- linear_with_pred$sample(data=fake_3) sims_3 <- as_draws_rvars(fit_3$draws()) print(quantile(sims_3$y_tilde, c(0.1, 0.9)))
+This produces a 2 × 100 matrix of upper and lower bounds for the new outcomes corresponding to the speciﬁed values of ˜푥. We graph these, along with the data that were used to ﬁt the model, in Figure
+6.1b. The slight lack of smoothness of the line comes because the intervals are computed using a
+ﬁnite number of simulation draws.
+The panels of Figures 6.1 diﬀer in two ways. First, the uncertainty in the position of the ﬁtted regression line is much less than the uncertainty in the predictions, which makes sense, given that the model has a nonzero error term. Second, the 푥-axes of the graphs have diﬀerent ranges. This is because the range of the plot on the left is determined by the data, whereas the plot on the right displays predictions, and so its range is determined by the values of ˜푥for which we have decided to make predictions. We often use models to make predictions outside the range of data—if nothing else, we make decisions about the future based on data from the past, so we are necessarily extrapolating over time—and we wanted to demonstrate the idea of extrapolation even in this simple example.
+
+=== p.121 ===
+6. USING SIMULATIONS TO CAPTURE UNCERTAINTY AND EXPERIMENT WITH MODELS
+Uncertainty and variation in hierarchical models; specification of unmodeled data
+Hierarchical or multilevel models have parameters that are themselves modeled as having been sampled from their own distributions, which in turn are governed by "hyperparameters." This hierarchical structure leads to additional possibilities and workflows, depending upon your goals.
+A simple example is the 8 schools model discussed in Section 5.2, which has modeled data y, unmodeled data 01, ... , og, local parameters 01, ... , 08 for the individual schools, and hyperparameters u, . Fitting this model to data yields posterior simulations of (0, p, T); for example, if you obtain
+S draws from the posterior distribution, this will be represented as an S x 10 matrix corresponding to the separate simulations of the parameter vector.
+When simulating new data for this model, you have three choices:
+· New data from the existing schools: for each simulation, draw fj ~ normal(0j, 0}) for j =1 ... , 8.
+· New data from new schools sampled from the existing population: choose a number of new schools
+J, then draw @ j ~ normal(µ, T) for j = 1, ... , J, then draw {j ~ normal(0 j, ỡj) for j = 1 ... , J.
+This simulation also requires the user to choose values for the unmodeled data ỡj-or else to expand the specification so that the o j's are given a model from which they could be sampled.
+· New data from new schools sampled from a new population: first sample f, ? from their prior distribution, then choose J and sample e; for j = 1, ... ], then choose ỡj and sample yj for j = 1, ... J. For the 8 schools model as defined in Section 5.2, this simulation fails at the very first step because f, ? had been given an improper prior distribution, so in order to perform this simulation, we would need to extend the model to include a proper prior for those hyperparameters.
+None of the three above simulation protocols is "right" or "wrong"; rather, they correspond to three different scenarios, which we sometimes call posterior predictive simulation, partial predictive simulation, and prior predictive simulation, respectively. Really, though, they are all posterior predictive simulations, just corresponding to different scenarios of hypothetical replication.
+It often happens that predictive simulation requires specifying unmodeled data. For a regression model, p(y|0,x), you will need to supply x to make predictions about corresponding new outcomes, y. Where will these & values come from? You might have an idea ahead of time about what values of the predictor you are interested in, or you could embed x in a generative model, or you could perform some computational procedure such as bootstrapping-sampling & without replacement from the values of x in the data-which corresponds to some implicit model for that distribution.
+In general, the more structure a model has, the more different ways it can be used to simulate new data. For example, in a time-series cross-sectional analysis of data from 30 countries over 20 years, you can simulate new data for country-years already in your dataset, for new years with existing countries, for new countries in existing years, and for new countries in new years.
+6.2 Point estimates and uncertainties
+Communicating uncertainty is a key challenge in all stages of Bayesian workflow. In the modelbuilding stage, we need to encode prior information while also accounting for data variation and uncertainty about our models themselves. When fitting and summarizing a model, we account for uncertainty in the posterior distribution using simulations, as discussed in the preceding section.
+Finally, interpreting uncertain inferences is difficult in itself; for example Gigerenzer, Hertwig, et al.
+(2005) discuss the challenges even of a simple question such as the probability of rain tomorrow.
+As discussed in the previous section, we prefer to maintain the uncertainty in the posterior distribution for as long as possible, performing computations in parallel for the S simulation draws.
+That said, it can also be useful to summarize by a point estimate and uncertainty. In classical inference, one might use the maximum likelihood estimate and the standard error based on the curvature of the log likelihood function at the estimate; corresponding Bayesian summaries would use the posterior mode and the curvature at the mode; see Sections 4.1 and 4.2 of Bayesian Data Analysis for details.
+In general however, we recommend not using the mode. The mode is not the only point summary
+6. USING SIMULATIONS TO CAPTURE UNCERTAINTY AND EXPERIMENT WITH MODELS
+Uncertainty and variation in hierarchical models; specification of unmodeled data
+Hierarchical or multilevel models have parameters that are themselves modeled as having been sampled from their own distributions, which in turn are governed by “hyperparameters.” This hierarchical structure leads to additional possibilities and workﬂows, depending upon your goals.
+A simple example is the 8 schools model discussed in Section 5.2, which has modeled data 푦, unmodeled data 휎1, . . . , 휎8, local parameters 휃1, . . . , 휃8 for the individual schools, and hyperparameters 휇, 휏. Fitting this model to data yields posterior simulations of (휃, 휇, 휏); for example, if you obtain
+푆draws from the posterior distribution, this will be represented as an 푆× 10 matrix corresponding to the separate simulations of the parameter vector.
+When simulating new data for this model, you have three choices:
+• New data from the existing schools: for each simulation, draw ˜푦푗∼normal(휃푗, 휎푗) for 푗= 1 . . . , 8.
+• New data from new schools sampled from the existing population: choose a number of new schools
+˜퐽, then draw ˜휃푗∼normal(휇, 휏) for 푗= 1, . . . , ˜퐽, then draw ˜푦푗∼normal(휃푗, ˜휎푗) for 푗= 1 . . . , ˜퐽.
+This simulation also requires the user to choose values for the unmodeled data ˜휎푗—or else to expand the speciﬁcation so that the 휎푗’s are given a model from which they could be sampled.
+• New data from new schools sampled from a new population: ﬁrst sample ˜휇, ˜휏from their prior distribution, then choose ˜퐽and sample ˜휃푗for 푗= 1, . . . ˜퐽, then choose ˜휎푗and sample ˜푦푗for
+푗= 1, . . . ˜퐽. For the 8 schools model as deﬁned in Section 5.2, this simulation fails at the very
+ﬁrst step because ˜휇, ˜휏had been given an improper prior distribution, so in order to perform this simulation, we would need to extend the model to include a proper prior for those hyperparameters.
+None of the three above simulation protocols is “right” or “wrong”; rather, they correspond to three diﬀerent scenarios, which we sometimes call posterior predictive simulation, partial predictive simulation, and prior predictive simulation, respectively. Really, though, they are all posterior predictive simulations, just corresponding to diﬀerent scenarios of hypothetical replication.
+It often happens that predictive simulation requires specifying unmodeled data. For a regression model, 푝(푦|휃, 푥), you will need to supply ˜푥to make predictions about corresponding new outcomes,
+˜푦. Where will these ˜푥values come from? You might have an idea ahead of time about what values of the predictor you are interested in, or you could embed 푥in a generative model, or you could perform some computational procedure such as bootstrapping—sampling ˜푥without replacement from the values of 푥in the data—which corresponds to some implicit model for that distribution.
+In general, the more structure a model has, the more diﬀerent ways it can be used to simulate new data. For example, in a time-series cross-sectional analysis of data from 30 countries over 20 years, you can simulate new data for country-years already in your dataset, for new years with existing countries, for new countries in existing years, and for new countries in new years.
+6.2
+Point estimates and uncertainties
+Communicating uncertainty is a key challenge in all stages of Bayesian workﬂow. In the modelbuilding stage, we need to encode prior information while also accounting for data variation and uncertainty about our models themselves. When ﬁtting and summarizing a model, we account for uncertainty in the posterior distribution using simulations, as discussed in the preceding section.
+Finally, interpreting uncertain inferences is diﬃcult in itself; for example Gigerenzer, Hertwig, et al.
+(2005) discuss the challenges even of a simple question such as the probability of rain tomorrow.
+As discussed in the previous section, we prefer to maintain the uncertainty in the posterior distribution for as long as possible, performing computations in parallel for the 푆simulation draws.
+That said, it can also be useful to summarize by a point estimate and uncertainty. In classical inference, one might use the maximum likelihood estimate and the standard error based on the curvature of the log likelihood function at the estimate; corresponding Bayesian summaries would use the posterior mode and the curvature at the mode; see Sections 4.1 and 4.2 of Bayesian Data Analysis for details.
+In general however, we recommend not using the mode. The mode is not the only point summary
+
+=== p.122 ===
+6.2. POINT ESTIMATES AND UNCERTAINTIES of a distribution, and it can be misleading if the distribution is highly skewed, which can be more of a problem for a joint mode in high dimensions. For example, in a least-squares regression with k predictors, yi ~ normal(Xiß, o), i = 1, ... , n, the maximum likelihood estimate of o is
+V
+Zii(yi - Xiß)/n, but the more standard adjusted estimate
+V ii(yi - Xif)/ (n - k), has lower mean squared error.
+One advantage of using the posterior mode and curvature of the log posterior at the mode as an estimate and uncertainty is that they are easy to compute using optimization. In general, though, we prefer to use posterior simulation draws, in which case it is easy enough to estimate the posterior mean and standard deviation of any model parameter or quantity of interest using the sample mean and standard deviation of its simulation draws.
+Whatever summary is chosen, the "estimate" remains the posterior distribution (or functions of it), not the summary.
+Univariate summaries
+When summarizing parameters and other quantities of interest one at a time, we usually use the posterior mean or median, each of which can be directly computed using simulation draws. When reporting the mean, we also compute the standard deviation of the posterior simulations for the quantity of interest. This is a computation of the posterior standard deviation, not the Monte Carlo standard error (MCSE) of the mean, which we discuss further in Section 11.5. As the number of simulation draws increases, the posterior standard deviation of the simulations should converge to a stable value, sd(0|y), while the MCSE should decline to zero. The MCSE is useful to give a sense of computational uncertainty, but, for most problems, once the chains have mixed well, the posterior standard deviation is more relevant for making inferences from the fitted model.
+An alternative to the posterior mean and standard deviation is to summarize by the posterior median and the "mad sd," which is a scaled median absolute deviation, defined for any scalar summary z as mad sd(z) = 1.483, median(|z - median(z)|), where the factor of 1.483 is to place this on the scale of the normal distribution: if z ~ normal(µ, o), then median(z) = µ and mad sd(z) = o. The advantage of these median-based summaries is that they are more computationally stable, which can matter for long-tailed posterior distributions.
+We can also summarize by posterior intervals. Usually we use central intervals (calculated by the 25% and 75% quantiles of the simulation draws for a 50% interval or the 5% and 95% quantiles for a 90% interval). But when a distribution butts up against a boundary, the central interval will never reach the edge. Then it can make more sense to summarize by the shortest probability interval, computed as the shortest interval that contains the specified percentage of the simulation draws; see
+Liu, Gelman, and Zheng (2015). These shortest intervals are also called highest posterior density intervals.
+There are posterior distributions for which no point summary makes sense, for example for a scalar summary with multiple modes. In multiple dimensions, it is possible for each parameter to have a reasonable point estimate, but these estimates might not together be compatible with the joint distribution.
+Our posterior distributions for quantities of interest are typically well behaved, and any summary will work reasonably well. For parameters that are constrained to be positive for which not much information is available (for example, the scale parameter in a multilevel model with a small number of groups), the posterior will typically have a long tail, and an interval can be more useful than a point estimate and uncertainty.
+Multivariate summaries
+Almost always our models have multiple parameters, and by default we summarize the joint posterior distribution with the mean and standard deviation, or median and mad sd, of each scalar parameter.
+6.2. POINT ESTIMATES AND UNCERTAINTIES of a distribution, and it can be misleading if the distribution is highly skewed, which can be more of a problem for a joint mode in high dimensions. For example, in a least-squares regression with 푘predictors, 푦푖∼normal(푋푖훽, 휎), 푖= 1, . . . , 푛, the maximum likelihood estimate of 휎is qÍ푛
+푖=1(푦푖−푋푖ˆ훽)/푛, but the more standard adjusted estimate qÍ푛
+푖=1(푦푖−푋푖ˆ훽)/(푛−푘), has lower mean squared error.
+One advantage of using the posterior mode and curvature of the log posterior at the mode as an estimate and uncertainty is that they are easy to compute using optimization. In general, though, we prefer to use posterior simulation draws, in which case it is easy enough to estimate the posterior mean and standard deviation of any model parameter or quantity of interest using the sample mean and standard deviation of its simulation draws.
+Whatever summary is chosen, the “estimate” remains the posterior distribution (or functions of it), not the summary.
+Univariate summaries
+When summarizing parameters and other quantities of interest one at a time, we usually use the posterior mean or median, each of which can be directly computed using simulation draws. When reporting the mean, we also compute the standard deviation of the posterior simulations for the quantity of interest. This is a computation of the posterior standard deviation, not the Monte Carlo standard error (MCSE) of the mean, which we discuss further in Section 11.5. As the number of simulation draws increases, the posterior standard deviation of the simulations should converge to a stable value, sd(휃|푦), while the MCSE should decline to zero. The MCSE is useful to give a sense of computational uncertainty, but, for most problems, once the chains have mixed well, the posterior standard deviation is more relevant for making inferences from the ﬁtted model.
+An alternative to the posterior mean and standard deviation is to summarize by the posterior median and the “mad sd,” which is a scaled median absolute deviation, deﬁned for any scalar summary
+푧as mad sd(푧) = 1.483, median(|푧−median(푧)|), where the factor of 1.483 is to place this on the scale of the normal distribution: if 푧∼normal(휇, 휎), then median(푧) = 휇and mad sd(푧) = 휎. The advantage of these median-based summaries is that they are more computationally stable, which can matter for long-tailed posterior distributions.
+We can also summarize by posterior intervals. Usually we use central intervals (calculated by the 25% and 75% quantiles of the simulation draws for a 50% interval or the 5% and 95% quantiles for a 90% interval). But when a distribution butts up against a boundary, the central interval will never reach the edge. Then it can make more sense to summarize by the shortest probability interval, computed as the shortest interval that contains the speciﬁed percentage of the simulation draws; see
+Liu, Gelman, and Zheng (2015). These shortest intervals are also called highest posterior density intervals.
+There are posterior distributions for which no point summary makes sense, for example for a scalar summary with multiple modes. In multiple dimensions, it is possible for each parameter to have a reasonable point estimate, but these estimates might not together be compatible with the joint distribution.
+Our posterior distributions for quantities of interest are typically well behaved, and any summary will work reasonably well. For parameters that are constrained to be positive for which not much information is available (for example, the scale parameter in a multilevel model with a small number of groups), the posterior will typically have a long tail, and an interval can be more useful than a point estimate and uncertainty.
+Multivariate summaries
+Almost always our models have multiple parameters, and by default we summarize the joint posterior distribution with the mean and standard deviation, or median and mad sd, of each scalar parameter.
+
+=== p.123 ===
+6. USING SIMULATIONS TO CAPTURE UNCERTAINTY AND EXPERIMENT WITH MODELS
+0.0 0.2 0.4 0.6 0.8 1.0 logit-1(â+6x)
+E(y|x,data) b
+Pr (death)
+O
+-2
+-0.5
+0.0
+0.5 a dose (log g/ml)
+Figure 6.2: (a) Posterior mode (large blue dot) and posterior simulation draws (small red dots) of the two parameters in the logistic regression model for the rat poison data shown in Figure 3.1. (b)
+Data and two fitted curves. The blue curve shows the modeled probability of death given the dose, conditional on the posterior mode estimate of the parameters. The red curve shows the probability of death, averaging over the posterior distribution of the parameters. The red curve is a better summary of the fitted model. The difference in the two curves comes from the nonlinearity of the logistic function.
+But these marginal estimates do not always combine to yield a good joint estimate. Consider a two-dimensional problem with a banana-shaped posterior distribution with marginal posterior mean
+(or median) estimates 01 and @2: the point (01, 02) can be far from the main mass of the joint distribution even if each parameter estimate is a good summary on its own. Shen and Broderick (2025) supply some simple examples of banana-shaped posteriors. In general we recommend resolving this problem by propagating the joint uncertainty using the full simulation draws and then summarizing quantities of interest as needed, rather than trying to work with a point estimate of the parameter vector. By analogy to quantum physics, we refer to this as avoiding premature collapsing of the wave function.
+Indeed, even when the posterior distribution has no difficult geometry at all, a point summary of the parameters will not always map to a correct point summary of predictive quantities. Consider the example in Section 3.5, where a logistic regression, E(y | x, a, b) = logit- (a + bx), is fit to estimate the probability of death of rats as a function of the dose of a toxin. Figure 3.1b shows the data, the curve corresponding to the posterior mean estimate of (a, b), and curves for several draws of (a, b) from the posterior distribution.
+Suppose we are now interested in the probability of death given dose, averaging over the posterior distribution of the parameters, that is, E(y | x, data) = JE(y |x, a, b)p(a, b | data) da db. We don't have to evaluate any intervals to compute this; we just average over E(y | x, a, b) our simulation draws of a, b, computing this at a grid of x values in the range being graphed.
+Figure 6.2 shows the result for the rats example. E(y | x, data) has a shallower curve than
+E(y |x, â, b), as a consequence of the nonlinearity of the logit transformation.
+6.3 Designing and performing simulated-data experiments
+A good model should support good decisions. This could mean that when it gives confident predictions, they are close to the truth. It could also mean that it is sufficiently uncertain, when good predictions cannot be made. This brings to the foreground the problem of matching imperfect statistical models to clear scientific goals and generative theories. A good statistical model can still
+6. USING SIMULATIONS TO CAPTURE UNCERTAINTY AND EXPERIMENT WITH MODELS a b
+−2
+−0.5
+0.0
+0.5
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0 dose (log g/ml)
+Pr (death) logit−1(a^ + b^x)
+E(y|x,data)
+Figure 6.2: (a) Posterior mode (large blue dot) and posterior simulation draws (small red dots) of the two parameters in the logistic regression model for the rat poison data shown in Figure 3.1. (b)
+Data and two ﬁtted curves. The blue curve shows the modeled probability of death given the dose, conditional on the posterior mode estimate of the parameters. The red curve shows the probability of death, averaging over the posterior distribution of the parameters. The red curve is a better summary of the ﬁtted model. The diﬀerence in the two curves comes from the nonlinearity of the logistic function.
+But these marginal estimates do not always combine to yield a good joint estimate. Consider a two-dimensional problem with a banana-shaped posterior distribution with marginal posterior mean
+(or median) estimates ˆ휃1 and ˆ휃2: the point ( ˆ휃1, ˆ휃2) can be far from the main mass of the joint distribution even if each parameter estimate is a good summary on its own. Shen and Broderick (2025) supply some simple examples of banana-shaped posteriors. In general we recommend resolving this problem by propagating the joint uncertainty using the full simulation draws and then summarizing quantities of interest as needed, rather than trying to work with a point estimate of the parameter vector. By analogy to quantum physics, we refer to this as avoiding premature collapsing of the wave function.
+Indeed, even when the posterior distribution has no diﬃcult geometry at all, a point summary of the parameters will not always map to a correct point summary of predictive quantities. Consider the example in Section 3.5, where a logistic regression, E(푦| 푥, 푎, 푏) = logit−1(푎+ 푏푥), is ﬁt to estimate the probability of death of rats as a function of the dose of a toxin. Figure 3.1b shows the data, the curve corresponding to the posterior mean estimate of (푎, 푏), and curves for several draws of (푎, 푏) from the posterior distribution.
+Suppose we are now interested in the probability of death given dose, averaging over the posterior distribution of the parameters, that is, E(푦| 푥, data) =
+∫
+E(푦| 푥, 푎, 푏)푝(푎, 푏| data) 푑푎푑푏. We don’t have to evaluate any intervals to compute this; we just average over E(푦| 푥, 푎, 푏) our simulation draws of 푎, 푏, computing this at a grid of 푥values in the range being graphed.
+Figure 6.2 shows the result for the rats example. E(푦| 푥, data) has a shallower curve than
+E(푦| 푥, ˆ푎, ˆ푏), as a consequence of the nonlinearity of the logit transformation.
+6.3
+Designing and performing simulated-data experiments
+A good model should support good decisions. This could mean that when it gives conﬁdent predictions, they are close to the truth. It could also mean that it is suﬃciently uncertain, when good predictions cannot be made. This brings to the foreground the problem of matching imperfect statistical models to clear scientiﬁc goals and generative theories. A good statistical model can still
+⏎
+
+=== p.124 ===
+6.3. DESIGNING AND PERFORMING SIMULATED-DATA EXPERIMENTS be bad in ways that are irrelevant to a particular goal. Bayesian workflow is about finding, fitting, and building trust in such models.
+The first step in validating computation is to check that the model finishes the fitting process in an acceptable time frame and the convergence diagnostics do not present clear concerns. In the context of HMC, this is primarily the absence of divergent transitions, R diagnostic near 1, and sufficient effective sample sizes for the central tendency, the tail quantiles, and the energy, as discussed in
+Chapter 12 and by Vehtari, Gelman, Simpson, et al. (2021).
+However, those diagnostics cannot protect against a probabilistic program that is computed correctly but encodes a different model than the user intended or requires. The main tool we have for ensuring that the statistical computation is done reasonably well is to actually fit the model to some data and check that the fit is good. Real data can be awkward for this purpose because modeling issues can collide with computational issues and make it impossible to tell if the problem is the computation or the model itself. To get around this challenge, we first explore models by fitting them to simulated data.
+Beyond checking computation, simulation is useful for applying statistical principles. For example, does a given design have enough data and structure to identify parameters of interest? Ballard, Neal, et al. (2021) and Ballard, Luckman, and Konstantinidis (2023) do this in psychology, reporting:
+[We] find generally low correlations between parameters estimated for the same person from the different choice sets. Moreover, parameter recovery varies considerably between models and the experimental designs upon which parameter estimates are based. We conclude that many parameter estimates reported in previous research are likely unreliable and provide recommendations on how to enhance the reliability of inter-temporal choice models for measurement purposes.
+This sort of conclusion is not welcome but is better than taking inferences at face value without acknowledging the weaknesses of the data in the context of the model being fit.
+More broadly, there are many statistical phenomena, from shrinkage to measurement error, that are more easily understood in the context of a known data-generating process. Simulated-data experiments help us develop and refine our intuitions and hopefully make more informed and skeptical inferences about real data.
+Experimenting using simulation
+Working in a controlled setting where the true parameters are known can help us understand our data model and priors, what can be learned from an experiment, and the validity of the applied inference methods. The basic idea is to check whether our procedure recovers the correct parameter values when fitting to simulated data. Typically we choose parameter values that seem reasonable and then simulate a dataset of the same size, shape, and structure as the original data. We next fit the model to the simulated data to check several things.
+The first thing we check isn't strictly computational. For all parameters, we check to see what additional information the observed data provide beyond the prior. If the posterior is very similar to the prior, it could signal a problem in design or a bug in model implementation. For example, if a parameter is declared but not actually used in computation of the model, its posterior will be the prior.
+The second thing that we check is if the data-generating values of the parameters lie within suitable uncertainty intervals of the fitted posterior distribution. Those intervals may still be wide, if the data are not informative for a parameter, but should typically concentrate on the data-generating values. Even a single simulation run can often reveal blatant errors. For instance, if the code has an error in it and fits the wrong model, this will often be clear from a catastrophic failure of parameter recovery. For more subtle cases, it is not sufficient to simulate a single dataset from the model, compute the associated posterior distribution, and declare that everything works well. We will see in Chapter 14 that a more elaborate and computationally intensive setup can be helpful. But a few simple checks are just about always worthwhile before investing in elaborate suites of simulations.
+6.3. DESIGNING AND PERFORMING SIMULATED-DATA EXPERIMENTS be bad in ways that are irrelevant to a particular goal. Bayesian workﬂow is about ﬁnding, ﬁtting, and building trust in such models.
+The ﬁrst step in validating computation is to check that the model ﬁnishes the ﬁtting process in an acceptable time frame and the convergence diagnostics do not present clear concerns. In the context of HMC, this is primarily the absence of divergent transitions, b푅diagnostic near 1, and suﬃcient eﬀective sample sizes for the central tendency, the tail quantiles, and the energy, as discussed in
+Chapter 12 and by Vehtari, Gelman, Simpson, et al. (2021).
+However, those diagnostics cannot protect against a probabilistic program that is computed correctly but encodes a diﬀerent model than the user intended or requires. The main tool we have for ensuring that the statistical computation is done reasonably well is to actually ﬁt the model to some data and check that the ﬁt is good. Real data can be awkward for this purpose because modeling issues can collide with computational issues and make it impossible to tell if the problem is the computation or the model itself. To get around this challenge, we ﬁrst explore models by ﬁtting them to simulated data.
+Beyond checking computation, simulation is useful for applying statistical principles. For example, does a given design have enough data and structure to identify parameters of interest? Ballard, Neal, et al. (2021) and Ballard, Luckman, and Konstantinidis (2023) do this in psychology, reporting:
+[We] ﬁnd generally low correlations between parameters estimated for the same person from the diﬀerent choice sets. Moreover, parameter recovery varies considerably between models and the experimental designs upon which parameter estimates are based. We conclude that many parameter estimates reported in previous research are likely unreliable and provide recommendations on how to enhance the reliability of inter-temporal choice models for measurement purposes.
+This sort of conclusion is not welcome but is better than taking inferences at face value without acknowledging the weaknesses of the data in the context of the model being ﬁt.
+More broadly, there are many statistical phenomena, from shrinkage to measurement error, that are more easily understood in the context of a known data-generating process. Simulated-data experiments help us develop and reﬁne our intuitions and hopefully make more informed and skeptical inferences about real data.
+Experimenting using simulation
+Working in a controlled setting where the true parameters are known can help us understand our data model and priors, what can be learned from an experiment, and the validity of the applied inference methods. The basic idea is to check whether our procedure recovers the correct parameter values when ﬁtting to simulated data. Typically we choose parameter values that seem reasonable and then simulate a dataset of the same size, shape, and structure as the original data. We next ﬁt the model to the simulated data to check several things.
+The ﬁrst thing we check isn’t strictly computational. For all parameters, we check to see what additional information the observed data provide beyond the prior. If the posterior is very similar to the prior, it could signal a problem in design or a bug in model implementation. For example, if a parameter is declared but not actually used in computation of the model, its posterior will be the prior.
+The second thing that we check is if the data-generating values of the parameters lie within suitable uncertainty intervals of the ﬁtted posterior distribution. Those intervals may still be wide, if the data are not informative for a parameter, but should typically concentrate on the data-generating values. Even a single simulation run can often reveal blatant errors. For instance, if the code has an error in it and ﬁts the wrong model, this will often be clear from a catastrophic failure of parameter recovery. For more subtle cases, it is not suﬃcient to simulate a single dataset from the model, compute the associated posterior distribution, and declare that everything works well. We will see in Chapter 14 that a more elaborate and computationally intensive setup can be helpful. But a few simple checks are just about always worthwhile before investing in elaborate suites of simulations.
+
+=== p.125 ===
+6. USING SIMULATIONS TO CAPTURE UNCERTAINTY AND EXPERIMENT WITH MODELS
+If our simulated-data check fails, in the sense that the inferences are not close to the assumed parameter values, or if there seem to be model components that are not gaining any information from the data (Lindley 1956; Goel and DeGroot 1981), we recommend breaking down the model. Go simpler and simpler until we get the model to work. Then, from there, we can try to identify the problem, as illustrated in Section 12.4. If models are built up from simple to complex, hopefully many of these issues can be caught before there is a need to break down a model.
+The third thing that we can do is use simulated-data experiments to understand how the behavior of a model can change across different parts of the parameter space. In this sense, a statistical model can contain many stories of how the data get generated. As illustrated in Section 12.4, the data are informative about the parameters for a sum of declining exponentials when the exponents are well separated, but not so informative when the two components are close to each other. This sort of instability contingent on parameter values is also a common phenomenon in differential equation models, as can been seen in Chapter 30. For another example, the posterior distribution of a hierarchical model looks much different at the "neck" of the funnel geometry implied by the hierarchical prior (where between-group variability is low) than at the "mouth" (where between-group variability is high). Similar issues arise in Gaussian process models, where a model can work well if the length scale of the true process is larger than the minimal resolution of the data and smaller than the range of the data. But it can fail for data simulated with too small or too large length scales.
+Rather than thinking of one simulation that can answer all of these questions, we can explore a model with a sequence of simulated data experiments. Each experiment should have a clear aim, with the simulation designed so that this aim can be met. By having a clear aim, we can avoid a broad grid search over all potential values of all parameters in the data generating process in which, for each combination of parameters, a number of simulated datasets are drawn, with the model fit with each one. This sort of comprehensive exploration becomes computationally expensive as the parameter space grows large, and it can make sense to perform simulation studies in a more focused way. For instance, in the previous paragraph one aim is to explore the impact of between-group variability on the posterior distribution of a hierarchical model. Design, execution, and analysis of statistical simulation studies are covered in more detail by Morris, White, and Crowther (2019).
+All this implies that simulated-data experiments can be particularly relevant in the zone of the parameter space that is consistent with the data. This in turn suggests a two-step procedure in which we first fit the model to real data, then draw parameters from the resulting posterior distribution to use in simulated-data experimentation. The statistical properties of such a procedure are unclear, but in practice we have found such checks to be helpful, both for revealing problems with the computation or model, and for providing some reassurance when the simulated-data-based inferences do reproduce the assumed parameter value.
+To carry this idea further, we can to try to break our method by coming up with simulated datasets that cause our procedure to give bad answers. This sort of simulation-and-exploration can be the first step in a deeper understanding of an inference method, which can be valuable even for a practitioner who plans to use this method for just one applied problem. It can also be useful for building up a set of more complex models to possibly explore later.
+Simulated-data experimentation is a crucial component of our workflow because it is, arguably, the only point where we can directly check that our inference on latent variables is reliable. When fitting the model to real data, we do not observe the latent variables-if we did, they would not be latent. Hence we can only evaluate how our model fits the observed data. If our goal is not merely prediction but estimating the latent variables, examining predictions only helps us so much. This is especially true of overparameterized models, where wildly different parameter values can yield comparable predictions, as we discuss in Section 12.4. In general, even when the model fit is good, we should draw conclusions about the estimated latent variables with caution.
+Fitting the model to simulated data helps us better understand what the model can and cannot learn about the latent process in a controlled setting where we know the ground truth. If a model is able to make good inference on data simulated from that very model, this provides no guarantee that its inference on real data will be sensible. But if a model is unable to make good inference on such
+6. USING SIMULATIONS TO CAPTURE UNCERTAINTY AND EXPERIMENT WITH MODELS
+If our simulated-data check fails, in the sense that the inferences are not close to the assumed parameter values, or if there seem to be model components that are not gaining any information from the data (Lindley 1956; Goel and DeGroot 1981), we recommend breaking down the model. Go simpler and simpler until we get the model to work. Then, from there, we can try to identify the problem, as illustrated in Section 12.4. If models are built up from simple to complex, hopefully many of these issues can be caught before there is a need to break down a model.
+The third thing that we can do is use simulated-data experiments to understand how the behavior of a model can change across diﬀerent parts of the parameter space. In this sense, a statistical model can contain many stories of how the data get generated. As illustrated in Section 12.4, the data are informative about the parameters for a sum of declining exponentials when the exponents are well separated, but not so informative when the two components are close to each other. This sort of instability contingent on parameter values is also a common phenomenon in diﬀerential equation models, as can been seen in Chapter 30. For another example, the posterior distribution of a hierarchical model looks much diﬀerent at the “neck” of the funnel geometry implied by the hierarchical prior (where between-group variability is low) than at the “mouth” (where between-group variability is high). Similar issues arise in Gaussian process models, where a model can work well if the length scale of the true process is larger than the minimal resolution of the data and smaller than the range of the data. But it can fail for data simulated with too small or too large length scales.
+Rather than thinking of one simulation that can answer all of these questions, we can explore a model with a sequence of simulated data experiments. Each experiment should have a clear aim, with the simulation designed so that this aim can be met. By having a clear aim, we can avoid a broad grid search over all potential values of all parameters in the data generating process in which, for each combination of parameters, a number of simulated datasets are drawn, with the model ﬁt with each one. This sort of comprehensive exploration becomes computationally expensive as the parameter space grows large, and it can make sense to perform simulation studies in a more focused way. For instance, in the previous paragraph one aim is to explore the impact of between-group variability on the posterior distribution of a hierarchical model. Design, execution, and analysis of statistical simulation studies are covered in more detail by Morris, White, and Crowther (2019).
+All this implies that simulated-data experiments can be particularly relevant in the zone of the parameter space that is consistent with the data. This in turn suggests a two-step procedure in which we ﬁrst ﬁt the model to real data, then draw parameters from the resulting posterior distribution to use in simulated-data experimentation. The statistical properties of such a procedure are unclear, but in practice we have found such checks to be helpful, both for revealing problems with the computation or model, and for providing some reassurance when the simulated-data-based inferences do reproduce the assumed parameter value.
+To carry this idea further, we can to try to break our method by coming up with simulated datasets that cause our procedure to give bad answers. This sort of simulation-and-exploration can be the ﬁrst step in a deeper understanding of an inference method, which can be valuable even for a practitioner who plans to use this method for just one applied problem. It can also be useful for building up a set of more complex models to possibly explore later.
+Simulated-data experimentation is a crucial component of our workﬂow because it is, arguably, the only point where we can directly check that our inference on latent variables is reliable. When
+ﬁtting the model to real data, we do not observe the latent variables—if we did, they would not be latent. Hence we can only evaluate how our model ﬁts the observed data. If our goal is not merely prediction but estimating the latent variables, examining predictions only helps us so much. This is especially true of overparameterized models, where wildly diﬀerent parameter values can yield comparable predictions, as we discuss in Section 12.4. In general, even when the model ﬁt is good, we should draw conclusions about the estimated latent variables with caution.
+Fitting the model to simulated data helps us better understand what the model can and cannot learn about the latent process in a controlled setting where we know the ground truth. If a model is able to make good inference on data simulated from that very model, this provides no guarantee that its inference on real data will be sensible. But if a model is unable to make good inference on such
+
+=== p.126 ===
+6.3. DESIGNING AND PERFORMING SIMULATED-DATA EXPERIMENTS simulated data, then it's hopeless to expect the model to provide reasonable inference on real data.
+Simulated-data experiments provide an upper bound of what can be learned about a latent process.
+Using a simulation experiment to understand measurement error
+We illustrate with a simple example. It is well known that, when fitting a linear regression of y on x, independent measurement error on x biases the coefficient estimate ("attenuating" it toward zero), but measurement error on y does not; see, for example, Frost and Thompson (2000). Here is some intuition to understand the result.
+. We started with the model, yi = a + bxi + ej. If we add independent measurement error to y, call it yt = yi + ni, and then regress y* on x, we can write y* = a + bxi + ei + ni, and as long as n is independent of e, we can just combine them into a single error term.
+· When adding independent measurement error to x, we are spreading out the data on the horizontal axis, which reduces the slope of the regression.
+Whether adding error to x or y, we are changing the ordering of the data, which will reduce the strength of the correlation between the two variables. But the effects on the estimated regression slope are different.
+But that's all words (and some math). It's simpler and clearer to do a simulation. First we simulate data from a linear model:
+set . seed (123) n <- 1000 x <- runif (n, 0, 10) a <- 0.2 b <- 0.3 sigma <- 0.5 y <- rnorm(n, a + b*x, sigma) fake <- data. frame(x,y)
+We then fit the regression to these data, using the display () function in the arm package because it gives a slightly more readable output than the default summary from R.
+fit_1 <- lm(y ~ x, data=fake) library("arm") display(fit_1)
+We can look at the output and check that the estimated coefficients are close, with respect to their standard errors, to the assumed values, a = 0.2 and b = 0.3.
+Our next step is to simulate independent measurement errors for x and y:
+sigma_y <- 1 fake$y_star <- rnorm(n, fake$y, sigma_y) sigma_x <- 4 fake$x_star <- rnorm(n, fake$x, sigma_x)
+Finally, we fit the model to data with measurement error in x, y, or both:
+fit_2 <- lm(y_star ~ x, data=fake) display(fit_2) fit_3 <- lm(y ~ x_star, data=fake) display(fit_3) fit_4 <- lm(y_star ~ x_star, data=fake) display(fit_4)
+Figure 6.3 shows the results. The slope changes with measurement error in x (bottom row) but not with measurement error in y (right column). This exercise shows the benefits of clear graphics, including little things like making the dots small, adding the regression lines in red, labeling the
+6.3. DESIGNING AND PERFORMING SIMULATED-DATA EXPERIMENTS simulated data, then it’s hopeless to expect the model to provide reasonable inference on real data.
+Simulated-data experiments provide an upper bound of what can be learned about a latent process.
+Using a simulation experiment to understand measurement error
+We illustrate with a simple example. It is well known that, when ﬁtting a linear regression of 푦on 푥, independent measurement error on 푥biases the coeﬃcient estimate (“attenuating” it toward zero), but measurement error on 푦does not; see, for example, Frost and Thompson (2000). Here is some intuition to understand the result.
+• We started with the model, 푦푖= 푎+ 푏푥푖+ 푒푖. If we add independent measurement error to 푦, call it 푦∗
+푖= 푦푖+ 휂푖, and then regress 푦∗on 푥, we can write 푦∗= 푎+ 푏푥푖+ 푒푖+ 휂푖, and as long as 휂is independent of 푒, we can just combine them into a single error term.
+• When adding independent measurement error to 푥, we are spreading out the data on the horizontal axis, which reduces the slope of the regression.
+Whether adding error to 푥or 푦, we are changing the ordering of the data, which will reduce the strength of the correlation between the two variables. But the eﬀects on the estimated regression slope are diﬀerent.
+But that’s all words (and some math). It’s simpler and clearer to do a simulation. First we simulate data from a linear model:
+set.seed(123) n <- 1000 x <- runif(n, 0, 10) a <- 0.2 b <- 0.3 sigma <- 0.5 y <- rnorm(n, a + b*x, sigma) fake <- data.frame(x,y)
+We then ﬁt the regression to these data, using the display() function in the arm package because it gives a slightly more readable output than the default summary from R.
+fit_1 <- lm(y ~ x, data=fake) library("arm") display(fit_1)
+We can look at the output and check that the estimated coeﬃcients are close, with respect to their standard errors, to the assumed values, 푎= 0.2 and 푏= 0.3.
+Our next step is to simulate independent measurement errors for 푥and 푦:
+sigma_y <- 1 fake$y_star <- rnorm(n, fake$y, sigma_y) sigma_x <- 4 fake$x_star <- rnorm(n, fake$x, sigma_x)
+Finally, we ﬁt the model to data with measurement error in 푥, 푦, or both:
+fit_2 <- lm(y_star ~ x, data=fake) display(fit_2) fit_3 <- lm(y ~ x_star, data=fake) display(fit_3) fit_4 <- lm(y_star ~ x_star, data=fake) display(fit_4)
+Figure 6.3 shows the results. The slope changes with measurement error in 푥(bottom row) but not with measurement error in 푦(right column). This exercise shows the beneﬁts of clear graphics, including little things like making the dots small, adding the regression lines in red, labeling the
+
+=== p.127 ===
+6. USING SIMULATIONS TO CAPTURE UNCERTAINTY AND EXPERIMENT WITH MODELS
+No measurement error
+Measurement error in y
+CO fake$y fake$y_star
+-2
+-2
+-10
+-5
+-10
+-5 fake$x fake$x
+Measurement error in x
+Measurement error in both x and y fake$y fake$y_star
+·
+O
+-2
+-2
+-10
+-5
+-10
+-5 fake$x_star fake$x_star
+Figure 6.3: Fitted regression lines for data simulated from a linear model, showing the effect of adding independent measurement error. Adding error in x attenuates the slope, bringing it toward zero; in contrast, adding error in y leaves the underlying regression slope unchanged. This is an example of the use of simulation to explore a statistical idea. ~ individual plots, and using a common axis range for all four graphs. And it was fast: we first did it live in class, and this is an example of how you can explore a statistical issue directly using simulation, giving a different sort of understanding than would come from a textbook and some formulas.
+6.4 Simulating an underlying process, data collection, and inference
+A good way to understand a model is to fit it to data simulated from different scenarios. These scenarios serve as experiments that help us learn how inferences depend upon the data-generating process and the model structure.
+For a simple example, suppose we are interested in the statistical properties of linear regression fit to data from alternative distributional forms. To start, we could specify data xi, i = 1, ... , n, draw coefficients a and b and a residual standard deviation o from our prior distribution, simulate data from yi ~ normal(a + bx¡, o), and fit the model to the simulated data. Repeat this 1000 times and we can check the coverage of interval estimates: that's a version of simulation-based calibration checking. We could then fit the same model but simulate data using different assumptions, for example drawing independent data points yi from the t4 distribution rather than the normal. This will then fail simulation-based calibration checking-the wrong model is being fit-but the interesting question here is, how bad will these inferences be? One could, for example, use simulation-based calibration checking (see Chapter 14) to examine coverage of posterior 50% and 95% intervals for the coefficients.
+For a more elaborate example, we perform a series of simulations to understand assumptions and bias correction in observational studies. We start with a scenario in which 500 students in a class
+6. USING SIMULATIONS TO CAPTURE UNCERTAINTY AND EXPERIMENT WITH MODELS
+Figure 6.3: Fitted regression lines for data simulated from a linear model, showing the eﬀect of adding independent measurement error. Adding error in 푥attenuates the slope, bringing it toward zero; in contrast, adding error in 푦leaves the underlying regression slope unchanged. This is an example of the use of simulation to explore a statistical idea.
+individual plots, and using a common axis range for all four graphs. And it was fast: we ﬁrst did it live in class, and this is an example of how you can explore a statistical issue directly using simulation, giving a diﬀerent sort of understanding than would come from a textbook and some formulas.
+6.4
+Simulating an underlying process, data collection, and inference
+A good way to understand a model is to ﬁt it to data simulated from diﬀerent scenarios. These scenarios serve as experiments that help us learn how inferences depend upon the data-generating process and the model structure.
+For a simple example, suppose we are interested in the statistical properties of linear regression
+ﬁt to data from alternative distributional forms. To start, we could specify data 푥푖, 푖= 1, . . . , 푛, draw coeﬃcients 푎and 푏and a residual standard deviation 휎from our prior distribution, simulate data from 푦푖∼normal(푎+ 푏푥푖, 휎), and ﬁt the model to the simulated data. Repeat this 1000 times and we can check the coverage of interval estimates: that’s a version of simulation-based calibration checking. We could then ﬁt the same model but simulate data using diﬀerent assumptions, for example drawing independent data points 푦푖from the 푡4 distribution rather than the normal. This will then fail simulation-based calibration checking—the wrong model is being ﬁt—but the interesting question here is, how bad will these inferences be? One could, for example, use simulation-based calibration checking (see Chapter 14) to examine coverage of posterior 50% and 95% intervals for the coeﬃcients.
+For a more elaborate example, we perform a series of simulations to understand assumptions and bias correction in observational studies. We start with a scenario in which 500 students in a class
+⏎
+
+=== p.128 ===
+6.4. SIMULATING AN UNDERLYING PROCESS, DATA COLLECTION, AND INFERENCE
+If nobody gets the treatment
+Balanced treatment assignment
+Final exam score
+Final exam score
+..
+.
+·
+.
+O
+Midterm exam score
+Midterm exam score
+Figure 6.4: Simulated data on 500 students from a hypothetical study of the effect of an educational intervention .~ take a midterm and final exam. We simulate the data by first drawing students' true abilities ni from a normal(50, 20) distribution, then drawing the two exam scores xi, yi as independent normal(ni, 10) distributions. This induces the two scores to have a correlation of
+= 0.8; we designed the simulation with this high value to make patterns apparent in the graphs. Figure 6.4a displays the result, along with the underlying regression line, E(y|x). We then construct a hypothetical randomized experiment of a treatment performed after the midterm that would add 10 points to any student's final exam score. We give each student an equal chance of receiving the treatment or control. Figure 6.4b shows the simulated data and underlying regression lines.
+In this example we can estimate the treatment effect by simply taking the difference between the two groups, which for these simulated data yields an estimate of 10.7 with standard error 1.8. Or we can fit a regression adjusting for midterm score, yielding an estimate of 9.7 ± 0.6.
+We next consider an unbalanced assignment mechanism in which the probability of receiving the treatment z depends on the midterm score: Pr(z = 1) = logit- ((x - 50)/10). Figure 6.5a shows simulated treatment assignments for the 200 students and Figure 6.5b displays the simulated exam scores. The underlying regression lines are the same as before, as this simulation changes the distribution of z but not the model for y|x, z. Under this design, the treatment is preferentially given to the less well-performing students, hence a simple comparison of final exam scores will give a poor estimate. For this particular simulation, the difference in average grades comparing the two groups is
+-13.8 ± 1.5, a terrible inference given that the true effect is, by construction, 10. In this case, though, the linear regression adjusting for x recovers the treatment effect, yielding an estimate of 9.7 ± 0.8.
+But this new estimate is sensitive to the functional form of the adjustment for x. We can see this by simulating data from an alternative model in which the true treatment effect is 10 but the function E(y|x, z) is no longer linear. In this case we construct such a model by drawing the midterm exam score given true ability from normal(ni, 10) as before, but transforming the final exam score, as displayed in Figure 6.6. We again consider two hypothetical experiments: Figure 6.6a shows data from the completely randomized assignment, and Figure 6.6b displays the result using the unbalanced treatment assignment rule from Figure 6.5a. Both graphs show the underlying regression curves as well.
+What happens when we now fit a linear regression to estimate the treatment effect? The estimate from the design in Figure 6.6a is reasonable: even though the linear model is wrong and thus the resulting estimate is not fully statistically efficient, the balance in the design ensures that on average
+6.4. SIMULATING AN UNDERLYING PROCESS, DATA COLLECTION, AND INFERENCE
+If nobody gets the treatment
+Midterm exam score
+Final exam score
+Balanced treatment assignment
+Midterm exam score
+Final exam score
+Figure 6.4: Simulated data on 500 students from a hypothetical study of the eﬀect of an educational intervention.
+take a midterm and ﬁnal exam. We simulate the data by ﬁrst drawing students’ true abilities 휂푖from a normal(50, 20) distribution, then drawing the two exam scores 푥푖, 푦푖as independent normal(휂푖, 10) distributions. This induces the two scores to have a correlation of
+202+102 = 0.8; we designed the simulation with this high value to make patterns apparent in the graphs. Figure 6.4a displays the result, along with the underlying regression line, E(푦|푥). We then construct a hypothetical randomized experiment of a treatment performed after the midterm that would add 10 points to any student’s ﬁnal exam score. We give each student an equal chance of receiving the treatment or control. Figure 6.4b shows the simulated data and underlying regression lines.
+In this example we can estimate the treatment eﬀect by simply taking the diﬀerence between the two groups, which for these simulated data yields an estimate of 10.7 with standard error 1.8. Or we can ﬁt a regression adjusting for midterm score, yielding an estimate of 9.7 ± 0.6.
+We next consider an unbalanced assignment mechanism in which the probability of receiving the treatment 푧depends on the midterm score: Pr(푧= 1) = logit−1((푥−50)/10). Figure 6.5a shows simulated treatment assignments for the 200 students and Figure 6.5b displays the simulated exam scores. The underlying regression lines are the same as before, as this simulation changes the distribution of 푧but not the model for 푦|푥, 푧. Under this design, the treatment is preferentially given to the less well-performing students, hence a simple comparison of ﬁnal exam scores will give a poor estimate. For this particular simulation, the diﬀerence in average grades comparing the two groups is
+−13.8 ± 1.5, a terrible inference given that the true eﬀect is, by construction, 10. In this case, though, the linear regression adjusting for 푥recovers the treatment eﬀect, yielding an estimate of 9.7 ± 0.8.
+But this new estimate is sensitive to the functional form of the adjustment for 푥. We can see this by simulating data from an alternative model in which the true treatment eﬀect is 10 but the function E(푦|푥, 푧) is no longer linear. In this case we construct such a model by drawing the midterm exam score given true ability from normal(휂푖, 10) as before, but transforming the ﬁnal exam score, as displayed in Figure 6.6. We again consider two hypothetical experiments: Figure 6.6a shows data from the completely randomized assignment, and Figure 6.6b displays the result using the unbalanced treatment assignment rule from Figure 6.5a. Both graphs show the underlying regression curves as well.
+What happens when we now ﬁt a linear regression to estimate the treatment eﬀect? The estimate from the design in Figure 6.6a is reasonable: even though the linear model is wrong and thus the resulting estimate is not fully statistically eﬃcient, the balance in the design ensures that on average
+⏎
+
+=== p.129 ===
+6. USING SIMULATIONS TO CAPTURE UNCERTAINTY AND EXPERIMENT WITH MODELS
+Unbalanced treatment assignment
+1.0
+{assigned to treatment group, z=1)
+Pr (z=1)
+0.5
+Final exam score
+(assigned to control group, z=0)
+0.0
+O
+Pre-test score
+Midterm exam score
+Figure 6.5: Alternative simulation in which the treatment assignment is unbalanced, with less well-performing students being more likely to receive the treatment. «
+Nonlinear model, balanced assignment
+Nonlinear model, unbalanced assignment
+Final exam score
+Final exam score
+:
+·
+C
+Midterm exam score
+Midterm exam score
+Figure 6.6: Again comparing two different treatment assignments, this time in a setting where the relation between final and midterm exam scores is nonlinear. ~ the specification errors will cancel, and the estimate is 10.5 ± 0.8. But the unbalanced design has problems: even after adjusting for x in the linear regression, the estimate is 7.3 ± 0.9.
+In the context of the present book, the point of this example is to demonstrate how simulation of a statistical system under different conditions can give us insight, not just about computational issues but also about data and inference more generally. One could go further in this particular example by considering varying treatment effects, selection on unobservables, and other complications. Such theoretical explorations can be considered indefinitely to address whatever concerns might arise.
+6.5 Exercises
+6.1 The file BMJSubmissions.csv has data from a 2019 publication with the following information on papers submitted to the British Medical Journal: local time of the submission, year of the submission, country of corresponding author, ID value for country (an index variable from
+6. USING SIMULATIONS TO CAPTURE UNCERTAINTY AND EXPERIMENT WITH MODELS
+Pre−test score
+Pr (z=1)
+0.0
+0.5
+1.0
+(assigned to treatment group, z=1)
+(assigned to control group, z=0)
+Unbalanced treatment assignment
+Midterm exam score
+Final exam score
+Figure 6.5: Alternative simulation in which the treatment assignment is unbalanced, with less well-performing students being more likely to receive the treatment.
+Nonlinear model, balanced assignment
+Midterm exam score
+Final exam score
+Nonlinear model, unbalanced assignment
+Midterm exam score
+Final exam score
+Figure 6.6: Again comparing two diﬀerent treatment assignments, this time in a setting where the relation between ﬁnal and midterm exam scores is nonlinear.
+the speciﬁcation errors will cancel, and the estimate is 10.5 ± 0.8. But the unbalanced design has problems: even after adjusting for 푥in the linear regression, the estimate is 7.3 ± 0.9.
+In the context of the present book, the point of this example is to demonstrate how simulation of a statistical system under diﬀerent conditions can give us insight, not just about computational issues but also about data and inference more generally. One could go further in this particular example by considering varying treatment eﬀects, selection on unobservables, and other complications. Such theoretical explorations can be considered indeﬁnitely to address whatever concerns might arise.
+6.5
+Exercises
+6.1 The ﬁle BMJSubmissions.csv has data from a 2019 publication with the following information on papers submitted to the British Medical Journal: local time of the submission, year of the submission, country of corresponding author, ID value for country (an index variable from
+⏎
+⏎
+
+=== p.130 ===
+6.5. EXERCISES
+1 to 38), an indicator variable for weekend submission, and an indicator variable for holiday submission.
+(a) For each country in the sample, estimate the probability that the corresponding author submits on a weekend. In this problem, use a no-pooling (no shrinkage) model. This means the model does not have hierarchical priors. Which countries have the highest probability of submitting on the weekend? Can you visualize these estimates in a way that also shows their uncertainties?
+(b) Now use a partial-pooling model. This means that the model has a hierarchical prior for each country's estimate. How are the partial-pooling estimates different from the no-pooling estimates? Can you figure out why they differ and make a graphical display to demonstrate your reasoning?
+6.2 Continuing from the previous problem, build a partial-pooling model of holiday submission probabilities by country.
+(a) Compare the estimates to the weekend results from the previous assignment. What similarities and differences do you notice?
+(b) Now build a model to estimate the joint probabilities of submitting on weekends and holidays for each country. It should also estimate the joint distribution of the relevant probabilities across countries. How do the new estimates differ from the estimates from the previous problem? Can you explain why they differ? Make a series of plots showing estimates produced from the separate multilevel models (fitting weekend and holiday patterns separately) to those from your new model that allows dependence in the distribution of the parameters across countries.
+6.3 Some graphs of trends in death rates by age are here: http://andrewgelman.com/2015/11/
+10/death-rates-have-been-increasing-for-middle-aged-white-women-decreasing-for-men/; also see Gelman and Auerbach (2016). Data and R code for making these graphs are in the exercises/chapter_06/cdc folder and if you'd like you can get more data here: http://wonder.cdc.
+gov/ucd-icd10.html For example, you can get data broken down by month of death and by cause of death.
+(a) Fit a model and use this to improve our understanding of trends in death rates.
+(b) Make relevant graphs, display posterior uncertainty, and explain in words what you have learned.
+6.4 Suppose you have 100 data points that arose from the model, y = 3 + 0.1 x1 + 0.5 x2 + error, with errors having a t distribution with mean 0, scale 5, and 4 degrees of freedom. We shall explore the implications of fitting a standard linear regression to these data.
+(a) Simulate data from this model. For simplicity, suppose the values of x1 are simply the integers from 1 to 100, and that the values of x2 are random and equally likely to be 0 or 1. Use Stan to fit a linear regression (with normal errors) to these data, and see if the 50% posterior intervals for the regression coefficients cover the true values.
+(b) Put the above step in a loop, and repeat 100 times. Calculate the confidence coverage for the
+50% intervals for each of the three coefficients in the model.
+6.5 The file pew_research_center_june_elect_wknd_data.dta has data from Pew Research Center polls taken during the 2008 election campaign. Use hierarchical modeling to estimate how the marriage gap (the difference between Barack Obama's vote share among married people, compared to all other people) varied by state. To get vote intention, use the variable heat2 where it is available and heat4 where it is available. Consider only respondents who expressed an intention or leaning to vote for the Democratic or Republican candidate.
+Use a hierarchical logistic regression predicting vote intention given state and an indicator for being married. Fit the model in Stan and check that the chains have mixed.
+(a) Write the posterior distribution unambiguously using clear notation.
+6.5. EXERCISES
+1 to 38), an indicator variable for weekend submission, and an indicator variable for holiday submission.
+(a) For each country in the sample, estimate the probability that the corresponding author submits on a weekend. In this problem, use a no-pooling (no shrinkage) model. This means the model does not have hierarchical priors. Which countries have the highest probability of submitting on the weekend? Can you visualize these estimates in a way that also shows their uncertainties?
+(b) Now use a partial-pooling model. This means that the model has a hierarchical prior for each country’s estimate. How are the partial-pooling estimates diﬀerent from the no-pooling estimates? Can you ﬁgure out why they diﬀer and make a graphical display to demonstrate your reasoning?
+6.2 Continuing from the previous problem, build a partial-pooling model of holiday submission probabilities by country.
+(a) Compare the estimates to the weekend results from the previous assignment. What similarities and diﬀerences do you notice?
+(b) Now build a model to estimate the joint probabilities of submitting on weekends and holidays for each country. It should also estimate the joint distribution of the relevant probabilities across countries. How do the new estimates diﬀer from the estimates from the previous problem? Can you explain why they diﬀer? Make a series of plots showing estimates produced from the separate multilevel models (ﬁtting weekend and holiday patterns separately) to those from your new model that allows dependence in the distribution of the parameters across countries.
+6.3 Some graphs of trends in death rates by age are here: http://andrewgelman.com/2015/11/
+10/death-rates-have-been-increasing-for-middle-aged-white-women-decreasing-for-men/; also see Gelman and Auerbach (2016).
+Data and R code for making these graphs are in the exercises/chapter_06/cdc folder and if you’d like you can get more data here: http://wonder.cdc.
+gov/ucd-icd10.html For example, you can get data broken down by month of death and by cause of death.
+(a) Fit a model and use this to improve our understanding of trends in death rates.
+(b) Make relevant graphs, display posterior uncertainty, and explain in words what you have learned.
+6.4 Suppose you have 100 data points that arose from the model, 푦= 3 + 0.1 푥1 + 0.5 푥2 + error, with errors having a 푡distribution with mean 0, scale 5, and 4 degrees of freedom. We shall explore the implications of ﬁtting a standard linear regression to these data.
+(a) Simulate data from this model. For simplicity, suppose the values of 푥1 are simply the integers from 1 to 100, and that the values of 푥2 are random and equally likely to be 0 or 1. Use Stan to
+ﬁt a linear regression (with normal errors) to these data, and see if the 50% posterior intervals for the regression coeﬃcients cover the true values.
+(b) Put the above step in a loop, and repeat 100 times. Calculate the conﬁdence coverage for the
+50% intervals for each of the three coeﬃcients in the model.
+6.5 The ﬁle pew_research_center_june_elect_wknd_data.dta has data from Pew Research Center polls taken during the 2008 election campaign. Use hierarchical modeling to estimate how the marriage gap (the diﬀerence between Barack Obama’s vote share among married people, compared to all other people) varied by state. To get vote intention, use the variable heat2 where it is available and heat4 where it is available. Consider only respondents who expressed an intention or leaning to vote for the Democratic or Republican candidate.
+Use a hierarchical logistic regression predicting vote intention given state and an indicator for being married. Fit the model in Stan and check that the chains have mixed.
+(a) Write the posterior distribution unambiguously using clear notation.
+
+=== p.131 ===
+6. USING SIMULATIONS TO CAPTURE UNCERTAINTY AND EXPERIMENT WITH MODELS
+(b) Plot your inference for the predicted vote share by state, along with the raw data, plotting vs.
+Obama's actual vote share in 2008 (data are in the file 2008ElectionResult.csv). Explain any large differences between the predicted and actual values.
+(c) Plot your inference for the marriage gap, along with the raw marriage gaps from the data, plotting vs. Obama's vote share in 2008.
+(d) Use posterior predictive checking to assess the fit of your model.
+(e) Fit a simpler model in which the marriage gap is the same (on the logit scale) among all states.
+Repeat steps (a)-(c) above.
+(f) Discuss your results in (e) using the concept of partial pooling.
+6.6 Consider the model, yi ~ normal(a + Bxj, o), with independent errors, with the following mix of exact, rounded, and censored observations:
+i xi yi rounded to 130 (i.e., between 125 and 135) less than 150 rounded to 160 more than 200 more than 200
+Assuming a flat prior distribution for a, B, write the posterior density function, code it in Stan, draw 1000 posterior simulations, and give the posterior median and 50% intervals for the two parameters.
+6.7 The following table, from Snedecor and Cochran (1989), displays the yields (in gram per inch of spacing) of plots of millet arranged in a Latin square. Treatments A, B, C, D, E correspond to spacings of width 2, 4, 6, 8, 10 inches, respectively.
+B: 257
+E: 230
+A: 279
+C: 287
+D: 202
+D: 245
+A: 283
+E: 245
+B: 280
+C: 260
+E: 182
+B: 252
+C: 280
+D: 246
+A: 250
+A: 203
+C: 204
+D: 227
+E: 193
+B: 259
+C: 231
+D: 271
+B: 266
+A: 334
+E: 338
+Consider a model for these crop yields with a mean level, row effects, column effects, and treatment effects. Assign a hierarchical model with mean 0 and unknown variance to each of the three batches of effects.
+(a) Write the model in statistical notation, specifying all aspects of the model unambiguously, and specifying reasonable priors.
+(b) Write the joint posterior density (up to an arbitrary multiplicative constant).
+(c) Fit the model in Stan.
+(d) Display the inferences from the model.
+(e) Make a graph showing the data and fitted model.
+6.8 Continuing the previous assignment, construct two versions of your model, one on the original scale of the data and one on the log scale.
+(a) Set up priors for the two models that are comparable in their predictive properties. You should be able to do this analytically by thinking about how variation in the log scale maps to the original scale, depending on the range of the data.
+(b) Check that these priors are similar using prior predictive simulations.
+(c) Fit both models and compare them using leave-one-out cross validation.
+6. USING SIMULATIONS TO CAPTURE UNCERTAINTY AND EXPERIMENT WITH MODELS
+(b) Plot your inference for the predicted vote share by state, along with the raw data, plotting vs.
+Obama’s actual vote share in 2008 (data are in the ﬁle 2008ElectionResult.csv). Explain any large diﬀerences between the predicted and actual values.
+(c) Plot your inference for the marriage gap, along with the raw marriage gaps from the data, plotting vs. Obama’s vote share in 2008.
+(d) Use posterior predictive checking to assess the ﬁt of your model.
+(e) Fit a simpler model in which the marriage gap is the same (on the logit scale) among all states.
+Repeat steps (a)–(c) above.
+(f) Discuss your results in (e) using the concept of partial pooling.
+6.6 Consider the model, 푦푖∼normal(훼+ 훽푥푖, 휎), with independent errors, with the following mix of exact, rounded, and censored observations:
+푖
+푥푖
+푦푖 rounded to 130 (i.e., between 125 and 135) less than 150 rounded to 160 more than 200 more than 200
+Assuming a ﬂat prior distribution for 훼, 훽, write the posterior density function, code it in Stan, draw 1000 posterior simulations, and give the posterior median and 50% intervals for the two parameters.
+6.7 The following table, from Snedecor and Cochran (1989), displays the yields (in gram per inch of spacing) of plots of millet arranged in a Latin square. Treatments A, B, C, D, E correspond to spacings of width 2, 4, 6, 8, 10 inches, respectively.
+B: 257
+E: 230
+A: 279
+C: 287
+D: 202
+D: 245
+A: 283
+E: 245
+B: 280
+C: 260
+E: 182
+B: 252
+C: 280
+D: 246
+A: 250
+A: 203
+C: 204
+D: 227
+E: 193
+B: 259
+C: 231
+D: 271
+B: 266
+A: 334
+E: 338
+Consider a model for these crop yields with a mean level, row eﬀects, column eﬀects, and treatment eﬀects. Assign a hierarchical model with mean 0 and unknown variance to each of the three batches of eﬀects.
+(a) Write the model in statistical notation, specifying all aspects of the model unambiguously, and specifying reasonable priors.
+(b) Write the joint posterior density (up to an arbitrary multiplicative constant).
+(c) Fit the model in Stan.
+(d) Display the inferences from the model.
+(e) Make a graph showing the data and ﬁtted model.
+6.8 Continuing the previous assignment, construct two versions of your model, one on the original scale of the data and one on the log scale.
+(a) Set up priors for the two models that are comparable in their predictive properties. You should be able to do this analytically by thinking about how variation in the log scale maps to the original scale, depending on the range of the data.
+(b) Check that these priors are similar using prior predictive simulations.
+(c) Fit both models and compare them using leave-one-out cross validation.
+
+=== p.132 ===
+6.5. EXERCISES
+6.9 Choose one of the banana-shaped posteriors in Shen and Broderick (2025), program the model in
+Stan, obtain posterior simulations, and produce plots as in Figure 6.2 on page 108 demonstrating the problem with using the posterior mean of the parameter vector as a point summary.
+6.10 How are estimates from linear regression affected by measurement error in predictors or outcomes? Some of this can be worked out theoretically but it can also be understood directly using simulation.
+(a) Start with the model, yi = a + bxj + Ei, with i = 1, ... , 1000 and independent normallydistributed errors. Sample the predictor values xi uniformly from the range (0, 10) and choose values for a, b, and o so that there is a high correlation between x and y. Simulate 1000 data points and plot them along with the fitted regression line (no measurement error).
+(b) Add measurement error to y, call it y* = yi + ei, with normally-distributed measurement error so that the range of values of y* is roughly double that of y. Plot the data (x, y*) along with the fitted regression line of y* on x (measurement error in y).
+(c) Now add measurement error to x, call it x* = xi + ni, with normally-distributed measurement error so that the range of values of x* is roughly double that of x. Plot the data (x*, y) along with the fitted regression line of y on x* (measurement error in x) and also lot the data (x*, y*) along with the fitted regression line of y* on x* (measurement error in both x and y).
+(d) What do you see? In theory, in order to understand the statistical properties of these fits under different errors, you would have to repeat this simulation many times. But in this case, the problem is simple enough, and N = 1000 gives enough internal replication, that one simulation should show the pattern.
+(e) The change in the estimated slope under measurement error is called "attenuation." Repeat the above simulations for different values of the measurement variation and make a graph to show the attenuation as a function of the variances of e and E.
+6.5. EXERCISES
+6.9 Choose one of the banana-shaped posteriors in Shen and Broderick (2025), program the model in
+Stan, obtain posterior simulations, and produce plots as in Figure 6.2 on page 108 demonstrating the problem with using the posterior mean of the parameter vector as a point summary.
+6.10 How are estimates from linear regression aﬀected by measurement error in predictors or outcomes? Some of this can be worked out theoretically but it can also be understood directly using simulation.
+(a) Start with the model, 푦푖= 푎+ 푏푥푖+ 휖푖, with 푖= 1, . . . , 1000 and independent normallydistributed errors. Sample the predictor values 푥푖uniformly from the range (0, 10) and choose values for 푎, 푏, and 휎so that there is a high correlation between 푥and 푦. Simulate 1000 data points and plot them along with the ﬁtted regression line (no measurement error).
+(b) Add measurement error to 푦, call it 푦∗
+푖= 푦푖+ 푒푖, with normally-distributed measurement error so that the range of values of 푦∗is roughly double that of 푦. Plot the data (푥, 푦∗) along with the ﬁtted regression line of 푦∗on 푥(measurement error in 푦).
+(c) Now add measurement error to 푥, call it 푥∗
+푖= 푥푖+ 휂푖, with normally-distributed measurement error so that the range of values of 푥∗is roughly double that of 푥. Plot the data (푥∗, 푦) along with the ﬁtted regression line of 푦on 푥∗(measurement error in 푥) and also lot the data (푥∗, 푦∗) along with the ﬁtted regression line of 푦∗on 푥∗(measurement error in both 푥and 푦).
+(d) What do you see? In theory, in order to understand the statistical properties of these ﬁts under diﬀerent errors, you would have to repeat this simulation many times. But in this case, the problem is simple enough, and 푁= 1000 gives enough internal replication, that one simulation should show the pattern.
+(e) The change in the estimated slope under measurement error is called “attenuation.” Repeat the above simulations for diﬀerent values of the measurement variation and make a graph to show the attenuation as a function of the variances of 푒and 휖.
+
+=== p.133 ===
+Taylor & Francis
+Taylor & Francis Group http://taylorandfrancis.com
+
+=== p.134 ===
+Chapter 7
+Prediction, generalization, and causal inference
+Previous chapters have concerned themselves with constructing generative probability models. Here we discuss summarizing the posterior distribution and using it to say somet

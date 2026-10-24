@@ -1,0 +1,2080 @@
+
+=== p.438 ===
+423
+27.4. INCREMENTAL MODEL BUILDING
+Relative number of births
+120-
+100 -
+80 -
+1970
+1975
+1980
+1985
+Date
+Figure 27.8: Birthday time series along with the curve of fitted values from optimization fit of a
+Gaussian process model intended to capture the long-term trends in the data. ~
+We can safely use optimization to find a posterior mode to use as a quick initial result to check that
+the model code is computing what we intended, with no NaNs, Infs, or nonsensical results.
+opt1 <- modell$optimize(data = standata1, init=0, algorithm="bfgs", jacobian=TRUE)
+We then check that the fitted parameters take on reasonable values:
+odraws1 <- opt1$draws ()
+subset (odraws1, variable = c("intercept", "sigma_f1", "lengthscale_f1", "sigma") )
+draw intercept sigma_f1 lengthscale_fl sigma
+1
+-0.056
+1.1
+0.18 0.81
+The resulting estimate is -0.06 for the intercept, 1.1 for of1, 0.18 for the length scale parameter, and
+0.8 for the residual standard deviation, o. We have internally centered and standardized time t and
+target log(births) to have zero mean and unit standard deviation, thus o < 1 is sensible. On the other
+hand, 04 +o2 > 1, which indicates that the optimization result is not perfect, although this is
+likely to be partially due to the magnitude and length scale of the exponentiated quadratic covariance
+function being individually weakly informed by the data. As o fi and Ifj are hyperparameters for the
+Gaussian process prior, the posterior for the function can still be reasonable as shown in Figure 27.8.
+The estimated length scale transformed back to days is approximately 380 days, which is sensible as
+the goal was to model the slow trend component with scale larger than a year.
+In this case the optimization takes less than one second, whereas Stan's HMC sampling with
+default options would have taken several minutes. Although the mode-based inference can be useful
+in a quick workflow, the result should not be used as the final result without careful consideration.
+There will be time at the end to fit our final model using full HMC.
+Laplace approximation
+We can improve over optimization using a normal approximation fit to the posterior mode in the
+unconstrained parameter space, an approach that is called the Laplace method. Stan samples from the
+normal approximation in unconstrained space and then transforms the draws back to the constrained
+space. As we did already optimize, we can pass the optimization result to the Laplace method. In 2
+seconds we obtain 400 approximate draws.
+27.4. INCREMENTAL MODEL BUILDING
+423
+80
+100
+120
+1970
+1975
+1980
+1985
+Date
+Relative number of births
+Figure 27.8: Birthday time series along with the curve of ﬁtted values from optimization ﬁt of a
+Gaussian process model intended to capture the long-term trends in the data.
+We can safely use optimization to ﬁnd a posterior mode to use as a quick initial result to check that
+the model code is computing what we intended, with no NaNs, Infs, or nonsensical results.
+opt1 <- model1$optimize(data = standata1, init=0, algorithm="bfgs", jacobian=TRUE)
+We then check that the ﬁtted parameters take on reasonable values:
+odraws1 <- opt1$draws()
+subset(odraws1, variable = c("intercept", "sigma_f1", "lengthscale_f1", "sigma"))
+draw intercept sigma_f1 lengthscale_f1 sigma
+1
+-0.056
+1.1
+0.18
+0.81
+The resulting estimate is −0.06 for the intercept, 1.1 for 휎푓1, 0.18 for the length scale parameter, and
+0.8 for the residual standard deviation, 휎. We have internally centered and standardized time 푡and
+target log(births) to have zero mean and unit standard deviation, thus 휎< 1 is sensible. On the other
+hand,
+q
+휎2
+푓1 + 휎2 > 1, which indicates that the optimization result is not perfect, although this is
+likely to be partially due to the magnitude and length scale of the exponentiated quadratic covariance
+function being individually weakly informed by the data. As 휎푓1 and 푙푓1 are hyperparameters for the
+Gaussian process prior, the posterior for the function can still be reasonable as shown in Figure 27.8.
+The estimated length scale transformed back to days is approximately 380 days, which is sensible as
+the goal was to model the slow trend component with scale larger than a year.
+In this case the optimization takes less than one second, whereas Stan’s HMC sampling with
+default options would have taken several minutes. Although the mode-based inference can be useful
+in a quick workﬂow, the result should not be used as the ﬁnal result without careful consideration.
+There will be time at the end to ﬁt our ﬁnal model using full HMC.
+Laplace approximation
+We can improve over optimization using a normal approximation ﬁt to the posterior mode in the
+unconstrained parameter space, an approach that is called the Laplace method. Stan samples from the
+normal approximation in unconstrained space and then transforms the draws back to the constrained
+space. As we did already optimize, we can pass the optimization result to the Laplace method. In 2
+seconds we obtain 400 approximate draws.
+⏎ 
+
+=== p.439 ===
+424
+27. MODEL BUILDING: TIME-SERIES DECOMPOSITION FOR BIRTHDAYS
+lap1 <- modell$laplace(data = standatal, mode=opt1, draws=400)
+With the Laplace method, we also get some information about posterior uncertainty.
+ldraws1 <- lap1$draws ()
+summarize_draws (subset (ldraws1, variable = c("intercept", "sigma_f1",
+"lengthscale_f1", "sigma") ), default_summary_measures ())
+Here are the resulting inferences:
+variable
+mean median
+sd
+mad
+q5
+q95
+intercept
+-0.072 -0.082 0.38
+0.41
+-0.69
+0.55
+sigma_f1
+1.2
+1.1
+0.31
+0.30
+0.75
+1.8
+lengthscale_f1
+0.19
+0.18
+0.063
+0.057
+0.11
+0.30
+sigma
+0.81
+0.81
+0.0069 0.0071
+0.80
+0.82
+As of this writing, the implementation of the Laplace method in Stan does not automatically run
+diagnostics to assess the quality of the normal approximation, but we can do this manually by checking
+the Pareto k diagnostic for the importance sampling weights if the normal approximation would be
+used as a proposal distribution (Vehtari, Simpson, et al. 2024). If the approximation is close to the
+target, the density ratios would have small variation. If the approximation is far from the target, the
+density ratios would have high variation and possibly even infinite variance. As the ratios are positive,
+the high variation also leads to a long right tail. The Pareto k diagnostic fits a generalized Pareto
+distribution to some number of draws with highest ratio values. The shape parameter k of the fitted
+distribution describes the shape of the tail which provides information on how stable importance
+weighted or importance resampled estimates would be. Pareto k values larger than 0.7 indicate that
+the importance weighting or resampling is not able to improve the approximation.
+Ldraws1|
+mutate_variables(lw = lp __ - lp_approx __ , w = exp(lw - max (lw) ) ) |>
+subset_draws (variable="w") |>
+summarize_draws (pareto_diags, .args = list(tail="right") )
+variable khat min_ss khat_threshold convergence_rate
+W
+1.0
+Inf
+0.62
+O
+Here k is larger than 0.7, indicating that importance sampling even with Pareto smoothing is not able
+to provide accurate adjustment here. The min_ss statistic indicates how many draws would be needed
+to get an accurate importance weighting adjustment, and in this case that number is infinite. The
+convergence_rate summary indicates how the Monte Carlo standard error is expected to decrease
+with more draws, with a value of 1 corresponding to the usual rate from the central limit theorem.
+Even the Laplace approximation can provide useful information, and these diagnostics show that we
+would eventually want to run HMC for more accurate inference.
+Short MCMC run
+After we get the model working using optimization, we can compare the result to using short HMC
+chains, which also provide additional information on the speed of different code implementations
+for the same model. We intentionally use just 1/10th length from the usual recommendation, as
+rough results are sufficient during the iterative modeling process. Running four chains with four core
+CPUs adds essentially nothing to wall clock time while allowing us to monitor mixing of chains and
+possibly to find multiple modes. Once we are more settled on a model, we can conduct longer runs to
+be more sure about convergence.
+fit1 <- modell$sample(data=standatal, iter_warmup=100, iter_sampling=100,
+chains=4, parallel_chains=4)
+424
+27. MODEL BUILDING: TIME-SERIES DECOMPOSITION FOR BIRTHDAYS
+lap1 <- model1$laplace(data = standata1, mode=opt1, draws=400)
+With the Laplace method, we also get some information about posterior uncertainty.
+ldraws1 <- lap1$draws()
+summarize_draws(subset(ldraws1, variable = c("intercept", "sigma_f1",
+"lengthscale_f1", "sigma")), default_summary_measures())
+Here are the resulting inferences:
+variable
+mean median
+sd
+mad
+q5
+q95
+intercept
+-0.072 -0.082 0.38
+0.41
+-0.69
+0.55
+sigma_f1
+1.2
+1.1
+0.31
+0.30
+0.75
+1.8
+lengthscale_f1
+0.19
+0.18
+0.063
+0.057
+0.11
+0.30
+sigma
+0.81
+0.81
+0.0069 0.0071
+0.80
+0.82
+As of this writing, the implementation of the Laplace method in Stan does not automatically run
+diagnostics to assess the quality of the normal approximation, but we can do this manually by checking
+the Pareto 푘diagnostic for the importance sampling weights if the normal approximation would be
+used as a proposal distribution (Vehtari, Simpson, et al. 2024). If the approximation is close to the
+target, the density ratios would have small variation. If the approximation is far from the target, the
+density ratios would have high variation and possibly even inﬁnite variance. As the ratios are positive,
+the high variation also leads to a long right tail. The Pareto 푘diagnostic ﬁts a generalized Pareto
+distribution to some number of draws with highest ratio values. The shape parameter 푘of the ﬁtted
+distribution describes the shape of the tail which provides information on how stable importance
+weighted or importance resampled estimates would be. Pareto 푘values larger than 0.7 indicate that
+the importance weighting or resampling is not able to improve the approximation.
+ldraws1 |>
+mutate_variables(lw = lp__ - lp_approx__, w = exp(lw - max(lw))) |>
+subset_draws(variable="w") |>
+summarize_draws(pareto_diags, .args = list(tail="right"))
+variable
+khat min_ss khat_threshold convergence_rate
+w
+1.0
+Inf
+0.62
+0
+Here ˆ푘is larger than 0.7, indicating that importance sampling even with Pareto smoothing is not able
+to provide accurate adjustment here. The min_ss statistic indicates how many draws would be needed
+to get an accurate importance weighting adjustment, and in this case that number is inﬁnite. The
+convergence_rate summary indicates how the Monte Carlo standard error is expected to decrease
+with more draws, with a value of 1 corresponding to the usual rate from the central limit theorem.
+Even the Laplace approximation can provide useful information, and these diagnostics show that we
+would eventually want to run HMC for more accurate inference.
+Short MCMC run
+After we get the model working using optimization, we can compare the result to using short HMC
+chains, which also provide additional information on the speed of diﬀerent code implementations
+for the same model. We intentionally use just 1/10th length from the usual recommendation, as
+rough results are suﬃcient during the iterative modeling process. Running four chains with four core
+CPUs adds essentially nothing to wall clock time while allowing us to monitor mixing of chains and
+possibly to ﬁnd multiple modes. Once we are more settled on a model, we can conduct longer runs to
+be more sure about convergence.
+fit1 <- model1$sample(data=standata1, iter_warmup=100, iter_sampling=100,
+chains=4, parallel_chains=4)
+
+=== p.440 ===
+425
+27.4. INCREMENTAL MODEL BUILDING
+intercept
+sigma_f1
+0.5-
+2.0-
+0.0 -
+1.6 -
+-0.5 -
+1.2 -
+-1.0 -
+0.8-
+-1.5 -
+0
+20
+40
+60
+80
+100
+0
+20
+40
+60
+80
+100
+- 1
+2
+lengthscale_f1
+sigma
+3
+6 -
+1.1 -
+4
+1.0-
+2
+0.9-
+0
+0.8 -
+0
+20
+40
+60
+80
+100
+0
+20
+40
+60
+80
+100
+Figure 27.9: Traceplots of the first Gaussian process model fit to the birthday data. Each plot shows
+the paths of the four simulated MCMC chains. In this case, the poor mixing is a sign of multimodality,
+with chain 1 in a different place in parameter space from chains 2, 3, and 4. ~
+Depending on the random seed and luck, we sometimes observe that some of the chains get stuck
+in different modes. This shows up as high R and low effective sample sizes:
+variable
+mean median
+sd
+mad
+q5
+q95
+rhat ess_bulk ess_tail
+1 intercept
+0.071
+0.092 0.14
+0.080
+0.17
+0.17
+0.69
+2.2
+5.5
+24.
+3 lengthscale_f1 1.7
+1.7
+1.5
+2.2
+0.18
+3.2
+1.8
+6.2
+30.
+4 sigma
+0.91
+0.90
+0.094 0.14
+0.80
+1.0
+1.9
+6.2
+55.
+We can investigate the poor mixing using traceplots, shown in Figure 27.9, which reveal the
+multimodality clearly: one of the chains is stuck with a high length scale parameter and high residual
+variance.
+In this case it was easy to figure out that some of the chains got stuck in modes corresponding
+to a constant effect which from our simple data plots we can see is wrong. We could add more
+informative priors, but we can also consider better initial values for MCMC. If there is no good
+information available for better initialization or there are a very large number of parameters, we can
+use fast approximate inference to initialize MCMC.
+Pathfinder
+We can reduce the possibility of getting stuck in minor modes and improve the warmup speed for
+complex models by using Pathfinder (Zhang, Carpenter, et al. 2022), a variational approximation
+algorithm that works by running several parallel optimizations, with each being used to construct a
+normal approximation along the optimization path that minimizes the "exclusive" Kullback-Leibler
+distance from the approximation to the target posterior. Pathfinder works better than Laplace for
+hierarchical models because it avoids getting stuck deep in the funnel. For our example we simulate
+400 draws from 10 Pathfinder runs; we increased the default history size of the L-BFGS algorithm
+-0.22
+0.26
+1.6
+38.
+234.
+2 sigma_f1
+0.38
+0.29
+0.20
+Chain
+4
+27.4. INCREMENTAL MODEL BUILDING
+425
+lengthscale_f1
+sigma
+intercept
+sigma_f1
+0
+20
+40
+60
+80
+100
+0
+20
+40
+60
+80
+100
+0
+20
+40
+60
+80
+100
+0
+20
+40
+60
+80
+100
+0.8
+1.2
+1.6
+2.0
+0.8
+0.9
+1.0
+1.1
+−1.5
+−1.0
+−0.5
+0.0
+0.5
+0
+2
+4
+6
+Chain
+1
+2
+3
+4
+Figure 27.9: Traceplots of the ﬁrst Gaussian process model ﬁt to the birthday data. Each plot shows
+the paths of the four simulated MCMC chains. In this case, the poor mixing is a sign of multimodality,
+with chain 1 in a diﬀerent place in parameter space from chains 2, 3, and 4.
+Depending on the random seed and luck, we sometimes observe that some of the chains get stuck
+in diﬀerent modes. This shows up as high b푅and low eﬀective sample sizes:
+variable
+mean median
+sd
+mad
+q5
+q95
+rhat ess_bulk ess_tail
+1 intercept
+0.071
+0.092 0.14
+0.080 -0.22
+0.26
+1.6
+38.
+234.
+2 sigma_f1
+0.38
+0.29
+0.20
+0.17
+0.17
+0.69
+2.2
+5.5
+24.
+3 lengthscale_f1 1.7
+1.7
+1.5
+2.2
+0.18
+3.2
+1.8
+6.2
+30.
+4 sigma
+0.91
+0.90
+0.094 0.14
+0.80
+1.0
+1.9
+6.2
+55.
+We can investigate the poor mixing using traceplots, shown in Figure 27.9, which reveal the
+multimodality clearly: one of the chains is stuck with a high length scale parameter and high residual
+variance.
+In this case it was easy to ﬁgure out that some of the chains got stuck in modes corresponding
+to a constant eﬀect which from our simple data plots we can see is wrong. We could add more
+informative priors, but we can also consider better initial values for MCMC. If there is no good
+information available for better initialization or there are a very large number of parameters, we can
+use fast approximate inference to initialize MCMC.
+Pathfinder
+We can reduce the possibility of getting stuck in minor modes and improve the warmup speed for
+complex models by using Pathﬁnder (Zhang, Carpenter, et al. 2022), a variational approximation
+algorithm that works by running several parallel optimizations, with each being used to construct a
+normal approximation along the optimization path that minimizes the “exclusive” Kullback-Leibler
+distance from the approximation to the target posterior. Pathﬁnder works better than Laplace for
+hierarchical models because it avoids getting stuck deep in the funnel. For our example we simulate
+400 draws from 10 Pathﬁnder runs; we increased the default history size of the L-BFGS algorithm
+⏎ 
+
+=== p.441 ===
+426
+27. MODEL BUILDING: TIME-SERIES DECOMPOSITION FOR BIRTHDAYS
+for improved accuracy (better matching the posterior covariance) and limited the maximum number
+of iterations to reduce computation time. The chosen normal approximations are likely to be reached
+before 100 L-BFGS optimization steps anyway. Here is the code:
+pth1 <- modell$pathfinder(data = standata1, init=0.1, num_paths=10,
+single_path_draws=40, draws=400, history_size=100, max_lbfgs_iters=100, refresh=0)
+The result is this warning message:
+The Pareto $k$ value of 0.94 is greater than our threshold of 0.7.
+Importance resampling is not able to improve the approximation,
+which may indicate that the approximation itself is poor.
+The high Pareto k diagnostic indicates a problem with the normal approximation. When Pareto k
+is high, the Pareto-smoothed importance sampling algorithm returns fewer distinct draws, and it is
+useful to check that too. We use only default_summary_measures (), as MCMC diagnostics are not
+directly useful for Pathfinder draws.
+summarize_draws (subset (pdraws1, variable = c("intercept", "sigma_f1",
+"lengthscale_f1", "sigma") ), default_summary_measures ( ) )
+Here is the result:
+variable
+mean median
+sd
+mad
+q5
+q95
+intercept
+0.050
+0.047 0.026
+0 0.020
+0.10
+sigma_f1
+0.92
+0.90
+0.061
+0 0.90
+1.0
+lengthscale_f1 0.22
+0.22
+0.0069
+0 0.21
+0.24
+sigma
+0.81
+0.81
+0.0062
+0 0.81
+0.82
+In this case, we get more than one distinct draw (sd>0), and the draws have reasonable values that give
+some information about the posterior uncertainty, as with the Laplace approximation. The associated
+code shows how to proceed if the Pathfinder returns only one distinct draw, but we would like to have
+more to initialize several MCMC chains.
+Short MCMC run with Pathfinder initialization
+The Pathfinder draws can be used to initialize Stan's HMC as they are likely to be closer to where
+most of the posterior mass is than the default Stan initialization using uniform random draws from -2
+to 2 in unconstrained space.
+fit1 <- modell$sample(data=standatal, iter_warmup=100, iter_sampling=100,
+chains=4, parallel_chains=4, init=pth1)
+With the Pathfinder initialization the results are better. Due to very short chains, effective sample size
+diagnostic values are lower than what we usually recommend for convergence diagnostic purposes,
+but they are sufficient for iterative model building:
+variable
+mean median
+sd
+mad
+q5
+rhat ess_bulk ess_tail
+intercept
+0.010 0.0024 0.22
+0.20
+-0.31
+0.42
+1.0
+215.
+250.
+sigma
+0.81
+0.81
+0.0074 0.0073
+0.80
+0.29
+0.78
+0.82
+q95
+0.37
+1.0
+331.
+282.
+sigma_f1
+0.58
+0.57
+0.11
+0.11
+lengthscale_f1 0.23
+0.23
+0.039
+0.036
+0.16
+1.0
+1.0
+209.
+312.
+174.
+242.
+The model result from short HMC chains is similar to the optimization, Laplace, and Pathfinder
+results, but there is one clear difference. Looking at the posterior summaries we see that now
+Jo? + o2 ~ 1 which matches the overall variation of the standardized target. The smaller o fi
+is countered by bigger length scale lf1, which when transformed back to days has posterior mean
+of approximately 485 days (compare to 380 with optimization). Figure 27.10 shows the data and
+predictive mean from the model fit using HMC.
+426
+27. MODEL BUILDING: TIME-SERIES DECOMPOSITION FOR BIRTHDAYS
+for improved accuracy (better matching the posterior covariance) and limited the maximum number
+of iterations to reduce computation time. The chosen normal approximations are likely to be reached
+before 100 L-BFGS optimization steps anyway. Here is the code:
+pth1 <- model1$pathfinder(data = standata1, init=0.1, num_paths=10,
+single_path_draws=40, draws=400, history_size=100, max_lbfgs_iters=100, refresh=0)
+The result is this warning message:
+The Pareto $k$ value of 0.94 is greater than our threshold of 0.7.
+Importance resampling is not able to improve the approximation,
+which may indicate that the approximation itself is poor.
+The high Pareto 푘diagnostic indicates a problem with the normal approximation. When Pareto 푘
+is high, the Pareto-smoothed importance sampling algorithm returns fewer distinct draws, and it is
+useful to check that too. We use only default_summary_measures(), as MCMC diagnostics are not
+directly useful for Pathﬁnder draws.
+summarize_draws(subset(pdraws1, variable = c("intercept", "sigma_f1",
+"lengthscale_f1", "sigma")), default_summary_measures())
+Here is the result:
+variable
+mean median
+sd
+mad
+q5
+q95
+intercept
+0.050
+0.047 0.026
+0 0.020
+0.10
+sigma_f1
+0.92
+0.90
+0.061
+0 0.90
+1.0
+lengthscale_f1 0.22
+0.22
+0.0069
+0 0.21
+0.24
+sigma
+0.81
+0.81
+0.0062
+0 0.81
+0.82
+In this case, we get more than one distinct draw (sd>0), and the draws have reasonable values that give
+some information about the posterior uncertainty, as with the Laplace approximation. The associated
+code shows how to proceed if the Pathﬁnder returns only one distinct draw, but we would like to have
+more to initialize several MCMC chains.
+Short MCMC run with Pathfinder initialization
+The Pathﬁnder draws can be used to initialize Stan’s HMC as they are likely to be closer to where
+most of the posterior mass is than the default Stan initialization using uniform random draws from −2
+to 2 in unconstrained space.
+fit1 <- model1$sample(data=standata1, iter_warmup=100, iter_sampling=100,
+chains=4, parallel_chains=4, init=pth1)
+With the Pathﬁnder initialization the results are better. Due to very short chains, eﬀective sample size
+diagnostic values are lower than what we usually recommend for convergence diagnostic purposes,
+but they are suﬃcient for iterative model building:
+variable
+mean median
+sd
+mad
+q5
+q95
+rhat ess_bulk ess_tail
+intercept
+0.010 0.0024 0.22
+0.20
+-0.31
+0.37
+1.0
+331.
+282.
+sigma_f1
+0.58
+0.57
+0.11
+0.11
+0.42
+0.78
+1.0
+215.
+250.
+lengthscale_f1 0.23
+0.23
+0.039
+0.036
+0.16
+0.29
+1.0
+209.
+174.
+sigma
+0.81
+0.81
+0.0074 0.0073
+0.80
+0.82
+1.0
+312.
+242.
+The model result from short HMC chains is similar to the optimization, Laplace, and Pathﬁnder
+results, but there is one clear diﬀerence. Looking at the posterior summaries we see that now
+q
+휎2
+푓1 + 휎2 ≈1 which matches the overall variation of the standardized target. The smaller 휎푓1
+is countered by bigger length scale 푙푓1, which when transformed back to days has posterior mean
+of approximately 485 days (compare to 380 with optimization). Figure 27.10 shows the data and
+predictive mean from the model ﬁt using HMC.
+
+=== p.442 ===
+427
+27.4. INCREMENTAL MODEL BUILDING
+120-
+Relative number of births
+100 -
+80 -
+1970
+1975
+1980
+1985
+Date
+Figure 27.10: Birthday time series along with the curve of fitted values from a Gaussian process
+model intended to capture the long-term trends in the data. ~
+In many of the short HMC runs for different models we saw some or many divergences and
+usually a large number of treedepth exceedances. Divergences indicate possible bias and should be
+eventually investigated carefully, but during the process of iterative model building it is possible
+that the later models are so much better that the possible estimation biases for the worse models
+don't matter. Treedepth exceedances indicate difficult geometry and slow mixing, and sometimes the
+computation can be improved by changing the parameterization or priors, but treedepth exceedance
+does not indicate bias, so there is no need for more careful analysis if the resulting ESS and MCSE
+values are good for the purpose at hand. We'll come back later to more careful analysis of the final
+models.
+After the first version of this case study, a strong correlation between the intercept and the first
+basis function was noted in the posterior simulations, which led to a suggestion to remove the intercept
+term, which was no longer needed as the data had been centered. The sampling is even faster without
+the explicit intercept term, indicating that the strong posterior correlation in the first model was
+causing troubles for the adaptation in the short warmup. We drop the global intercept from the rest of
+the models but continue to use Pathfinder to initialize the sampling.
+Figure 27.11 compares the mean and standard deviation of parameters estimated from Pathfinder
+and HMC. When the normal approximation is poor, Pathfinder tends to underestimate the posterior
+variability, which makes it less useful as the final inference approach, but it can still be useful to
+initialize HMC.
+Model with slow trend and yearly seasonal pattern
+We next add a yearly seasonal pattern. The model can be written as,
+f(t) = intercept + fi(t) +f2(t)
+intercept ~ normal(0,1)
+f1 ~ GP(0, K1)
+f2 ~ GP(0, K2),
+(27.2)
+27.4. INCREMENTAL MODEL BUILDING
+427
+80
+100
+120
+1970
+1975
+1980
+1985
+Date
+Relative number of births
+Figure 27.10: Birthday time series along with the curve of ﬁtted values from a Gaussian process
+model intended to capture the long-term trends in the data.
+In many of the short HMC runs for diﬀerent models we saw some or many divergences and
+usually a large number of treedepth exceedances. Divergences indicate possible bias and should be
+eventually investigated carefully, but during the process of iterative model building it is possible
+that the later models are so much better that the possible estimation biases for the worse models
+don’t matter. Treedepth exceedances indicate diﬃcult geometry and slow mixing, and sometimes the
+computation can be improved by changing the parameterization or priors, but treedepth exceedance
+does not indicate bias, so there is no need for more careful analysis if the resulting ESS and MCSE
+values are good for the purpose at hand. We’ll come back later to more careful analysis of the ﬁnal
+models.
+After the ﬁrst version of this case study, a strong correlation between the intercept and the ﬁrst
+basis function was noted in the posterior simulations, which led to a suggestion to remove the intercept
+term, which was no longer needed as the data had been centered. The sampling is even faster without
+the explicit intercept term, indicating that the strong posterior correlation in the ﬁrst model was
+causing troubles for the adaptation in the short warmup. We drop the global intercept from the rest of
+the models but continue to use Pathﬁnder to initialize the sampling.
+Figure 27.11 compares the mean and standard deviation of parameters estimated from Pathﬁnder
+and HMC. When the normal approximation is poor, Pathﬁnder tends to underestimate the posterior
+variability, which makes it less useful as the ﬁnal inference approach, but it can still be useful to
+initialize HMC.
+Model with slow trend and yearly seasonal pattern
+We next add a yearly seasonal pattern. The model can be written as,
+푓(푡)
+=
+intercept + 푓1(푡) + 푓2(푡)
+intercept
+∼
+normal(0, 1)
+푓1
+∼
+GP(0, 퐾1)
+푓2
+∼
+GP(0, 퐾2),
+(27.2)
+⏎ 
+
+=== p.443 ===
+428
+27. MODEL BUILDING: TIME-SERIES DECOMPOSITION FOR BIRTHDAYS
+sigma_f1
+1.0-
+sigma
+beta_f1[20]
+Pathfinder mean and sd
+0.5
+Tri beta_f1[19]
+beta_f1[4]
+0.0-
+beta_f1[14] 
+beta
+beta_f1[8]
+beta_f1[9] beta_f1[15]
+-0.5-
+beta_f1[16]
+beta_f1[7]
+beta_f1[6]
+-1.0-
+beta_f1[2]
+-1.5
+-2
+-1
+0
+1
+2
+MCMC mean and sd
+Figure 27.11: Comparison of posterior mean and standard deviation estimates of Gaussian process
+model intended to capture the long-term trends in the birthdays data using short HMC runs (x-axis)
+and Pathfinder (y-axis). ~
+where the first Gaussian process uses the exponentiated quadratic covariance function and the second
+uses a periodic covariance function. Most years have 365 calendar days, and every four years is a
+leap year, and thus we simplify and use a period of 365.25 for the periodic component.
+The first version of model 2 with the added periodic component (following Riutort-Mayol et al.
+2023) turned out to be slow. With the default MCMC options the inference would have taken hours,
+but with the short chains it was possible to infer that something has to be wrong. The model output
+was sensible, but diagnostics indicated very slow mixing. By more careful examination of the model
+it turns out that the periodic component was including another intercept term and with two intercept
+terms their sum was well identified by the data, but individually they were not well identified, and
+thus the joint posterior distribution was wide, which led to very slow mixing (see a simpler example
+in Section12.3). This bad model is not shown here, but the optimization, short MCMC chains, and
+sampling diagnostic tools were crucial for fast experimentation and solving the problem.
+The posterior mean of the length scale for the periodic component is approximately 91 days.
+Based on the posterior means of magnitude parameters, the slow trend and periodic yearly component
+explain about 36% and 8% of the variation. These make sense also when looking at Figure 27.12,
+which plots the data and fitted model. We can see the slow trend and the annual pattern. The model
+still doesn't include the weekly patterns and has difficulty capturing special-day effects.
+At this point we could also separately look at two components of the model in (27.2): the
+slowly-varying component fi and the annual component f2. But given that the model still is missing
+some important parts, we continue to expand it.
+Adding day-of-week effects
+We next expand the model by allowing varying intercepts for day of week:
+f(t) = intercept + f1(t)+f2(t) +Bday_of_week[t]
+intercept ~ normal(0,1)
+f1 ~ GP(0, K1)
+f2 ~ GP(0, K2),
+(27.3)
+using the same K1 and K2 as before. For convenience we identify the day-of-week effects by setting
+the coefficient for Monday, B1, to zero.
+beta_f1[3]
+beta_f1[12]
+428
+27. MODEL BUILDING: TIME-SERIES DECOMPOSITION FOR BIRTHDAYS
+beta_f1[1]
+beta_f1[2]
+beta_f1[3]
+beta_f1[4]
+beta_f1[6]
+beta_f1[7]
+beta_f1[8]
+beta_f1[9]
+beta_f1[12]
+beta_f1[14]
+beta_f1[15]
+beta_f1[16]
+beta_f1[19]
+beta_f1[20]
+sigma_f1
+sigma
+−1.5
+−1.0
+−0.5
+0.0
+0.5
+1.0
+−2
+−1
+0
+1
+2
+MCMC mean and sd
+Pathfinder mean and sd
+Figure 27.11: Comparison of posterior mean and standard deviation estimates of Gaussian process
+model intended to capture the long-term trends in the birthdays data using short HMC runs (푥-axis)
+and Pathﬁnder (푦-axis).
+where the ﬁrst Gaussian process uses the exponentiated quadratic covariance function and the second
+uses a periodic covariance function. Most years have 365 calendar days, and every four years is a
+leap year, and thus we simplify and use a period of 365.25 for the periodic component.
+The ﬁrst version of model 2 with the added periodic component (following Riutort-Mayol et al.
+2023) turned out to be slow. With the default MCMC options the inference would have taken hours,
+but with the short chains it was possible to infer that something has to be wrong. The model output
+was sensible, but diagnostics indicated very slow mixing. By more careful examination of the model
+it turns out that the periodic component was including another intercept term and with two intercept
+terms their sum was well identiﬁed by the data, but individually they were not well identiﬁed, and
+thus the joint posterior distribution was wide, which led to very slow mixing (see a simpler example
+in Section12.3). This bad model is not shown here, but the optimization, short MCMC chains, and
+sampling diagnostic tools were crucial for fast experimentation and solving the problem.
+The posterior mean of the length scale for the periodic component is approximately 91 days.
+Based on the posterior means of magnitude parameters, the slow trend and periodic yearly component
+explain about 36% and 8% of the variation. These make sense also when looking at Figure 27.12,
+which plots the data and ﬁtted model. We can see the slow trend and the annual pattern. The model
+still doesn’t include the weekly patterns and has diﬃculty capturing special-day eﬀects.
+At this point we could also separately look at two components of the model in (27.2): the
+slowly-varying component 푓1 and the annual component 푓2. But given that the model still is missing
+some important parts, we continue to expand it.
+Adding day-of-week effects
+We next expand the model by allowing varying intercepts for day of week:
+푓(푡)
+=
+intercept + 푓1(푡) + 푓2(푡) + 훽day_of_week[푡]
+intercept
+∼
+normal(0, 1)
+푓1
+∼
+GP(0, 퐾1)
+푓2
+∼
+GP(0, 퐾2),
+(27.3)
+using the same 퐾1 and 퐾2 as before. For convenience we identify the day-of-week eﬀects by setting
+the coeﬃcient for Monday, 훽1, to zero.
+⏎ 
+
+=== p.444 ===
+429
+27.4. INCREMENTAL MODEL BUILDING
+120-
+Relative number of births
+100 -
+80 -
+1970
+1975
+1980
+1985
+Date
+Figure 27.12: Birthday time series along with the curve of fitted values from short HMC runs of a
+Gaussian process model with two components, one capturing slow-moving trends and one with a
+periodic covariance matrix to capture smooth annual patterns.
+110 -
+Relative number of births
+120 -
+120 -
+100
+100-
+100
+Relative number of births
+80
+1970 1975 1980 1985
+Mon Tue Wed Thu Fri Sat Sun
+Date
+Feb Apr Jun Aug Oct Dec
+Date
+Figure 27.13: Birthday data and fitted long-term trend, day-of-week effects, and average day-of-year
+trends from the Gaussian process model (27.3) .~
+We continue our quick computation by fitting the model using short MCMC chains and displaying
+the parameter estimates:
+variable
+mean median
+sd
+mad
+q5
+rhat ess_bulk ess_tail
+sigma_f1
+0.63
+0.61
+0.13
+0.12
+0.45
+0.88
+0.22
+0.37
+0.15
+0.26
+1.0
+204.
+313.
+338.
+352.
+327.
+304.
+lengthscale_f2
+sigma
+149.
+291.
+beta_f3[1]
+0.35
+0.36
+0.014
+0.014
+0.33
+beta_f3[2]
+0.13
+0.13
+0.015
+0.014
+0.10
+beta_f3[3]
+0.041
+0.041 0.016
+0.018
+0.016 0.067
+beta_f3[4]
+0.17
+0.17
+0.016
+0.016
+0.15
+0.20
+-1.1
+beta_f3[6]
+-1.5
+-1.1
+-1.5
+0.016
+0.015
+0.016
+0.016
+-1.5
+-1.5
+q95
+1.0
+1.0
+sigma_f2
+0.28
+0.28
+0.046
+0.043
+lengthscale_f1
+0.21
+0.21
+0.035
+0.034
+0.18
+1.0
+0.24
+1.0
+159.
+0.34
+456.
+442.
+0.38
+1.0
+1.0
+1.0
+1.0
+1.0
+0.15
+374.
+380.
+437.
+577.
+1.0
+448.
+312.
+345.
+375.
+beta_f3[5]
+-1.1
+273.
+279.
+Date
+Relative number of births
+90 -
+80
+80
+0.21
+0.21
+0.018
+0.018
+0.33
+0.33
+0.0030 0.0032
+0.33
+253.
+-1.1
+27.4. INCREMENTAL MODEL BUILDING
+429
+80
+100
+120
+1970
+1975
+1980
+1985
+Date
+Relative number of births
+Figure 27.12: Birthday time series along with the curve of ﬁtted values from short HMC runs of a
+Gaussian process model with two components, one capturing slow-moving trends and one with a
+periodic covariance matrix to capture smooth annual patterns.
+80
+100
+120
+1970
+1975
+1980
+1985
+Date
+Relative number of births
+80
+100
+120
+Mon Tue Wed Thu Fri Sat Sun
+Date
+Relative number of births
+80
+90
+100
+110
+Feb Apr Jun Aug Oct Dec
+Date
+Relative number of births
+Figure 27.13: Birthday data and ﬁtted long-term trend, day-of-week eﬀects, and average day-of-year
+trends from the Gaussian process model (27.3).
+We continue our quick computation by ﬁtting the model using short MCMC chains and displaying
+the parameter estimates:
+variable
+mean median
+sd
+mad
+q5
+q95
+rhat ess_bulk ess_tail
+sigma_f1
+0.63
+0.61
+0.13
+0.12
+0.45
+0.88
+1.0
+204.
+352.
+sigma_f2
+0.28
+0.28
+0.046
+0.043
+0.22
+0.37
+1.0
+313.
+327.
+lengthscale_f1
+0.21
+0.21
+0.035
+0.034
+0.15
+0.26
+1.0
+338.
+304.
+lengthscale_f2
+0.21
+0.21
+0.018
+0.018
+0.18
+0.24
+1.0
+159.
+149.
+sigma
+0.33
+0.33
+0.0030 0.0032
+0.33
+0.34
+1.0
+456.
+291.
+beta_f3[1]
+0.35
+0.36
+0.014
+0.014
+0.33
+0.38
+1.0
+442.
+253.
+beta_f3[2]
+0.13
+0.13
+0.015
+0.014
+0.10
+0.15
+1.0
+374.
+312.
+beta_f3[3]
+0.041
+0.041 0.016
+0.018
+0.016 0.067
+1.0
+380.
+345.
+beta_f3[4]
+0.17
+0.17
+0.016
+0.016
+0.15
+0.20
+1.0
+437.
+375.
+beta_f3[5]
+-1.1
+-1.1
+0.016
+0.016
+-1.1
+-1.1
+1.0
+577.
+273.
+beta_f3[6]
+-1.5
+-1.5
+0.015
+0.016
+-1.5
+-1.5
+1.0
+448.
+279.
+⏎ 
+⏎ 
+
+=== p.445 ===
+430
+27. MODEL BUILDING: TIME-SERIES DECOMPOSITION FOR BIRTHDAYS
+Figure 27.13 plots the separate components of the model: the long-term trend exp(fi(t)),
+day-of-week effects exp(3 - B) (so that average effects are zero on the log scale), and day-of-year
+effects (for each day of the year taking the average of the corresponding values of f2(t) for that date
+over the 20-year series). The plot of the estimated long-run trend is shown with the raw data; the
+other two plots are shown with the average for days of week and days of year, respectively. The
+Gaussian process model pulls the estimated day-of-year curve toward smoothness, and so it does not
+capture many of the special-day effects. The day-of-week effect is explaining 44% of the variation,
+and the total explained variance by the model is 89%.
+Allowing day-of-week effects to vary over time
+Looking at the time series in Figure 27.2, we see the dots representing the daily values forming two
+diverging branches, which we attribute to a day-of-week effect (more births on weekdays than on
+weekend days) that increases over time. To capture this, we expand our model to,
+f(t) = intercept + f1(t)+f2(t)+exp(g3(t))Bday_of_week[t]
+intercept ~ normal(0,1)
+f1 ~ GP(0, K1)
+f2 ~ GP(0, K2)
+93 ~ GP(0, K3).
+This last term allows the magnitude of the day-of-week effects to slowly vary over time. To visualize
+the fitted model, we can plot the slow trend fi (t), the averages of the yearly trend f2(t) as before, and
+then summarize the day-of-week effects by their values at the beginning of the time series-that is,
+93(0)3-along with g3(t)/g3(0), the function showing the changing importance of the day-of-week
+effects over time. The effect is clear in the plot shown in Figure 27.13, and the total explained variance
+increases to 90%.
+Adding effects for special days; running into computational problems
+The model as fit has day-of-week effects and smooth trends, but nothing to capture the jumps on
+special days such as New Year's Day, Valentine's Day, Halloween, Christmas, and so forth. We
+capture these by adding one more term to the model, so it is now,
+f(t) = intercept + fi(t)+f2(t)+exp(g3(t))Bday_of_week[t]+Bday_of_year[t]
+intercept ~ normal(0,1)
+f1 ~ GP(0, K1)
+f2 ~ GP(0, K2)
+93 ~ 
+GP(0, K3)
+Bday_of_year, j~ regularized horseshoe(0, 0.1).
+This regularized horseshoe is a long-tailed distribution that is concentrated near zero but with a thick
+tail (Piironen and Vehtari 2017b), expressing the assumption that most individual day-of-year effects
+will be small but with occasional large values.
+As before, we first tried to fit this model using optimization, but this time the resulting estimate
+did not make sense-this can happen as the number of parameters in a model becomes larger. We
+moved to MCMC sampling, but this was slow. Without Pathfinder initialization even running short
+chains of length 200 would have taken more than an hour, and it would have been time consuming to
+test and debug the model. As part of the quick iterative model building it was better to postpone this
+for a moment.
+430
+27. MODEL BUILDING: TIME-SERIES DECOMPOSITION FOR BIRTHDAYS
+Figure 27.13 plots the separate components of the model: the long-term trend exp( 푓1(푡)),
+day-of-week eﬀects exp(훽−¯훽) (so that average eﬀects are zero on the log scale), and day-of-year
+eﬀects (for each day of the year taking the average of the corresponding values of 푓2(푡) for that date
+over the 20-year series). The plot of the estimated long-run trend is shown with the raw data; the
+other two plots are shown with the average for days of week and days of year, respectively. The
+Gaussian process model pulls the estimated day-of-year curve toward smoothness, and so it does not
+capture many of the special-day eﬀects. The day-of-week eﬀect is explaining 44% of the variation,
+and the total explained variance by the model is 89%.
+Allowing day-of-week effects to vary over time
+Looking at the time series in Figure 27.2, we see the dots representing the daily values forming two
+diverging branches, which we attribute to a day-of-week eﬀect (more births on weekdays than on
+weekend days) that increases over time. To capture this, we expand our model to,
+푓(푡)
+=
+intercept + 푓1(푡) + 푓2(푡) + exp(푔3(푡))훽day_of_week[푡]
+intercept
+∼
+normal(0, 1)
+푓1
+∼
+GP(0, 퐾1)
+푓2
+∼
+GP(0, 퐾2)
+푔3
+∼
+GP(0, 퐾3).
+This last term allows the magnitude of the day-of-week eﬀects to slowly vary over time. To visualize
+the ﬁtted model, we can plot the slow trend 푓1(푡), the averages of the yearly trend 푓2(푡) as before, and
+then summarize the day-of-week eﬀects by their values at the beginning of the time series—that is,
+푔3(0)훽—along with 푔3(푡)/푔3(0), the function showing the changing importance of the day-of-week
+eﬀects over time. The eﬀect is clear in the plot shown in Figure 27.13, and the total explained variance
+increases to 90%.
+Adding effects for special days; running into computational problems
+The model as ﬁt has day-of-week eﬀects and smooth trends, but nothing to capture the jumps on
+special days such as New Year’s Day, Valentine’s Day, Halloween, Christmas, and so forth. We
+capture these by adding one more term to the model, so it is now,
+푓(푡)
+=
+intercept + 푓1(푡) + 푓2(푡) + exp(푔3(푡))훽day_of_week[푡] + 훽day_of_year[푡]
+intercept
+∼
+normal(0, 1)
+푓1
+∼
+GP(0, 퐾1)
+푓2
+∼
+GP(0, 퐾2)
+푔3
+∼
+GP(0, 퐾3)
+훽day_of_year, 푗
+∼
+regularized horseshoe(0, 0.1).
+This regularized horseshoe is a long-tailed distribution that is concentrated near zero but with a thick
+tail (Piironen and Vehtari 2017b), expressing the assumption that most individual day-of-year eﬀects
+will be small but with occasional large values.
+As before, we ﬁrst tried to ﬁt this model using optimization, but this time the resulting estimate
+did not make sense—this can happen as the number of parameters in a model becomes larger. We
+moved to MCMC sampling, but this was slow. Without Pathﬁnder initialization even running short
+chains of length 200 would have taken more than an hour, and it would have been time consuming to
+test and debug the model. As part of the quick iterative model building it was better to postpone this
+for a moment.
+
+=== p.446 ===
+431
+27.4. INCREMENTAL MODEL BUILDING
+1.1-
+Relative number of births
+Valentine's day
+1.0-
+O
+April 1st
+Halloween
+Leap day
+0.9-
+Independence day
+New year
+Christmas
+Jan
+Feb
+Mar
+Apr
+May
+Jun
+Jul
+Aug
+Sep
+Oct
+Nov
+Dec
+Jan
+Date
+Figure 27.14: Posterior medians and 90% intervals of day-of-year effects without separately modeling
+floating special days. We have added labels for many special days with fixed dates. Open circles
+show the 13th of each month. ~
+When revisiting this case study and adding Pathfinder initialization, the Pathfinder run took
+11 seconds, and HMC sampling took 2.5 minutes. The model predictions look reasonable, but
+the diagnostics report that 100% of the iterations hit maximum treedepth, which indicates difficult
+geometry for the sampler.
+A simpler model still including long-term trends, seasonal effects, days of week, and
+special days
+To simplify the analysis of the day-of-year effect and speed the computation during this exploratory
+phase of modeling, we drop the time dependent day-of-week effect for a moment and use a normal
+prior for the individual day-of-year effects:
+f(t) = intercept + fi(t)+ f2(t) +Bday_of_week[t]+Bday_of_year[t]
+intercept ~ normal(0,1)
+f1 ~ GP(0, K1)
+f2 ~ GP(0, K2)
+Bday_of_year,j ~ normal(0,0.1).
+The new term with day-of-year effects explains only about 2% of the total variance, but if we compare
+the median estimates shown in Figure 27.14 and the average number of births for each day of the year
+shown in Figure 27.4, it is now much easier to see several special days. The other model components
+that are explaining 90% of the variance make it easier to analyze the smaller special day effects.
+In addition to several labeled special days that have fixed day of year, we see dips around the
+floating special days of Memorial Day, Labor Day, and Thanksgiving, even though the effect is spread
+over a week of dates. Circles mark the 13th of each month, and these are have small negative effects.
+We can add further structure to the model by including separate effect terms for Memorial Day,
+Labor Day, and Thanksgiving, with the results shown in Figure 27.15. The effects for these floating
+special days are now much more pronounced.
+Allowing day-of-week effects to vary over time
+As the day of year and floating day effects work well, we next add the time dependent day-of-week
+effect back to the model. The inference for the model works fine (we skip showing the results here),
+which hints that our regularized horseshoe prior implementation for the earlier problematic model
+27.4. INCREMENTAL MODEL BUILDING
+431
+New year
+Valentine's day
+Leap dayApril 1st
+Independence day
+Halloween
+Christmas
+0.9
+1.0
+1.1
+Jan
+Feb
+Mar
+Apr
+May
+Jun
+Jul
+Aug
+Sep
+Oct
+Nov
+Dec
+Jan
+Date
+Relative number of births
+Figure 27.14: Posterior medians and 90% intervals of day-of-year eﬀects without separately modeling
+ﬂoating special days. We have added labels for many special days with ﬁxed dates. Open circles
+show the 13th of each month.
+When revisiting this case study and adding Pathﬁnder initialization, the Pathﬁnder run took
+11 seconds, and HMC sampling took 2.5 minutes. The model predictions look reasonable, but
+the diagnostics report that 100% of the iterations hit maximum treedepth, which indicates diﬃcult
+geometry for the sampler.
+A simpler model still including long-term trends, seasonal effects, days of week, and
+special days
+To simplify the analysis of the day-of-year eﬀect and speed the computation during this exploratory
+phase of modeling, we drop the time dependent day-of-week eﬀect for a moment and use a normal
+prior for the individual day-of-year eﬀects:
+푓(푡)
+=
+intercept + 푓1(푡) + 푓2(푡) + 훽day_of_week[푡] + 훽day_of_year[푡]
+intercept
+∼
+normal(0, 1)
+푓1
+∼
+GP(0, 퐾1)
+푓2
+∼
+GP(0, 퐾2)
+훽day_of_year, 푗
+∼
+normal(0, 0.1).
+The new term with day-of-year eﬀects explains only about 2% of the total variance, but if we compare
+the median estimates shown in Figure 27.14 and the average number of births for each day of the year
+shown in Figure 27.4, it is now much easier to see several special days. The other model components
+that are explaining 90% of the variance make it easier to analyze the smaller special day eﬀects.
+In addition to several labeled special days that have ﬁxed day of year, we see dips around the
+ﬂoating special days of Memorial Day, Labor Day, and Thanksgiving, even though the eﬀect is spread
+over a week of dates. Circles mark the 13th of each month, and these are have small negative eﬀects.
+We can add further structure to the model by including separate eﬀect terms for Memorial Day,
+Labor Day, and Thanksgiving, with the results shown in Figure 27.15. The eﬀects for these ﬂoating
+special days are now much more pronounced.
+Allowing day-of-week effects to vary over time
+As the day of year and ﬂoating day eﬀects work well, we next add the time dependent day-of-week
+eﬀect back to the model. The inference for the model works ﬁne (we skip showing the results here),
+which hints that our regularized horseshoe prior implementation for the earlier problematic model
+⏎ 
+
+=== p.447 ===
+432
+27. MODEL BUILDING: TIME-SERIES DECOMPOSITION FOR BIRTHDAYS
+1.1 -
+Relative number of births
+Valentine's day
+1.0
+Halloween
+April 1st
+Leap day
+0.9-
+Independence day Labor day
+New year
+Memorial day
+Thanksgiving
+Christmas
+Jan
+Feb
+Mar
+Apr
+May
+Jun
+Jul
+Aug
+Sep
+Oct
+Nov
+Dec
+Jan
+Date
+Figure 27.15: Posterior medians and 90% intervals of day-of-year effects plus floating special day
+effects. Memorial Day, Labor Day, and Thanksgiving are shown on the dates they occurred in 1968.
+Open circles show the 13th of each month. Compare to Figure 27.14. ~
+Valentine's day
+Relative number of births
+1.0-
+Halloween
+April 1st
+Leap day
+0.9
+Labor day
+Independence day
+Thanksgiving
+New year
+£ 0.8-
+Christmas
+Jan
+Feb
+Mar
+Apr
+May
+Jun
+Jul
+Aug
+Sep
+Oct
+Nov
+Dec
+Jan
+Date
+Figure 27.16: Posterior medians and 90% intervals of day-of-year effects with ty prior plus the floating
+special day effects. Memorial Day, Labor Day, and Thanksgiving are shown on the dates they
+occurred in 1968. Open circles show the 13th of each month. Compared to the normal-distribution
+model of Figure 27.14, the large effects are estimated to be larger in absolute value (compare the
+y-axes on the two graphs) and the small effects have been pulled toward zero .~
+had a problem fitting the data or had a posterior geometry that was difficult for Hamiltonian Monte
+Carlo. Before trying the regularized horseshoe again, we'll use an easier-to-implement heavy-tailed t
+prior for the day-of-year effects. These experiments also help us study the sensitivity of those effects
+to the prior distribution. The shape parameter v of the t distribution controls the tail thickness, and
+the posterior is concentrated to values close to 0.6, which corresponds to a distribution with thicker
+tails than Cauchy. As the t distribution includes the normal as a special case (v -> 0), this is strong
+indication that the normal prior is not appropriate.
+Figure 27.16 shows the estimated relative effects for each day of year (with floating special days
+set to their position in 1968). All the smaller effects and their posterior intervals have been shrunk
+closer to zero, all the special days still have visible spikes, and some relative effects are now more
+pronounced. On the other hand, the effects for April 1st and Halloween are more uncertain; under the
+posterior distribution, we are only 92% and 83% sure that these days have negative effects. The prior
+on the day-of-year effects is influential. Leave-one-out cross validation favors the t prior over the
+normal, which is not a surprise, as it could be assumed that a small number of days have much bigger
+effects than most. That said, this new model has its flaws too: for example, the estimated effects
+Memorial day
+432
+27. MODEL BUILDING: TIME-SERIES DECOMPOSITION FOR BIRTHDAYS
+New year
+Valentine's day
+Leap day
+April 1st
+Independence day
+Halloween
+Christmas
+Memorial day
+Labor day
+Thanksgiving
+0.9
+1.0
+1.1
+Jan
+Feb
+Mar
+Apr
+May
+Jun
+Jul
+Aug
+Sep
+Oct
+Nov
+Dec
+Jan
+Date
+Relative number of births
+Figure 27.15: Posterior medians and 90% intervals of day-of-year eﬀects plus ﬂoating special day
+eﬀects. Memorial Day, Labor Day, and Thanksgiving are shown on the dates they occurred in 1968.
+Open circles show the 13th of each month. Compare to Figure 27.14.
+New year
+Valentine's day
+Leap day
+April 1st
+Independence day
+Halloween
+Christmas
+Memorial day
+Labor day
+Thanksgiving
+0.8
+0.9
+1.0
+Jan
+Feb
+Mar
+Apr
+May
+Jun
+Jul
+Aug
+Sep
+Oct
+Nov
+Dec
+Jan
+Date
+Relative number of births
+Figure 27.16: Posterior medians and 90% intervals of day-of-year eﬀects with 푡휈prior plus the ﬂoating
+special day eﬀects. Memorial Day, Labor Day, and Thanksgiving are shown on the dates they
+occurred in 1968. Open circles show the 13th of each month. Compared to the normal-distribution
+model of Figure 27.14, the large eﬀects are estimated to be larger in absolute value (compare the
+푦-axes on the two graphs) and the small eﬀects have been pulled toward zero.
+had a problem ﬁtting the data or had a posterior geometry that was diﬃcult for Hamiltonian Monte
+Carlo. Before trying the regularized horseshoe again, we’ll use an easier-to-implement heavy-tailed 푡
+prior for the day-of-year eﬀects. These experiments also help us study the sensitivity of those eﬀects
+to the prior distribution. The shape parameter 휈of the 푡distribution controls the tail thickness, and
+the posterior is concentrated to values close to 0.6, which corresponds to a distribution with thicker
+tails than Cauchy. As the 푡distribution includes the normal as a special case (휈→∞), this is strong
+indication that the normal prior is not appropriate.
+Figure 27.16 shows the estimated relative eﬀects for each day of year (with ﬂoating special days
+set to their position in 1968). All the smaller eﬀects and their posterior intervals have been shrunk
+closer to zero, all the special days still have visible spikes, and some relative eﬀects are now more
+pronounced. On the other hand, the eﬀects for April 1st and Halloween are more uncertain; under the
+posterior distribution, we are only 92% and 83% sure that these days have negative eﬀects. The prior
+on the day-of-year eﬀects is inﬂuential. Leave-one-out cross validation favors the 푡prior over the
+normal, which is not a surprise, as it could be assumed that a small number of days have much bigger
+eﬀects than most. That said, this new model has its ﬂaws too: for example, the estimated eﬀects
+⏎ 
+⏎ 
+
+=== p.448 ===
+433
+27.5. GENERAL LESSONS FROM THE BIRTHDAYS EXAMPLE
+for the 13th have decreased. The model has not been told that the 13th might be a special day so it
+partially pools those estimates toward zero rather than to a common mean, which would be more
+appropriate. We consider this and other possible directions for model improvement in the exercises at
+the end of this chapter.
+The earlier model with regularized horseshoe prior had an optimization result that wasn't even
+close to sensible, and HMC was slow. Given the other models we have fit, we now understand that
+the problem arose not from the day-of-year effects or from allowing these to depend on time, and
+we can now focus on figuring out the problem with the regularized horseshoe model. Because it is
+presented as a scale mixture of normals involving hierarchical prior, it is common practice to use a
+non-centered parameterization for the regularized horseshoe prior. This parameterization is useful
+when the information from the likelihood is weak and the prior dominates, and indeed the regularized
+horseshoe model is often used for problems with fewer observations than unknowns. But in the
+birthday problem, each day-of-year effect is informed by several observations from different years,
+and the centered parameterization works better.
+In Stan it is easy to switch from the non-centered to the centered parameterization by removing the
+multiplier from one of the parameter declarations. As the leave-one-out cross validation comparison
+did not favor strongly either ty or the regularized horseshoe prior, and the estimated day-of-year
+effects are similar for the two models, we do not plot them again for the regularized horseshoe model.
+Leave-one-out cross validation comparison strongly favors the ty or regularized horseshoe prior
+models over all the simpler models we have considered.
+In this case, each additional model component improved the cross validation predictive per-
+formance of the models so much that we have no concern about overfitting. Only at the end, the
+difference between the two priors ty and regularized horseshoe for the day-of-year effects was that
+small that by selecting the seemingly better we might overfit. However, when there are only two
+models with similar predictive performance, the amount of overfitting is negligible. McLatchie and
+Vehtari (2024) illustrate when one might need to worry about overfitting in cross validation model
+selection.
+The final models are not perfect, though. Two patterns revealed in the graphs are overshrinking
+for the 13th of each month and for the ringing around the holidays.
+To see the problem with the 13th dates, consider Figure 27.15, where there is a small negative
+estimated effect on the 13th of each month. We are modeling the date-of-year effects independently,
+and the t model shrinks each of these almost all the way to zero (that is, 1.0 on the multiplicative
+scale). The way to fix this in the model is to recognize this possible pattern and include a 13th-of-the
+month effect and maybe also a Friday-the-13th effect as well.
+The problem with the ringing is more subtle, and it comes down to the fact that the baby has to
+come out sometime. For example, consider Memorial Day on Figure 27.16: there is a big negative
+spike on that day but no balancing positive values the few days before or after. This fitted model thus
+implies that 15% of the births that would have happened on Memorial Day simply disappear, and
+similarly on other holidays, for example around Christmas and New Year's where there are several
+days of fewer births without nearly enough positive days to balance out.
+27.5 General lessons from the birthdays example
+Our analysis began with the goal of going beyond comparisons for Valentine's Day and Halloween to
+estimate all 366 day-of-year effects plus special days. We realized that this estimation required a
+time-series decomposition, which we did first using additive models and then Gaussian processes,
+which more flexibly allowed the effects for time of year, day of year, and day of week to vary over the
+twenty-year period. We were successful in that we were able to estimate day-of-year effects without
+needing to pre-specify Valentine's Day, Halloween, Christmas, or other such notable dates. If the aim
+is better estimates for certain days or predictions to the future, models could be further improved
+by taking into account more domain knowledge such as interactions between public holidays and
+27.5. GENERAL LESSONS FROM THE BIRTHDAYS EXAMPLE
+433
+for the 13th have decreased. The model has not been told that the 13th might be a special day so it
+partially pools those estimates toward zero rather than to a common mean, which would be more
+appropriate. We consider this and other possible directions for model improvement in the exercises at
+the end of this chapter.
+The earlier model with regularized horseshoe prior had an optimization result that wasn’t even
+close to sensible, and HMC was slow. Given the other models we have ﬁt, we now understand that
+the problem arose not from the day-of-year eﬀects or from allowing these to depend on time, and
+we can now focus on ﬁguring out the problem with the regularized horseshoe model. Because it is
+presented as a scale mixture of normals involving hierarchical prior, it is common practice to use a
+non-centered parameterization for the regularized horseshoe prior. This parameterization is useful
+when the information from the likelihood is weak and the prior dominates, and indeed the regularized
+horseshoe model is often used for problems with fewer observations than unknowns. But in the
+birthday problem, each day-of-year eﬀect is informed by several observations from diﬀerent years,
+and the centered parameterization works better.
+In Stan it is easy to switch from the non-centered to the centered parameterization by removing the
+multiplier from one of the parameter declarations. As the leave-one-out cross validation comparison
+did not favor strongly either 푡휈or the regularized horseshoe prior, and the estimated day-of-year
+eﬀects are similar for the two models, we do not plot them again for the regularized horseshoe model.
+Leave-one-out cross validation comparison strongly favors the 푡휈or regularized horseshoe prior
+models over all the simpler models we have considered.
+In this case, each additional model component improved the cross validation predictive per-
+formance of the models so much that we have no concern about overﬁtting. Only at the end, the
+diﬀerence between the two priors 푡휈and regularized horseshoe for the day-of-year eﬀects was that
+small that by selecting the seemingly better we might overﬁt. However, when there are only two
+models with similar predictive performance, the amount of overﬁtting is negligible. McLatchie and
+Vehtari (2024) illustrate when one might need to worry about overﬁtting in cross validation model
+selection.
+The ﬁnal models are not perfect, though. Two patterns revealed in the graphs are overshrinking
+for the 13th of each month and for the ringing around the holidays.
+To see the problem with the 13th dates, consider Figure 27.15, where there is a small negative
+estimated eﬀect on the 13th of each month. We are modeling the date-of-year eﬀects independently,
+and the 푡model shrinks each of these almost all the way to zero (that is, 1.0 on the multiplicative
+scale). The way to ﬁx this in the model is to recognize this possible pattern and include a 13th-of-the
+month eﬀect and maybe also a Friday-the-13th eﬀect as well.
+The problem with the ringing is more subtle, and it comes down to the fact that the baby has to
+come out sometime. For example, consider Memorial Day on Figure 27.16: there is a big negative
+spike on that day but no balancing positive values the few days before or after. This ﬁtted model thus
+implies that 15% of the births that would have happened on Memorial Day simply disappear, and
+similarly on other holidays, for example around Christmas and New Year’s where there are several
+days of fewer births without nearly enough positive days to balance out.
+27.5
+General lessons from the birthdays example
+Our analysis began with the goal of going beyond comparisons for Valentine’s Day and Halloween to
+estimate all 366 day-of-year eﬀects plus special days. We realized that this estimation required a
+time-series decomposition, which we did ﬁrst using additive models and then Gaussian processes,
+which more ﬂexibly allowed the eﬀects for time of year, day of year, and day of week to vary over the
+twenty-year period. We were successful in that we were able to estimate day-of-year eﬀects without
+needing to pre-specify Valentine’s Day, Halloween, Christmas, or other such notable dates. If the aim
+is better estimates for certain days or predictions to the future, models could be further improved
+by taking into account more domain knowledge such as interactions between public holidays and
+
+=== p.449 ===
+434
+27. MODEL BUILDING: TIME-SERIES DECOMPOSITION FOR BIRTHDAYS
+weekdays, other known patterns such as preference for avoiding the 13th of each month, and ringing
+around day-of-year effects to model that the baby has to come out sometime, so the births that were
+moved away from one day must be happening shortly before or after (Jacobson, Kogenik, and Royer
+2021).
+After the initial version of the exploration through the models, we realized that the intercept term
+had a strong posterior correlation with the first basis function of the slow-trend Gaussian process. As
+the data had been centered, it was possible to speed the computation without affecting the model
+performance by removing the intercept term. We also tested increasing the number of basis functions,
+which resulted in small differences of the wiggliness of estimates but not major changes in the
+conclusions. This represents one potential direction for gradually improving the models.
+The iterative model building process can proceed more efficiently by following the fail fast
+principle as discussed in Section 12.1. Instead of starting with the best possible inference algorithm,
+we can use faster approximate options and see if our model code fails. Even when switching to HMC,
+we can start with short chains initialized from Pathfinder to check that we get something useful,
+before spending more time and electricity to run the final inference for the chosen model. In this
+scenario almost all model improvements yielded such big changes that even with the short HMC runs
+it was clear which model was better. Only in the end were there two models for which neither was
+clearly a better fit to data. Beyond all this, there were many versions of the models that had major
+errors or which differed so little from the other models being fit that we did not show them here. Fits
+using fast approximate algorithms helped us fix bad models and skip past unnecessary modifications.
+27.6 Exercises
+27.1 As discussed in the chapter, there are various ways the birthday model can be improved. One
+way to get started is to look for patterns in residuals.
+(a) Take the final birthday model in the chapter and check its residuals to see if there is evidence
+for fewer births on the 13th of the month in general and Friday the 13th in particular.
+(b) Expand the model to allow possible effects for the 13th of the month and Friday the 13th.
+Fit this model to the data and compare to the result shown in Figure 27.16.
+27.2 Take the final birthday model in the chapter and fit it separately to the first and second halves of
+the data. Compare to the model fit to all the data at once. The point here is not to use the first
+half as training data and the second half as test data but rather to see what evidence there is to
+support fitting a model with two sets of parameters.
+27.3 What happens if you fit the birthday model to a much smaller sample of data?
+(a) Re-fit the model to a random 1/10 sample of the data. Are there additional computational
+challenges? Compare the inferences to those from the full data in the chapter. Are there
+systematic differences in the estimation of the hyperparameters?
+(b) Partition the data randomly into 10 parts and compare the 10 separate estimates.
+(c) Now re-fit to random 1/100 and 1/1000 samples, and comment on any computational
+challenges.
+27.4 The birthday model includes effects for day of week and day of year, but in real life we would
+expect a negative interaction: for example, the number of babies born on Christmas, if it falls on
+a Sunday, should not be as low as predicted based on adding the Christmas and Sunday effects.
+(a) Construct a residual plot to see if there is any evidence for such interactions.
+(b) Fit a model including negative interactions for day of week and day of year. Plot the results
+and compare to those of the model from the chapter.
+(c) Compare the two models using leave-one-out cross validation.
+27.5 Expand the birthday model to replace the spikes for day-of-year effects with ringing functions,
+434
+27. MODEL BUILDING: TIME-SERIES DECOMPOSITION FOR BIRTHDAYS
+weekdays, other known patterns such as preference for avoiding the 13th of each month, and ringing
+around day-of-year eﬀects to model that the baby has to come out sometime, so the births that were
+moved away from one day must be happening shortly before or after (Jacobson, Kogenik, and Royer
+2021).
+After the initial version of the exploration through the models, we realized that the intercept term
+had a strong posterior correlation with the ﬁrst basis function of the slow-trend Gaussian process. As
+the data had been centered, it was possible to speed the computation without aﬀecting the model
+performance by removing the intercept term. We also tested increasing the number of basis functions,
+which resulted in small diﬀerences of the wiggliness of estimates but not major changes in the
+conclusions. This represents one potential direction for gradually improving the models.
+The iterative model building process can proceed more eﬃciently by following the fail fast
+principle as discussed in Section 12.1. Instead of starting with the best possible inference algorithm,
+we can use faster approximate options and see if our model code fails. Even when switching to HMC,
+we can start with short chains initialized from Pathﬁnder to check that we get something useful,
+before spending more time and electricity to run the ﬁnal inference for the chosen model. In this
+scenario almost all model improvements yielded such big changes that even with the short HMC runs
+it was clear which model was better. Only in the end were there two models for which neither was
+clearly a better ﬁt to data. Beyond all this, there were many versions of the models that had major
+errors or which diﬀered so little from the other models being ﬁt that we did not show them here. Fits
+using fast approximate algorithms helped us ﬁx bad models and skip past unnecessary modiﬁcations.
+27.6
+Exercises
+27.1 As discussed in the chapter, there are various ways the birthday model can be improved. One
+way to get started is to look for patterns in residuals.
+(a) Take the ﬁnal birthday model in the chapter and check its residuals to see if there is evidence
+for fewer births on the 13th of the month in general and Friday the 13th in particular.
+(b) Expand the model to allow possible eﬀects for the 13th of the month and Friday the 13th.
+Fit this model to the data and compare to the result shown in Figure 27.16.
+27.2 Take the ﬁnal birthday model in the chapter and ﬁt it separately to the ﬁrst and second halves of
+the data. Compare to the model ﬁt to all the data at once. The point here is not to use the ﬁrst
+half as training data and the second half as test data but rather to see what evidence there is to
+support ﬁtting a model with two sets of parameters.
+27.3 What happens if you ﬁt the birthday model to a much smaller sample of data?
+(a) Re-ﬁt the model to a random 1/10 sample of the data. Are there additional computational
+challenges? Compare the inferences to those from the full data in the chapter. Are there
+systematic diﬀerences in the estimation of the hyperparameters?
+(b) Partition the data randomly into 10 parts and compare the 10 separate estimates.
+(c) Now re-ﬁt to random 1/100 and 1/1000 samples, and comment on any computational
+challenges.
+27.4 The birthday model includes eﬀects for day of week and day of year, but in real life we would
+expect a negative interaction: for example, the number of babies born on Christmas, if it falls on
+a Sunday, should not be as low as predicted based on adding the Christmas and Sunday eﬀects.
+(a) Construct a residual plot to see if there is any evidence for such interactions.
+(b) Fit a model including negative interactions for day of week and day of year. Plot the results
+and compare to those of the model from the chapter.
+(c) Compare the two models using leave-one-out cross validation.
+27.5 Expand the birthday model to replace the spikes for day-of-year eﬀects with ringing functions,
+
+=== p.450 ===
+435
+27.6. EXERCISES
+to account for the fact that the baby has to come out sometime, as discussed at the very end of
+Section 27.4.
+27.6 The file US-2000-2014-SSA.txt contains U.S. birthday data from 2000-2014.
+(a) Fit the models and reproduce the graphs in this chapter using this new dataset.
+(b) What problems do you see in the fitted model?
+(c) Discuss differences between the patterns of birthdays in the 1969-1988 and more recent
+periods.
+27.7 In analysis of birth and death data on the 57,010 people who died in Massachusetts in the
+year 2000 (data at https://github.com/the-pudding/data/tree/master/birthday-effect/), Samora
+(2025) concludes that "there are 7.0% excess birthday deaths" and quotes the explanation from
+Ajdacic-Gross et al. (2012) that "the most plausible interpretation is related to the use of alcohol,
+which is a well-known risk factor in suicidal behavior."
+(a) Adapt the model in this chapter to separately analyze the frequencies of births and deaths
+by day of the year. Among other things, this should produce an estimate of the excess
+probability of death on every day of the year. From the chapter, we know that there are fewer
+births on weekends and holidays. In analyzing the new data, do you find any evidence for
+excess deaths on weekends or holidays?
+(b) How did you have to change your model to account for having only one year of death data?
+(c) Fit a model to estimate the excess probability of death on or near a birthday, also allowing
+probability of death to vary by day of year, weekends, and holidays.
+27.6. EXERCISES
+435
+to account for the fact that the baby has to come out sometime, as discussed at the very end of
+Section 27.4.
+27.6 The ﬁle US-2000-2014-SSA.txt contains U.S. birthday data from 2000–2014.
+(a) Fit the models and reproduce the graphs in this chapter using this new dataset.
+(b) What problems do you see in the ﬁtted model?
+(c) Discuss diﬀerences between the patterns of birthdays in the 1969–1988 and more recent
+periods.
+27.7 In analysis of birth and death data on the 57,010 people who died in Massachusetts in the
+year 2000 (data at https://github.com/the-pudding/data/tree/master/birthday-eﬀect/), Samora
+(2025) concludes that “there are 7.0% excess birthday deaths” and quotes the explanation from
+Ajdacic-Gross et al. (2012) that “the most plausible interpretation is related to the use of alcohol,
+which is a well-known risk factor in suicidal behavior.”
+(a) Adapt the model in this chapter to separately analyze the frequencies of births and deaths
+by day of the year. Among other things, this should produce an estimate of the excess
+probability of death on every day of the year. From the chapter, we know that there are fewer
+births on weekends and holidays. In analyzing the new data, do you ﬁnd any evidence for
+excess deaths on weekends or holidays?
+(b) How did you have to change your model to account for having only one year of death data?
+(c) Fit a model to estimate the excess probability of death on or near a birthday, also allowing
+probability of death to vary by day of year, weekends, and holidays.
+
+=== p.451 ===
+Taylor & Francis
+Taylor & Francis Group
+http://taylorandfrancis.com
+
+=== p.452 ===
+Chapter 28
+Models for regression coefficients and variable
+selection: Student grades
+When a model has a large number of potential predictors, possibly even more than the number of
+observations, the prior on the coefficients becomes important. Given sensible predictively consistent
+priors, there is not necessarily a reason for variable selection. If we assume our priors reflect
+reasonable assumptions, and model checking and prior sensitivity diagnostics do not flag any
+problems, we should do best by using all the information rather than pruning the set of predictors.
+Variable selection can be useful for inferring which variables contain more predictive information
+about the target and to find simpler models with the advantages of reduced measurement costs and
+improved interpretability.
+We work with an example of predicting exam grades for a sample of high school students in
+Portugal (Cortez and Silva 2008). The same data were used in Chapter 12 of Regression and Other
+Stories to illustrate different prior models for regression coefficients.
+We predict students' final-year median grades in mathematics (n = 382) and Portuguese (n = 657)
+given a large number of potentially relevant predictors: student's school, student's sex, student's
+age, student's home address type, family size, parents' cohabitation status, mother's education,
+father's education, home-to-school travel time, weekly study time, number of past class failures, extra
+educational support, extra paid classes within the course subject, extracurricular activities, whether the
+student attended nursery school, whether the student wants to continue to higher education, internet
+access at home, whether the student has a romantic relationship, quality of family relationships,
+free time after school, going out with friends, weekday alcohol consumption, weekend alcohol
+consumption, current health status, and number of school absences.
+The data include grades for three exams for each of mathematics and Portuguese. For simplicity
+we use median grades based on those three exams for each topic, excluding students with grades
+of zero. Figure 28.1 shows the distributions of median math and Portuguese exam scores for each
+student. We code all binary predictors to be ± 1 and standardize all non-binary predictors to have
+standard deviation 1, to make the comparisons of relevance easier, as discussed in Section 12.1 of
+Regression and Other Stories.
+28.1 Variable selection in general
+If we cared only about predictive performance and considered our prior and data models to be
+sensible, we would include all the predictors with no need for selection. It is important for this prior
+to do enough regularization so that inferences do not become too noisy as the number of predictors
+becomes large. Flat or even weakly informative priors will not be enough.
+Here we discuss the problem of finding the smallest set of variables that provide similar predictive
+performance as compared to the optimal approach of using all the variables with a sensible prior.
+This helps to improve explainability and for the design of further studies that could also include
+DOI: 10.1201/9781003044024-32
+Chapter 28
+Models for regression coefficients and variable
+selection: Student grades
+When a model has a large number of potential predictors, possibly even more than the number of
+observations, the prior on the coeﬃcients becomes important. Given sensible predictively consistent
+priors, there is not necessarily a reason for variable selection. If we assume our priors reﬂect
+reasonable assumptions, and model checking and prior sensitivity diagnostics do not ﬂag any
+problems, we should do best by using all the information rather than pruning the set of predictors.
+Variable selection can be useful for inferring which variables contain more predictive information
+about the target and to ﬁnd simpler models with the advantages of reduced measurement costs and
+improved interpretability.
+We work with an example of predicting exam grades for a sample of high school students in
+Portugal (Cortez and Silva 2008). The same data were used in Chapter 12 of Regression and Other
+Stories to illustrate diﬀerent prior models for regression coeﬃcients.
+We predict students’ ﬁnal-year median grades in mathematics (푛= 382) and Portuguese (푛= 657)
+given a large number of potentially relevant predictors: student’s school, student’s sex, student’s
+age, student’s home address type, family size, parents’ cohabitation status, mother’s education,
+father’s education, home-to-school travel time, weekly study time, number of past class failures, extra
+educational support, extra paid classes within the course subject, extracurricular activities, whether the
+student attended nursery school, whether the student wants to continue to higher education, internet
+access at home, whether the student has a romantic relationship, quality of family relationships,
+free time after school, going out with friends, weekday alcohol consumption, weekend alcohol
+consumption, current health status, and number of school absences.
+The data include grades for three exams for each of mathematics and Portuguese. For simplicity
+we use median grades based on those three exams for each topic, excluding students with grades
+of zero. Figure 28.1 shows the distributions of median math and Portuguese exam scores for each
+student. We code all binary predictors to be ± 1 and standardize all non-binary predictors to have
+standard deviation 1, to make the comparisons of relevance easier, as discussed in Section 12.1 of
+Regression and Other Stories.
+28.1
+Variable selection in general
+If we cared only about predictive performance and considered our prior and data models to be
+sensible, we would include all the predictors with no need for selection. It is important for this prior
+to do enough regularization so that inferences do not become too noisy as the number of predictors
+becomes large. Flat or even weakly informative priors will not be enough.
+Here we discuss the problem of ﬁnding the smallest set of variables that provide similar predictive
+performance as compared to the optimal approach of using all the variables with a sensible prior.
+This helps to improve explainability and for the design of further studies that could also include
+DOI: 10.1201/9781003044024-32  
+
+=== p.453 ===
+438
+28. MODELS FOR REGRESSION COEFFICIENTS AND VARIABLE SELECTION: STUDENT GRADES
+-
+...
+0
+5
+10
+15
+20
+0
+5
+10
+15
+20
+Median math exam score
+Median Portuguese exam score
+Figure 28.1: The distributions of students' median math and Portuguese exam scores. Each student
+had 1 to 3 exam scores for each subject.
+interventions. We are not considering causal structure here, but learning what variables have high
+predictive relevance should help later when considering causal models.
+We first build models with all predictors and then use projection predictive variable selection
+(Piironen, Paasiniemi, and Vehtari 2020; McLatchie, Rögnvaldsson, et al. 2025) as implemented in
+the R package projpred. We also demonstrate the use of subsampling leave-one-out cross validation
+(LOO) with a difference estimator (Magnusson et al. 2020) to speed up model size selection.
+28.2 Models for regression coefficients
+Before variable selection, we want to build a good model with all predictors. We first illustrate that
+default priors can cause problems when the number of predictors is large. For example, brms uses by
+default uniform ("flat"') priors on regression coefficients.
+fitmu <- brm(Gmat ~ . , data=studentstd_Gmat)
+The Bayesian (posterior) R2 (Gelman, Goodrich, Gabry, et al. 2019) value of 0.32 is much higher
+than the LOO R2 value of 0.19, indicating that the model is overfitting to the data due to the use of a
+flat prior.
+Figure 28.2 shows the marginal posteriors for coefficients under the flat prior. For many coefficients,
+the marginal posterior is wide and indicates the possibility of unrealistically large coefficient values.
+Piranha principle and predictively consistent priors
+The common proper prior choice for coefficients is to use independent wide normal priors. The
+piranha principle states that it should be very unlikely that many different independent predictors
+could all have large coefficients, as then the outcome would be unstable (Tosh et al. 2025). Thus when
+we have many predictors we should somehow include the prior information that not all coefficients
+could be large. One option is simply to divide the normal prior variance by the number of predictors
+which keeps the total variance constant (assuming the predictors are normalized). Another option is
+to use more elaborate joint priors on coefficients.
+We call priors which keep the total prior predictive distribution (almost) constant when more
+model components are added as predictively consistent priors. Adding more components makes the
+model more flexible, allowing it to capture more complex phenomena, but the prior is not favoring
+overfitting to the noise in the data.
+Sometimes people talk about priors for variable selection priors, but care needs to be taken here,
+because the prior distribution represents information or assumptions about the underlying process,
+whereas variable selection is a decision task that should depend on costs and benefits. If a prior
+438
+28. MODELS FOR REGRESSION COEFFICIENTS AND VARIABLE SELECTION: STUDENT GRADES
+0
+5
+10
+15
+20
+Median math exam score
+0
+5
+10
+15
+20
+Median Portuguese exam score
+Figure 28.1: The distributions of students’ median math and Portuguese exam scores. Each student
+had 1 to 3 exam scores for each subject.
+interventions. We are not considering causal structure here, but learning what variables have high
+predictive relevance should help later when considering causal models.
+We ﬁrst build models with all predictors and then use projection predictive variable selection
+(Piironen, Paasiniemi, and Vehtari 2020; McLatchie, Rögnvaldsson, et al. 2025) as implemented in
+the R package projpred. We also demonstrate the use of subsampling leave-one-out cross validation
+(LOO) with a diﬀerence estimator (Magnusson et al. 2020) to speed up model size selection.
+28.2
+Models for regression coefficients
+Before variable selection, we want to build a good model with all predictors. We ﬁrst illustrate that
+default priors can cause problems when the number of predictors is large. For example, brms uses by
+default uniform (“ﬂat”) priors on regression coeﬃcients.
+fitmu <- brm(Gmat ~ ., data=studentstd_Gmat)
+The Bayesian (posterior) 푅2 (Gelman, Goodrich, Gabry, et al. 2019) value of 0.32 is much higher
+than the LOO 푅2 value of 0.19, indicating that the model is overﬁtting to the data due to the use of a
+ﬂat prior.
+Figure 28.2 shows the marginal posteriors for coeﬃcients under the ﬂat prior. For many coeﬃcients,
+the marginal posterior is wide and indicates the possibility of unrealistically large coeﬃcient values.
+Piranha principle and predictively consistent priors
+The common proper prior choice for coeﬃcients is to use independent wide normal priors. The
+piranha principle states that it should be very unlikely that many diﬀerent independent predictors
+could all have large coeﬃcients, as then the outcome would be unstable (Tosh et al. 2025). Thus when
+we have many predictors we should somehow include the prior information that not all coeﬃcients
+could be large. One option is simply to divide the normal prior variance by the number of predictors
+which keeps the total variance constant (assuming the predictors are normalized). Another option is
+to use more elaborate joint priors on coeﬃcients.
+We call priors which keep the total prior predictive distribution (almost) constant when more
+model components are added as predictively consistent priors. Adding more components makes the
+model more ﬂexible, allowing it to capture more complex phenomena, but the prior is not favoring
+overﬁtting to the noise in the data.
+Sometimes people talk about priors for variable selection priors, but care needs to be taken here,
+because the prior distribution represents information or assumptions about the underlying process,
+whereas variable selection is a decision task that should depend on costs and beneﬁts. If a prior

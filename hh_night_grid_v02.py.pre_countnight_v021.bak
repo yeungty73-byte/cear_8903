@@ -1,0 +1,67 @@
+r"""hh_night_grid_v02.py v0.2 -- 2026-10-14 CEAR v1.0.22. The re-bin and second baseline that NIGHT_GRID_v02_SPEC.md (Q2) owes Fig. 17.
+Reuses hh_night_grid.py v0.1's reader and windows. Changes: (1) summer24 reported beside ctrl25 as a second pre-window, with post26-summer24
+and post26-ctrl25 contrasts; (2) four bins -- night 20-05, dawn 05-08, day 08-17, dusk 17-20 -- so the gate hours and the sunrise/sunset
+transitions (Seinfeld & Pandis p. 950, note AE-2) are distinct; (3) a stationarity row per window: first half vs second half of the window,
+difference of night share with its block interval; (4) one joint weekly-block bootstrap over both legacy streets and both directions for every
+contrast, with the between-street correlation of the bootstrap series. Heavy allocation to bins stays the volume-share proxy and is labelled so.
+Output: met/hh_night_grid_v2.csv. The figure and caption rewrite follow once these numbers are read.   --selftest   Usage as v0.1.
+"""
+import sys, os, glob, numpy as np, pandas as pd
+from hh_night_grid import load, window, HOURS, HEAVY, WIN, NAMES
+BINS = {"night": list(range(20, 24)) + list(range(0, 5)), "dawn": [5, 6, 7], "day": list(range(8, 17)), "dusk": [17, 18, 19]}
+COLS = {k: [f"{h:02d}:00" for h in v] for k, v in BINS.items()}
+
+def table(frames, stations=("510107", "510649"), B=1500, seed=11):
+    D = pd.concat(frames); D["win"] = window(D); D = D[(D.win != "") & D.station.isin(stations)].copy()
+    for k, c in COLS.items(): D[f"sh_{k}"] = D[c].sum(axis=1) / D["24hr Total"]; D[f"heavy_{k}_proxy"] = D.heavy * D[f"sh_{k}"]
+    rows = []
+    for (s, dr, w), g in D.groupby(["station", "dir", "win"]):
+        r = dict(station=s, name=NAMES.get(s, s), direction=dr, window=w, days=len(g), weeks=g.week.nunique(), heavy_per_day=round(g.heavy.mean(), 1))
+        for k in BINS: r[f"share_{k}"] = round(g[f"sh_{k}"].mean(), 4); r[f"heavy_{k}_proxy"] = round(g[f"heavy_{k}_proxy"].mean(), 1)
+        half = g.date < g.date.min() + (g.date.max() - g.date.min()) / 2
+        r["stationarity_night_h1_minus_h2"] = round(g[half].sh_night.mean() - g[~half].sh_night.mean(), 4); rows.append(r)
+    S = pd.DataFrame(rows)
+    # joint block bootstrap over both streets x directions for the two contrasts
+    rng = np.random.default_rng(seed); out = []
+    for base in ("ctrl25", "summer24"):
+        keys = [(s, dr) for s in stations for dr in sorted(set(D.dir))]
+        wk_b = np.unique(D[D.win == base].week.values); wk_p = np.unique(D[D.win == "post26"].week.values)
+        if len(wk_b) == 0 or len(wk_p) == 0: continue
+        draws = {k: [] for k in keys}
+        for _ in range(B):
+            pb = rng.choice(wk_b, size=len(wk_b), replace=True); pp = rng.choice(wk_p, size=len(wk_p), replace=True)
+            for s, dr in keys:
+                gb = D[(D.station == s) & (D.dir == dr) & (D.win == base)]; gp = D[(D.station == s) & (D.dir == dr) & (D.win == "post26")]
+                vb = np.concatenate([gb.sh_night.values[gb.week.values == k] for k in pb]) if len(gb) else np.array([np.nan])
+                vp = np.concatenate([gp.sh_night.values[gp.week.values == k] for k in pp]) if len(gp) else np.array([np.nan])
+                draws[(s, dr)].append((np.nanmean(vp) if len(vp) else np.nan) - (np.nanmean(vb) if len(vb) else np.nan))
+        M = pd.DataFrame({f"{s}_{dr}": v for (s, dr), v in draws.items()})
+        for col in M:
+            s, dr = col.split("_", 1); v = M[col].dropna()
+            if len(v): out.append(dict(station=s, name=NAMES.get(s, s), direction=dr, window=f"post26-{base}", days=0, weeks=0, heavy_per_day=np.nan,
+                                       share_night=round(v.mean(), 4), night_lo=round(v.quantile(0.025), 4), night_hi=round(v.quantile(0.975), 4)))
+        C = M.dropna().corr()
+        for i, a in enumerate(C.columns):
+            for b in C.columns[i + 1:]:
+                if a.split("_")[0] != b.split("_")[0]: out.append(dict(station=a, name="corr of bootstrap series", direction=b, window=f"post26-{base}", days=0, weeks=0, heavy_per_day=np.nan, share_night=round(C.loc[a, b], 3)))
+    return pd.concat([S, pd.DataFrame(out)], ignore_index=True)
+
+def selftest():
+    import tempfile; from hh_count_septest import _fixture
+    d = tempfile.mkdtemp(); _fixture(d, False)
+    frames = [x for x in (load(f) for f in sorted(glob.glob(os.path.join(d, "0000*.csv")))) if x is not None]
+    T = table(frames, B=100)
+    assert {"night", "dawn", "day", "dusk"} <= {c.split("_")[1] for c in T.columns if c.startswith("share_")}
+    w = T[(T.station == "510107") & (T.window == "ctrl25")].iloc[0]
+    assert abs(w.share_night + w.share_dawn + w.share_day + w.share_dusk - 1) < 1e-6, "bins must partition the day"
+    assert (T.window == "post26-ctrl25").any() and (T.name == "corr of bootstrap series").any()
+    print("selftest passed")
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a and a[0] == "--selftest": selftest(); sys.exit()
+    src = a[0] if a else r"C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\COMP\data science\research\CS8903_CEAR\drakewell\0000*.csv"
+    frames = [x for x in (load(f) for f in sorted(glob.glob(src))) if x is not None and len(x)]
+    if not frames: raise SystemExit(f"no Drakewell daily files match {src!r}")
+    T = table(frames); os.makedirs("met", exist_ok=True); T.to_csv("met/hh_night_grid_v2.csv", index=False)
+    pd.set_option("display.width", 220); print(T[T.window.isin(["summer24", "ctrl25", "post26", "post26-ctrl25", "post26-summer24"])].to_string(index=False))

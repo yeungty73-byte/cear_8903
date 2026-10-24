@@ -1,0 +1,703 @@
+estimated regression coefﬁcients are given below.
+
+=== p.254 ===
+Lab 5.2: Spatio-Temporal Inference using the IDE Model coef(fit_results_sim1$IDEmodel)
+## Intercept s1 s2
+##
+0.207
+0.197
+0.191
+These also compare well to the true values c(0.2, 0.2, 0.2)¸. Also of interest are the moduli of the possibly complex eigenvalues of the evolution matrix M. These can be extracted as follows.
+abs_ev <- eigen(fit_results_sim1$IDEmodel$get("M"))$values %>% abs() summary(abs_ev)
+##
+Min. 1st Qu.
+Median
+Mean 3rd Qu.
+Max.
+##
+0.003
+0.290
+0.366
+0.331
+0.399
+0.464
+Since the largest of these is less than 1, the IDE exhibits stable behavior.
+For prediction, one may either specify a prediction grid or use the default one used for approximating the integrations set up by IDE. The latter is usually sufﬁcient, so we use this without exception for the examples we consider. When a prediction grid is not supplied, the function predict returns a data frame with predictions spanning the temporal extent of the data (forecasts and hindcasts are explored later).
+ST_grid_df <- predict(fit_results_sim1$IDEmodel)
+The prediction map and prediction-standard-error map can now be plotted using standard ggplot2 commands as follows.
+gpred <- ggplot(ST_grid_df) +
+# Plot the predictions geom_tile(aes(s1, s2, fill=Ypred)) + facet_wrap(~t) + fill_scale(name = "Ypred", limits = c(-0.1, 1.4)) + coord_fixed(xlim=c(0, 1), ylim = c(0, 1)) gpredse <- ggplot(ST_grid_df) +
+# Plot the prediction s.es geom_tile(aes(s1, s2, fill = Ypredse)) + facet_wrap(~t) + fill_scale(name = "Ypredse") + coord_fixed(xlim=c(0, 1), ylim = c(0, 1))
+In Figure 5.4, we show the observations, the true process, the predictions, and the prediction standard errors from the ﬁtted model. Notice that the prediction standard errors are large in regions of sparse observations, as expected.
+
+=== p.255 ===
+Dynamic Spatio-Temporal Models
+Figure 5.4: Simulated process (top left), simulated data (top right), predictions following the
+ﬁtting of the IDE model (bottom left) and the respective prediction standard errors (bottom right).
+Simulation Example with a Spatially Varying Kernel
+In the previous example we considered the case of a spatially invariant kernel, that is, the case when the kernel m(s, x; θp) is just a function of x −s. In this example, we consider the case when one or more of the θp are allowed to be spatially referenced. Such models are needed when the spatio-temporal process exhibits, for example, considerable spatially varying drift (i.e., advection). Such a process can be simulated using the function simIDE by specifying k_spat_invariant = 0. To model data from a process of this sort, we need to have a large nobs and many time points; we set T = 15. This is important, as it is difﬁcult to obtain reasonable estimates of spatially distributed parameters unless the data
+
+=== p.256 ===
+Lab 5.2: Spatio-Temporal Inference using the IDE Model cover a large part of the spatial domain for a sustained amount of time.
+SIM2 <- simIDE(T = 15, nobs = 1000, k_spat_invariant = 0)
+As above, the process and the observed data can be plotted as two ggplot2 plots.
+print(SIM2$g_truth) print(SIM2$g_obs)
+Note how the process appears to rotate quickly counter-clockwise and come to a nearly complete standstill towards the lower part of the domain. The spatially varying advection that generated this ﬁeld can be visualized using the following command.
+show_kernel(SIM2$IDEmodel, scale = 0.2)
+In this command, the argument scale is used to scale the arrow sizes by 0.2; that is, the shift per time point is ﬁve times the displacement indicated by the arrow.
+Spatially varying kernels can be introduced by specifying the argument kernel_basis inside the call to IDE. The basis functions that IDE uses are of the same class as those used by FRK. We construct nine bisquare basis functions below that are equally spaced in the domain.
+mbasis_1 <- auto_basis(manifold = plane(),
+# fns on the plane data = SIM2$z_STIDF,
+# data nres = 1,
+# 1 resolution type = 'bisquare')
+# type of functions
+To plot these basis functions, type show_basis(mbasis_1).
+Now, recall that θp,1 (identiﬁed as thetam1 in IDE) corresponds to the amplitude of the kernel, θp,2 (thetam2) to the scale (width) or aperture, θp,3 (thetam3) to the horizontal drift, and θp,4 (thetam4) to the vertical drift. In what follows, suppose that θp,1 and θp,2 are spatially invariant (usually a reasonable assumption), and decompose θp,3 and
+θp,4 as sums of basis functions given in mbasis_1.
+kernel_basis <- list(thetam1 = constant_basis(), thetam2 = constant_basis(), thetam3 = mbasis_1, thetam4 = mbasis_1)
+Modeling proceeds as before, except that now we specify the argument kernel_basis when calling IDE.
+
+=== p.257 ===
+Dynamic Spatio-Temporal Models
+IDEmodel <- IDE(f = z ~ s1 + s2 + 1, data = SIM2$z_STIDF, dt = as.difftime(1, units = "days"), grid_size = 41, kernel_basis = kernel_basis)
+Fitting also proceeds by calling the function fit.IDE. We use the argument itermax
+= 400 below to specify the maximum number of iterations for the optimization routine to use.
+fit_results_sim2 <- fit.IDE(IDEmodel, parallelType = 1, itermax = 400)
+As above, since this is computationally intensive, we provide cached results that can be loaded using the following command.
+data("IDE_Sim2_results", package = "STRbook")
+The ﬁtted spatially varying kernel can be visualized using the following command.
+show_kernel(fit_results_sim2$IDEmodel)
+The true and ﬁtted spatially varying drift parameters are shown side by side in Figure 5.5.
+Note how the ﬁtted drifts capture the broad directions and magnitudes of the true underlying process. Predictions and prediction standard errors can be obtained and mapped using predict as above. This is left as an exercise for the reader.
+The Sydney Radar Data Set
+Analysis of the Sydney radar data set proceeds in much the same way as in the simulation examples. In this case, we choose to have a spatially invariant kernel, since the data are not suggestive of spatially varying dynamics. We ﬁrst load the Sydney radar data set as an
+STIDF object.
+data("radar_STIDF", package = "STRbook")
+As was seen in Chapter 2, the Sydney radar data set exhibits clear movement (drift), making the IDE a good modeling choice for these data. We now call the function IDE as before, with the added arguments hindcast and forecast, which indicate how many time intervals into the past, and how many into the future, we wish to predict for periods preceeding the training period (hindcast) and periods following the training period (forecast), respectively (see Section 6.1.3 for more information on hindcasts and forecasts). In this case the data are at 10-minute intervals (one period), and we forecast and hindcast for two periods each (i.e., 20 minutes).
+
+=== p.258 ===
+Lab 5.2: Spatio-Temporal Inference using the IDE Model
+Figure 5.5: True drifts (left) and estimated drifts (right).
+IDEmodel <- IDE(f = z ~ 1, data = radar_STIDF, dt = as.difftime(10, units = "mins"), grid_size = 41, forecast = 2, hindcast = 2)
+Fitting proceeds by calling fit.IDE.
+fit_results_radar <- fit.IDE(IDEmodel, parallelType = 1)
+Since this command will take a considerable amount of time on a standard machine, we load the results directly from cache.
+data("IDE_Radar_results", package = "STRbook")
+The ﬁtted kernel can be visualized as it was above.
+show_kernel(fit_results_radar$IDEmodel)
+The kernel is again clearly shifted off-center and suggestive of transport in a predominantly easterly (and slightly northerly) direction. This is corroborated by visual inspection of the data. The estimated shift parameters are as follows.
+
+=== p.259 ===
+Dynamic Spatio-Temporal Models shift_pars <- (fit_results_radar$IDEmodel$get("k") %>% unlist())[3:4] print(shift_pars)
+## par3 par4
+## -5.5 -1.9
+The magnitude of the estimated shift vector is hence indicative of a transport of p
+(5.5)2 + (1.9)2 = 5.82 km per 10-minute period, or 34.91 km per hour.
+The modulus of the possibly complex eigenvalues of the evolution matrix M can be extracted as follows.
+abs_ev <- eigen(fit_results_radar$IDEmodel$get("M"))$values %>% abs() summary(abs_ev)
+##
+Min. 1st Qu.
+Median
+Mean 3rd Qu.
+Max.
+##
+0.01
+0.58
+0.67
+0.62
+0.72
+0.79
+The largest absolute eigenvalue is considerably larger than that in the simulation study, suggesting more ﬁeld persistence (although, since it is less than 1, the process is still stable).
+This persistence is expected, since the data clearly show patches of precipitation that are sustained and transported, rather than decaying, over time.
+When calling the function IDE, we set up the object to be able to forecast 20 minutes into the future and hindcast 20 minutes into the past. These forecasts and hindcasts will be in the object returned from predict.
+ST_grid_df <- predict(fit_results_radar$IDEmodel)
+The data frame ST_grid_df contains the predictions in the ﬁeld Ypred and the prediction standard errors in the ﬁeld Ypredse. The ﬁeld t, in both our data and predictions, contains the date as well as the time; we now create another ﬁeld time that contains just the time of day.
+radar_df$time <- format(radar_df$t, "%H:%M")
+ST_grid_df$time <- format(ST_grid_df$t, "%H:%M")
+The code given below plots the data as well as the smoothed ﬁelds containing the hindcasts, the predictions, and the forecasts. So that we match the data plots with the prediction plots, timewise, we create empty ﬁelds corresponding to hindcast and forecast periods in the data frame containing the observations. This can be achieved easily using rbind.fill from the package plyr.
+
+=== p.260 ===
+Lab 5.2: Spatio-Temporal Inference using the IDE Model
+Figure 5.6: Observed data (left), and hindcasts, predictions, and forecasts using the IDE model (right).
+## Add time records with missing data radar_df <- rbind.fill(radar_df, data.frame(time = c("08:05", "08:15",
+"10:25", "10:35")))
+## Plot of data, with color scale capped to (-20, 60) gobs <- ggplot(radar_df) + geom_tile(aes(s1, s2, fill = pmin(pmax(z, -20), 60))) + fill_scale(limits = c(-20, 60), name = "Z") + facet_wrap(~time) + coord_fixed() + theme_bw()
+## Plot of predictions with color scale forced to (-20, 60) gpred <- ggplot(ST_grid_df) + geom_tile(aes(s1, s2, fill = Ypred)) + facet_wrap(~time) + coord_fixed() + theme_bw() + fill_scale(limits = c(-20, 60), name = "Ypred")
+The plots are shown in Figure 5.6. Notice how both the forecasts and the hindcasts incorporate the information on transport that is evident in the data. We did not plot prediction standard errors in this case, which is left as an exercise for the reader.
+
+=== p.261 ===
+Dynamic Spatio-Temporal Models
+Lab 5.3: Spatio-Temporal Inference with Unknown Evolution
+Operator
+If we have no prior knowledge to guide us on how to parameterize M, then M can be estimated in full in the context of a standard state-space modeling framework. When taking this approach, it is important that a very low-dimensional representation of the spatio-temporal process is adopted – the dimension of the parameter space increases quadratically with the dimension of the process, and thus the model can easily become over-parameterized.
+Empirical orthogonal functions (EOFs) are ideal basis functions to use in this case, since they capture most of the variability in the observed signal, by design. In this Lab we look at the SST data set, take the EOFs that we generated in Lab 2.3, and estimate all unknown parameters, ﬁrst within a classical time-series framework based on a vector autoregression and using the method of moments (see Appendix C.1), and then in a state-space framework using the EM algorithm (see Appendix C.2).
+Time-Series Framework
+The aim of this ﬁrst part of the Lab is to show how even simple methods can be used in a dynamical setting to provide prediction and prediction standard errors on a variable of interest. These methods work particularly well when we have complete spatial coverage and a high signal-to-noise ratio; this is the case with the SST data.
+First, we load the usual packages.
+library("ggplot2") library("STRbook")
+Then we load expm for raising matrices to a speciﬁed power and Matrix, which here we only use for plotting purposes.
+library("expm") library("Matrix")
+We now load the SST data, but this time we truncate it at April 1997 in order to forecast the
+SSTs 6 months ahead, in October 1997.
+data("SSTlandmask", package = "STRbook") data("SSTlonlat", package = "STRbook") data("SSTdata", package = "STRbook") delete_rows <- which(SSTlandmask == 1)
+# remove land values
+SST_Oct97 <- SSTdata[-delete_rows, 334]
+# save Oct 1997 SSTs
+SSTdata <- SSTdata[-delete_rows, 1:328]
+# until April 1997
+SSTlonlat$mask <- SSTlandmask
+# assign mask to df
+
+=== p.262 ===
+Lab 5.3: Spatio-Temporal Inference with Unknown Evolution Operator
+Next, we construct the EOFs using only data up to April 1997. The following code follows closely what was done in Lab 2.3, where the entire data set was used.
+Z <- t(SSTdata)
+# data matrix spat_mean <- apply(SSTdata, 1, mean)
+# spatial mean nT <- ncol(SSTdata)
+# no. of time points
+Zspat_detrend <- Z - outer(rep(1, nT),
+# detrend data spat_mean)
+Zt <- 1/sqrt(nT-1)*Zspat_detrend
+# normalize
+E <- svd(Zt)
+# SVD
+The number of EOFs we use here to model the SST data is n = 10. These 10 leading
+EOFs capture 74% of the variability in the data.
+n <- 10
+Recall that the object E contains the SVD, that is, the matrices U and V and the singular values. The dimension-reduced time series of coefﬁcients are given by the EOFs multiplied by the spatially detrended data, that is, αt = Φ′(Zt −ˆµ), t = 1, . . . , T, where ˆµ =
+(1/T) PT t=1 Zt is the estimated spatial mean.
+TS <- Zspat_detrend %*% E$v[, 1:n] summary(colMeans(TS))
+##
+Min.
+1st Qu.
+Median
+Mean
+3rd Qu.
+Max.
+## -2.09e-16 -8.00e-17
+3.20e-16
+3.11e-16
+6.92e-16
+8.89e-16
+In the last line above, we have veriﬁed that the time series have mean zero, which is needed to compute covariances by taking outer products. Next, we estimate the matrices M and
+Cη using the method of moments. First we create two sets of time series that are shifted by τ time points with respect to each other; in this case we let τ = 6, so that we analyze dynamics on a six-month scale. The ith column in TStplustau below corresponds to the time series at the (i + 6)th time point, while that in TSt corresponds to the time series at ith time point.
+tau <- 6 nT <- nrow(TS)
+TStplustau <- TS[-(1:tau), ] # TS with first tau time pts removed
+TSt <- TS[-((nT-5):nT), ]
+# TS with last tau time pts removed
+The lag-0 empirical covariance matrix and the lag-τ empirical cross-covariance matrices are now computed by taking their matrix cross-product and dividing by the appropriate number of time points; see (2.4).
+
+=== p.263 ===
+Dynamic Spatio-Temporal Models
+Cov0 <- crossprod(TS)/nT
+Covtau <- crossprod(TStplustau,TSt)/(nT - tau)
+The estimates for M and Cη can now be estimated from these empirical covariance matrices. As discussed in Appendix C.1, this can be done using the following code.
+C0inv <- solve(Cov0)
+Mest <- Covtau %*% C0inv
+Ceta <- Cov0 - Covtau %*% C0inv %*% t(Covtau)
+There are more efﬁcient ways to compute the quantities above that ensure symmetry and positive-deﬁniteness of the results. In particular, the inverse rarely needs to be found explicitly. For further information, the interested reader is referred to standard books on linear algebra (see, for example, Schott, 2017).
+The matrices can be visualized using the function image.
+image(Mest) image(Ceta)
+From visual inspection, the estimate of the propagator matrix, Mest, is by no means diagonally dominant, implying that there is beneﬁt in assuming interactions between the EOFs across time steps (see Section 5.3.2). Further, the estimated variances along the diagonal of the covariance matrix of the additive disturbance in the IDE model, Cη, decrease with the EOF index; this is expected as EOFs with higher indices tend to have higher-frequency components.
+Forecasting using this EOF-reduced model is straightforward as we take the coefﬁcients at the ﬁnal time point, αt, propagate those forward, and re-project onto the original space.
+For example, ˆµ + ΦM2αt gives a one-year forecast. Matrix powers (which represent multiple matrix multiplications and do not come from elementwise multiplications) can be implemented using the operator %ˆ% from the package expm; this will be used when we implement the state-space model below. Here we consider six-month-ahead forecasts; in the code below we project ahead the EOF coefﬁcients of the time series at the 328th time point (which corresponds to April 1997) six months into the future.
+SSTlonlat$pred <- NA alpha_forecast <- Mest %*% TS[328, ]
+The projection onto the original space is done by pre-multiplying by the EOFs and adding back the estimated spatial mean (see Section C.1).
+idx <- which(SSTlonlat$mask == 0)
+SSTlonlat$curr[idx]
+<- as.numeric(E$v[, 1:n] %*% TS[328, ] +
+
+=== p.264 ===
+Lab 5.3: Spatio-Temporal Inference with Unknown Evolution Operator spat_mean)
+SSTlonlat$pred[idx]
+<- as.numeric(E$v[, 1:n] %*% alpha_forecast + spat_mean)
+Now we add the data to the data frame for plotting purposes.
+SSTlonlat$obs1[idx]
+<- SSTdata[, 328]
+SSTlonlat$obs2[idx]
+<- SST_Oct97
+The six-month-ahead prediction variances can also be computed (see Appendix C.1).
+C <- Mest %*% Cov0 %*% t(Mest) + Ceta
+The prediction variances are found by projecting the covariance matrix C onto the original space and extracting the diagonal elements. The prediction standard errors are the square root of the prediction variances and hence obtained as follows.
+SSTlonlat$predse[idx] <- sqrt(diag(E$v[, 1:n] %*% C %*% t(E$v[, 1:n])))
+Plotting proceeds in a straightforward fashion using ggplot2. In Figure 5.7 we show the
+April 1997 data and the EOF projection for that month, as well as the October 1997 data and the forecast for that month. From visual inspection, the El Niño pattern of high SSTs is captured but the predicted anomaly is too low. This result is qualitatively similar to what we obtained in Lab 3.3 using linear regression models.
+State-Space Framework
+The function DSTM_EM, provided with the package STRbook, runs the EM algorithm that carries out maximum likelihood estimation in a state-space model. The function takes the data Z, the initial covariance C0 in Cov0, the initial state µ0 in muinit, the evolution operator M in M, the covariance matrix Cη in Ceta, the measurement-error variance σ2
+ǫ in sigma2_eps, the matrix H in H, the maximum number of EM iterations in itermax, and the tolerance in tol (the tolerance is the smallest change in the log-likelihood, multiplied by 2, required across two consecutive iterations of the EM algorithm, before terminating). All parameters supplied to the function need to be initial guesses (usually those from the method of moments sufﬁce); these will be updated using the EM algorithm.
+DSTM_Results <- DSTM_EM(Z = SSTdata,
+Cov0 = Cov0, muinit = matrix(0, n, 1),
+M = Mest,
+Ceta = Ceta,
+
+=== p.265 ===
+Dynamic Spatio-Temporal Models
+Figure 5.7: Top: SST data for April 1997 (left) and October 1997 (right). Middle: the EOF projection for April 1997 (left), and the forecast for October 1997 (right). Note the different color scales for the predictions (up to 1◦C) and for the observations (up to 5◦C). Bottom:
+Prediction standard errors for the forecast.
+sigma2_eps = 0.1,
+H = H <- E$v[, 1:n], itermax = 10, tol = 1)
+The returned object DSTM_Results contains the estimated parameters, the smoothed states and their covariances, and the complete-data negative log-likelihood. In this case, estimates of {αt} using the state-space framework are practically identical to those obtained using the time-series framework presented in the ﬁrst part of the Lab. We plot estimates of
+α1,t, α2,t, and α3,t below for the two methods; see Figure 5.8.
+par(mfrow = c(1,3)) for(i in 1:3) { plot(DSTM_Results$alpha_smooth[i, ], type = 'l', xlab = "t", ylab = bquote(alpha[.(i)])) lines(TS[, i], lty = 'dashed', col = 'red')
+}
+Let us turn now to inference on the parameters. From Appendix C.2 note that the EM algorithm utilizes a Kalman ﬁlter that processes the data one time period (e.g., month) at
+
+=== p.266 ===
+Lab 5.3: Spatio-Temporal Inference with Unknown Evolution Operator
+Figure 5.8: Estimates of α1,t (left), α2,t (center), and α3,t (right) using the method of moments (red dashed line) and the EM algorithm (black solid line).
+a time. (Recall that with the method of moments we let τ = 6 months, so we estimated directly the state transitions over six months.) Therefore, inferences on the parameters and their interpretations differ considerably. For example, the left and right panels of Figure 5.9 show the estimates of the evolution matrix for the two methods. At ﬁrst sight, it appears that the matrix estimated using the EM algorithm is indicating a random-walk behavior.
+However, if we multiply the matrix M by itself six times (which then describes the evolution over six months), we obtain something that is relatively similar to what was estimated using the method of moments using a time lag of τ = 6 months.
+To make the plots in Figure 5.9, we ﬁrst cast the matrices into objects of class Matrix.
+Note that using the function image on objects of class matrix generates similar plots that are, however, less informative. On the other hand, plots of Matrix objects are done using the function levelplot in the lattice package.
+image(as(DSTM_Results$Mest, "Matrix")) image(as(DSTM_Results$Mest %^% 6, "Matrix")) image(as(Mest, "Matrix"))
+Forecasting proceeds the same way as in the method of moments. Speciﬁcally, we take the last smoothed time point (which corresponds to April 1997) and use the EM-estimated one-month propagator matrix to forecast the SSTs six months ahead. This is implemented easily using a for loop.
+alpha <- DSTM_Results$alpha_smooth[, nT]
+P <- DSTM_Results$Cov0 for(t in 1:6) { alpha <- DSTM_Results$Mest %*% alpha
+P <- DSTM_Results$Mest %*% P %*% t(DSTM_Results$Mest) +
+
+=== p.267 ===
+Dynamic Spatio-Temporal Models
+Figure 5.9: Estimate of a one-step-ahead evolution operator using the EM algorithm (left);
+EM estimate raised to the sixth power (center); and estimate of the six-steps-ahead evolution operator using the method of moments (right).
+Figure 5.10: Forecasts (left) and prediction standard errors (right) for the EOF coefﬁcients in October 1997 using a lag-6 time-series model estimated using the method of moments
+(black) and a lag-1 state-space model estimated using the EM algorithm (red).
+DSTM_Results$Ceta
+}
+It is instructive to compare the predictions and the prediction standard errors of the forecasted EOF coefﬁcients using the two models; see Figure 5.10. While the prediction standard errors for the state-space model are slightly lower (which is expected since a measurement-error component of variability has been ﬁltered out), it is remarkable that forecasts from the lag-6 time-series model are quite similar to those of the lag-1 state-space
+
+=== p.268 ===
+Lab 5.3: Spatio-Temporal Inference with Unknown Evolution Operator model. These two models and their respective inferences can be expected to differ when there is more nonlinearity in the process and/or the data are less complete in space and time.
+In our concluding remarks, we remind the reader that in this Lab we considered a linear
+DSTM for modeling SSTs. Recent research has suggested that nonlinear DSTMs may provide superior prediction performance; see the case study in Appendix F.
+
+=== p.269 ===
+
+
+=== p.270 ===
+Chapter 6
+Evaluating Spatio-Temporal
+Statistical Models
+How do you know that the model you ﬁtted actually ﬁts well? At the core of our approach to the analysis of spatio-temporal data is a more or less detailed model containing statistical components that are designed to capture the spatio-temporal variability in the data. This chapter is about evaluating the spatio-temporal model that you ﬁtted to describe (or to some extent explain) the variability in your data.
+Model building is an iterative process. We have data and/or a scientiﬁc hypothesis and we build the model around them (e.g., using the methods of Chapters 3–5). Then we must evaluate whether that model is a reasonable representation of the real world, and we should modify it accordingly if it is not. Sometimes this process is called model criticism because we are critiquing the strengths and weaknesses of our model, analogously to a movie critic summing up a ﬁlm in terms of the things that work and the things that do not. In our case, we already know our model is wrong (recall Box’s aphorism), but we do not know just how wrong it is. Just as there is no correct model, there is no correct way to do model evaluation either. Rather, think of it as an investigation, using evidence from a variety of sources, into whether the model is reasonable or not. In this sense, we are
+“detectives” searching for evidence that our model can represent what we hope it represents in our particular application, or we are like medical doctors running tests on their patients.
+With that in mind, this chapter is about providing helpful suggestions on how to evaluate models for spatio-temporal data.
+We split our model-evaluation suggestions into three primary components: model checking, model validation, and model selection. From our perspective, model checking consists of evaluating our model diagnostically to check its assumptions and its sensitivity to these assumptions and/or model choices. Model validation consists of evaluating how well our model actually reproduces the real-world quantities that we care about. Model selection is a framework in which to compare several plausible models. We consider each
+
+=== p.271 ===
+Evaluating Spatio-Temporal Statistical Models of these in some detail in this chapter.
+It is important to note that the boundaries between these three components of model evaluation are fairly “ﬂuid,” and the reader may well notice that there is a great deal of overlap in the sense that approaches discussed in one of these sections could be applied in other sections. Such is the nature of the topic, especially in the context of spatio-temporal modeling where, we must say, it is not all that well developed.
+In this chapter we focus less on how to implement the methods in R and more on the methods themselves. The reasons for this are twofold. First, several diagnostics are straightforward to calculate once predictive distributions are available. Second, there are only a few packages that have a comprehensive suite of diagnostic tools. We also note that quite a few more primary literature citations are included in this chapter than are given in the other chapters of the book, because there has not been extensive discussion of the topic in the spatio-temporal modeling literature.
+In the next section, we digress slightly to discuss how model-based predictions can be compared to observations appropriately, since the two have different statistical properties.
+6.1
+Comparing Model Output to Data: What Do We Compare?
+Before we can talk about model evaluation, we have to decide what we will compare our model to. Hierarchical spatio-temporal modeling procedures give us the predictive distribution of the latent spatio-temporal process, Y , given a (training) set of observations, Z, which we represent as [Y |Z]. Because we are most often interested in this latent process, we would like to evaluate our model based on its ability to provide reasonable representations of Y .
+But by deﬁnition this process is hidden or latent – meaning that it is not observed directly
+– and thus we cannot directly evaluate our modeled process against the true process unless we do it through simulation (see Section 6.1.1 below). Alternatively, we can evaluate our model using predictive distributions of data, where we compare predictions of data (not of
+Y ), based on our model, against the actual observed data. In particular, there are four types of predictive distributions of the data that we might use: the prior predictive distribution, the posterior predictive distribution, what we might call the empirical predictive distribution, and the empirical marginal distribution. Note that considering predictions of the data Z instead of Y involves the additional uncertainty associated with the measurement process.
+This is similar to standard regression modeling where the uncertainty of the prediction of an unobserved response is higher than the uncertainty of inferring the corresponding mean response. The four types of predictive distributions are deﬁned in Section 6.1.2. Finally, given that we have simulated predictive distributions of either the data or the latent process, there is still the issue of which samples to compare. We touch on this in Section 6.1.3, with a brief discussion of various types of validation and cross-validation samples that we might use to evaluate our model.
+
+=== p.272 ===
+Comparing Model Output to Data: What Do We Compare?
+6.1.1
+Comparison to a Simulated “True” Process
+Although we do not have access to the latent process, Y , for evaluating our model, there is a well-established simulation-based alternative for complex processes known as an observation system simulation experiment (OSSE; see Technical Note 6.1). The basic idea of an OSSE is that one uses a complex simulation model to generate the true underlying process, say Yosse, and then, one generates simulated data, say Zosse, by applying an observation/sampling scheme to this true process that mimics the real-world sampling design and measurement technology. One can then use these OSSE-simulated observations in the statistical model and compare Y obtained from the predictive distribution based on the statistical model (i.e., [Y |Zosse]) against the simulated Yosse. The metrics used for such a comparison could be any of the metrics that are described in the following sections of this chapter. Not surprisingly, OSSEs are very useful when exploring different sampling schemes and, in the geophysical sciences, they are important for studying complex earth observing systems before expensive observing-system hardware is deployed. They are also very useful for comparing competing methodologies that infer Y or scientiﬁcally meaningful functions of Y .
+Technical Note 6.1: Observation System Simulation Experiment, OSSE
+Observation system simulation experiments are model-based simulation experiments that are designed to consider the effect of potential observing systems on the ability to recover the true underlying process of interest, especially when real-world observations are not available. For example, these are used extensively in the geophysical sciences to evaluate new remote sensing observation systems and new data assimilation forecast systems. However, they can also be used to evaluate the effectiveness of process modeling for complex real-world processes in the presence of incomplete observations, or when observations come at different levels of spatial and temporal support (see, for example,
+Berliner et al., 2003). The typical OSSE consists of the following steps. Steps 1 and
+2 correspond to simulation, and steps 3–5 are concerned with the subsequent statistical analysis.
+1. Simulate the spatio-temporal process of interest with a well-established (usually mechanistic) model. This simulation corresponds to the “true process.” Note that this is usually not a simulation from the statistical model of interest, since as much real-world complexity as possible is put into the simulation; call it Yosse.
+2. Apply an observation-sampling protocol to the simulated true process to obtain synthetic observations. This sampling protocol introduces realistic observation error (bias, uncertainty, and change of support) and typically considers various missing-data scenarios; call the observations Zosse.
+3. Use Zosse from step 2 in the spatio-temporal statistical model of interest, and ob-
+
+=== p.273 ===
+Evaluating Spatio-Temporal Statistical Models tain the predictive distribution [Y |Zosse] of the true process given the synthetic observations.
+4. Compare features of the predictive distribution of the true process from step 3 to
+Yosse simulated in step 1.
+5. Use the results of step 4 to either (a) reﬁne the statistical model that was used to obtain [Y |Zosse], or (b) reﬁne the observation process, or both.
+6.1.2
+Predictive Distributions of the Data
+The posterior predictive distribution (ppd) is best thought of in the context of a Bayesian hierarchical model (BHM) and is given by (e.g., Gelman et al., 2014)
+[Zppd|Z] =
+ZZ
+[Zppd|Y, θ][Y, θ|Z]dYdθ,
+(6.1) where Zppd is a vector of predictions at some chosen spatio-temporal locations. We have assumed that if we are given the true process, Y, and parameters, θ, then Zppd is independent of the observations Z. (Note that we are using the vector Y to represent the process here to emphasize the fact that we are dealing with high-dimensional spatio-temporal processes.)
+In the models considered in this book, one can easily generate samples of Zppd through composition sampling. For example, generating posterior samples of Y and θ in the BHM context comes naturally with Markov chain Monte Carlo (MCMC) implementations, and these samples are just “plugged into” the data model [Zppd|Y, θ] to generate the random draws of Zppd.
+The prior predictive distribution (pri) corresponds to the marginal distribution of the data and is given by
+[Zpri] =
+ZZ
+[Zpri|Y, θ][Y|θ][θ]dYdθ,
+(6.2) where Zpri is a vector of predictions at selected spatio-temporal locations. As with the ppd, realizations from this distribution can be easily generated through composition sampling, where in this case we simply generate samples of θ from its prior distribution, use those to generate samples of the process Y from the process model, and then use these samples in the data model to generate realizations of the data, Zpri. In contrast to the ppd, no MCMC posterior samples need to be generated for this distribution.
+Finally, in the empirical hierarchical model (EHM) context we deﬁne the empirical predictive distribution (epd) as
+[Zepd|Z] =
+Z
+[Zepd|Y, bθ][Y|Z, bθ]dY,
+(6.3)
+
+=== p.274 ===
+Comparing Model Output to Data: What Do We Compare?
+and the empirical marginal distribution (emp) as
+[Zemp] =
+Z
+[Zemp|Y, bθ][Y|bθ]dY,
+(6.4) where Zepd and Zemp are vectors of predictions at selected spatio-temporal locations. The difference between (6.3) and (6.1), and between (6.4) and (6.2), is that instead of integrating over θ (which is assumed to be random in the BHM framework), we substitute an estimate bθ (e.g., a ML or REML estimate). Again, it is easy to sample from (6.3) and (6.4) by composition sampling since, once bθ is obtained, we can generate samples of Y easily from
+[Y|Z, bθ] and from [Y|bθ] with an MCMC. In the spatio-temporal Gaussian case, these are known multivariate normal distributions. Then bθ and the samples of Y are “plugged into” the data model to obtain samples of Zepd and Zemp, respectively.
+For illustration, consider the IDE model ﬁtted to the Sydney radar data set in Lab 5.2.
+The top panels of Figure 6.1 show two samples from the epd for the time points 08:45,
+08:55, and 09:05, while the bottom panels show two samples from the emp at the same time points. We shall discuss model validation using the predictive distributions of the data in Section 6.3.1, but simply “eyeballing” the plots may also reveal interesting features of the ﬁtted model. First, the two samples from the epd are qualitatively quite similar, and this is usually an indication that the data have considerable inﬂuence on our predictive distributions. These epd samples are also very different from the emp samples, adding weight to the argument that the predictions in the top panels are predominantly data driven.
+Second, the samples from emp are very useful in revealing potential ﬂaws and strengths of the model. For example, in this case the samples reveal that negative values for dBZ (green and blue) are just as likely as positive values for dBZ (orange and red), while we know that this is not a true reﬂection of the underlying science. On the other hand, the spatial length scales, and the persistence of the spatial features in time are similar to what one would expect just by looking at the data (see Section 2.1). These qualitative impressions, which will be made rigorous in the following sections, play a big role in selecting and tuning spatio-temporal models to improve their predictive ability.
+R tip: Several R packages contain built-in functionality for sampling from one or more of the predictive distributions listed in (6.1)–(6.4). For example, the function krige in the package gstat can be used to generate simulations from both epd and emp, while the function simIDE in the package IDE can be used to generate simulations from emp after ﬁtting an IDE model.
+
+=== p.275 ===
+Evaluating Spatio-Temporal Statistical Models
+Figure 6.1: Two samples from the empirical predictive distribution (top) and the empirical marginal distribution (bottom), respectively, using the IDE model ﬁtted to the Sydney radar data set in Lab 5.2.
+6.1.3
+Validation and Cross-Validation
+Most often we will have to compare real-world validation observations, say Zv, to observations predicted from our model, say Zp, from one (or all) of the four possibilities (ppd, pri, epd, emp) given in the previous section. The question here is, to which observations do we compare Zp? The generalization ability of a model is a property that says how well it can predict a test data set (also referred to as a validation data set) that is different from the data used to train the model. (Note that the words “test” and “validation” are often used interchangeably in this context; we prefer to use “validation.”) So, assume that we have used a sample of data, Z, to train our model. Before we describe the different possibilities for selecting validation data Zv, note that spatio-temporal processes have certain properties that should be considered when comparing model predictions to real-world observations. In particular, as with time series, spatio-temporal processes have a unidirectional time dependence and, like spatial processes, they have various degrees of spatial dependence. These dependencies should be considered whenever possible when evaluating a spatio-temporal model.
+In general, the choice for validation observations Zv can then be one of the following.
+(a) Training-data validation. It can be informative to use predicted observations of the training data set (Zv = Z) to evaluate our model, particularly when evaluating the model’s ability to ﬁt the data and for checking model assumptions via diagnostics.
+
+=== p.276 ===
+Comparing Model Output to Data: What Do We Compare?
+However, in the context of prediction, it is not typically recommended to use the training data for validating the model’s predictive ability, as the model’s training error is typically optimistic in the sense that it underestimates the predictive error that would be observed in an independent sample. Perhaps not surprisingly, the amount of this optimism is related to how strongly a predicted value from the training data set affects its own prediction (see Hastie et al., 2009, Chapter 7, for a comprehensive overview).
+(b) Within-sample validation. It is often useful to consider validation samples in which one leaves out a collection of spatial observations at time(s) within the spatiotemporal window deﬁned by the extent of the training data set. Although one can leave out data at random in such settings, a more appropriate evaluation of spatiotemporal models results from leaving out “chunks” of data. This is because the spatiotemporal dependence structure must be very well characterized to adequately ﬁll in large gaps for spatio-temporal processes (particularly dynamic processes). We saw such an example in Chapter 4, where we left out one period of the NOAA maximum temperature data but had observations both before and after that period.
+(c) Forecast validation. One of the most-used validation methods for time-dependent data is to leave out validation data beyond the last time period of the training period, and then to use the model to forecast at these future time periods. To predict the evolution of spatial features through time, the spatio-temporal model must adequately account for (typically non-separable) spatio-temporal dependence. Hence, forecast validation provides a gold standard for such evaluations.
+(d) Hindcast validation. Hindcasting (sometimes known as backtesting) refers to using the model to predict validation data at time periods before the ﬁrst time period in the training sample. Of course, this presumes that we have access to data that pre-dates our training sample! This type of out-of-sample validation has similar advantages to forecast validations.
+(e) Cross-validation. There are many modeling situations where one needs all of the available observations to train the model, especially at the beginning and end of the data record. Or perhaps one is not certain that the periods in the forecast or hindcast validation sample are representative of the entire period (e.g., when the process is non-stationary in time). This is a situation where cross-validation can be quite helpful. Recall that we described cross-validation in Technical Note 3.1. In the context of spatio-temporal models with complex dependence, one has to be careful that the cross-validation scheme chosen respects the dependence structure. In addition, many implementations of spatio-temporal models are computationally demanding, which can make traditional cross-validation very expensive.
+
+=== p.277 ===
+Evaluating Spatio-Temporal Statistical Models
+In Lab 6.1 we provide an example of within-sample validation, where a 20-minute interval from the Sydney radar data set is treated as validation data, and a model using spatio-temporal basis functions is compared to an IDE model through their prediction performances in this 20-minute interval.
+Spatio-Temporal Support of Validation Data and Model Predictions
+So far we have assumed that the validation data set, Zv, and the model-predicted observations, Zppd (say), are available at the same spatial and temporal support. In many applications this is not the case. For example, our model may produce spatial ﬁelds (deﬁned over a grid) at daily time increments, but observations may be station data observed every hour. In some sense, if our data model is realistic, then we may have already accounted for these types of change of support. In other cases, one may perform ad hoc interpolation or aggregation to bring the validation and model support into agreement. This is a standard approach in many meteorological forecasting studies (see, for example, Brown et al., 2012).
+The hierarchical modeling paradigm discussed here does provide the ﬂexibility for incorporating formal change of support, but this is beyond the scope of this book (for more details, see Cressie and Wikle, 2011, Chapter 7, and the references therein). In the remainder of this chapter we shall assume that the validation sample and the associated model predictions are at the same spatio-temporal support.
+6.2
+Model Checking
+Now that we know what to compare to what, consider the ﬁrst of our three types of model evaluation: model checking. From our perspective, this corresponds to checking model assumptions and the sensitivity of the model output to these assumptions and/or model choices. That is, we evaluate our spatio-temporal model using statistical diagnostics. We begin with a brief description of possible extensions of standard regression diagnostics, followed by some simple graphical diagnostics, and then we give a brief description of robustness checks.
+6.2.1
+Extensions of Regression Diagnostics
+As in any statistical-modeling problem, one should evaluate spatio-temporal modeling assumptions by employing various diagnostic tools. In regression models and GLMs, one often begins such an analysis by evaluating residuals, usually obtained by subtracting the estimated or predicted response from the data. Looking at residuals may bring our attention to certain aspects of the data that we have missed in our model.
+As discussed in Chapter 3, for additive Gaussian measurement error, we can certainly do this in the spatio-temporal case by evaluating the spatio-temporal residuals, be(si; tj) ≡Z(si; tj) −bZp(si; tj),
+(6.5)
+
+=== p.278 ===
+Model Checking
+Figure 6.2: Histograms of errors at validation locations for the ﬁtted IDE (blue) and FRK
+(red) models for the time points that are omitted from the data (left) and for space-time locations that are missing at random (right).
+for i = 1, . . . , m and j = 1, . . . , T, where bZp(si; tj) is the mean of the ppd or epd as discussed in Section 6.1.2. Note that for notational simplicity we assume in this chapter that we have the same number of observations (m) at the same spatial locations for each time point. This need not be the case, and the equations can easily be modiﬁed to represent the more general setting of a different number of observations at different locations for each time point.
+In Figure 6.2 we show the histograms of the spatio-temporal residuals obtained for the two models evaluated in Lab 6.1 using validation data for an entire 20-minute block (left panel) and at random locations (right panel). It is clear from these histograms that for both types of missingness, the variance of the residuals based on the IDE model is slightly lower than that based on the model used by the FRK model.
+In addition to the classical residuals given in (6.5), we can consider deviance or Pearson chi-squared residuals for non-Gaussian data models (as discussed in Chapter 3). Given spatio-temporal residuals, it is usually helpful to visualize them using the various tools discussed in Chapter 2 (see Lab 6.1). In addition, as discussed in Chapter 3, one can consider quantitative summaries to evaluate residual temporal, spatial, or spatio-temporal dependence, such as with the PACF, Moran’s I, and S-T covariogram summaries. In the case of the latter, one may also consider more localized summaries, known as local indicators of spatial association (LISAs) or their spatio-temporal equivalents (ST-LISAs) where the component pieces of a summary statistic are indexed by their location and evaluated individually
+(see Cressie and Wikle, 2011, Section 5.1).
+Diagnostics have also been developed speciﬁcally for models with spatial dependence that are easily extended to spatio-temporal models. For example, building on the ground-
+
+=== p.279 ===
+Evaluating Spatio-Temporal Statistical Models breaking work of Cook (1977), Haslett (1999) considered a simple approach for “deletion diagnostics” in models with correlated errors. For example, if one has a model such as
+Z ∼Gau(Xβ, Cz), then interest is in the effect of leaving out elements of Z on the estimation of β. Analogously to K-fold cross-validation discussed in Chapter 3, assume we split our observations into two groups, Z = {Zb, Zv}, and then we predict Zv based only on training data Zb, which we denote by bZ(−v). Then, as with standard (independent and identically distributed (iid) errors) regression, one can form diagnostics in the correlated-error context, analogous to the well-known DFBETAS and Cook’s distance diagnostics. These compare the regression coefﬁcients estimated under the hold-out scenario (say, bβ
+(−v)) to the parameters estimated using all of the data (bβ), and Haslett (1999) provides some efﬁcient approaches to obtain bβ
+(−v). It is important to note that these diagnostics are based on the cross-validated residuals, bev ≡Zv −bZ(−v),
+(6.6) rather than the within-sample residuals given by (6.5).
+6.2.2
+Graphical Diagnostics
+Several diagnostic plots have proven useful for evaluating predictive models, and these largely depend on the observation type. Recall, from our discussions in Chapters 3–5, that it is fairly straightforward to model spatio-temporal binary or count data using the techniques we described within a GLM framework. Our discussion below on graphical diagnostics covers the most common types of data encountered in practice.
+When considering binary outcomes, which are common when observing processes such as occupancy (presence–absence) in ecology, and precipitation (rain or no rain) in meteorology, there is a long tradition in statistics and engineering of considering a receiver operating characteristic (ROC) curve. For binary data, a statistical model (say, a Bernoulli data model with a logit link function) provides an estimate of the probability that the outcome is a 1
+(versus a 0). Then, for predictions, a threshold probability is typically set, and the predicted outcome is put equal to 1 if the estimated probability is larger than the threshold, and put equal to 0 if not. Clearly, the performance of the predictions will depend on the threshold.
+The ROC plot presents the true positive rate (i.e., sensitivity, namely the percentage of 1s that were correctly predicted) on the y-axis versus the false positive rate (i.e., 1 minus the speciﬁcity, namely the percentage of 0s that were incorrectly predicted to be 1s) on the x-axis as the value of the threshold probability changes (from 0 to 1). Since we prefer a model that gives a high true positive rate and low false positive rate, we like to see ROC curves that are well above the 45-degree line. One often summarizes an ROC curve by the area under the ROC curve (sometimes abbreviated as “area under the curve” (AUC)), with the best possible area being 1.0 and with a value of 0.5 corresponding to a “no information”
+(i.e., a coin-ﬂipping) model. Figure 6.3 shows two ROC curves for a data set based on 100 simulated Bernoulli responses from a logistic regression model with simulated covariates.
+
+=== p.280 ===
+Model Checking
+Figure 6.3: ROC curves for two models ﬁtted to a simulated Bernoulli (binary) data set with 100 observations that was generated from a logistic regression model with simulated covariates. The black line corresponds to the ROC curve for a simpler logistic regression model (“Model A”) with a corresponding AUC = 0.89, and the red line is the ROC curve for a model (“Model B”) based just on random guessing with AUC = 0.59. This ﬁgure was obtained using the roc.plot function in the veriﬁcation R package.
+The black ROC curve corresponds to a simple model (a logistic regression model with fewer covariates than used for the simluation) and the red ROC curve corresponds to ﬂipping a coin (random guessing). The AUCs for the two models are 0.89 and 0.59, respectively.
+Although useful for evaluating prediction, the ROC curve is limited in that it is generally insensitive to prediction biases (see Wilks, 2011, Chapter 8).
+R tip: ROC curves can be easily generated in R using the functions prediction and performance from the package ROCR or the function roc.plot from the package veriﬁcation.
+There are several diagnostic plots that are used for meteorological forecast validation but are less commonly used in statistics (see Wilks, 2011, Chapter 8). Some of these plots attempt to show elements of the joint distribution of the prediction and the corresponding validation observation. As an example, conditional quantile plots are used for continuous responses (e.g., temperature). In particular, these plots consider predicted values on the x-axis and the associated quantiles from the empirical predictive distribution of the observations associated with the predictions on the y-axis. This allows one to observe potential problems with the predictive model (e.g., biases). This is better seen in an example. The
+
+=== p.281 ===
+Evaluating Spatio-Temporal Statistical Models left panel of Figure 6.4 shows a conditional quantile plot for simulated data in a situation where the predictive model is, on average, biased high relative to the observations by about
+3 units. This can easily be seen in this plot since the conditional distribution of the observations given the predictions is shifted below the 45-degree line. In the right panel of
+Figure 6.4 we show the conditional quantile plot for the IDE model predictions in Lab 6.1 for the missing 20-minute interval. The predictions appear to be unbiased except when the observed reﬂectivity is close to the zero.
+Similar decomposition-based plots can be used for probabilistic predictions of discrete events (e.g., the reliability diagram and the discrimination diagram; see Wilks, 2011, Chapter 8, and the R package veriﬁcation) and have an advantage over the ROC plot since they display the joint distribution of prediction and corresponding observations and thus can reveal forecast biases.
+R tip:
+Conditional quantile plots can be generated in R using the function conditional.quantile from the package veriﬁcation.
+When one has samples from a predictive distribution (as described in Section 6.1.2) or an ensemble forecasting model (such as described in Appendix F), there are additional graphical assessments that can be informative to evaluate a model’s predictive performance.
+Consider the so-called veriﬁcation ranked histogram. Suppose we have nf different predictive situations, each with an observation (an element of Zv, say Zi v, for i = 1, . . . , nf) to be used in veriﬁcation, and for each of these predictions we have ns samples from the predictive distribution, say [Zi epd|Zb], i = 1, . . . , nf, where Zepd is a sample of size ns (note that we could just as easily consider the ppd here). For each of the nf predictive situations we calculate the rank of the observation relative to the ordered ns samples; for example, if the observation is less than the smallest sample member, then it gets a rank of 1, if it is larger than the largest sample member, it gets a rank of ns +1, and so on. If the observation and the samples are from the same distribution, then the rank of the observation should be uniformly distributed (since it is equally likely to fall anywhere in the sample). Thus, we plot the nf ranks in a histogram and look for deviations from uniformity. As shown in
+Wilks (2011, Chapter 8), deviations from uniformity can suggest problems such as bias or over-/under-dispersion.
+As an example, Figure 6.5 shows veriﬁcation histograms for three cases of (simulated) observations using the Rankhist and PlotRankhist functions in the package
+SpecsVeriﬁcation. Each example is based on nf = 2000 veriﬁcation observations (i.e.,
+{Zi v, i = 1, . . . , 2000}) and ns = 20 samples from the associated predictive distribution
+[Zi epd|Zb] for each of these veriﬁcation observations. The left panel shows a case where the predictive distribution is under-dispersed relative to the observations and the right panel shows a case where the predictions are biased low relative to the observations. The center
+
+=== p.282 ===
+Model Checking
+Figure 6.4: Left: Conditional quantile plot for 1000 simulated observations and predictions in which the model produces predictions that are biased approximately 3 units high relative to the observations. Right: Conditional quantile plot for the IDE model predictions in the missing 20-minute gap in Lab 6.1. These ﬁgures were obtained using the conditional.quantile function in the veriﬁcation R package. Note that the x-axis gives the histogram associated with the veriﬁcation observations {Zi v, i = 1, . . . , nf} and the colored lines in the plot correspond to smooth quantiles from the conditional distribution of predicted values for each of these veriﬁcation observations.
+panel shows a case where the observations and predictions are from the same distribution, which implies rank uniformity. Note that there is a reasonable amount of sampling variability in these rank histograms. It is fairly straightforward to use a chi-squared test to test a null hypothesis that the histogram corresponds to a uniform distribution (see Weigel,
+2012). The SpecsVeriﬁcation package will implement this test in the context of the rank histogram. For the simulated example, the p-values for the left-panel and right-panel cases in Figure 6.5 are very close to 0, resulting in rejection of the null hypothesis of rank uniformity, whereas the case represented by the center panel has a p-value close to 0.8, so that rank uniformity is not rejected.
+The graphical methods described here are not really designed for spatio-temporal data.
+One might be able to consider predictions at different time periods and spatial locations as different cases for comparison, but spatio-temporal dependence is not explicitly accounted for in such comparisons. This could be problematic as predictions in close proximity in space and time are spatio-temporally correlated, and it is therefore relatively easy to select a subset of points that indicate that predictions are biased, when in reality they are not.
+
+=== p.283 ===
+Evaluating Spatio-Temporal Statistical Models
+Figure 6.5: Veriﬁcation ranked histograms corresponding to nf = 2000 simulated observations and ns = 20 samples from the associated predictive distribution for these 2000 observations. Left: the predictive distribution is under-dispersed relative to the observations; Center: the predictive distribution and the observation distribution appear the same
+(rank uniformity); Right: the predictive distribution is biased low relative to the observations. This ﬁgure was obtained using the Rankhist function in the SpecsVeriﬁcation R package.
+Any apparent bias could be a fortuitous outcome of the space-time locations chosen for validation. One way to get around this issue is to consider predictions at different (wellseparated) time points at the same location in space (so as to break the spatio-temporal dependence). Then one could look at several such plots for different locations in space to gain an appreciation for the geographical inﬂuence on model performance. In the context of the rank histogram, there have been some attempts to consider multivariate predictands
+(e.g., multiple locations in space and/or multivariate responses), but the challenge then is to develop ranks in this multivariate setting. Perhaps the most useful such approach is based on the so-called minimum spanning tree histograms; see the summary in Wilks (2011,
+Chapter 8). The development of graphical diagnostics for spatio-temporal data is very much a research topic at the time of writing.
+6.2.3
+Sensitivity Analysis
+An important part of model evaluation is the notion of robustness. Informally, we might say that model robustness is an evaluation of whether certain model assumptions have too much inﬂuence on model predictions. (This is a bit different from the more classical topic of robust estimation of model parameters.) Here we focus on the relatively simple notion of sensitivity analysis in the context of spatio-temporal modeling. In a sensitivity analysis, we evaluate how much our predictions change as we vary some aspect of our model (e.g., the number of basis functions or the degree of spatial dependence in an error distribution). We brieﬂy describe some heuristic approaches to sensitivity analysis in this section, but we note
+
+=== p.284 ===
+Model Checking that the validation statistics described below in Section 6.3 could also be used as metrics to evaluate model sensitivity.
+In the case where we ﬁx certain parameters at their estimates (e.g., covariance parameters in S-T kriging), we should evaluate the sensitivity of the model predictions to the estimated values. Note that a common criticism of such empirical plug-in approaches (used in an EHM implementation) is that they do not capture sufﬁcient variability (e.g., relative to a BHM implementation) because they do not take the uncertainty of the parameter estimates directly into account. Nonparametric bootstraping could be used, but it can be challenging to take bootstrap samples that adequately represent the dependence structure in the spatiotemporal data. So, to evaluate the sensitivity of model predictions to ﬁxing parameters at their data-based estimates, one might consider how sensitive the prediction errors are to the
+ﬁxed parameters, θ, being estimated by two different methods, say using MLE and REML.
+Then, as in the spatial setting of Kang et al. (2009), we can consider heuristic measures such as the ratio of predictive standard deviations. In the spatio-temporal setting, this can be written as
+" var(Y (s; t)|Z, bθa) var(Y (s; t)|Z, bθb)
+#1/2 ,
+(6.7) where Z represents the data, bθa and bθb are two parameter estimates (e.g., ML and REML estimates), and var(Y (s; t)|Z, θ) represents the process’ predictive variance at (s; t) for
+ﬁxed θ. Clearly, if the ratio in (6.7) is close to 1, then it suggests that there is little sensitivity in the predictive standard deviations relative to differences in the parameter estimates bθa and bθb.
+Similarly, we might compare the standardized differences in predictive means,
+E(Y (s; t)|Z, bθa) −E(Y (s; t)|Z, bθb)
+{var(Y (s; t)|Z, bθb)}1/2 ,
+(6.8) where E(Y (s; t)|Z, θ) is the predictive mean for ﬁxed θ. In this case, if (6.8) is close to
+0, it suggests that the predictive means are not overly sensitive to these parameter-estimate differences. We also note that (6.7) and (6.8) are given for an individual location (s; t) in space and time, but one could do additional averaging over regions in space and/or time periods and/or produce plots in space and time.
+For illustration, consider the maximum temperature in the NOAA data set ﬁtted using a Gaussian process, as in Lab 4.1. One can ﬁt the theoretical semivariogram to the data using either least squares or weighted least squares. What, then, is the sensitivity of our predictions to the choice of ﬁtting method? With gstat, one can call fit.StVariogram with fit.method = 6 (default) for least squares, or fit.method = 2 for weights based on the number of data pairs in the spatio-temporal bins used to construct the empirical semivariogram (see Cressie, 1993, Chapter 2). For a grid cell at (100◦W, 34.9◦N) on
+14 July 1993, the ratio of the predictive standard deviations is 1.03, while the standardized
+
+=== p.285 ===
+Evaluating Spatio-Temporal Statistical Models difference in the predictive means is 0.00529. When can a spatio-temporal model be considered robust in terms of its predictions? The answer to this question largely depends on the reason why the model was ﬁtted in the ﬁrst place and is application-dependent, but, in the context of these maximum-temperature data, it is reasonable to say that the estimation method chosen does not seem to impact the predictions at the chosen space-time location in a substantial way.
+In Bayesian implementations of spatio-temporal models, we may still be interested in the sensitivity of our posterior distributions to certain parameters or model assumptions.
+In this case we could make different model assumptions and compare samples of Y from the posterior distribution or samples of Zppd from the ppd. Comparisons could be made using measures analogous to (6.7) and (6.8) or more general measures of distributional comparisons discussed below in Section 6.3. In the context of MCMC algorithms that generate posterior samples, this can be costly in complex models as it requires that one
+ﬁt the full model with possibly many different data-model, process-model, and parametermodel distributions.
+6.3
+Model Validation
+Recall that model validation is simply an attempt to determine how closely our model represents the real-world process of interest, as manifested by the data we observe. Speciﬁcally, after checking our model assumptions through diagnostics and sensitivity analysis, we can validate it against the real world. Although by no means exhaustive, this section presents some of the more common model-validation approaches that are used in practice.
+6.3.1
+Predictive Model Validation
+One of the simplest ideas in model validation is to assess whether the data that are generated from our ﬁtted model “look” like data that we have observed. That is, we can consider samples of Zppd or Zepd from the ppd or the epd, respectively, as described in Section
+6.1.2. Given that we have samples of Zppd or of Zepd, what do we do with them?
+As in Section 6.2, we refer to these samples simply as Zp. We can look at any diagnostics we like to help us discern how similar these draws from the ppd or the epd are to the observed data – remember, we are trying to answer the question as to whether the observed data look reasonable based on the predictive distribution obtained from our model.
+These diagnostics are sometimes called predictive diagnostics. Here, discussion focuses on posterior predictive diagnostics based on the ppd, but there is an obvious analog of empirical predictive diagnostics where one considers the epd rather than the ppd.
+As outlined in Gelman et al. (2014), a formalization of this notion is to consider a discrepancy measure, T(Z; Y, θ). The discrepancy T(·) is speciﬁed by the modeler and may be a measure of overall ﬁt (e.g., a scoring rule such as described in Section 6.3.4) or
+
+=== p.286 ===
+Model Validation any other feature of the data, the process, and the parameters. So, one calculates T(·) for each of L replicates of the simulated data, and also for the observed data.
+We now change notation slightly to show in detail how posterior predictive diagnostics can be constructed.
+Speciﬁcally, for the simulated observations, we calculate
+{T(Z(ℓ) p ; Y(ℓ), θ(ℓ)) : ℓ= 1, . . . , L} for the L replicates {Z(ℓ) p } sampled from [Zp|Z] based on the samples {Y(ℓ), θ(ℓ)} from [Y, θ|Z]. Simple scatter plots of the discrepancy measures from the replicated data samples, T(Z(ℓ) p ; Y(ℓ), θ(ℓ)), versus the discrepancy measure from the observed data, T(Zp; Y(ℓ), θ(ℓ)), can be informative. For example, if the points are scattered far from a 45-degree line, then we can assume that for this choice of T the model is not generating data that behave like the observations (e.g., see Gelman et al., 2014, Section
+6.3).
+We can make this procedure less subjective by considering posterior predictive pvalues, which are given by pB = Pr(T(Zp; Y, θ) ≥T(Z; Y, θ)|Z), where the probability is calculated based on the samples {T(Z(ℓ) p ; Y(ℓ), θ(ℓ)) : ℓ=
+1, . . . , L}.
+In general, values of pB close to 0 or 1 cast doubt on whether the model produces data similar to the observed Z (relative to the chosen discrepancy measure), in which case one may need to reconsider the model formulation. It is important to reiterate that this “p-value” is best used as a diagnostic procedure, not for formal statistical testing.
+As mentioned, one can also construct analogous predictive diagnostics based on the prior predictive distribution (i.e., prior predictive p-values), the empirical predictive distribution
+(i.e., empirical predictive p-values), and the empirical marginal distribution (i.e., empirical marginal p-values). In the epd context, this has been formulated as a Monte Carlo test for validation (e.g., Kornak et al., 2006).
+For illustration, consider the example of Section 6.1.2 (Sydney radar data set and the
+IDE model). We chose discrepancy measures to be the minimum (Tmin) and maximum
+(Tmax) radar reﬂectivity across the grid boxes with centroid at s1 = 26.25 (i.e., a vertical transect) over the three time points shown in Figure 6.1. In Figure 6.6 we plot the empirical marginal distributions and empirical predictive distributions for these two discrepancy measures as obtained from L = 500 replications, together with the observed minimum and maximum. In both of these cases, and for both distributions, the p-values are greater than
+0.05, suggesting a reasonable ﬁt. Speciﬁcally, the empirical marginal p-value and empirical predictive p-value for Tmin were 0.09 and 0.442, respectively, while the p-values for Tmax were 0.364 and 0.33, respectively (note that the p-values we report are min(pB, 1 −pB)).
+6.3.2
+Spatio-Temporal Validation Statistics
+Perhaps the most common scalar validation statistic for continuous-valued spatio-temporal processes is the mean squared prediction error (MSPE), which for spatio-temporal validation sample {Zv(si; tj) : j = 1, . . . , T; i = 1, . . . , m}, and corresponding predictions
+
+=== p.287 ===
+Evaluating Spatio-Temporal Statistical Models
+Figure 6.6: Empirical marginal distribution (green) and empirical predictive distribution
+(blue) densities for the minimum (Tmin, left) and maximum (Tmax, right) radar reﬂectivities across all grid boxes with centroid at s1 = 26.25 (i.e., a vertical transect) for the times shown in Figure 6.1. In both panels, the red line denotes the observed statistic.
+{ bZv(si; tj)}, is given by
+MSPE =
+Tm
+T
+X j=1 m
+X i=1
+{Zv(si; tj) −bZv(si; tj)}2, where again, for convenience, we have assumed the same number of spatial observations for each time period (which simpliﬁes the notation, but different numbers of spatial locations for each time are easily accommodated). In this section we assume that { bZv(si; tj)} are predictions based on all of the data, Z (we relax that assumption in Section 6.3.3).
+Sometimes one might be interested in looking at MSPE for a particular time point, averaged across space, or for a particular spatial location (or region), averaged across time. The
+MSPE summary is so popular because it is an empirical measure of expected squared error loss which, when minimized, results in the S-T kriging predictor. In addition, the MSPE can be decomposed into a term corresponding to the bias (squared) of the predictor plus a term corresponding to the variance of the predictor. This is important because a large part of model-building consists of exploring the trade-offs between bias and variance. It is equally common to consider the root mean squared prediction error (RMSPE), which is simply the square root of the MSPE. This is sometimes favored because the units of the RMSPE are the same as those of the observations.
+In cases where one wishes to protect against the inﬂuence of outliers, it is common to consider the mean absolute prediction error (MAPE), which can be computed from
+MAPE =
+Tm
+T
+X j=1 m
+X i=1
+|Zv(si; tj) −bZv(si; tj)|.
+
+=== p.288 ===
+Model Validation
+Although a useful summary for validation, the MAPE does not have the natural decomposition into bias and variance components that the MSPE does. But we note that for errors that do not exhibit bias, the MAPE can be interpreted as a robust version of the RMSPE.
+Another common scalar validation statistic for spatio-temporal data is the so-called anomaly correlation coefﬁcient (ACC). This is the usual Pearson product moment formula for correlation (i.e., the empirical correlation) applied to anomalies of the observations and predictions. Anomalies (which is a term that comes from the atmospheric sciences) are just deviations with respect to a long-term average of the observations (e.g., climatology in atmospheric applications). That is, let Z′ v(si; tj) ≡Zv(si; tj) −Za(si) and bZ′ v(si; tj) ≡bZv(si; tj) −Za(si) be the anomalies of the validation observations and corresponding predictions relative to the time-averaged observation, Za(si), at location si, for i = 1, . . . , m. Then the ACC is just the empirical correlation between {Z′ v(si; tj)} and
+{ bZ′ v(si; tj)}. This can be calculated across all time periods and spatial locations, or across time for each spatial location separately (and plotted on a map), or across space for each time period separately (and plotted as a time series). As with any correlation measure, the
+ACC does not account for bias in predictions relative to the observations, but it is still useful for spatial-ﬁeld validation as it does detect phase differences (shifts) between ﬁelds. In contrast, the MSPE captures bias and variance and is not invariant to linear association.
+The statistics literature has considered several simple heuristic validation metrics for spatio-temporal data. For example, in the context of within-sample validation, for spatiotemporal validation data {Zv(si; tj)} and corresponding mean predictions { bZv(si; tj)}, one can consider the following spatial validation statistics based on residuals and predictive variances as outlined in Carroll and Cressie (1996):
+V1(si) =
+(1/T) PT j=1{Zv(si; tj) −bZv(si; tj)}
+(1/T){PT j=1 var(Zv(si; tj)|Z)}1/2 ,
+(6.9)
+V2(si) =
+"
+(1/T) PT j=1{Zv(si; tj) −bZv(si; tj)}2
+(1/T) PT j=1 var(Zv(si; tj)|Z)
+#1/2 ,
+(6.10)
+V3(si) =
+
+1
+T
+T
+X j=1
+{Zv(si; tj) −bZv(si; tj)}2
+
+
+1/2 ,
+(6.11) where var(Zv(si; tj)|Z) is the predictive variance. The summary V1(si) provides a sense of the bias of the predictors in space (i.e., we expect this value to be close to 0 if there is no predictive bias). Similarly, V2(si) provides a measure of the accuracy of the MSPEs and should be close to 1 if the model estimate of prediction error is reasonable. Finally, V3(si) is a measure of goodness of prediction, with smaller values being better – this is more useful when our model is compared to some baseline model or when there is a comparison of several models. It is often helpful to plot these summary measures as a function of space to identify if certain regions in space show better predictive performance. Note that equivalent
+
+=== p.289 ===
+Evaluating Spatio-Temporal Statistical Models temporal validation statistics, in obvious notation V1(t), V2(t), V3(t), can be obtained by replacing the averages over the time points with averages over the spatial locations. These can then be evaluated analogously to the spatial versions, and plotted as time series to see if certain time periods show better performance than others.
+R tip: Several R packages contain functionality for computing these simple validation statistics. However, these can be implemented directly by the user with a few lines of code using functions that take three arguments (the data, the predictions, and the prediction standard errors) as input. For example,
+V1 <- function(z, p, pse) sum(z - p) / sqrt(sum(pseˆ2)) implements (6.9). Our suggestion is to implement them once and keep them handy!
+6.3.3
+Spatio-Temporal Cross-Validation Measures
+The validation measures presented in Section 6.3.2 above are often used for within-sample validation, and thus they are naturally optimistic measures in the sense that the data are being used twice (once to train the model and once again to validate the model). As we have discussed in Section 6.1.3, it is much better to use a hold-out validation sample if possible, but such validation may be difﬁcult to come by (or, in the case of spatio-temporal dependence, difﬁcult to select). In that case, it is common to use cross-validation methods
+(recall Technical Note 3.1) with your favorite validation measures (e.g., MSPE, MAPE,
+(6.9)–(6.11) above or the scoring rules presented in Section 6.3.4). There have been a few examples in the literature of speciﬁc cross-validation statistics for spatio-temporal data, which we brieﬂy describe here.
+As a direct example in the case of leave-one-out-cross-validation (LOOCV), one might extend the notion of cross-validation residuals given in (6.6) (e.g., Kang et al., 2009) to
+(
+Z(si; tj) −E(Z(si; tj)|Z(−i,−tj))
+{var(Z(si; tj)|Z(−i,−tj))}1/2
+) , where Z(−i,−tj) corresponds to the data with observation Z(si; tj) removed. These residuals can be explored for outliers and potential spatio-temporal dependence (as described in Section 6.2.1 above). Similarly, we can consider predictive cross-validation (PCV) and standardized cross-validation (SCV) measures (e.g., Kang et al., 2009),
+PCV ≡
+ 1 mT
+
+T
+X j=1 m
+X i=1
+{Z(si; tj) −E(Z(si; tj)|Z(−i,−tj))}2
+(6.12)
+
+=== p.290 ===
+Model Validation and
+SCV ≡
+ 1 mT
+
+T
+X j=1 m
+X i=1
+{Z(si; tj) −E(Z(si; tj)|Z(−i,−tj))}2 var(Z(si; tj)|Z(−i,−tj))
+.
+(6.13)
+Note the similarity between (6.11) and (6.12), and between (6.10) and (6.13). If our model is performing well, we would like to see values of PCV near 0 and values of SCV close to 1. Of course, these evaluation criteria can be considered from a K-fold cross-validation perspective as well.
+6.3.4
+Scoring Rules
+One of the beneﬁts of the statistical methods presented in Chapters 4 and 5 is that they give probabilistic predictions – that is, we do not just get a single prediction but, rather, a predictive distribution. This is a good thing as it allows us to account for various sources of uncertainty in our predictions. However, it presents a bit of a problem in that ideally we want to verify a distributional prediction but we have just one set of observations. We need to ﬁnd a way to compare a distribution of predictions to a single realized (validation) observation. Formally, this can be done through the notion of a score, where the predictive distribution, say p(z), is compared to the validation value, say Z, with the score function
+S(p(z), Z). There is a long history in probabilistic forecast “veriﬁcation,” originating in the meteorology community, of favoring scoring functions that are proper; see Technical Note
+6.2 for a description of proper scoring rules and Gneiting and Raftery (2007) for technical details.
+Intuitively, proper scoring rules are expressed in such a way that a forecaster receives the best score (on average) if their forecast distribution aligns with their true beliefs. This relates to the notion of “forecast consistency” discussed in Murphy (1993), which concerns how closely the forecaster’s prediction matches up with their judgement. The point here is that there may be incentives for a forecaster to hedge their forecast away from their true beliefs, and this should be discouraged. For example, Carvalho (2016) and Nakazono
+(2013) describe a situation where an expert with an established reputation might tend to report a forecast closer to the consensus of a particular group, whereas a forecaster who is just starting out might seek to increase her reputation by overstating the probabilities of particular outcomes that she thinks might be understated in the consensus. Proper scoring rules are designed such that there is no reward for this type of hedging.
+Three common, and related, (strictly) proper scoring rules used in spatial and spatiotemporal prediction are the Brier score (BRS), the ranked probability score (RPS), and the continuous ranked probability score (CRPS). The BRS can be used to compare probability predictions for categorical variables. It is most often used when the outcomes are binary,
+{0, 1}, events. Assuming Z is a binary observation and p = Pr(Z = 1|data) comes from the model, the BRS is deﬁned as
+BRS(p, Z) = (Z −p)2,
+(6.14)
+
+=== p.291 ===
+Evaluating Spatio-Temporal Statistical Models where, as in golf, small scores are good. (Note that in this section, where possible, we omit the space and time labels for notational simplicity and just present the rules in terms of arbitrary predictive distributions and observations.) In practice, we calculate the average
+BRS for a number of predictions and associated observations in the validation data set. The
+BRS can be decomposed into components associated with prediction “reliability, resolution, and uncertainty” (see, for example, Wilks, 2011, Chapter 8). Note that there are several other skill scores that could also be used for binary responses (e.g., the Heidke skill score,
+Peirce skill score, Clayton skill score, and Gilbert skill score) that are based on comparing components of a 2 × 2 contingency table (see Wilks, 2011, Chapter 8).
+Some of the scoring rules used for binary data can be extended to multi-category predictions, although in the case of ordinal data one should take into account the relative “distance” (spread or dispersion) between categories (see, for example, the Gandin–Murphy skill score and Gerrity skill score described in Wilks, 2011, Chapter 8). The ranked probability score is a multi-category extension to the BRS given by
+RPS(p, Z) =
+J −1
+J
+X i=1
+
+ i
+X j=1
+Zj − i
+X j=1 pj
+
+ ,
+(6.15) where J is the number of outcome categories, pj is the predicted probability of the jth category, and Zj = 1 if the category occurred, and Zj = 0 otherwise. Note that (6.15) depends on an ordering of the categories and, when J = 2, we recover the Brier score
+(6.14). A perfect prediction leads to the case where RPS = 0 and the worst possible score is RPS = 1. RPS is strictly proper and accounts for the distance between groups, which is important for ordinal data. As with the BRS, in practice we typically calculate the average
+RPS for a number of predictions at different spatio-temporal locations in the validation data set.
+A natural extension of the RPS to the case of a continuous response occurs if we imagine that we bin the continuous response into J ordered categories and let J →∞. The continuous ranked probability score has become one of the more popular proper scoring rules in spatio-temporal statistics. It is formulated in terms of the predictive cumulative distribution function (cdf), say F(z), and is given by
+CRPS(F, Z) =
+Z
+(1{Z ≤x} −F(x))2dx, where 1{Z ≤x} is an indicator variable that takes the value 1 if Z ≤x, and the value
+0 otherwise. An illustration of the procedure by which the CRPS is evaluated is shown in
+Figure 6.7, for an observation Z = 6 and F(x) the normal distribution function with mean
+6.5 and standard deviation 1. In this example, CRPS = 0.331.
+In the case where the cdf F has a ﬁnite ﬁrst moment, the CRPS can be written as
+CRPS(F, Z) = EF |z −Z| −1
+2EF |z −z′|,
+(6.16)
+
+=== p.292 ===
+Model Validation
+Figure 6.7: Left: The cumulative distribution function, F(x), of a prediction with mean 6.5 and prediction standard error 1. The observation is Z = 6, and the shaded area denotes the difference between the cumulative distribution function of the observation (a step function) and the predictive distribution. Right: The integrand used to compute the CRPS, the area under the curve.
+where z and z′ are independent random variables with distribution function F (e.g., Gneiting and Raftery, 2007). Thus, analytical forms for the CRPS can be derived for many standard predictive cumulative distribution functions, and hence for these functions it can be computed efﬁciently (see, for example, the scoringRules R package). However, the
+CRPS can be difﬁcult to compute for complex predictive distributions such as one might get from a BHM. In such situations, one can approximate the CRPS by using an empirical predictive cdf.
+For example, given samples of predictions, Z1, . . . , Zm, from F, one can show that
+(e.g., Jordan et al., 2017b)
+CRPS( bFm, Z) = 1 m m
+X i=1
+|Zi −Z| −
+2m2 m
+X i=1 m
+X j=1
+|Zi −Zj|,
+(6.17) where the empirical cdf, bFm(x) = 1 m m
+X i=1
+1{Zi ≤x},
+(6.18) is substituted into (6.16). More efﬁcient computational approaches can be used to estimate
+(6.16), as discussed in Jordan et al. (2017b). Note that (6.18) implicitly assumes that the
+{Zi} are iid, which is a reasonable assumption when one has multiple predictions (widely separated in time) for a given location. However, the iid assumption is not typically realistic for spatio-temporal validation data sets with multiple observations (see the discussion below on multivariate scoring rules for an alternative).
+
+=== p.293 ===
+Evaluating Spatio-Temporal Statistical Models
+In the common case where one is only interested in evaluating the predictive distribution through its ﬁrst two central moments, say µF and σ2
+F , Gneiting and Katzfuss (2014) suggest considering the Dawid–Sebastiani score (DSS),
+DSS(F, Z) = (Z −µF )2
+σ2
+F
++ 2 log σF ,
+(6.19) which is a proper scoring rule and is simple to compute. In the case of a Gaussian predictive density function f(z), it can be shown that the DSS in (6.19) is equivalent to the so-called logarithmic score (LS),
+LS(F, Z) = −log f(Z),
+(6.20) where f is the density function associated with F. This is one of the most-used proper scoring rules in machine learning. Note that sometimes the LS is deﬁned without the negative sign (i.e., log f(Z)), in which case a larger score is better. We prefer to deﬁne it as in (6.20) so that a smaller score is better, and as we show below in Section 6.4, this form of the LS is often used when comparing models.
+It can be quite useful to consider the skill (S) of a predictive model, which we deﬁne here as the average of the scoring rule over a range of prediction cases. For pairs {(Fi, Zi) :
+i = 1, . . . , N}, the skill is given by
+S = 1
+N
+N
+X i=1
+S(Fi, Zi),
+(6.21) where S is a generic score function. We can use a skill score (SS) to compare predictions from models to some reference prediction method. For example,
+SSM = SM −Sref
+Sopt −Sref ,
+(6.22) where SM, Sref, and Sopt represent the skill of the model M, the reference method, and a hypothetical optimal predictor, respectively. The skill score (6.22) takes a maximum value of 1 when the model M prediction is optimal, a value of 0 when the model M has skill equivalent to the reference method, and a value less than 0 when the model M has lower skill than the reference method. As noted by Gneiting and Raftery (2007), SSM is not proper in general, even if the scoring rule used in its construction is proper.
+R tip: Functions to compute the Brier score, the ranked probability score, the continuous ranked probability score, and the logarithmic score can be found in the R package veriﬁcation.
+Multivariate Scoring Rules
+The scoring rules given above are univariate quantities that can be averaged or more generally summarized across time and space in our setting. Although less common, there are
+
+=== p.294 ===
+Model Validation scoring rules that explicitly account for the multivariate nature of a multivariate prediction, which can be important when there are dependencies in the process model (between variables in space or time). This addresses the iid caveat we put on the CRPS calculation in
+(6.17) and (6.18), and it applies also to the skill deﬁned by (6.21). For example, the scoringRules R package implements the energy score (ES) discussed in Gneiting and Raftery
+(2007), which is given by
+ES(F, Z) = EF ||z −Z|| −1
+2EF ||z −z′||,
+(6.23) where, say, Z = (Z(si; tj): i = 1, . . . , m; j = 1, . . . , T), || · || represents the Euclidean norm, and z and z′ are independent random vectors with multivariate cdf F. Notice from comparison to (6.16) that (6.23) is a multivariate extension of the CRPS. Scheuerer and
+Hamill (2015) state that numerous studies have shown that a good performance of this score function requires a correct speciﬁcation of the dependence structure in the model.
+When only the ﬁrst and second moments are of interest, an alternative is to consider the multivariate version of the DSS given by (6.19), which we deﬁne as
+DSSmv(F, Z) = log |CF | + (Z −µF )′C−1
+F (Z −µF ),
+(6.24) where µF = E(Z|data) and CF = var(Z|data) are the mean vector and covariance matrix of the multivariate predictive cdf F.
+Scheuerer and Hamill (2015) note that variograms (which, as we discuss in Chapter 4, account for spatial and spatio-temporal dependence) consider the expected squared difference between observations, and they generalized this to deﬁne a multivariate score that they call the variogram score of order p (V Sp). This can be written as
+V Sp(F, Z) = mT
+X i=1 mT
+X j=1 wij(|Zi −Zj|p −EF |zi −zj|p)2, where wij are non-negative weights, and zi and zj are the ith and jth elements of a random vector, z, from the multivariate cdf, F, and for ease of notation we write the data vector as Z = (Z1, . . . , ZmT )′. The weights can be used to de-emphasize certain difference pairs
+(e.g., those that are farther apart) and p = 2 corresponds to the variogram deﬁned in Chapter
+4. In Lab 6.1, we illustrate the use of the ES and V Sp.
+Technical Note 6.2: Proper Scoring Rules
+This note follows the very intuitive description found in Bröcker and Smith (2007). Let p(z) be a probability distribution of predictions of Z, which we wish to compare to an observation Z with cdf F (i.e., we wish to validate our predictive model). Let a score be some comparison measure between the predictive distribution and the observed value,
+
+=== p.295 ===
+Evaluating Spatio-Temporal Statistical Models denoted S(p, Z). Typically, scores are deﬁned so that smaller scores indicate better predictions. The score S is said to be proper if
+EF {S(p, Z)} ≥EF {S(q, Z)}
+(6.25) for any two predictive distributions, p(z) and q(z), where q(z) is the “true” predictive distribution. That is, (6.25) says that the expected score is minimized when the predictive distribution coincides exactly with the true predictive distribution. The scoring rule is strictly proper if this minimum in the expected score occurs only when p(z) = q(z) for all z, that is, when the predictive distribution is the same as the true distribution. The concept of propriety is very intuitive in that it formalizes the notion that if our predictive distribution coincided with the true distribution, q(z), then it should be at least as good as some other forecast distribution, p(z), not equal to q(z).
+6.3.5
+Field Comparison
+A special case of validation concerns comparing spatial or spatio-temporal “ﬁelds.” The idea of ﬁeld comparison is to compare two or more spatial or spatio-temporal ﬁelds (typically gridded observations and/or model output, but note that they do not need to be gridded), in some sense, to decide if they are “different.” This has been of interest for quite some time in the geophysical sciences such as meteorology, where data and processes are naturally dependent in space and time. As an example, assume we have a model that provides short-term predictions (i.e., nowcasts) of precipitation, and we wish to validate our model’s predictions with weather radar data by comparing the two ﬁelds. Field comparison can also be used for inference where we would like to formally test whether two spatial ﬁelds are signiﬁcantly different. Many of the validation summaries and scoring rules discussed above can be used in this context, although rigorous statistical infe

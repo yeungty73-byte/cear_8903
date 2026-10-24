@@ -1,0 +1,420 @@
+
+=== p.1 ===
+CS 6999  ·  Temporal Drift in Educational Predictive Models
+T.Y. Leung  ·  GTEDM  ·  Georgia Tech
+1
+Temporal Drift in Educational Predictive Models
+Systematic Literature Review — Weeks 3–5
+CS 6999 Master's Research Project · Georgia Tech GTEDM Lab
+Supervisor: Dr. Thomas Trask · Faculty Advisor: Dr. Nicholas Lytle
+Tin Yun (Timothy) Leung · tleung37@gatech.edu
+May 19, 2026
+1  Research Question and Project Context
+This literature review supports CS 6999 Temporal Drift in Educational Predictive Models, a three-semester Master's
+Research Project under the Georgia Tech Educational Data Mining (GTEDM) lab. The core research question, as
+approved in the Statement of Work (SoW), is:
+"How do student learning patterns evolve over time when course content remains constant, and at what
+point do predictive models trained on historical data become unreliable for new course instances?"
+Semester 1 scope (Summer 2026) per Dr. Trask's guidance: conduct a systematic literature review about the
+nature of the RQ and the current state of the research community around it; develop a methodology to answer the
+research questions; become comfortable with lab processes and data. The review covers: (1) concept drift
+methodology, (2) BSTS versus drift-detection framing, (3) mixed measurement architectures, (4) open and affective
+pedagogy in CS1, and (5) a variable taxonomy grounded in GTX 1301's learning objectives.
+Dataset and lab context: The GTEDM lab dataset is the clickstream record for GTX 1301 Introduction to Python,
+hosted on edX. A defining feature is its dual population: on-campus Georgia Tech students and open edX learners
+enroll in the same course simultaneously, making cohort composition drift a first-class analytical concern rather than
+a background nuisance. The lab is building on three prior research threads — survivor modelling for dropout,
+student disengagement pattern analysis, and performance prediction via graph neural networks / DQNs / temporal
+graphs — into which this temporal drift project integrates.
+Note. Prior to any data access, IRB onboarding via CITI training is required (RCR Basic Course ID 104819; Human
+Research Group 2 Social/Behavioral ID 935). This places Weeks 1–2 of Semester 1 in a CITI-completion and IRB-addition
+holding pattern before substantive analysis can begin.
+2  Concept Drift: Foundational Taxonomy
+2.1 Canonical Framework
+The foundational taxonomy originates with Gama et al. (2014), who distinguish real drift — a change in P(y|x)
+while P(x) is stable — from virtual drift (covariate shift), where P(x) shifts without altering the true decision
+boundary. The 26-instance natural experiment almost certainly produces covariate shift as a floor effect; any
+additional AUC degradation beyond that is a signal of real drift in learning dynamics.
+Bifet & Gavaldà's ADWIN (2007) and Page's CUSUM (1954) are streaming detectors. The honest
+operationalization for 26 batch cohorts is to treat each instance as a single aggregate observation and run the
+detector on the sequence of 26 aggregates — named explicitly as a 'batch-level application of a streaming detector.'
+
+=== p.2 ===
+CS 6999  ·  Temporal Drift in Educational Predictive Models
+T.Y. Leung  ·  GTEDM  ·  Georgia Tech
+2
+2.2 Drift Typology
+Table 1
+Drift typology and expected manifestations in GTX 1301 (edX) fixed-curriculum dataset
+Drift type
+P(X)
+changes?
+P(y|X)
+changes?
+Likely cause in GTX 1301 (edX) context
+Covariate shift
+Yes
+No
+Cohort composition shift (preparation, demographics,
+on-campus vs. open learners)
+Real concept drift
+No
+Yes
+Changing learning norms, LLM-era study behaviour
+Combined drift
+Yes
+Yes
+Post-COVID + dual-population enrollment mix shift
+Virtual drift
+Yes
+No (locally)
+Seasonal enrollment cycles (summer vs. fall cohorts)
+2.3 Retraining Strategies
+Lu et al. (2019) provide a more recent taxonomy of retraining strategies. Four categories are relevant: (a) instance
+weighting, down-weighting historical instances by temporal distance; (b) sliding window, restricted to the most
+recent k instances; (c) ensemble methods with recency-weighted voting; and (d) active retraining triggers, where
+drift detectors fire retraining events. Objective 4 maps directly onto comparing these on the 26-instance sequence.
+3  BSTS vs. Drift Detection: Complementary, Not Competing
+3.1 What Each Tool Answers
+BSTS and change-point drift detectors answer different questions and should form a two-stage pipeline rather than
+be treated as alternatives.
+Table 2
+BSTS vs. drift detection: complementary roles in the analytical pipeline
+Dimension
+Drift detection (ADWIN, CUSUM, DDM)
+BSTS / MBSTS
+Primary question
+When did distribution change?
+How much is trend vs. seasonality vs. noise?
+Output
+Binary/ordinal change-point flags
+Posterior over decomposed state components
+Missing instances
+Poorly handled — gaps break stream assumption
+Kalman smoother handles gaps naturally
+Uncertainty
+None natively
+Full posterior; credible intervals on every
+component
+Variable selection
+None
+Spike-and-slab prior (MBSTS)
+Best for objectives
+Obj. 1, 4 — degradation + retraining thresholds
+Obj. 2, 3 — feature stability, temporal patterns
+3.2 Bayesian Structural Time Series
+Scott & Varian (2014) introduced BSTS in the context of causal inference; the state-space formulation generalises
+directly. The observation equation y_t = z_t' α_t + ε_t decomposes the observed AUC/F1 trajectory into a local
+trend, a seasonal component (summer vs. fall cohort cycles), and a regression component for known covariates
+
+=== p.3 ===
+CS 6999  ·  Temporal Drift in Educational Predictive Models
+T.Y. Leung  ·  GTEDM  ·  Georgia Tech
+3
+(COVID-era flags, LLM availability post-November 2022, on-campus vs. open-learner cohort proportion). The
+spike-and-slab prior performs simultaneous variable selection — critical for Objective 2.
+3.3 Multivariate Extension (MBSTS)
+The MBSTS model of Qiu et al. (2018, JMLR 19:1–33) handles multiple target time series jointly via a shared
+state-space and dynamic factor structure — jointly modeling AUC trajectories of three model families (logistic
+regression, gradient boosting, neural baseline) across the 26 instances to decompose shared temporal trend from
+model-specific idiosyncrasy.
+3.4 Recommended Two-Stage Pipeline
+Table 3
+Recommended two-stage analytical pipeline mapping each method to SoW objectives
+Stage
+Method
+Output
+SoW
+objectives
+Stage 1
+ADWIN / CUSUM on 26-instance aggregate
+sequence
+Change-point instance indices
+Obj. 1, 4
+Stage 2
+MBSTS with change-point flags as regression
+covariates
+Decomposed trend + variable selection
+posteriors
+Obj. 2, 3
+4  Mixed Measurement Architecture
+4.1 The Problem
+The design matrix spans three measurement levels: continuous (video watch rate, time-to-submission, AUC),
+ordinal (attempt count bands), and binary/categorical (dropout; module pass/fail/incomplete). The dual-population
+structure adds a fourth dimension: the on-campus vs. open-learner distinction is a structural grouping variable that
+may interact with all measurement levels. Treating them uniformly discards measurement structure.
+4.2 Generalised Linear Latent Variable Models (GLLVM)
+The closest analogue to MFA for mixed-type data is the GLLVM framework of Warton et al. (2015), extending
+confirmatory factor analysis to mixed response families via g(µ_ij) = b_i + λ_j' u_i. The R package gllvm (Niku et
+al., 2019) fits these using Laplace-approximated marginal likelihood.
+4.3 Practical Recommendation for Semester 1
+The defensible Semester 1 path is within-instance aggregation: summarise each of the 26 instances to a
+cohort-level statistics vector (means, SDs, prevalence rates), producing a 26 × p matrix of all-continuous aggregates
+fed directly into MBSTS. Population subgroup (on-campus proportion per instance) enters as a covariate. The
+GLLVM extension is a Semester 2 enhancement.
+5  Open and Affective Pedagogy in CS1
+5.1 Why Pedagogy Belongs in a Drift Paper
+The temporal drift framing treats cohort-level shifts as statistical nuisance. The pedagogical literature reframes this:
+cohort shifts are partly a structural response to changing institutional conditions. Without this frame, a drift paper
+
+=== p.4 ===
+CS 6999  ·  Temporal Drift in Educational Predictive Models
+T.Y. Leung  ·  GTEDM  ·  Georgia Tech
+4
+risks measuring the symptom without contextualising the mechanism — this is what separates an EDM paper from a
+generic ML paper. For GTX 1301, the on-campus / open-learner split means that 'the institution' is not monolithic:
+rights-based resource access (TA hours, office hours, campus infrastructure) differs categorically between the two
+populations.
+5.2 Open Pedagogy
+Hegarty (2015) identifies eight attributes of open pedagogy: participatory technologies, people, openness, trust,
+innovation and creativity, sharing ideas and resources, connected community, and learner-generated content. The
+2026 PMC study on open pedagogy and minority students finds these practices enhance mastery and collaborative
+skills with stronger effects for historically underrepresented groups. Uptake of institution-facilitated resources is not
+merely a proxy for motivation — it is a rights-based entitlement whose realisation varies by cohort composition and,
+for GTX 1301, by enrollment channel.
+5.3 Affective Pedagogy and CS1
+Soni et al. (2024) document that socially responsible computing content in CS1 shifts student affect — increasing
+belonging and relevance. Pardos et al. (2014) establish the empirical connection between affect during coursework
+and end-of-year outcomes. The GT CS 1301 orienting question — 'How does my institution help me navigate the
+world?' — makes institutional-connection behaviours valid measurement targets across cohorts. Open edX learners,
+who lack on-campus institutional scaffolding, are the natural comparison group for testing whether these effects are
+institution-mediated or curriculum-mediated.
+6  Variable Construction: GTX 1301 Context
+6.1 GTX 1301 Learning Objectives (Summer 2026)
+The Summer 2026 GTX 1301 (edX) syllabus specifies seven learning objectives: (1) algorithmic thinking, (2)
+problem abstraction, (3) control flow and data structures, (4) modular code design, (5) pattern recognition, (6)
+systematic debugging, and (7) algorithm efficiency and environmental impact — the seventh being a recent
+socially-responsible computing addition. Because the course enrolls both on-campus GT students and open edX
+learners, any per-objective drift analysis must account for the dual-population structure: the two subgroups may
+manifest systematically different LO alignment trajectories, which would otherwise surface as spurious drift if
+cohorts are not disaggregated. If the dataset has item-level granularity, mapping items to these objectives enables
+per-objective drift analysis — a richer decomposition than a single aggregate accuracy metric.
+6.2 Variable Taxonomy
+
+=== p.5 ===
+CS 6999  ·  Temporal Drift in Educational Predictive Models
+T.Y. Leung  ·  GTEDM  ·  Georgia Tech
+5
+Table 4
+Variable taxonomy with pedagogically grounded operationalisations for GTX 1301 (edX) temporal drift analysis
+Category
+Variable
+What it operationalises
+Measurement level
+Behavioural
+engagement
+Video completion rate
+Sustained attention; distinguish comprehension vs.
+dropout rewinds
+Continuous [0,1]
+Behavioural
+engagement
+Rewind density
+(type-coded)
+Comprehension-seeking vs. reconnection behaviour
+Ordinal / continuous
+Behavioural
+engagement
+First-attempt vs. retry
+rate
+Persistence; not conflated with final score
+Continuous ratio
+Behavioural
+engagement
+Time-to-first-submissio
+n
+Proactive engagement relative to assignment open
+date
+Continuous (days)
+Behavioural
+engagement
+Session initiation
+off-deadline
+Intrinsic vs. extrinsic pacing
+Continuous proportion
+Institutional asset
+access
+TA/OH attendance rate
+Uptake of rights-based institutional resource
+(on-campus only; structural zero for open learners)
+Continuous [0,1]
+Institutional asset
+access
+Forum initiation ratio
+Agency and belonging in learning community
+Continuous ratio
+Institutional asset
+access
+Help-seeking latency
+Structural fit between institutional scaffold and
+student population
+Continuous (hours)
+Cohort fit and
+context
+Prior preparation index
+Cohort composition drift (if prereq data available)
+Continuous / ordinal
+Cohort fit and
+context
+Contextual event flag
+COVID, LLM era, format changes — explicit BSTS
+covariate
+Binary / ordinal
+Cohort fit and
+context
+Enrollment channel
+On-campus GT vs. open edX learner — structural
+grouping variable
+Binary
+Cohort fit and
+context
+Dropout timing phase
+Mis-fit at entry vs. burden accumulation vs. acute
+crisis
+Categorical (3-level)
+Learning outcome
+alignment
+Per-objective
+performance
+Differentiated mastery per GTX 1301 LO (if
+item-level available)
+Continuous vector
+6.3 Ethical Measurement Principles
+•  Measure structural conditions, not just student behaviours. Help-seeking latency measures whether the
+institutional scaffold is responsive. TA/OH attendance being structurally zero for open learners is a
+data-generating fact, not a student deficit.
+•  Avoid individual surveillance without consent. Cohort-level aggregate statistics from existing clickstream
+logs are within scope; inferred psychological states from sentiment analysis are not, absent IRB clearance.
+•  Disaggregate by enrollment channel. Pooling on-campus and open-learner cohorts without accounting for
+the structural difference in institutional access produces misleading drift signals.
+•  Name confounders explicitly. COVID-era, LLM-era, and enrollment channel flags belong in the model as
+first-class covariates.
+
+=== p.6 ===
+CS 6999  ·  Temporal Drift in Educational Predictive Models
+T.Y. Leung  ·  GTEDM  ·  Georgia Tech
+6
+7  Synthesis: Proposed Methodology Architecture
+The five literature bodies converge on a three-layer methodological architecture for Semester 2 execution.
+Table 5
+Three-layer methodology architecture mapping literature bodies to SoW objectives
+Layer
+Component
+Tools / methods
+SoW
+objectives
+Layer 1
+Feature extraction
+Variable taxonomy (§6); within-instance aggregation to 26 × p
+matrix; enrollment-channel proportion as covariate
+Obj. 2, 3
+Layer 1
+Mixed-type handling
+Within-instance summary stats (Sem. 1); GLLVM robustness
+check (Sem. 2)
+Obj. 2
+Layer 2
+Change-point detection
+ADWIN / Page-Hinkley on 26-instance aggregate sequence
+Obj. 1, 4
+Layer 2
+Covariate vs. real drift
+Permutation test on P(X) shift vs. P(y|X) shift
+Obj. 1
+Layer 3
+MBSTS decomposition
+Joint model of 3 AUC trajectories; spike-and-slab variable
+selection; contextual flags + enrollment-channel proportion as
+regressors
+Obj. 2, 3
+Layer 3
+Retraining evaluation
+Compare sliding-window, instance-weighting, ADWIN-triggered
+retrain on held-out windows 11–15, 16–20, 21–26
+Obj. 4
+8  Literature Priority and Search Strategy
+8.1 Confirmed Core References
+•  Gama et al. (2014) — concept drift taxonomy
+•  Bifet & Gavaldà (2007) — ADWIN
+•  Page (1954) — CUSUM / Page-Hinkley
+•  Baker (2010) — EDM survey
+•  Pardos et al. (2014) — affect and learning outcomes
+8.2 High-Priority Additions (pull before Week 5)
+
+=== p.7 ===
+CS 6999  ·  Temporal Drift in Educational Predictive Models
+T.Y. Leung  ·  GTEDM  ·  Georgia Tech
+7
+Table 6
+High-priority references to add to references.bib before Week 5
+Author(s)
+Yea
+r
+Title / source
+Reason
+Scott & Varian
+201
+4
+Predicting the present with BSTS (AOAS)
+Canonical BSTS reference
+Qiu, Yang, Yin &
+Fiesler
+201
+8
+Multivariate BSTS (JMLR 19:1–33)
+MBSTS joint modeling; variable selection
+Lu, Liu, Du, Turaga
+201
+9
+Learning under concept drift (TKDE)
+Current retraining taxonomy
+Warton et al.
+201
+5
+GLLVM: many variables as response
+(MEE)
+Mixed-type design matrix; MFA analogue
+Niku et al.
+201
+9
+gllvm R package (MEE)
+Package reference for GLLVM
+Klinkenberg
+200
+4
+Learning drifting concepts: windowing
+(ICML)
+Batch-instance framing for streaming detectors
+Hegarty
+201
+5
+8 attributes of open pedagogy
+Open pedagogy typology
+Soni et al.
+202
+4
+Socially responsible computing in CS1
+(arXiv 2401)
+Affect + belonging; variable construction
+justification
+Open Ped. + Minority
+202
+6
+Open pedagogy and minority students
+(PMC 2026)
+Rights-based resource access; dual-population
+framing
+Bock & Gibbons
+—
+Item Response Theory (Wiley) — item
+parameter drift
+IRT formalisation if item-level data available
+8.3 Search Strings
+(("concept drift" OR "temporal drift" OR "distribution shift")
+  AND ("educational data mining" OR "learning analytics" OR "MOOC" OR "edX"))
+(("Bayesian structural time series" OR "BSTS" OR "state space model")
+  AND ("education" OR "student performance" OR "engagement"))
+(("open pedagogy" OR "affective computing" OR "belonging")
+  AND ("introductory computing" OR "CS1" OR "GTX 1301" OR "edX"))
+(("GLLVM" OR "generalised linear latent variable" OR "mixed response factor analysis")
+  AND ("longitudinal" OR "time series" OR "cohort"))

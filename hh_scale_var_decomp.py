@@ -1,4 +1,4 @@
-r"""hh_scale_var_decomp.py v0.3 -- 2026-10-22 CEAR v1.0.34 (turn 1). Adds --grain week (F10g): a weekly count file (iso_week, weekdays_n, heavy, total, window)
+r"""hh_scale_var_decomp.py v0.3.1 (F10h NO_VARIATION for zero-variance series and zero-width intervals; W2b rate columns) -- v0.3 -- 2026-10-22 CEAR v1.0.34 (turn 1). Adds --grain week (F10g): a weekly count file (iso_week, weekdays_n, heavy, total, window)
 is reduced to one row per (station, week): overlapping window rows are collapsed by keeping the row with the most weekdays (W1); the value is the per-weekday rate
 heavy/weekdays_n (W2); weeks with fewer than --minwk weekdays are dropped (W2); shares are year < month-in-year < week-in-month (no day level) (W3); the year
 effect is the week-grain model w = year + cos/sin(52.18) + cos/sin(26.09) + holiday-week, BB over four-week blocks, base = first year with >= --minweeks weeks (W4).
@@ -10,6 +10,7 @@ numpy, pandas, stdlib only. Output: <out>/scale_decomp_<tag>.csv, <out>/year_eff
 import sys, argparse, os
 import numpy as np, pandas as pd
 HOL = ["12-24", "12-25", "12-26", "01-01", "07-04", "11-23"]
+RATE_COLS = ("heavy_share",)   # W2b
 HOLWK = [("12-22", "01-02"), ("07-01", "07-07"), ("11-20", "11-30")]   # W4 holiday weeks: a week whose Monday falls in these spans
 ALIAS = {"site_number": ["site_number", "site"], "parameter_code": ["parameter_code", "param", "parameter"], "sample_duration": ["sample_duration", "duration"],
          "arithmetic_mean": ["arithmetic_mean", "mean", "value", "sample_measurement"], "date_local": ["date_local", "date"], "poc": ["poc"], "station": ["station"]}
@@ -65,13 +66,16 @@ def year_effect(df, w, full_years, draws=2000, seed=11, grain="day"):
     for j, n in enumerate(names):
         if n.startswith("year"):
             q = np.percentile(B[:, j], [2.5, 50, 97.5]); p = (B[:, j] > 0).mean()
-            rows.append(dict(term=n, base=years[0], ols=b0[j], lo=q[0], med=q[1], hi=q[2], pr_pos=p, grade="SUPPORTED_POS" if p >= 0.975 else "SUPPORTED_NEG" if p <= 0.025 else "UNRESOLVED"))
+            rows.append(dict(term=n, base=years[0], ols=b0[j], lo=q[0], med=q[1], hi=q[2], pr_pos=p, grade="NO_VARIATION" if q[2] - q[0] <= 1e-12 else "SUPPORTED_POS" if p >= 0.975 else "SUPPORTED_NEG" if p <= 0.025 else "UNRESOLVED"))  # F10h
     return pd.DataFrame(rows), years[0]
 def run(df, tag, out, draws, minday=300, hour_share=None, grain="day", minweeks=40):
     df = df.sort_index(); df["year"] = df.index.year; df["month"] = df.index.month; df["week"] = df.index.isocalendar().week.values
     diag = choose_scale(df.v.values)
     if diag["scale"] == "log": df = df[df.v > 0]; w = np.log(df.v.values)
     else: w = df.v.values.astype(float)
+    if len(df) < 3 or float(np.var(np.asarray(w, float))) <= 1e-12:
+        print(f"[{tag}] F10h NO_VARIATION: {len(df)} rows, working-scale variance {float(np.var(np.asarray(w, float))) if len(df) else 0:.3g}; no shares, no year effect"); os.makedirs(out, exist_ok=True)
+        pd.DataFrame([dict(tag=tag, grain=grain, scale=diag["scale"], verdict="NO_VARIATION", n=len(df))]).to_csv(os.path.join(out, f"scale_decomp_{tag}.csv"), index=False); return None, None, [], []
     ss = nested_ss(df, w, grain); ann = df.groupby("year").v.agg(["mean", "median", "count"]); thr = minweeks if grain == "week" else minday
     full = [y for y, c in ann["count"].items() if c >= thr]; partial = [y for y in ann.index if y not in full]; unit = "weeks" if grain == "week" else "days"
     print(f"[{tag}] n {diag['n']}, non-positive {diag['nonpos']} ({diag['share_nonpos']:.3f}), skew identity {diag['skew_id']:.2f}, skew log {diag['skew_log']:.2f} -> working scale {diag['scale']}; quantiles 1/5/25/50/75/95/99: {diag['q']}")
@@ -98,7 +102,8 @@ def load_week(a, df):
     n0 = len(df); df = df.sort_values(keys + ["weekdays_n"], ascending=[True] * len(keys) + [False]).drop_duplicates(keys, keep="first")
     print(f"W1 window overlap: {n0} rows -> {len(df)} distinct (station, week) rows, the row with most weekdays kept")
     n1 = len(df); df = df[df["weekdays_n"] >= a.minwk]; print(f"W2 completeness: {n1 - len(df)} weeks with < {a.minwk} weekdays dropped; {len(df)} weeks kept")
-    v = pd.to_numeric(df[a.value if a.value in df.columns else "heavy"], errors="coerce") / df["weekdays_n"].astype(float)
+    colv = a.value if a.value in df.columns else "heavy"; v = pd.to_numeric(df[colv], errors="coerce")
+    if colv not in RATE_COLS: v = v / df["weekdays_n"].astype(float)   # W2b: a rate column is not divided by weekdays
     return pd.DataFrame(dict(v=v.values), index=pd.DatetimeIndex(df["iso_week"])).dropna()
 def load(a):
     df = pd.read_csv(a.csv, low_memory=False)

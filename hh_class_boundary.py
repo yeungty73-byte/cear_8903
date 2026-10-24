@@ -1,4 +1,4 @@
-# hh_class_boundary.py v0.1 -- 2026-10-23 CEAR v1.0.34 (turn 4). Reads met/tada_class_share_v1.csv (site, quarter, FHWA class shares F4-F10 of trucks, trucks per weekday,
+# hh_class_boundary.py v0.1.1 (F10k iii: flagged quarters under --minwk weekdays are reported thin and left out of the jump table) -- v0.1 -- 2026-10-23 CEAR v1.0.34 (turn 4). Reads met/tada_class_share_v1.csv (site, quarter, FHWA class shares F4-F10 of trucks, trucks per weekday,
 # class_jump flag) and writes two tables that test the F10j "class-mix" reading:
 #   met/tada_class_ratio_<y1>_vs_<y0>_v1.csv  per site: weekday-weighted class counts in y1 over y0 (F5, F6, F8, F9, light F4-F7, heavy F8-F10, trucks), heavy fraction of trucks each year.
 #   met/tada_class_jump_<q>_v1.csv            per flagged site at quarter q: change in per-weekday count by class against the previous quarter, with the largest gaining and losing class.
@@ -21,12 +21,13 @@ def ratios(C, y0, y1):
         for c in ["F5_n", "F6_n", "F8_n", "F9_n", "light_n", "heavy_n"]: r[c.replace("_n", "") + "_ratio"] = w(b, c) / w(a, c) if w(a, c) > 0 else np.nan
         r["heavy_frac_y0"] = w(a, "heavy_n") / w(a, "truck_per_weekday"); r["heavy_frac_y1"] = w(b, "heavy_n") / w(b, "truck_per_weekday"); rows.append(r)
     return pd.DataFrame(rows).round(3)
-def jumps(C, q):
+def jumps(C, q, minwk=20):
     qs = sorted(C.q.unique()); i = qs.index(q); prev = qs[i - 1]; rows = []
     for s, g in C.groupby("site"):
         if not ((g.q == q).any() and (g.q == prev).any()): continue
         b = g[g.q == q].iloc[0]; a = g[g.q == prev].iloc[0]
         if not bool(b.class_jump_vs_prev_quarter): continue
+        if int(b.n_weekdays) < minwk or int(a.n_weekdays) < minwk: print(f"[F10k] thin: {s} {prev}->{q} has {int(a.n_weekdays)}->{int(b.n_weekdays)} weekdays (< {minwk}); left out of the jump table"); continue
         d = {c: float(b[c + "_n"] - a[c + "_n"]) for c in CLS}
         gain, loss = max(d, key=d.get), min(d, key=d.get); adj = abs(int(gain[1:]) - int(loss[1:])) <= 2
         rows.append(dict(site=s, prev=prev, q=q, weekdays=int(b.n_weekdays), trucks_change=b.truck_per_weekday - a.truck_per_weekday, heavy_change=b.heavy_n - a.heavy_n, **{f"d_{c}": d[c] for c in CLS},
@@ -37,7 +38,7 @@ def main(a):
     C = load(a.csv); os.makedirs("met", exist_ok=True)
     R = ratios(C, a.y0, a.y1); R.to_csv(f"met/tada_class_ratio_{a.y1}_vs_{a.y0}_v1.csv", index=False); print(f"[F10k] class ratios {a.y1} over {a.y0}, {len(R)} sites with >= 120 weekdays each year"); print(R.to_string(index=False))
     F = flags_by_quarter(C); print("[F10k] jump flags by quarter (stations, flagged, share):"); print(F.to_string())
-    J = jumps(C, a.q); J.to_csv(f"met/tada_class_jump_{a.q}_v1.csv", index=False); print(f"[F10k] flagged sites at {a.q}: {len(J)}; adjacent-pair moves {int(J.adjacent_pair.sum()) if len(J) else 0}; moves that cross the heavy boundary {int(J.touches_heavy.sum()) if len(J) else 0}"); print(J.to_string(index=False))
+    J = jumps(C, a.q, a.minwk); J.to_csv(f"met/tada_class_jump_{a.q}_v1.csv", index=False); print(f"[F10k] flagged sites at {a.q}: {len(J)}; adjacent-pair moves {int(J.adjacent_pair.sum()) if len(J) else 0}; moves that cross the heavy boundary {int(J.touches_heavy.sum()) if len(J) else 0}"); print(J.to_string(index=False))
 def fixture():
     import tempfile; d = tempfile.mkdtemp(); p = os.path.join(d, "c.csv"); rows = []
     for q, f5, f4, f8, f6, jump in [("2025Q3", .4, .01, .2, .1, False), ("2025Q4", .4, .01, .2, .1, False), ("2026Q1", .1, .31, .05, .25, True)]:
@@ -48,5 +49,5 @@ def fixture():
     assert len(J) == 1 and J.largest_gain.iloc[0] == "F4" and J.largest_loss.iloc[0] == "F5" and bool(J.adjacent_pair.iloc[0]) and not bool(J.touches_heavy.iloc[0]), J
     print("fixture passed: year ratios weekday-weighted; the planted F5->F4 move is read as an adjacent pair that does not cross the heavy boundary")
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("--csv", default=os.path.join("met", "tada_class_share_v1.csv")); ap.add_argument("--y0", type=int, default=2024); ap.add_argument("--y1", type=int, default=2025); ap.add_argument("--q", default="2026Q1"); ap.add_argument("--fixture", action="store_true")
+    ap = argparse.ArgumentParser(); ap.add_argument("--csv", default=os.path.join("met", "tada_class_share_v1.csv")); ap.add_argument("--y0", type=int, default=2024); ap.add_argument("--y1", type=int, default=2025); ap.add_argument("--q", default="2026Q1"); ap.add_argument("--minwk", type=int, default=20); ap.add_argument("--fixture", action="store_true")
     a = ap.parse_args(); fixture() if a.fixture else main(a)

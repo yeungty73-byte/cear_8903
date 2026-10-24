@@ -1,0 +1,110 @@
+r"""hh_count_septest.py v0.1 -- 2026-10-14 CEAR v1.0.22. The count-side analogue of Section 5's dependence checks, which Section 8 never ran
+(NIGHT_GRID_v02_SPEC.md, Q1). Inputs: the Drakewell dailies (reader shared with hh_night_grid.py). Weekday heavy counts (F8-F13, both
+directions summed) per station, demeaned within design window (the anomaly a_{s,t}).
+ (i)  Separability ratio, Def. 12 of the report carried to counts: kappa_{ss'}(u) = rho_{ss'}(u) / [rho_{ss'}(0) rho_s(u)] at u = 1, 3, 7 weekdays,
+      for the pairs B-L (510107-510649), B-G (510107-511113), L-I (510649-510129); kappa = 1 under a separable covariance.
+ (ii) Cross-semivariogram symmetry, Zimmerman & Ver Hoef p. 352: gamma_{ss'}(h) = 0.5 E[(a_s(t) - a_{s'}(t+h))^2] against gamma_{s's}(h); the
+      asymmetry A(h) = gamma_{ss'}(h) - gamma_{s's}(h) with a weekly-block bootstrap interval. A(h) != 0 is a lead/lag between streets -- the
+      quantity the MDM's edge direction could not decide.
+ (iii) Joint weekly-block bootstrap of the night-share contrast post26 - ctrl25 for both legacy streets from the SAME block draws, with the
+      correlation of the two bootstrap series: the per-street intervals of hh_night_grid v0.1 are valid only if that correlation is ~0.
+Output: met/hh_count_septest_v1.csv (long form: test, pair, lag, estimate, lo, hi, n). --selftest builds a separable pair (kappa ~ 1, A ~ 0) and a
+lead-lag pair (A(1) != 0) and checks both.  Usage: python hh_count_septest.py "<dbx_cear>\drakewell\0000*.csv"
+"""
+import sys, os, glob, numpy as np, pandas as pd
+from hh_night_grid import load, window, HEAVY, HOURS, NIGHT
+PAIRS = [("510107", "510649"), ("510107", "511113"), ("510649", "510129")]; LAGS = (1, 3, 7)
+
+def daily(frames, stations):
+    D = pd.concat(frames); D["win"] = window(D); D = D[(D.win != "") & D.station.isin(stations)]
+    g = D.groupby(["station", "date", "win"], as_index=False).agg(heavy=("heavy", "sum"), night_share=("night_share", "mean"), week=("week", "first"))
+    g["anom"] = g.heavy - g.groupby(["station", "win"]).heavy.transform("mean")
+    return g
+
+def _acf(x, y, u):
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    if u >= len(x) - 2: return np.nan
+    a, b = x[:-u] if u else x, y[u:] if u else y
+    if a.std() == 0 or b.std() == 0: return np.nan
+    return np.corrcoef(a, b)[0, 1]
+
+def kappa(xa, xb, u):
+    r0 = _acf(xa, xb, 0); ru = _acf(xa, xb, u); rs = _acf(xa, xa, u)
+    return np.nan if (r0 is None or abs(r0) < 1e-9 or abs(rs) < 1e-9) else ru / (r0 * rs)
+
+def gamma(xa, xb, h):
+    xa, xb = np.asarray(xa, float), np.asarray(xb, float)
+    return 0.5 * np.mean((xa[:-h] - xb[h:]) ** 2) if h else 0.5 * np.mean((xa - xb) ** 2)
+
+def block_draws(weeks, B, seed):
+    rng = np.random.default_rng(seed); ub = np.unique(weeks)
+    for _ in range(B): yield rng.choice(ub, size=len(ub), replace=True)
+
+def septest(g, B=600, seed=11):
+    rows = []
+    for a, b in PAIRS:
+        A = g[g.station == a].set_index("date"); Bd = g[g.station == b].set_index("date"); J = A.join(Bd, lsuffix="_a", rsuffix="_b", how="inner").sort_index()
+        if len(J) < 30: continue
+        xa, xb, wk = J.anom_a.values, J.anom_b.values, J.week_a.values
+        for u in LAGS:
+            ks = [kappa(xa[np.isin(wk, pick)], xb[np.isin(wk, pick)], u) for pick in block_draws(wk, B, seed)]
+            ks = [k for k in ks if np.isfinite(k)]
+            rows.append(dict(test="kappa", pair=f"{a}-{b}", lag=u, estimate=kappa(xa, xb, u), lo=np.percentile(ks, 2.5) if ks else np.nan, hi=np.percentile(ks, 97.5) if ks else np.nan, n=len(J)))
+            As = []
+            for pick in block_draws(wk, B, seed + 1):
+                m = np.isin(wk, pick); As.append(gamma(xa[m], xb[m], u) - gamma(xb[m], xa[m], u))
+            rows.append(dict(test="asym", pair=f"{a}-{b}", lag=u, estimate=gamma(xa, xb, u) - gamma(xb, xa, u), lo=np.percentile(As, 2.5), hi=np.percentile(As, 97.5), n=len(J)))
+    # (iii) joint night-share contrast for the two legacy streets
+    L = {}
+    for s in ("510107", "510649"):
+        for w in ("ctrl25", "post26"):
+            q = g[(g.station == s) & (g.win == w)]; L[(s, w)] = (q.night_share.values, q.week.values)
+    if all(k in L for k in [("510107", "ctrl25"), ("510107", "post26"), ("510649", "ctrl25"), ("510649", "post26")]):
+        rng = np.random.default_rng(seed + 2); dB, dL = [], []
+        wk_c = np.unique(np.concatenate([L[("510107", "ctrl25")][1], L[("510649", "ctrl25")][1]])); wk_p = np.unique(np.concatenate([L[("510107", "post26")][1], L[("510649", "post26")][1]]))
+        for _ in range(B):
+            pc = rng.choice(wk_c, size=len(wk_c), replace=True); pp = rng.choice(wk_p, size=len(wk_p), replace=True)
+            def m(s, w, pick): x, wk = L[(s, w)]; v = np.concatenate([x[wk == k] for k in pick]) if len(x) else np.array([np.nan]); return np.nanmean(v) if len(v) else np.nan
+            dB.append(m("510107", "post26", pp) - m("510107", "ctrl25", pc)); dL.append(m("510649", "post26", pp) - m("510649", "ctrl25", pc))
+        dB, dL = np.array(dB), np.array(dL); ok = np.isfinite(dB) & np.isfinite(dL)
+        rows.append(dict(test="joint_nightshare_diff", pair="510107", lag=0, estimate=np.nanmean(dB), lo=np.nanpercentile(dB, 2.5), hi=np.nanpercentile(dB, 97.5), n=int(ok.sum())))
+        rows.append(dict(test="joint_nightshare_diff", pair="510649", lag=0, estimate=np.nanmean(dL), lo=np.nanpercentile(dL, 2.5), hi=np.nanpercentile(dL, 97.5), n=int(ok.sum())))
+        rows.append(dict(test="joint_nightshare_corr", pair="510107-510649", lag=0, estimate=np.corrcoef(dB[ok], dL[ok])[0, 1], lo=np.nan, hi=np.nan, n=int(ok.sum())))
+    return pd.DataFrame(rows)
+
+def _fixture(d, lead_lag):
+    rng = np.random.default_rng(5); cols = ["Site ID", "Site Name", "Direction", "Statistic", "Coverage"] + HOURS + ["24hr Total", "Invalid"] + [f"F{i}" for i in range(1, 16)] + ["Mean Speed MPH"]
+    days = pd.date_range("2025-07-01", "2026-10-05", freq="D"); e = rng.normal(0, 1, len(days)); zb = np.zeros(len(days)); zl = np.zeros(len(days))
+    for i in range(1, len(days)):
+        zb[i] = 0.5 * zb[i - 1] + e[i]
+        zl[i] = (0.9 * zb[i - 1] + 0.3 * rng.normal()) if lead_lag else (0.5 * zl[i - 1] + rng.normal())
+    for sid, z in (("000000510107", zb), ("000000510649", zl)):
+        rows = []
+        for i, day in enumerate(days):
+            tot = 600 if day.dayofweek < 5 else 250; ns = 0.12; night = int(tot * ns); hv = [0] * 24
+            for h in list(range(18, 24)) + list(range(0, 6)): hv[h] = night // 12
+            for h in range(6, 18): hv[h] = (tot - night) // 12
+            cls = [0] * 15; cls[1] = int(tot * 0.6); cls[8] = max(0, int(250 + 40 * z[i]))
+            rows.append([sid, "x", "[E]", day.strftime("%Y-%m-%d"), "100%"] + hv + [sum(hv), 0] + cls + [37])
+        pd.DataFrame(rows, columns=cols).to_csv(os.path.join(d, f"{sid}-051-0107.csv"), index=False)
+
+def selftest():
+    import tempfile
+    for lead_lag in (False, True):
+        d = tempfile.mkdtemp(); _fixture(d, lead_lag)
+        frames = [x for x in (load(f) for f in sorted(glob.glob(os.path.join(d, "0000*.csv")))) if x is not None]
+        R = septest(daily(frames, ["510107", "510649"]), B=200)
+        a1 = R[(R.test == "asym") & (R.pair == "510107-510649") & (R.lag == 1)].iloc[0]
+        if lead_lag: assert not (a1.lo <= 0 <= a1.hi), f"lead-lag pair should show asymmetry at lag 1: {a1.to_dict()}"
+        else: assert a1.lo <= 0 <= a1.hi, f"separable pair should show no asymmetry: {a1.to_dict()}"
+        assert set(R.test) >= {"kappa", "asym", "joint_nightshare_diff", "joint_nightshare_corr"}
+    print("selftest passed")
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a and a[0] == "--selftest": selftest(); sys.exit()
+    src = a[0] if a else r"C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\COMP\data science\research\CS8903_CEAR\drakewell\0000*.csv"
+    frames = [x for x in (load(f) for f in sorted(glob.glob(src))) if x is not None and len(x)]
+    if not frames: raise SystemExit(f"no Drakewell daily files match {src!r}")
+    R = septest(daily(frames, sorted({s for p in PAIRS for s in p}))); os.makedirs("met", exist_ok=True); R.to_csv("met/hh_count_septest_v1.csv", index=False)
+    pd.set_option("display.width", 200); print(R.round(3).to_string(index=False))

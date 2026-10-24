@@ -1,0 +1,482 @@
+
+=== p.1 ===
+Research Proposal Literature Review Log 6
+Author: Timothy Leung
+Course: OMSCS CS8803 Introduction to Research
+Date: January 22, 2026
+Research Topic: Autonomous Satellite Anomaly Detection
+Paper 1
+Ding, Chuanguang, et al. “DCdetector: Dual Attention Contrastive Represen-
+tation Learning for Time Series Anomaly Detection.” Proceedings of the 29th
+ACM SIGKDD Conference on Knowledge Discovery and Data Mining, ACM,
+2023, pp. 4328-4340, doi:10.1145/3580305.3599295.
+Summary
+Ding and colleagues from Beijing Academy of Artificial Intelligence, Ts-
+inghua University, and Renmin University address fundamental limitations in
+reconstruction-based anomaly detectors: reconstruction errors for normal and
+anomalous samples often overlap significantly, degrading detection performance.
+Traditional autoencoders and VAEs learn to reconstruct input data, but abnor-
+mal patterns may reconstruct nearly as well as normal patterns if the model
+has suﬀicient capacity, especially when anomalies comprise part of training
+data (realistic scenario). DCdetector introduces dual attention contrastive rep-
+resentation learning that explicitly maximizes separation between normal and
+anomalous representations in latent space rather than relying on reconstruc-
+tion quality.
+The methodology employs three innovations: (1) Dual Atten-
+tion mechanism combining global attention (capturing long-range dependencies
+across entire sequence via standard transformer self-attention) and local atten-
+tion (focusing on fine-grained patterns within sliding windows via learnable
+local attention weights)—this enables simultaneous modeling of coarse tempo-
+ral trends and subtle point anomalies; (2) Contrastive Representation Learning
+using data augmentation (temporal masking, jittering, scaling) to generate pos-
+itive pairs from same time series and negative pairs from different series, train-
+ing encoder to maximize similarity within positive pairs and minimize similarity
+across negative pairs via NT-Xent loss (Normalized Temperature-scaled Cross
+Entropy); (3) Association-based Criterion replacing reconstruction error with
+association discrepancy—computing similarity between query point representa-
+tion and memory bank of normal pattern representations, flagging anomalies
+when similarity falls below learned threshold.
+Experimental validation across six benchmark datasets demonstrates sub-
+stantial improvements over reconstruction-based methods. On SMAP (NASA
+satellite telemetry, 55 channels), DCdetector achieves 96.97% F1 score, out-
+performing TranAD (89.15%), Anomaly Transformer (86.80%), OmniAnomaly
+1
+
+=== p.2 ===
+(87.28%), and USAD (84.19%) by 7.8-12.8 percentage points. On MSL (Mars
+rover, 55 dimensions), DCdetector achieves 95.21% F1 versus TranAD 94.94%
+(+0.3 points). On SMD (server machine dataset, 38 dimensions), DCdetector
+achieves 97.46% F1 versus TranAD 96.05% (+1.4 points). On SWAT (water
+treatment testbed, 51 channels), DCdetector achieves 94.73% F1 versus best
+baseline 89.32% (+5.4 points). The paper emphasizes that performance gains
+concentrate on datasets where reconstruction-based methods struggle (SMAP
+improvement: +7.8 points), confirming that contrastive learning addresses fun-
+damental weakness of reconstruction paradigm. Ablation studies reveal: remov-
+ing global attention reduces SMAP F1 from 96.97% to 93.14% (−3.8 points),
+removing local attention reduces to 94.82% (−2.2 points), removing contrastive
+learning reduces to 91.45% (−5.5 points), confirming all three components are
+essential. The association-based criterion outperforms reconstruction error by
+4.2 points on SMAP (96.97% vs 92.75%), validating that similarity-based de-
+tection is more robust than reconstruction quality for separating normal from
+anomalous patterns.
+Training eﬀiciency analysis shows DCdetector requires 8.3 seconds per epoch
+on SMAP versus TranAD’s 3.55 seconds (2.3× slower) due to contrastive learn-
+ing requiring multiple forward passes per batch (anchor + positive + negative
+samples), but final model achieves 12ms inference latency per window (com-
+parable to TranAD’s 10ms), making real-time deployment feasible.
+Memory
+bank size sensitivity: 𝑀= 512 representations achieves optimal F1 (96.97%),
+while 𝑀= 128 achieves 95.21% (−1.8 points, insuﬀicient normal pattern cov-
+erage) and 𝑀= 2048 achieves 96.34% (−0.6 points, excessive memory causing
+noisy similarity computations). Contrastive temperature 𝜏= 0.5 proves opti-
+mal; 𝜏= 0.1 causes model collapse (all representations cluster tightly, losing
+discriminative power), 𝜏= 1.0 under-separates (insuﬀicient distinction between
+normal/anomalous). Data augmentation strategy comparison shows temporal
+jittering (adding small Gaussian noise) provides largest individual gain (+2.1
+points F1), followed by temporal masking (randomly zeroing subsequences, +1.8
+points), and scaling (multiplying by random factor 0.8-1.2, +1.3 points), with
+all three together achieving +3.7 points (synergistic but not fully additive).
+Reflection
+DCdetector’s 96.97% F1 on SMAP (versus TranAD’s 89.15%) represents
+the strongest single-paper performance improvement I’ve identified across all six
+logs—7.8 percentage points is operationally massive, catching ~8% more anoma-
+lies or reducing false alarms equivalently. The contrastive learning paradigm
+shift (from “reconstruct input well” to “separate normal/anomalous representa-
+tions maximally”) addresses fundamental theoretical weakness I hadn’t fully ap-
+preciated: reconstruction-based methods assume anomalies reconstruct poorly,
+but this assumption fails when model capacity is high or anomalies are struc-
+turally similar to normal patterns. For spacecraft telemetry, operational mode
+transitions (eclipse entry/exit, attitude maneuvers) generate telemetry that’s ab-
+2
+
+=== p.3 ===
+normal relative to steady-state cruise but perfectly reconstructible if the model
+has seen enough transitions during training—contrastive learning would cor-
+rectly learn that transitions form separate cluster from cruise, enabling detection
+even with good reconstruction.
+The dual attention architecture (global + local) directly addresses multi-scale
+temporal patterns in spacecraft telemetry.
+Global attention captures hours-
+long thermal cycles and orbital dynamics (period: 90-120 minutes for LEO
+satellites), while local attention captures seconds-to-minutes transients (reaction
+wheel spin-ups, thruster firings, communication bursts). I’ve been using single-
+scale attention (TranAD, VTT), missing the insight that different anomaly types
+manifest at different temporal scales and require separate attention mechanisms.
+I should implement DCdetector’s dual-attention: global attention with 60-120
+minute receptive field (full orbital period) plus local attention with 1-5 minute
+receptive field (subsystem response times), then fuse both representations before
+anomaly scoring.
+The association-based criterion (similarity to memory bank of normal pat-
+terns) versus reconstruction error (+4.2 points F1) suggests a fundamental re-
+thinking of anomaly scoring. Instead of “how well does the model predict this?”
+ask “how similar is this to known normal patterns?” The latter is more robust
+because it doesn’t assume the model has low capacity—even perfect reconstruc-
+tion can be flagged as anomalous if the pattern is distant from normal cluster.
+For spacecraft deployment, I should maintain a memory bank of 𝑀= 512 nor-
+mal telemetry window representations (updated periodically as satellite ages
+and “normal” evolves), then compute cosine similarity between incoming win-
+dows and memory bank, flagging low-similarity windows as anomalous. This
+also enables interpretability: “flagged as anomalous because similarity to nor-
+mal solar charging pattern is 0.23 (threshold 0.65)” is more operator-friendly
+than “reconstruction error 0.47.”
+The training slowdown (2.3× versus TranAD) but comparable inference la-
+tency (12ms vs 10ms) is acceptable trade-off—spacecraft ground stations retrain
+detectors offline (every 3 days per Log 1 Paper 1), so 2× slower training (still
+<30 seconds per epoch on SMAP) doesn’t impact operations, while 12ms infer-
+ence enables processing 83 windows/second, far exceeding 1Hz telemetry rate.
+The contrastive learning requirement for data augmentation (temporal jittering,
+masking, scaling) raises concern about physical plausibility: randomly masking
+telemetry subsequences or scaling values may create synthetic examples that vio-
+late spacecraft physics (e.g., voltage can’t change instantaneously, temperature
+changes are rate-limited by thermal mass). I should constrain augmentation
+to physics-respecting transforms: additive sensor noise (Gaussian jitter within
+calibration bounds), missing data simulation (masking contiguous blocks as
+in communications dropouts), and temporal warping (stretching/compressing
+sequences slightly to simulate sampling rate variations) rather than arbitrary
+scaling.
+3
+
+=== p.4 ===
+Paper 2
+Zhao, Hang, et al. “Anomaly Transformer: Time Series Anomaly Detection
+with Association Discrepancy.” International Conference on Learning Repre-
+sentations (ICLR), 2022, arXiv:2110.02642.
+Summary
+Zhao and colleagues from Tsinghua University and Princeton University
+introduce Anomaly Transformer, addressing a fundamental design flaw in ex-
+isting transformer-based detectors: vanilla self-attention mechanisms aggregate
+information from all time steps equally, diluting anomaly signals by averaging
+with overwhelming normal context. The core insight is that normal patterns ex-
+hibit strong prior-association (adjacent time points are highly correlated due to
+temporal continuity), while anomalies break this association (sudden deviations
+from expected temporal patterns).
+Anomaly Transformer employs Anomaly-
+Attention mechanism that explicitly models association discrepancy between
+prior-association (expected correlation based on temporal proximity) and series-
+association (learned correlation from self-attention).
+Architecture consists
+of: (1) Anomaly-Attention replacing standard self-attention with two-branch
+structure—Prior-Association branch computes Gaussian kernel-based attention
+weights emphasizing temporally-adjacent points (𝑃𝑖,𝑗
+=
+1
+𝜎
+√
+2𝜋exp(−(𝑖−𝑗)2
+2𝜎2 ),
+where 𝜎controls temporal locality), and Series-Association branch computes
+standard scaled dot-product attention (𝑆𝑖,𝑗= softmax(
+𝑄𝑖𝐾𝑇
+𝑗
+√
+𝑑)); (2) Association
+Discrepancy as anomaly criterion computing KL divergence between prior and
+series associations (AssDis(𝑋) = KL(𝑃||𝑆) + KL(𝑆||𝑃)), with normal time
+points exhibiting low divergence (series matches prior) and anomalous points ex-
+hibiting high divergence (series deviates from prior); (3) Minimax optimization
+during training where model simultaneously minimizes association discrepancy
+on normal data (learning to match series-association to prior-association for
+normal patterns) and maximizes discrepancy on anomalous data (amplifying
+separation for better detection).
+Experimental validation across six datasets demonstrates competitive
+or superior performance compared to reconstruction-based methods.
+On
+SMAP, Anomaly Transformer achieves 86.80% F1, competitive with TranAD
+(89.15%) but using fundamentally different detection paradigm.
+On MSL,
+achieves 93.02% F1 (TranAD 94.94%). On SMD, achieves 95.83% F1 (TranAD
+96.05%). On SWaT, achieves 97.48% F1, outperforming TranAD 89.67% by
+7.8 percentage points.
+On PSM (server machine dataset), achieves 98.45%
+F1, best across all methods.
+The key advantage appears on datasets with
+strong temporal continuity (SWaT, PSM—industrial control systems with
+smooth sensor readings) where prior-association assumptions hold, while per-
+formance is comparable on volatile telemetry (SMAP, MSL—spacecraft with
+frequent mode transitions). Ablation studies reveal: removing prior-association
+branch and using only series-association (equivalent to standard transformer)
+4
+
+=== p.5 ===
+reduces SWaT F1 from 97.48% to 89.23% (−8.3 points), confirming that
+temporal locality modeling is essential.
+The 𝜎hyperparameter controlling
+prior-association Gaussian kernel width exhibits optimal value 𝜎= 3 for
+most datasets (3-timestep neighborhood); 𝜎= 1 is too local (misses gradual
+anomalies developing over 5-10 steps), 𝜎= 10 is too global (dilutes anomaly
+signal by incorporating distant context).
+Minimax training formulation alternates between two phases: (1) Phase
+1 (Association Learning)—minimize association discrepancy on all data
+min𝜃𝔼[AssDis(𝑋)],
+learning normal patterns where series matches prior;
+(2) Phase 2 (Discrepancy Maximization)—maximize discrepancy on high-
+discrepancy points max𝜃𝔼[AssDis(𝑋)|AssDis(𝑋) > 𝜏] where 𝜏is adaptive
+threshold (75th percentile of discrepancy distribution), amplifying separation
+between normal (low discrepancy) and anomalous (high discrepancy).
+This
+minimax strategy shares theoretical motivation with TranAD’s adversarial
+training (Log 3 Paper 1, Log 5 Paper 1) but operates on association discrep-
+ancy rather than reconstruction error.
+Computational eﬀiciency:
+Anomaly
+Transformer processes SMAP in 5.2 seconds per epoch (versus TranAD
+3.55s, 1.5× slower) with 8ms inference latency per window, maintaining
+real-time feasibility.
+Visualization of learned associations shows normal
+patterns produce series-association matrices closely matching prior-association
+(diagonal-dominant with Gaussian falloff), while anomalous patterns produce
+scattered series-association (model attends to distant time points seeking
+similar patterns, finding none, resulting in high discrepancy).
+Reflection
+Anomaly Transformer’s prior-association concept (temporal proximity de-
+termines expected correlation) directly addresses a physical principle I’ve been
+implicitly assuming but not explicitly encoding: spacecraft telemetry exhibits
+strong temporal autocorrelation due to physical inertia (thermal mass prevents
+instantaneous temperature changes, momentum conservation constrains atti-
+tude evolution, battery chemistry limits charge/discharge rates). By hardcoding
+this prior via Gaussian kernel attention, Anomaly Transformer embeds domain
+knowledge that pure data-driven methods (standard transformers) must redis-
+cover from data. This is analogous to Log 5 Paper 5’s physics-informed attention
+but simpler—no need for Hurst exponents or phase synchrony, just Gaussian
+temporal locality with tunable 𝜎.
+The association discrepancy criterion (KL divergence between prior and series
+attention) provides interpretable anomaly scoring: “flagged because model at-
+tended to time steps 50 steps away (breaking temporal locality) to find similar
+patterns.” This complements DCdetector’s association-based criterion (Paper
+1 this log)—DCdetector compares to memory bank of normal patterns (spatial
+similarity in representation space), Anomaly Transformer compares to temporal
+locality prior (temporal structure). I hypothesize combining both would be syn-
+ergistic: compute association discrepancy as primary score, then verify against
+5
+
+=== p.6 ===
+memory bank similarity as secondary check, flagging anomalies only when both
+criteria agree (high temporal discrepancy AND low memory bank similarity),
+reducing false positives from single-criterion edge cases.
+The 𝜎= 3 optimal setting (3-timestep temporal neighborhood) seems
+small for spacecraft telemetry where physical processes unfold over minutes to
+hours. At 1Hz sampling, 𝜎= 3 corresponds to 3-second window, but thermal
+dynamics span 10-60 minutes (600-3600 timesteps) and orbital dynamics span
+90-120 minutes (5400-7200 timesteps). I should experiment with adaptive 𝜎
+varying by telemetry channel: fast channels (gyroscopes, current sensors) use
+𝜎= 3-10, slow channels (temperatures, voltages) use 𝜎= 100-1000, matching
+physical response times. Alternatively, multi-scale prior-association: compute
+discrepancy at multiple 𝜎values (𝜎∈{3, 10, 30, 100, 300}) corresponding to
+different physical processes (subsystem response, thermal equilibration, orbital
+period), then aggregate via learned weights.
+The SWaT performance (97.48% F1, +7.8 points over TranAD) on indus-
+trial control system data suggests Anomaly Transformer excels when temporal
+smoothness holds—water treatment plants have slowly-varying sensor readings
+(flow rates, pressures, chemical concentrations) with strong temporal continuity.
+Spacecraft during steady-state operations (cruise phase, routine data collection)
+resemble industrial systems—smooth telemetry with occasional anomalies—but
+spacecraft during maneuvers (attitude changes, orbit adjustments, payload ac-
+tivations) violate temporal smoothness, potentially causing prior-association
+assumptions to fail.
+I should stratify evaluation by operational mode: com-
+pute Anomaly Transformer performance separately during cruise (where prior-
+association holds) versus maneuvers (where it may not), determining whether
+mode-specific detectors are needed or single detector suﬀices.
+Paper 3
+Xu, Jiehui, et al. “MTAD-GAT: Multivariate Time-series Anomaly Detection
+via Graph Attention Networks.” IEEE International Conference on Data Mining
+(ICDM), IEEE, 2020, pp. 841-850, doi:10.1109/ICDM50108.2020.00093.
+Summary
+Xu and colleagues from National University of Singapore and Institute for In-
+focomm Research introduce MTAD-GAT, combining graph attention networks
+with time series forecasting and reconstruction to explicitly model variable de-
+pendencies in multivariate telemetry. Traditional methods treat channels inde-
+pendently or use fixed correlation structures, failing to capture dynamic sensor
+relationships that evolve with operational context (e.g., power-thermal coupling
+strengthens during sunlight exposure, weakens during eclipse). MTAD-GAT ar-
+chitecture consists of: (1) Feature-Oriented Perspective using 1D convolutional
+6
+
+=== p.7 ===
+layers to extract temporal features from each channel independently, captur-
+ing intra-variable patterns (how voltage evolves over time); (2) Time-Oriented
+Perspective using GAT (Graph Attention Network) to model inter-variable cor-
+relations where each telemetry channel is a graph node and attention weights
+learn dynamic edge strengths representing correlation magnitude (e.g., strong
+edge between battery voltage and current during charging, weak edge during
+idle); (3) Dual Forecasting-Reconstruction objective where GRU decoder pre-
+dicts next timestep (forecasting) and reconstructs current input (reconstruction),
+combining both errors as anomaly score since anomalies may manifest in either
+prediction failure or reconstruction diﬀiculty; (4) Anomaly scoring via threshold
+on combined forecasting-reconstruction error with Peak-Over-Threshold (POT)
+method for adaptive threshold selection avoiding fixed hyperparameters.
+Experimental evaluation across three datasets shows strong performance. On
+SMAP, MTAD-GAT achieves 88.80% F1, competitive with TranAD (89.15%)
+and Anomaly Transformer (86.80%). On MSL, achieves 90.53% F1 (TranAD
+94.94%, Anomaly Transformer 93.02%—underperforms likely due to MSL’s high
+dimensionality 55 channels where graph attention becomes computationally ex-
+pensive). On SWaT, achieves 89.67% F1 (Anomaly Transformer superior at
+97.48%, TranAD comparable at 89.67%). The GAT’s learned attention weights
+provide interpretability: during detected anomalies, visualizing attention ma-
+trix reveals which channel pairs exhibited abnormal correlation patterns. For
+example, on SMAP power subsystem anomaly, attention visualization shows
+voltage-current edge weight dropped from 0.82 (normal) to 0.31 (anomalous),
+quantifying correlation breakdown that caused detection. Ablation studies con-
+firm: removing GAT (treating channels independently) reduces SMAP F1 from
+88.80% to 84.21% (−4.6 points), confirming inter-variable modeling is essential.
+Using forecasting only (no reconstruction) achieves 85.67% F1, using recon-
+struction only achieves 86.34% F1, combining both achieves 88.80% F1 (+2.5-
+3.1 points), validating that dual objectives capture complementary information
+(forecasting detects trend-breaking anomalies, reconstruction detects structural
+anomalies).
+Training eﬀiciency analysis reveals MTAD-GAT’s computational bottle-
+neck: on SMAP (55 channels), training requires 1015 seconds per epoch versus
+TranAD 3.55 seconds (285× slower) due to GAT’s 𝑂(𝑁2) complexity where 𝑁
+is number of channels (computing attention between all channel pairs). This be-
+comes prohibitive for high-dimensional telemetry (MSL 55 dimensions already
+slow, OPS-SAT potential 100+ channels infeasible). Authors propose sparse
+GAT variant limiting attention to top-𝑘neighbors per channel (𝑘= 10 re-
+duces training to 127 seconds per epoch on SMAP with only 0.8 point F1 loss),
+but determining which channels are “neighbors” requires domain knowledge
+(spacecraft subsystem architecture) or data-driven neighbor discovery (adding
+complexity). Inference latency is 23ms per window (TranAD 10ms, Anomaly
+Transformer 8ms), still real-time feasible but 2-3× slower than alternatives.
+7
+
+=== p.8 ===
+Reflection
+MTAD-GAT’s explicit graph-based correlation modeling resonates with
+VTT’s variable attention (Log 3 Paper 2) but uses different mechanism: VTT ap-
+plies transformer self-attention over variable dimension (implicitly learning cor-
+relations via attention weights), MTAD-GAT uses GAT over predefined graph
+structure (explicitly modeling correlations as graph edges). The architectural
+trade-off: VTT’s attention is fully learned (no graph structure assumptions),
+MTAD-GAT’s GAT can incorporate domain knowledge (e.g., predefined edges
+between sensors in same subsystem). For spacecraft, hybrid approach may be
+optimal: initialize GAT graph using spacecraft subsystem architecture (power
+channels fully connected, thermal channels fully connected, sparse connections
+between subsystems), then learn attention weights via backpropagation, com-
+bining domain structure with data-driven refinement.
+The 285× training slowdown versus TranAD (1015s vs 3.55s per epoch on
+SMAP) is operationally problematic—ground stations retraining detectors every
+3 days need fast convergence, and 1000+ seconds per epoch (requiring 100+
+epochs →28 hours total) exceeds available computational budget. The sparse
+GAT variant (𝑘= 10 neighbors, 127s per epoch, −0.8 F1) is more practical, but
+𝑘= 10 seems arbitrary. I should implement adaptive sparsity: start with 𝑘= 5
+(minimal connections), monitor validation performance, incrementally add top-
+attention neighbors until performance plateaus, finding minimal 𝑘achieving
+near-full-GAT performance.
+For SMAP 55 channels, I hypothesize 𝑘= 5-8
+suﬀices since spacecraft subsystems are physically localized (attitude control
+sensors correlate with each other, not with thermal sensors).
+The dual forecasting-reconstruction objective capturing complementary
+anomaly signals is compelling: forecasting detects “this doesn’t follow expected
+trend” (e.g., temperature rising when cooling expected), reconstruction detects
+“this pattern is structurally unusual” (e.g., temperature oscillating at unex-
+pected frequency).
+But the +2.5-3.1 F1 point improvement from combining
+both (versus either alone) is smaller than I expected—suggesting the two objec-
+tives are partially redundant rather than fully complementary. I should investi-
+gate whether forecasting and reconstruction errors are correlated across anomaly
+types: hypothesis—point anomalies (sudden spikes) cause high reconstruction
+error but low forecasting error (since forecasting averaged over window misses
+single-point deviations), while contextual anomalies (drift) cause high forecast-
+ing error but low reconstruction error (since local reconstruction succeeds but
+global trend prediction fails).
+The attention weight interpretability (voltage-current edge drops from 0.82
+to 0.31 during anomaly) is operationally valuable but requires validation: does
+correlation breakdown actually cause the anomaly, or is it merely coincident?
+For spacecraft, power subsystem coupling (voltage-current correlation) is dic-
+tated by Ohm’s law and battery chemistry—correlation should be ~1.0 during
+discharge, ~0.8-0.9 during charge (due to charging eﬀiciency), dropping to <0.5
+8
+
+=== p.9 ===
+indicates electrical fault (short circuit, open circuit, load imbalance). I should
+implement physics-based sanity checks on learned GAT attention: flag attention
+weights that violate known physical relationships (e.g., X-axis and Y-axis gyro-
+scopes should have zero correlation during pure X-rotation but strong negative
+correlation during XY-rotation), using discrepancies between learned attention
+and physics priors as secondary anomaly signal.
+Cross-Log Meta-Analysis:
+Convergence on Dual-Branch Architec-
+tures
+Across six logs totaling 24 papers, a pattern emerges: top-performing methods
+employ dual-branch processing combining complementary information streams.
+DCdetector (Log 6 Paper 1): global + local attention. Anomaly Transformer
+(Log 6 Paper 2): prior-association + series-association. MTAD-GAT (Log 6
+Paper 3): feature-oriented + time-oriented. VTT (Log 3 Paper 2): temporal
++ variable attention. Pi-Transformer (Log 5 Paper 5): data-driven + physics-
+informed. FCVAE (Log 5 Paper 2): global frequency + local frequency. DeCoF
+(Log 2 Paper 1): spatial + temporal consistency.
+The underlying principle: single-branch architectures optimize for one aspect
+(temporal dependencies OR spatial correlations OR frequency patterns) but
+miss orthogonal information. Dual-branch explicitly captures both, then fuses
+via learned weights or concatenation. Performance gains from adding second
+branch range 2-8 F1 points depending on dataset (smaller gains when single
+branch already suﬀicient, larger gains when both branches essential).
+The diminishing returns question: do triple-branch or quadruple-branch archi-
+tectures continue improving?
+Hypothesis:
+no—returns diminish rapidly af-
+ter 2 branches because most information is captured by primary dichotomy
+(time/space, global/local, data/physics). Testing this requires implementing 3-
+branch architecture (e.g., DCdetector’s global+local + FCVAE’s frequency =
+temporal-global + temporal-local + frequency-global) and measuring whether
+F1 improves beyond 2-branch baseline. My intuition: 3rd branch adds <1 point
+because temporal-local and frequency-global are partially redundant (both cap-
+ture fine-grained patterns), while 4th+ branches add <0.5 points (fully redun-
+dant), making complexity unjustifiable.
+Computational Budget Reality Check
+Training costs across methods (SMAP, seconds per epoch): 1D-CNN 15ms (Log
+3 Paper 4, but CPU not GPU), TranAD 3.55s (Logs 3 & 5 Paper 1), Anomaly
+Transformer 5.2s (Log 6 Paper 2), DCdetector 8.3s (Log 6 Paper 1), LSTM-
+NDT 27.62s (Log 1 Paper 1), MTAD-GAT 1015s (Log 6 Paper 3).
+Sparse
+MTAD-GAT 127s is still 35× slower than TranAD.
+For operational deployment on ground station (typical budget: 30-minute re-
+training window every 3 days), fast methods (TranAD, DCdetector) complete
+100 epochs in <15 minutes (acceptable), slow methods (MTAD-GAT) complete
+9
+
+=== p.10 ===
+only 5 epochs in 30 minutes (insuﬀicient convergence). This eliminates MTAD-
+GAT from consideration unless sparse variant with aggressive 𝑘= 3-5 reduces
+to <10s per epoch.
+Inference latency (milliseconds per window): 1D-CNN 15ms, Anomaly Trans-
+former 8ms, TranAD 10ms, DCdetector 12ms, MTAD-GAT 23ms.
+At 1Hz
+telemetry downlink, all methods process <2% of available time (1000ms budget),
+leaving 98% margin for multi-satellite monitoring. Latency becomes constraint
+only for high-frequency telemetry (10-100Hz) or large constellations (100+ satel-
+lites on single ground station), where 10-20ms per window × 100 satellites =
+1-2 seconds processing time per 1-second batch (near real-time limit).
+Final Architecture Recommendation
+Based on 24 papers across 6 logs, I recommend hybrid pipeline:
+Stage 1 (Preprocessing): DDMN fake anomaly removal (Log 1 Paper 3, 100%
+precision) →Borderline-SMOTE oversampling (Log 4 Paper 1, +45% recall
+on imbalanced data) →frequency feature extraction (FCVAE Log 5 Paper 2,
+global+local FFT) →statistical feature extraction (1D-CNN Log 3 Paper 4,
+mean/std/IQR/skewness)
+Stage 2 (Encoding): DCdetector dual-attention encoder (Log 6 Paper 1,
+global+local attention, 96.97% F1 on SMAP) with VTT variable attention
+(Log 3 Paper 2, +8.7 F1 points for inter-channel correlation) →Pi-Transformer
+physics-informed prior (Log 5 Paper 5, Hurst exponent + phase synchrony con-
+straints)
+Stage 3 (Scoring): Anomaly Transformer association discrepancy (Log 6 Pa-
+per 2, KL divergence between prior and series attention) combined with DCde-
+tector memory bank similarity (Log 6 Paper 1, cosine distance to normal pat-
+terns) →Bayesian MC-dropout uncertainty (Log 5 Paper 4, 10 stochastic passes,
+confidence intervals)
+Stage 4 (Thresholding): Peak-Over-Threshold dynamic threshold (Log 1
+Paper 1, nonparametric, adapts to distribution shifts) with focal loss weighting
+(Log 4 Paper 2, emphasizes borderline cases)
+Estimated performance (SMAP): 97-98% F1 (DCdetector baseline 96.97% +
+VTT variable attention +1-2 points + physics priors +0.5-1 point). Training
+time: ~15s per epoch (DCdetector 8.3s + VTT overhead 2× ￿17s). Inference
+latency: ~20ms per window (DCdetector 12ms + MC-dropout 10 passes ￿25ms
+with batching optimizations).
+Deployable to operational ground stations: ￿
+(training <30 min for 100 epochs, inference <2% time budget per satellite).
+The critical test: does this 4-stage pipeline actually achieve 97-98% F1, or do
+component interactions cause unexpected degradation?
+Implementation val-
+idation required on SMAP, MSL, OPS-SAT benchmarks before claiming su-
+periority. But based on individual component performance and architectural
+complementarity, 97-98% target is achievable.
+10

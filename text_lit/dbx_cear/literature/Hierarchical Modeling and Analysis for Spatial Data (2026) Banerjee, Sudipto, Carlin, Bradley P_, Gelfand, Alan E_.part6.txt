@@ -1,0 +1,976 @@
+.model="exponential",
++ n.samples=n.samples)
+Finally, we compute the DIC and GPD scores for the three models using the spDiag function. Note that for both the second and third model, DIC computes the likelihood with the estimated spatial eﬀects included. Therefore, we use the spRecover function to recover the spatial eﬀects for these two models.
+> cand.1.DIC <- spDiag(cand.1, start=burn.in, verbose=FALSE)
+> cand.2 <- spRecover(cand.2, start=burn.in, verbose=FALSE)
+> cand.2.DIC <- spDiag(cand.2, verbose=FALSE)
+> cand.3 <- spRecover(cand.3, start=burn.in, verbose=FALSE)
+> cand.3.DIC <- spDiag(cand.3, start=burn.in, verbose=FALSE)
+The results from this code are displayed in Tables 6.4 and 6.5.
+6.3.2
+Non-Gaussian spatial GLM
+The function spGLM ﬁts the Poisson and binomial model using the log and logit link function, respectively. Here we illustrate the use of spGLM to ﬁt a Poisson generalized linear mixed model with spatially dependent random eﬀects. We consider a simulated dataset with 50 locations inside the unit square. We generate a latent Gaussian spatial random ﬁeld w(s) using an exponential covariance function with σ2 = 2 and φ = 3/0.5 (so the spatial range is 0.5). Finally, the outcome in each location is generated from a Poisson distribution with intensity exp(β0 + w(si)). The dataset is generated in the code block below.
+
+=== p.171 ===
+FITTING HIERARCHICAL MODELS FOR POINT-REFERENCED DATA
+> n <- 50
+> coords <- cbind(runif(n, 0, 1), runif(n, 0, 1))
+> phi <- 3/0.5
+> sigma.sq <- 2
+> R <- exp(-phi * iDist(coords))
+> w <- mvrnorm(1, rep(0, n), sigma.sq * R)
+> beta.0 <- 0.1
+> y <- rpois(n, exp(beta.0 + w))
+Assuming there is no spatial dependence we might ﬁt a simple non-spatial GLM using
+> pois.nonsp <- glm(y ~ 1, family = "poisson")
+> beta.starting <- coefficients(pois.nonsp)
+> beta.tuning <- t(chol(vcov(pois.nonsp)))
+These coeﬃcients and the Cholesky square root of the parameters’ estimated covariances will be used as starting values and Metropolis sampler tuning values in the subsequent call to spGLM. In addition to the regression coeﬃcients we specify starting values for the spatial range phi and variance sigma.sq as well as the random spatial eﬀects w.
+Here posterior inference is based on three MCMC chains each of length 15,000. The code to generate the ﬁrst of these chains is given below.
+> n.batch <- 300
+> batch.length <- 50
+> n.samples <- n.batch * batch.length
+> pois.sp.chain.1 <-
++ spGLM(y ~ 1,family = "poisson",coords = coords,
++ starting = list(beta = beta.starting,
++ phi = 3/0.5,
++ sigma.sq = 1,w = 0),
++ tuning = list(beta = 0.1, phi = 0.5,
++ sigma.sq = 0.1,w = 0.1),
++ priors = list("beta.Flat",
++ phi.Unif = c(3/1, 3/0.1),
++ sigma.sq.IG = c(2, 1)),
++ amcmc = list(n.batch = n.batch,
++ batch.length=batch.length,
++ accept.rate = 0.43),
++ cov.model = "exponential")
+The coda package’s plot function can be used to plot chain trace plots using the code below.
+> samps <- mcmc.list(pois.sp.chain.1$p.beta.theta.samples,
++ pois.sp.chain.2$p.beta.theta.samples,
++ pois.sp.chain.3$p.beta.theta.samples)
+> plot(samps)
+The convergence of multiple chains can be assessed using diagnostics detailed in Gelman and Rubin (1992). The gelman.diag function in the coda package calculates the “potential scale reduction factor” for each each parameter, along with the associated upper and lower conﬁdence limits. Approximate convergence is diagnosed when the upper conﬁdence limit is close to 1. We can also plot the Gelman and Rubin’s shrink factor versus the number of MCMC samples; here again convergence is diagnosed when the upper conﬁdence limit remains close to 1. Figure 6.11 suggests we should discard the ﬁrst ∼10,000 samples as burn-in prior to summarizing the parameters’ posterior distributions.
+> print(gelman.diag(samps))
+
+=== p.172 ===
+HIERARCHICAL MODELING FOR UNIVARIATE SPATIAL DATA
+Figure 6.11 MCMC chain convergence diagnostics.
+Potential scale reduction factors:
+Point est. Upper C.I.
+(Intercept)
+1.09
+1.20 sigma.sq
+1.02
+1.05 phi
+1.01
+1.02
+Multivariate psrf
+1.03
+> gelman.plot(samps)
+> burn.in <- 10000
+> print(round(summary(window(samps, start = burn.in))$quantiles[,
++ c(3, 1, 5)], 2))
+50%
+2.5% 97.5%
+(Intercept) 0.18 -1.44
+0.82 sigma.sq
+1.58
+0.87
+3.41 phi
+9.89
+3.69 23.98
+
+=== p.173 ===
+FITTING HIERARCHICAL MODELS FOR POINT-REFERENCED DATA
+Figure 6.12 Observed and estimated counts.
+Given the post burn-in samples, we can also generate surfaces of the estimated counts.
+The code below produces Figure 6.12.
+> samps <- as.matrix(window(samps, start = burn.in))
+> w <- cbind(pois.sp.chain.1$p.w.samples[, burn.in:n.samples],
++ pois.sp.chain.2$p.w.samples[, burn.in:n.samples],
++ pois.sp.chain.3$p.w.samples[, burn.in:n.samples])
+> beta.0.hat <- mean(samps[, "(Intercept)"])
+> w.hat <- apply(w, 1, mean)
+> y.hat <- exp(beta.0.hat + w.hat)
+> par(mfrow = c(1, 2))
+> surf <- mba.surf(cbind(coords, y), no.X = 100, no.Y = 100,
++ extend = TRUE)$xyz.est
+> image.plot(surf, main = "Observed counts")
+> points(coords)
+> surf <- mba.surf(cbind(coords, y.hat), no.X = 100, no.Y = 100,
++ extend = TRUE)$xyz.est
+> image.plot(surf, main = "Fitted counts")
+> points(coords)
+Given the posterior samples of the model parameters, we use composition sampling to draw from the posterior predictive distribution of any new location. The code block below constructs a grid to deﬁne the prediction locations then calls spPredict. For each new location’s posterior predictive samples we can draw a corresponding vector of realizations from rpois.
+> pred.coords <- as.matrix(expand.grid(seq(0.01, 0.99,
++ length.out = 20),
++ seq(0.01, 0.99,
++ length.out = 20)))
+> pred.covars <- as.matrix(rep(1, nrow(pred.coords)))
+> pois.pred <- spPredict(pois.sp.chain.1,
++ start = 10000,
++ thin = 10,
++ pred.coords = pred.coords,
++ pred.covars = pred.covars)
+
+=== p.174 ===
+HIERARCHICAL MODELING FOR UNIVARIATE SPATIAL DATA
+Figure 6.13 Observed and predicted counts.
+> y.pred <- apply(pois.pred$p.y.predictive.samples,1,median)
+These realization can then be summarized to assess predictive performance. For example,
+Figure 6.13 illustrates the median prediction over the domain.
+> par(mfrow = c(1, 2))
+> surf <- mba.surf(cbind(coords, y), no.X = 100, no.Y = 100,
++ extend = TRUE)$xyz.est
+> image.plot(surf, main = "Observed counts")
+> points(coords)
+> surf <- mba.surf(cbind(pred.coords, y.pred),
++ no.X = 100, no.Y = 100,
++ extend = TRUE)$xyz.est
+> image.plot(surf, main = "Predicted counts")
+> points(pred.coords, pch = "x", cex = 1)
+> points(coords, pch = 19, cex = 1)
+6.4
+Areal data models
+6.4.1
+Disease mapping
+An area of strong biostatistical and epidemiological interest is that of disease mapping. Here we typically have count data of the following sort:
+Yi
+= observed number of cases of disease in county i, i = 1, . . . , I
+Ei
+= expected number of cases of disease in county i, i = 1, . . . , I
+The Yi are thought of as random variables, while the Ei are thought of as ﬁxed and known functions of ni, the number of persons at risk for the disease in county i. As a simple starting point, we might assume that
+Ei = ni¯r ≡ni
+ i yi
+ i ni
+≡
+ i yi
+ i ni
+ i ni , i.e., ¯r is the overall disease rate in the entire study region. The second equivalence interprets
+Ei as scaling the total number of cases by the proportion of the population at risk in county
+
+=== p.175 ===
+AREAL DATA MODELS i. These Ei thus correspond to a kind of “null hypothesis,” where we expect a constant disease rate in every county. This process is called internal standardization, since it centers the data (some counties will have observed rates higher than expected, and some less) but uses only the observed data to do so.
+Internal standardization is “cheating” (or at least “empirical Bayes”) in some sense, since, evidently, the Ei are not ﬁxed but are functions of the data. A better approach might be to make reference to an existing standard table of age-adjusted rates for the disease (as might be available for many types of cancer). Then, after stratifying the population by age group, the Ei emerge as
+Ei =
+ j nijrj , where nij is the person-years at risk in area i for age group j (i.e., the number of persons in age group j who live in area i times the number of years in the study), and rj is the disease rate in age group j (taken from the standard table). This process is called external standardization. In either case, in its simplest form a disease map is just a display (in color or greyscale) of the raw disease rates overlaid on the areal units.
+6.4.2
+Traditional models and frequentist methods
+If Ei is not too large (i.e, the disease is rare or the regions i are suﬃciently small), the usual model for the Yi is the Poisson model,
+Yi|ηi ∼Po(Eiηi) , where ηi is the true relative risk of disease in region i. The maximum likelihood estimate
+(MLE) of ηi is readily shown to be
+ˆηi ≡SMRi = Yi
+Ei , the standardized morbidity (or mortality) ratio (SMR), i.e., the ratio of observed to expected disease cases (or deaths). Note that V ar(SMRi) = V ar(Yi)/E2 i = ηi/Ei, and so we might take
+V ar(SMRi) = ˆηi/Ei = Yi/E2 i . This in turn permits calculation of traditional conﬁdence intervals for ηi (although this is a bit awkward since the data are discrete), as well as hypothesis tests.
+Example 6.5 To ﬁnd a conﬁdence interval for ηi, arguably, it would be preferable to work on the log scale, i.e., to assume that log SMRi is roughly normally distributed. Using the delta method (Taylor series expansion), one can ﬁnd that
+V ar[log(SMRi)] ≈
+SMR2 i
+V ar(SMRi) = E2 i
+Y 2 i
+× Yi
+E2 i
+= 1
+Yi
+.
+An approximate 95% CI for log ηi is thus log SMRi ±1.96/√Yi, and so (transforming back) an approximate 95% CI for ηi is
+
+SMRi exp(−1.96/
+Yi) , SMRi exp(1.96/
+Yi)
+
+.
+Example 6.6 Suppose we wish to test whether the true relative risk in county i is elevated or not, i.e.,
+H0 : ηi = 1 versus HA : ηi > 1 .
+
+=== p.176 ===
+HIERARCHICAL MODELING FOR UNIVARIATE SPATIAL DATA
+Under the null hypothesis, Yi ∼Po(Ei), so the p-value for this test is p = Pr(X ≥Yi|Ei) = 1 −Pr(X < Yi|Ei) = 1 −
+Yi−1
+ x=0 exp(−Ei)Ex i x!
+.
+This is the (one-sided) p-value; if it is less than 0.05 we would typically reject H0 and conclude that there is a statistically signiﬁcant excess risk in county i.
+6.4.3
+Hierarchical Bayesian methods
+The methods of the previous section are ﬁne for detecting extra-Poisson variability (overdispersion) in the observed rates, but what if we seek to estimate and map the underlying relative risk surface {ηi, i = 1, . . . , I}? In this case we might naturally think of a random eﬀects model for the ηi, since we would likely want to assume that all the true risks come from a common underlying distribution. Random eﬀects models also allow the procedure to “borrow strength” across the various counties in order to come up with an improved estimate for the relative risk in each.
+The random eﬀects here, however, can be high dimensional, and are couched in a nonnormal (Poisson) likelihood. Thus, as in the previous sections of this chapter, the most natural way of handling this more complex model is through hierarchical Bayesian modeling, as we now describe.
+6.4.3.1
+Poisson-gamma model
+As a simple initial model, consider
+Yi | ηi ind
+∼
+Po(Eiηi) , i = 1, . . . , I, and ηi iid
+∼
+G(a, b) , where G(a, b) denotes the gamma distribution with mean μ = a/b and variance σ2 = a/b2;
+note that this is the gamma parametrization used by the WinBUGS package. Solving these two equations for a and b we get a = μ2/σ2 and b = μ/σ2. Suppose we set μ = 1 (the “null” value) and σ2 = (0.5)2 (a fairly large variance for this scale). Figure 6.14(a) shows a sample of size 1000 from the resulting G(4, 4) prior; note the vertical reference line at ηi = μ = 1.
+Inference about η = (η1, . . . , ηI)′ is now based on the resulting posterior distribution, which in the Poisson-gamma emerges in closed form (thanks to the conjugacy of the gamma prior with the Poisson likelihood) as $ i p(ηi|yi), where p(ηi|yi) is G(yi + a, Ei + b). Thus a suitable point estimate of ηi might be the posterior mean,
+E(ηi|y) = E(ηi|yi)
+= yi + a
+Ei + b = yi + μ2
+σ2
+Ei + μ
+σ2
+(6.20)
+=
+Ei
+ yi
+Ei
+
+Ei + μ
+σ2
++
+μ
+σ2
+
+μ
+Ei + μ
+σ2
+= wi SMRi + (1 −wi)μ ,
+(6.21) where wi = Ei/[Ei + (μ/σ2)], so that 0 ≤wi ≤1. Thus the Bayesian point estimate (6.21) is a weighted average of the the data-based SMR for region i, and the prior mean μ. This estimate is approximately equal to SMRi when wi is close to 1 (i.e., when Ei is big, so the data are strongly informative, or when σ2 is big, so the prior is weakly informative). On the other hand, (6.21) will be approximately equal to μ when wi is close to 0 (i.e., when Ei is small, so the data are sparse, or when σ2 is small, so that the prior is highly informative).
+
+=== p.177 ===
+AREAL DATA MODELS
+Figure 6.14 Samples of size 1000 from a gamma(4,4) prior (a) and a gamma(27+4, 21+4) posterior
+(b) for ηi.
+As an example, suppose in county i we observe yi = 27 disease cases, when only Ei = 21 were expected. Under our G(4, 4) prior we obtain a G(27 + 4, 21 + 4) = G(31, 25) posterior distribution; Figure 6.14(b) shows a sample of size 1000 drawn from this distribution. From
+(6.20) this distribution has mean 31/25 = 1.24 (consistent with the ﬁgure), indicating slightly elevated risk (24%). However, the posterior probability that the true risk is bigger than 1 is P(ηi > 1 | yi) = .863, which we can derive exactly (say, using 1 - pgamma(25,31) in R), or estimate empirically as the proportion of samples in Figure 6.14(b) that are greater than 1. In either case, we see substantial but not overwhelming evidence of risk elevation in this county.
+If we desired a 100 × (1 −α)% conﬁdence interval for ηi, the easiest approach would be to simply take the upper and lower α/2-points of the G(31, 25) posterior, since the resulting interval
+
+η(L) i , η(U) i
+ , would be such that P
+ηi ∈
+
+η(L) i , η(U) i
+
+| yi
+= 1 −α, by deﬁnition of the posterior distribution. This is the so-called equal-tail credible interval mentioned in
+Subsection 5.2.2. In our case, taking α = .05 we obtain (η(L) i , η(U) i
+) = (.842, 1.713), again indicating no “signiﬁcant” elevation in risk for this county. (In R the appropriate commands here are qgamma(.025, 31)/25 and qgamma(.975, 31)/25.)
+Finally, in a “real” data setting we would obtain not 1 but I point estimates, interval estimates, and posterior distributions, one for each county. Such estimates would often be summarized in a choropleth map, say, in R or ArcView. Full posteriors are obviously diﬃcult to summarize spatially, but posterior means, variances, or conﬁdence limits are easily mapped in this way. We shall explore this issue in the next subsection.
+6.4.3.2
+Poisson-lognormal models
+The gamma prior of the preceding section is very convenient computationally, but suﬀers from a serious defect: it fails to allow for spatial correlation among the ηi. To do this we would need a multivariate version of the gamma distribution; such structures exist but are awkward both conceptually and computationally. Instead, the usual approach is to place some sort of multivariate normal distribution on the ψi ≡log ηi, the log-relative risks.
+Thus, consider the following augmentation of our basic Poisson model:
+Yi | ψi ind
+∼
+Po
+Ei eψi , where ψi
+= x′ iβ + θi + φi .
+(6.22)
+
+=== p.178 ===
+HIERARCHICAL MODELING FOR UNIVARIATE SPATIAL DATA
+The xi are explanatory spatial covariates, having parameter coeﬃcients β. The covariates are ecological, or county (not individual) level, which may lead to problems of ecological bias (to be discussed later). However, the hope is that they will explain some (perhaps all) of the spatial patterns in the Yi.
+Before, we discuss modeling for the θi and φi, we digress to return to the internal standardization problem mentioned at the beginning of this section. It is evident in (6.22) that, with internal standardization, we do not have a valid model. That is, the data appears on both sides of the Poisson speciﬁcation. This issue is generally ignored in the literature but the reader might appreciate the potential beneﬁt of an alternative parametrization which writes E(Yi) = nipi. Here, again, ni is the number of people at risk in, say, county i and pi is the incidence rate in county i. Now, we would model pi and avoid the internal standardization problem. In fact, this is the customary Poisson parametrization where we expect large ni and small pi. And, if interest is in the ηi’s, the SMR’s, after posterior inference on pi, we get posterior inference for etai for free since, given the data, ηi = nipi/Ei.
+Why isn’t this model more widely used? We suspect it is the fact that, in principle, we would have to introduce, say, a logit or probit link to model the pi which makes the model more diﬃcult to ﬁt. (The diﬃculty with the log link is that, upon inversion, we might ﬁnd probabilities greater than 1. However, when the pi are small this need not be a problem.) In the sequel we stay with the customary parametrization but encourage the more ambitious reader to consider the alternative.
+Returning to (6.22), the θi capture region-wide heterogeneity via an ordinary, exchangeable normal prior,
+θi iid
+∼N(0 , 1/τh) ,
+(6.23) where τh is a precision (reciprocal of the variance) term that controls the magnitude of the θi. These random eﬀects capture extra-Poisson variability in the log-relative risks that varies “globally,” i.e., over the entire study region.
+Finally, the φi are the parameters that make this a spatial model by capturing regional clustering. That is, they model extra-Poisson variability in the log-relative risks that varies
+“locally,” so that nearby regions will have more similar rates. A plausible way to attempt this might be to try a point-referenced model on the parameters φi. For instance, writing
+φ = (φ1, . . . , φI)′, we might assume that
+φ | μ, λ ∼NI(μ, H(λ)) , where NI denotes the I-dimensional normal distribution, μ is the (stationary) mean level, and (H(λ))ii′ gives the covariance between φi and φi′ as a function of some hyperparameters
+λ. The standard forms given in Table 2.1 remain natural candidates for this purpose. The issue here is that it is not clear what are appropriate inter-areal unit distances. Should we use centroid to centroid? Does this make sense with units of quite diﬀering sizes and irregular shapes? A further challenge arises when we have many areal units. Then, the so-called big N problem emerges (see Chapter 11) with regard to high-dimensional matrix inversion. Moreover, with areal unit data, we are not interested in interpolation, that is, kriging is the usual beneﬁt for introducing a covariance function. As a result, it is customary in hierarchical analyses of areal data to return to neighbor-based notions of proximity, and ultimately, to return to CAR speciﬁcations for φ (Section 4.3). In the present context (with the CAR model placed on the elements of φ rather than the elements of Y), we will write
+φ ∼CAR(τc) ,
+(6.24) where by this notation we mean the improper CAR (IAR) model in (4.16) with yi replaced by φi, τ 2 replaced by 1/τc, and using the 0-1 (adjacency) weights wij. Thus τc is a precision
+(not variance) parameter in the CAR prior (6.24), just as τh is a precision parameter in the heterogeneity prior (6.23).
+
+=== p.179 ===
+AREAL DATA MODELS
+6.4.3.3
+CAR models and their diﬃculties
+Compared to point-level (geostatistical) models, CAR models are very convenient computationally, since our method of ﬁnding the posterior of θ and φ is itself a conditional algorithm, the Gibbs sampler. Recall from Subsection 5.3.1 that this algorithm operates by successively sampling from the full conditional distribution of each parameter (i.e., the distribution of each parameter given the data and every other parameter in the model). So for example, the full conditional of φi is p(φi|φj̸=i, θ, β, y) ∝Po(yi | Eiex′ iβ+θi+φi) × N(φi | ¯φi , 1/(τcmi)) ,
+(6.25) meaning that we do not need to work with the joint distribution of φ at all. The conditional approach also eliminates the need for any matrix inversion.
+While computationally convenient, CAR models have various theoretical and computational challenges, some of which have already been noted in Section 4.3, and others of which emerge now that we are using the CAR as a distribution for the random eﬀects φ, rather than the data Y itself. We consider two of these.
+1. Impropriety: Recall from the discussion surrounding (4.15) that the IAR prior we selected in (6.24) above is improper, meaning that it does not determine a legitimate probability distribution (one that integrates to 1). That is, the matrix Σ−1 = (Dw −W) is singular, and thus its inverse does not exist.
+As mentioned in that earlier discussion, one possible ﬁx for this situation is to include a “propriety parameter” ρ in the precision matrix, i.e., Σ−1 = (Dw −ρW). Taking ρ ∈
+1/λ(1), 1/λ(n)
+ , where λ(1) and λ(n) are the smallest and largest eigenvalues of
+D−1/2 w
+WD−1/2 w , respectively, ensures the existence of Σy. Alternatively, using the scaled adjacency matrix )
+W ≡Diag(1/wi+)W, Σ−1 can be written as M −1(I −α)
+W) where M is diagonal. One can then show (Carlin and Banerjee, 2003; Gelfand and Vounatsou, 2002) that if |α| < 1, then (I −α)
+W) will be positive deﬁnite, resolving the impropriety problem without eigenvalue calculation.
+This immediately raises the question of whether or not to include a propriety parameter in the CAR model. On the one hand, adding, say, ρ, in addition to supplying propriety, enriches the spatial model. Moreover, it provides a natural interpretation and, when ρ = 0.
+we obtain an independence model. So, why would we not include ρ? One reason is that the interpretation is not quite what we want. Recognizing that the inclusion of ρ makes
+E(φi = ρ  j∼i wijφj, we see that it isn’t necessarily sensible that we expect φi to be only a portion of the average of its neighbors. Why is that an appropriate smoother? A further diﬃculty with this ﬁx (discussed in more detail near the end of Subsection 4.3.1) is that this new prior typically does not deliver enough spatial similarity unless ρ is quite close to
+1, thus getting us very close to the same problem again! Indeed in model ﬁtting, ρ always is very close to 1; it is as though, as a spatial random eﬀects model, the data wants ρ to be 1.
+Some authors (e.g., Carlin and Banerjee, 2003) recommend an informative prior that insists on larger ρ’s or α’s (say, a beta(18, 2)), but this is controversial since there will typically be little true prior information available regarding the magnitude of α.
+Our recommendation is to work with the intrinsic CAR speciﬁcation, i.e., ignore the impropriety of the standard CAR model (6.24) and continue! After all, we are only using the CAR model as a prior; the posterior will generally still emerge as proper, so Bayesian inference may still proceed. This is the usual approach, but it also requires some care, as follows: this improper CAR prior is a pairwise diﬀerence prior (Besag et al., 1995) that is identiﬁed only up to an additive constant. Thus to identify an intercept term β0 in the log-relative risk, we must add the constraint I i=1 φi = 0. Note that, in implementing a
+Gibbs sampler to ﬁt (6.22), this constraint can be imposed numerically by recentering each sampled φ vector around its own mean following each Gibbs iteration, so-called centering
+
+=== p.180 ===
+HIERARCHICAL MODELING FOR UNIVARIATE SPATIAL DATA on the ﬂy. Note that we will prefer to implement this centering during the course of model
+ﬁtting rather than transforming to the lower dimensional proper distribution, in order to retain the convenient conditional distributions associated with the pairwise diﬀerence CAR.
+As a brief digression here, we note that the simple model, Yi = φi + θi where, again, the θi are i.i.d. error terms and the φ’s are an intrinsic CAR is a legitimate data model.
+That is, Yi|φi ∼N(φi, σ2 h). (This setting is analogous to placing an improper prior on μ in the model, Yi = μ + θi.) In fact, we do not need an intercept in this model. If we were to include one, we would have to center the φ’s at each model ﬁtting iteration. Contrast this speciﬁcation with Yi = XT i β + φi which cannot be a data model as we see from the conditional distribution of Yi|β.
+2. Selection of τc and τh: Clearly the values of these two prior precision parameters will control the amount of extra-Poisson variability allocated to “heterogeneity” (the θi) and
+“clustering” (the φi). But they cannot simply be chosen to be arbitrarily large, since then the φi and θi would be unidentiﬁable: note that we see only a single Yi in each county, yet we are attempting to estimate two random eﬀects for each i! Eberly and Carlin (2000) investigate convergence and Bayesian learning for this data set and model, using ﬁxed values for τh and τc.
+Suppose we decide to introduce third-stage priors (hyperpriors) on τc and τh. Under the intrinsic CAR speciﬁcation, the distribution for the φi’s is improper. What power of
+τc should be introduced into the multivariate “Gaussian distribution” for the φ’s to yield, with the hyperprior, the full conditional distribution for τc? Evidently, with an improper distribution, there is no correct answer; the power is not determined. This problem has been considered in the literature; see, e.g., Hodges, Carlin and Fan (2003). A natural way to think about this issue is to recognize the eﬀective dimension of the intrinsic CAR model.
+For instance, with a connected set of areal units, we have one more φ than we need; the intrinsic CAR is proper in the n −1 dimensional space where we set one of the φ’s equal to the sum of the remainder. Thus, the centering on the ﬂy constraint makes the distribution proper so the suggestion is to use the power (n −1/2 for τc. However, in some areal unit settings, we have singleton units, units with no neighbors (perhaps, say, two units not connected to the rest). Here, the recommendation is to deduce from n the number of
+“islands” in the data. With no singletons, we have one island, hence n −1, with one singleton, we have two islands, hence, n −2, etc. Of course, with a proper CAR, this problem disappears.
+These hyperpriors cannot be arbitrarily vague due to the identiﬁability challenge above.
+Still, the gamma oﬀers a conjugate family here, so we might simply take
+τh ∼G(ah, bh) and τc ∼G(ac, bc) .
+To make this prior “fair” (i.e., equal prior emphasis on heterogeneity and clustering), it is tempting to simply set ah = ac and bh = bc, but this would be incorrect for two reasons.
+First, the τh prior (6.23) uses the usual marginal speciﬁcation, while the τc prior (6.24) is speciﬁed conditionally. Second, τc is multiplied by the number of neighbors mi before playing the role of the (conditional) prior precision. Bernardinelli et al. (1995) note that the prior marginal standard deviation of φi is roughly equal to the prior conditional standard deviation divided by 0.7. Thus a scale that delivers sd(θi) =
+√τh
+≈
+0.7√¯mτc
+≈sd(φi)
+(6.26) where ¯m is the average number of neighbors may oﬀer a reasonably “fair” speciﬁcation. Of course, it is fundamentally unclear how to relate the marginal variance of a proper joint distribution with the conditional variance of an improper joint distribution.
+
+=== p.181 ===
+AREAL DATA MODELS
+Figure 6.15 Scotland lip cancer data: (a) crude standardized mortality ratios (observed/expected ×
+100); (b) AFF covariate values.
+Example 6.7 As an illustration of the Poisson-lognormal model (6.22), consider the data displayed in Figure 6.15. These data from Clayton and Kaldor (1987) are the observed
+(Yi) and expected (Ei) cases of lip cancer for the I = 56 districts of Scotland during the period 1975–1980. One county-level covariate xi, the percentage of the population engaged in agriculture, ﬁshing or forestry (AFF), is also available (and also mapped in Figure 6.15).
+Modeling the log-relative risk as
+ψi = β0 + β1xi + θi + φi ,
+(6.27) we wish to investigate a variety of vague, proper, and arguably “fair” priors for τc and τh,
+ﬁnd the estimated posterior of β1 (the AFF eﬀect), and ﬁnd and map the ﬁtted relative risks E(ψi|y).
+Recall that Yi cannot inform about θi or φi, but only about their sum ξi = θi + φi.
+Making the reparameterization from (θ, φ) to (θ, ξ), we have the joint posterior, p(θ, ξ|y) ∝L(ξ; y)p(θ)p(ξ−θ).
+This means that p(θi | θj̸=i, ξ, y) ∝p(θi) p(ξi−θi | {ξj−θj}j̸=i) .
+Since this distribution is free of the data y, the θi are Bayesianly unidentiﬁed (and so are the φi). But this does not preclude Bayesian learning (i.e., prior to posterior movement)
+
+=== p.182 ===
+HIERARCHICAL MODELING FOR UNIVARIATE SPATIAL DATA model
+{ for (i in 1 : regions) {
+O[i] ~ dpois(mu[i]) log(mu[i]) <- log(E[i]) + beta0 + beta1*aff[i]/10
++ phi[i] + theta[i] theta[i] ~ dnorm(0.0,tau.h) xi[i] <- theta[i] + phi[i]
+SMRhat[i] <- 100 * mu[i]/E[i]
+SMRraw[i] <- 100 * O[i]/E[i]
+} phi[1:regions] ~ car.normal(adj[], weights[], num[], tau.c) beta0 ~ dnorm(0.0, 1.0E-5) # vague prior on grand intercept beta1 ~ dnorm(0.0, 1.0E-5) # vague prior on AFF effect tau.h ~ dgamma(1.0E-3,1.0E-3)
+# ‘‘fair’’ prior from tau.c ~ dgamma(1.0E-1,1.0E-1)
+#
+Best et al. (1999) sd.h <- sd(theta[]) # marginal SD of heterogeneity effects sd.c <- sd(phi[])
+# marginal SD of clustering effects alpha <- sd.c / (sd.h + sd.c)
+}
+Figure 6.16 WinBUGS code to ﬁt the Poisson-normal-CAR model to the Scottish lip cancer data.
+about θi. No Bayesian learning would instead require p(θi|y) = p(θi) ,
+(6.28) in the case where both sides are proper (a condition not satisﬁed by the CAR prior). Note that (6.28) is a much stronger condition than Bayesian unidentiﬁability, since the data have no impact on the marginal (not merely the conditional) posterior distribution.
+Recall that, though they are unidentiﬁed, the θi and φi are interesting in their own right, as is
+α = sd(φ) sd(θ) + sd(φ) , where sd(·) is the empirical marginal standard deviation function. That is, α is the proportion of the variability in the random eﬀects that is due to clustering (hence 1 −α is the proportion due to unstructured heterogeneity). Recall we need to specify vague but proper prior values τh and τc that lead to acceptable convergence behavior, yet still allow Bayesian learning. This prior should also be “fair,” i.e., lead to α ≈1/2 a priori.
+Figure 6.16 contains the WinBUGS code for this problem, which is also available at http://www.biostat.umn.edu/~brad/data2.html. Note the use of vague priors for τc and
+τh as suggested by Best et al. (1999), and the use of the sd function in WinBUGS to greatly facilitate computation of α. In fact, WinBUGS permits the user to edit the adjacency matrix
+— for example, to permit the three island counties (the Shetland, Hebrides, and Ornkey) to be considered neighbors of the nearest mainland counties, or not.
+Posterior moments (mean, sd) and convergence (lag 1 autocorrelation) summaries for
+α, β1, ξ1, and ξ56 are given in Table 6.6. Besides the Best et al. (1999) prior, two priors inspired by equation (6.26) are also reported; see Carlin and P´erez (2000). The AFF covariate appears signiﬁcantly diﬀerent from 0 under all 3 priors, although convergence is very slow
+
+=== p.183 ===
+AREAL DATA MODELS
+Posterior for α
+Posterior for β
+Priors for τc, τh mean sd l1acf mean sd l1acf
+G(1.0, 1.0), G(3.2761, 1.81)
+.57
+.058
+.80
+.43
+.17
+.94
+G(.1, .1), G(.32761, .181)
+.65
+.073
+.89
+.41
+.14
+.92
+G(.1, .1), G(.001, .001)
+.82
+.10
+.98
+.38
+.13
+.91
+Posterior for ξ1
+Posterior for ξ56
+Priors for τc, τh mean sd l1acf mean sd l1acf
+G(1.0, 1.0), G(3.2761, 1.81)
+.92
+.40
+.33
+–.96
+.52
+.12
+G(.1, .1), G(.32761, .181)
+.89
+.36
+.28
+–.79
+.41
+.17
+G(.1, .1), G(.001, .001)
+.90
+.34
+.31
+–.70
+.35
+.21
+Table 6.6 Posterior summaries for the spatial model with Gamma hyperpriors for τc and τh, Scotland lip cancer data; “sd” denotes standard deviation while “l1acf” denotes lag 1 sample autocorrelation.
+(very high values for l1acf). The excess variability in the data seems mostly due to clustering
+(E(α|y) > .50), but the posterior distribution for α does not seem robust to changes in the prior. Finally, convergence for the ξi (reasonably well identiﬁed) is rapid; convergence for the ψi (not shown) is virtually immediate.
+Of course, a full analysis of these data would also involve a map of the posterior means of the raw and estimated SMR’s, which we can do directly in GeoBUGS, the spatial statistics module supplied with WinBUGS Versions 1.4 and later. While this spatial module comes with its own database of maps, it is possible to export maps in R to WinBUGS using the sp2WB function. We investigate this in the context of the homework assignment in Exercise 12.
+6.4.4
+Extending the CAR model
+From the above, the reader may glean the idea that it might be easier to just work with the CAR model in (6.22), discarding the heterogeneity component. In a sense, this merely asserts that we are interested in a spatial model, we are interested in implementing spatial smoothing, and since we cannot separate the spatial structure from the heterogeneity, we adopt an appropriate spatial speciﬁcation. In fact, we see the connection here with the discussion of the redundant pure error term in Section 6.2. With conditionally independent
+ﬁrst stage Poisson counts, adding a heterogeneity model is redundant.
+Instead, we might extend the CAR model to include two variance components to attempt to capture both heterogeneity and spatial dependence. A version was presented in the work of Leroux and Breslow (1999) and developed further in MacNab and Dean (2000).
+The key point is that the precision parameter in the intrinsic CAR model represents both overdispersion and spatial association. Letting Q = DW −W, to parallel the architecture in a geostatistical model, we would like a covariance form, Σ = σ2Q−1 + τ 2I. Of course,
+Q−1 doesn’t exist. So, instead, deﬁne Σ = ω2A−1 where A = λQ+ (1 −λ)I where λ ∈(0, 1) so that A−1 exists and, in the likelihood, Σ−1 =
+λ
+ω2 Q + 1−λ
+ω2 I, resembling the covariance matrix components associated with (6.22). The key diﬀerence is that, now, we introduce just a single set of random eﬀects with covariance matrix Σ rather than two sets of random eﬀects, separating the dependence structure.
+For this new multivariate normal prior for, say, the set {xi}, we can immediately calculate the conditional normal distributions. In fact, E(ξi|{ξj, j̸ = i}) =
+λ
+1−λ+λwi+
+ j∼i ξj and
+Var(ξi|{ξj, j̸ = i}) =
+ω2
+1−λ+λwi+ . When λ = 1, we have just an intrinsic CAr prior; when
+λ = 0, we have an independence model. And, as with the proper CAR, we see that the expected value of ξi is only a portion of the average of its neighbors if λ̸ = 1.
+
+=== p.184 ===
+HIERARCHICAL MODELING FOR UNIVARIATE SPATIAL DATA
+6.5
+General linear areal data modeling
+By analogy with Section 6.2, the areal unit measurements Yi that we model need not be restricted to counts, as in our disease mapping setting. They may also be binary events (say, presence or absense of a particular facility in region i), or continuous measurements (say, population density, i.e., a region’s total population divided by its area).
+Again formulating a hierarchical model, Yi may be described using a suitable ﬁrst-stage member of the exponential family. Now given β and φi, analogous to (6.18) the Yi are conditionally independent with density, f(yi|β, φi, γ) = h(yi, γ) exp{γ[yiηi −ψ(ηi)]} ,
+(6.29) where g(ηi) = xT i β + φi for some link function g with γ a dispersion parameter. The φi will be spatial random eﬀects coming from a CAR model; the pairwise diﬀerence, intrinsic
+(IAR) form is most commonly used. As a result, we have a generalized linear mixed model with spatial structure in the random eﬀects. Paralleling previous sections, it makes no sense to introduce independent heterogeneity eﬀects, θi. Again, we are in a situation where the stochastic mechanism in f replaces these independent errors. Again, we recommend ﬁtting models of the form (6.29) having only a spatial random eﬀect. Computation is more stable and a “balanced” (or “fair”) prior speciﬁcation (as mentioned in connection with (6.26) above) is not an issue.
+6.6
+Comparison of point-referenced and areal data models
+We conclude this chapter with a brief summary and comparison between point-referenced data models and areal unit data models. First, the former are deﬁned with regard to an uncountable number of random variables. The process speciﬁcation determines the ndimensional joint distribution for the Y (si), i = 1, . . . , n. For areal units, we envision only a single, ﬁnite, n-dimensional distribution for the Yi, i = 1, . . . , n, which we write down to begin with.
+Next, with point-referenced data, we model association directly. For example, if Y =
+(Y (s1), . . . , Y (sn))′ we specify ΣY using isotropy (or anisotropy), stationarity (or nonstationarity), and so on. With areal data Y = (Y1, . . . , Yn)′ and CAR (or SAR) speciﬁcations, we instead model Σ−1
+Y directly. For instance, with CAR models, Brook’s Lemma enables us to reconstruct Σ−1
+Y from the conditional speciﬁcations; Σ−1
+Y provides conditional association structure (as in Section 4.3) but says nothing about unconditional association structure.
+When Σ−1
+Y is full rank, the transformation to ΣY is very complicated, and very nonlinear.
+Positive conditional association can become negative unconditional association. If the CAR is deﬁned through distance-based wij’s there need not be any corresponding distance-based order to the unconditional associations. See Besag and Kooperberg (1995), Conlon and
+Waller (1999), Hrafnkelsson and Cressie (2003), and Wall (2004) for further discussion.
+With regard to formal speciﬁcation, in the most commonly employed point-level Gaussian case, the process is speciﬁed through a valid covariance function. With CAR modeling, the speciﬁcation is instead done through Markov random ﬁelds (Section 4.2) employing the
+Hammersley-Cliﬀord Theorem to ensure a unique joint distribution.
+Explanation is a common goal of point-referenced data modeling, but often an even more important goal is spatial prediction or interpolation (i.e., kriging). This may be done at new points, or for block averages (see Section 7.1). With areal units, again a goal is explanation, but now often is supplemented by smoothing. Here the interpolation problem is infrequent and, in any event, is to new areal units, the so-called modiﬁable areal unit problem (MAUP) as discussed in Sections 7.2 and 7.3.
+Finally, with spatial processes, likelihood evaluation requires computation of a quadratic form involving Σ−1
+Y and the determinant of ΣY. (With spatial random eﬀects, this evaluation is deferred to the second stage of the model, but is still present.) With an increasing
+
+=== p.185 ===
+EXERCISES number of locations, such computation becomes very expensive (computing time is greater than order n2), and may also become unstable, due to the enormous number of ﬂoating point operations required. We refer to this situation as a “big N” problem (and devote Chapter
+11 to it). On the other hand, with CAR modeling the likelihood (or the second-stage model for the random eﬀects, as the case may be) is written down immediately, since this model parametrizes Σ−1
+Y (rather than ΣY)). Full conditional distributions needed for MCMC sampling are immediate, and there is no big n problem. Also, for SAR models (though not of much interest in the context of hierarchical modeling because of the fact that the local conditional distributions are not available in simple, closed forms) the quadratic form is directly evaluated, while the determinant is usually evaluated eﬃciently (even for very large n) using sparse matrix methods; see, e.g., Pace and Barry (1997a,b).
+6.7
+Exercises
+1. Derive the forms of the full conditionals for β, σ2, τ2, φ, and W in the exponential kriging model (6.1) and (6.3).
+2. Assuming the likelihood in (6.3), suppose that φ is ﬁxed and we adopt the prior p(β, σ2, τ2) ∝1/(σ2τ 2), a rather standard noninformative prior often chosen in nonspatial analysis settings. Show that the resulting posterior p(β, σ2, τ2|y) is improper.
+3. Derive the form of p(y0|y, θ, x0) in (6.5) via the usual conditional normal formulae; i.e., following Guttman (1982, pp. 69-72), if Y = (YT
+1 , YT
+2 )T ∼N(μ, Σ) where
+μ =
+μ1
+μ2 and Σ =
+Σ11
+Σ12
+Σ21
+Σ22 , then Y2|Y1 ∼N(μ2.1, Σ2.1), where
+μ2.1 = μ2 + Σ21Σ−1
+11 (Y1 −μ1) and Σ2.1 = Σ22 −Σ21Σ−1
+11 Σ12 .
+4. In Expression (6.18), if g(θ) = θ and the prior on β is a proper normal distribution,
+(a) Show that the full conditional distributions for the components of β are log-concave.
+(b) Show that the full conditional distributions for the w(si) are log-concave.
+5. (a) Derive the variance and covariance relationships given in (3.11).
+(b) Derive the variance and covariance relationships given in (3.13).
+6. The lithology data set (see www.biostat.umn.edu/~brad/data2.html) consists of measurements taken at 118 sample sites in the Radioactive Waste Management Complex region of the Idaho National Engineering and Environmental Laboratory. At each site, bore holes were drilled and measurements taken to determine the elevation and thickness of the various underground layers of soil and basalt. Understanding the spatial distribution of variables like these is critical to predicting fate and transport of groundwater and the (possibly harmful) constituents carried therein; see Leecaster (2002) for full details.
+For this problem, consider only the variables Northing, Easting, Surf Elevation,
+Thickness, and A-B Elevation, and only those records for which full information is available (i.e., extract only those data rows without an “NA” for any variable).
+(a) Produce image plots of the variables Thickness, Surf Elevation, and A-B
+Elevation. Add contour lines to each plot and comment on the descriptive topography of the region.
+(b) Taking log(Thickness) as the response and Surf Elevation and A-B Elevation as covariates, ﬁt a univariate Gaussian spatial model with a nugget eﬀect, using the exponential and Mat´ern covariance functions. You may start with ﬂat priors for the covariate slopes, Inverse Gamma(0.1, 0.1) priors for the spatial and nugget variances,
+
+=== p.186 ===
+HIERARCHICAL MODELING FOR UNIVARIATE SPATIAL DATA and a Gamma(0.1, 0.1) prior for the spatial range parameter. Modify the priors and check for their sensitivity to the analysis. (Hint: You can use WinBUGS to ﬁt the exponential model, but you must use spBayes for the Mat´ern.)
+(c) Perform Bayesian kriging on a suitable grid of values and create image plots of the posterior mean residual surfaces for the spatial eﬀects. Overlay the plots with contour lines and comment on the consistency with the plots from the raw data in part (a).
+(d) Repeat the above for a purely spatial model (without a nugget) and compare this model with the spatial+nugget model using a model choice criterion (say, DIC).
+7. The real estate data set (www.biostat.umn.edu/~brad/data2.html) consists of information regarding 70 sales of single-family homes in Baton Rouge, LA, during the month of June 1989. It is customary to model log-selling price.
+(a) Obtain the empirical variogram of the raw log-selling prices.
+(b) Fit an ordinary least squares regression to log-selling price using living area, age, other area, and number of bathrooms as explanatory variables. Such a model is usually referred to as a hedonic model.
+(c) Obtain the empirical variogram of the residuals to the least squares ﬁt.
+(d) Using an exponential spatial correlation function, attempt to ﬁt the model Y (s) = xT (s)β+W(s)+ϵ(s) as in Equation (6.1) to the log-selling prices, obtaining estimates using geoR.
+(e) Predict the actual selling price for a home at location (longitude, latitude) = (–91.1174,
+30.506) that has characteristics LivingArea = 938 sqft, OtherArea = 332sqft, Age =
+25yrs, Bedrooms = 3, Baths = 1, and HalfBaths = 0. (Reasonability check: The actual log-selling price for this location turned out to be 10.448.)
+(f) Use geoR (grid-based integration routines) or WinBUGS (MCMC) to ﬁt the above model in a Bayesian framework. Begin with the following prior speciﬁcation: a ﬂat prior for β,
+IG(0.1,0.1) (WinBUGS parametrization) priors for 1/σ2 and 1/τ 2, and a Uniform(0,10) prior for φ. Also investigate prior robustness by experimenting with other choices.
+(g) Obtain samples from the predictive distribution for log-selling price and selling price for the particular location mentioned above. Summarize this predictive distribution.
+(h) Compare the classical and Bayesian inferences.
+(i) (advanced): Hold out the ﬁrst 20 observations in the data ﬁle, and ﬁt the nonspatial
+(i.e., without the W(s) term) and spatial models to the observations that remain. For both models, compute
+• 20 j=1(Y (s0j) −ˆY (s0j))2
+• 20 j=1 V ar(Y (s0j)|y)
+• the proportion of predictive intervals for Y (s0) that are correct
+• the proportion of predictions that are within 10% of the true value
+• the proportion of predictions that are within 20% of the true value
+Discuss the diﬀerences in predictive performance.
+8. Suppose Zi = Yi/ni is the observed disease rate in each county, and we adopt the model
+Zi ind
+∼N(ηi, σ2) and ηi iid
+∼N(μ, τ 2), i = 1, . . . , I. Find E(ηi|yi), and express it as a weighted average of Zi and μ. Interpret your result as the weights vary.
+9. In ﬁtting model (6.22) with priors for the θi and φi given in (6.23) and (6.24), suppose we adopt the hyperpriors τh ∼G(ah, bh) and τc ∼G(ac, bc). Find closed form expressions for the full conditional distributions for these two parameters.
+
+=== p.187 ===
+EXERCISES
+10. The full conditional (6.25) does not emerge in closed form, since the CAR (normal) prior is not conjugate with the Poisson likelihood. However, prove that this full conditional is log-concave, meaning that the necessary samples can be generated using the adaptive rejection sampling (ARS) algorithm of Gilks and Wild (1992).
+11. Conﬁrm algebraically that, taken together, the expressions
+φi|φj̸=i ∼N(φi | ¯φi , 1/(τcmi)) , i = 1, . . . , I are equivalent to the (improper) joint speciﬁcation p(φ1, . . . , φI) ∝exp
+⎧
+⎨
+⎩−τc
+ i adj j
+(φi −φj)2
+⎫
+⎬
+⎭, i.e., the version of (4.16) corresponding to the usual, adjacency-based CAR model (6.24).
+12. The Minnesota Department of Health is charged with investigating the possibility of geographical clustering of the rates for the late detection of colorectal cancer in the state’s 87 counties. For each county, the late detection rate is simply the number of regional or distant case detections divided by the total cases observed in that county.
+Information on several potentially helpful covariates is also available. The most helpful is the county-level estimated proportions of persons who have been screened for colorectal cancer, as estimated from telephone interviews available biannually between 1993 and
+1999 as part of the nationwide Behavioral Risk Factor Surveillance System (BRFSS).
+(a) Use the poly.R function in R available at www.biostat.umn.edu/~brad/data2.html to obtain a boundary ﬁle for the counties of Minnesota by executing
+> source(‘‘poly.R’’)
+> mkpoly(‘‘minnesota’’)
+The result should be a ﬁle called minnesota.txt. Now open this ﬁle in WinBUGS, and pull down to Import Splus on the Map menu. Kill and restart WinBUGS, and then pull down to Adjacency Tool again from the Map menu; “minnesota” should now be one of the options! Click on adj map to see the adjacency map, adj matrix to print out the adjacency matrix, and show region to ﬁnd any given region of interest.
+(b) It is also possible to export a map from R to WinBUGS using the sp2WB() function in the spdep package. Create a spatial polygon object (e.g., mn.poly in Section 4.5.1) and pass it to sp2WB() as
+> sp2WB(mn.poly, "mn_bugs.txt", Xscale = 1, plotorder = FALSE)
+The ﬁle "mn_bugs.txt" can now be imported into WinBUGS as described in the part (a)
+(c) Use WinBUGS to model the log-relative risk using (6.27), ﬁtting the heterogeneity plus clustering (CAR) model to these data. You will ﬁnd the observed late detections Yi, expected late detections Ei and screening covariates xi in WinBUGS format in the ﬁle colorecbugs.dat on the webpage www.biostat.umn.edu/~brad/data2.html/. Find and summarize the posterior distributions of α (the proportion of excess variability due to clustering) and β1 (the screening eﬀect). Does MCMC convergence appear adequate in this problem?
+(d) To use GeoBUGS to map the raw and ﬁtted SMR’s, pull down to Mapping Tool on the Map menu. Customize your maps by playing with cuts and colors. (Remember you will have to have saved those Gibbs samples during your WinBUGS run in order to summarize them!)
+(e) Since the screening covariate was estimated from the BRFSS survey, we should really account for survey measurement error, since this may be substantial for rural counties
+
+=== p.188 ===
+HIERARCHICAL MODELING FOR UNIVARIATE SPATIAL DATA having few respondents. Replace the observed covariate xi in the log-relative risk model (6.27) by Ti, the true (unobserved) rate of colorectal screening in county i.
+Following Xia and Carlin (1998), we further augment our hierarchical model with
+Ti iid
+∼N(μ0, 1/λ) and xi|Ti ind
+∼N(Ti, 1/δ) ,
+That is, xi is acknowledged as an imperfect (albeit unbiased) measure of the true screening rate Ti. Treat the measurement error precision λ and prior precision δ either as known “tuning parameters,” or else assign them gamma hyperprior distributions, and recompute the posterior for β1. Observe and interpret any changes.
+(f) A more realistic errors-in-covariates model might assume that the precision of xi given
+Ti should be proportional to the survey sample size ri in each county. Write down (but do not ﬁt) a hierarchical model that would address this problem.
+
+=== p.189 ===
+Chapter 7
+Spatial misalignment
+In this chapter we tackle the problem of spatial misalignment. That is, with the explosion in spatial data collection, it is more and more the case that diﬀerent spatial data layers are collected at diﬀerent scales. For example, we may have one layer at point level, another at point level but at diﬀerent locations, yet another for one set of areal units and a last over a diﬀerent set of areal units. Standard GIS software can routinely create overlays and themes with such layers but this is primarily descriptive. Here we seek a formal inferential framework to deal with such misalignment. As a canonical example, consider an environmental justice setting where we seek to assess whether one group is adversely aﬀected by, say, an environmental contaminant, compared with another. So, we might record exposure levels at monitoring stations, we might collect adverse health outcomes at the scale of zip or post codes, and we might learn about population groups at risk through census data at census tract scale. How might we assemble these layers to assess inequities?
+As a result, two types of problems arise with such data settings. For the ﬁrst, we seek an analysis of the spatial data at a diﬀerent scale of spatial resolution than they were originally collected. For the second, we would be interested in a regression setting where we seek to use some set of spatially referenced variables to explain another where the variables have been collected at diﬀerent spatial scales. For example, we might wish to obtain the spatial distribution of some variable at the county level, even though it was originally collected at the census tract level. We might have a very low-resolution global climate model for weather prediction, and seek a regional model or even more locally (i.e., at higher resolution). For areal unit data, our purpose might be simply to understand the distribution of a variable at a new level of spatial aggregation (the so-called modiﬁable areal unit problem, or MAUP).
+For data modeled at point level through a spatial process we would envision block averaging at diﬀerent spatial scales (the so-called change of support problem, or COSP), again possibly for connection with another variable observed at a particular scale. For either type of data, our goal in the ﬁrst case is typically one of spatial interpolation, while in the second it is one of spatial regression.
+In addition to our presentation here, we also encourage the reader to look at the excellent review paper by Gotway and Young (2002). These authors give good discussions of (as well as both traditional and Bayesian approaches for) the MAUP and COSP, spatial regression, and the ecological fallacy. This last term refers to the fact that relationships observed between variables measured at the ecological (aggregate) level may not accurately reﬂect
+(and will often overstate) the relationship between these same variables measured at the individual level. Discussion of this problem dates at least to Robinson (1950); see Wakeﬁeld
+(2001, 2003, 2004) for more modern treatments of this diﬃcult subject. As a simple graphical illustration, Figure 7.1 shows the incidence of low birth weight at three spatial scales, county, zipcode, and census tract, for the State of North Carolina. Visually, the nature of the spatial structure changes substantially according to scale.
+As in previous sections, we group our discussion according to whether the data is suitably modeled using a spatial process as opposed to a CAR or SAR model. Here the former
+
+=== p.190 ===
+SPATIAL MISALIGNMENT
+Figure 7.1 Incidence of low birth weight at three spatial scales, county, zipcode, and census tract, for the state of North Carolina.
+assumption leads to more general modeling, since point-level data may be naturally aggregated to block level, but the reverse procedure may or may not be possible; e.g., if the areal data are counts or proportions, what would the point-level variables be? However, since block-level summary data are quite frequent in practice (often due to conﬁdentiality restrictions), methods associated with such data are also of great importance. We thus consider point-level and block-level modeling.
+7.1
+Point-level modeling
+7.1.1
+Gaussian process models
+Consider a univariate variable that is modeled through a spatial process. In particular, assume that it is observed either at points in space, or over areal units (e.g., counties or zip codes), which we will refer to as block data. The change of support problem is concerned with inference about the values of the variable at points or blocks diﬀerent from those at which it has been observed.
+7.1.1.1
+Motivating data set
+A solution to the change of support problem is required in many health science applications, particularly spatial and environmental epidemiology. To illustrate, consider again the data set of ozone levels in the Atlanta, GA metropolitan area, originally reported by Tolbert et al. (2000). Ozone measures are available at between 8 and 10 ﬁxed monitoring sites during the 92 summer days (June 1 through August 31) of 1995. Similar to Figure 1.3 (which shows 8-hour maximum ozone levels), Figure 7.2 shows the 1-hour daily maximum ozone measures at the 10 monitoring sites on July 15, 1995, along with the boundaries of the 162 zip codes in the Atlanta metropolitan area. Here we might be interested in predicting the ozone level at diﬀerent points on the map (say, the two points marked A and B, which lie on opposite sides of a single city zip), or the average ozone level over a particular zip (say, one of the 36 zips falling within the city of Atlanta, the collection of which are encircled by
+
+=== p.191 ===
+POINT-LEVEL MODELING
+Figure 7.2 Zip code boundaries in the Atlanta metropolitan area and 1-hour daily maximum ozone levels at the 10 monitoring sites for July 15, 1995.
+the dark boundary on the map). The latter problem is of special interest, since, in this case, relevant health outcome data are available only at the zip level. In particular, for each day and zip, we have the number of pediatric ER visits for asthma, as well as the total number of pediatric ER visits. Thus an investigation of the relationship between ozone exposure and pediatric asthma cannot be undertaken until the mismatch in the support of the two variables is resolved. Situations like this are relatively common in health outcome settings, since personal privacy concerns often limit statisticians’ access to data other than at the areal or block level.
+In many earth science and population ecology contexts, presence/absence is typically recorded at essentially point-referenced sites while relevant climate layers are often downscaled to grid cells at some resolution. A previous study of the Atlanta ozone data by Carlin et al. (1999) realigned the point-level ozone measures to the zip level by using an ARC/INFO universal kriging procedure to ﬁt a smooth ozone exposure surface, and subsequently took the kriged value at each zip centroid as the ozone value for that zip. But this approach uses a single centroid value to represent the ozone level in the entire zip, and fails to properly capture variability and spatial association by treating these kriged estimates as observed values.
+7.1.1.2
+Model assumptions and analytic goals
+Let Y (s) denote the spatial process (e.g., ozone level) measured at location s, for s in some region of interest D. In our applications D ⊂ℜ2 but our development works in arbitrary dimensions. A realization of the process is a surface over D. For point-referenced data the realization is observed at a ﬁnite set of sites, say, si, i = 1, 2, . . . , I. For block data we assume the observations arise as block averages. That is, for a block B ⊂D,
+Y (B) = |B|−1
+#
+B
+Y (s)ds ,
+(7.1)
+
+=== p.192 ===
+SPATIAL MISALIGNMENT where |B| denotes the area of B (see, e.g., Cressie, 1993). The integration in (7.1) is not the usual integration of a function. Rather, it is an average of random variables, a realization of a stochastic process, hence a random or stochastic integral. Thus, the assumption of an underlying spatial process is only appropriate for block data that can be sensibly viewed as an averaging over point data; examples of this would include rainfall, pollutant level, temperature, and elevation. It would be inappropriate for, say, population, since there is no “population” at a particular point. It would also be inappropriate for most proportions.
+For instance, if Y (B) is the proportion of college-educated persons in B, then Y (B) is continuous but even were we to conceptualize an individual at every point, Y (s) would be binary.
+In general, we envision four possibilities. First, starting with point data Y (s1), . . . , Y (sI), we seek to predict at new locations, i.e., to infer about Y (s′
+1), . . . , Y (s′
+K) (points to points). Second, starting with point data, we seek to predict at blocks, i.e., to infer about
+Y (B1), . . . , Y (BK) (points to blocks). Third, starting with block data Y (B1), ..., Y (BI), we seek to predict at a set of locations, i.e., to infer about Y (s′
+1), . . . , Y (s′
+K) (blocks to points).
+Finally, starting with block data, we seek to predict at new blocks, i.e., to infer about
+Y (B′
+1), . . . , Y (B′
+K) (blocks to blocks).
+All of these predictions may be collected under the umbrella of kriging, as in Sections 2.4 and 6.1. Our kriging here will be implemented within the Bayesian framework enabling full inference (a posterior predictive distribution for every prediction of interest, joint distributions for all pairs of predictions, etc.) and avoiding asymptotics. We will however use rather noninformative priors, so that our results will roughly resemble those of a likelihood analysis.
+Inference about blocks through averages as in (7.1) is not only formally attractive but demonstrably preferable to ad hoc approaches. One such approach would be to average over the observed Y (si) in B. But this presumes there is at least one observation in any B, and ignores the information about the spatial process in the observations outside of B. Another ad hoc approach would be to simply predict the value at some central point of B. But this value has larger variability than (and may be biased for) the block average.
+In the next section, we develop the methodology for spatial data at a single time point;
+the general spatiotemporal case is similar and described in Section 11.2. Example 7.1 then applies our approaches to the Atlanta ozone data pictured in Figure 7.2.
+7.1.2
+Methodology for the point-level realignment
+We start with a stationary Gaussian process speciﬁcation for Y (s) having mean function
+μ(s; β) and covariance function C(s −s′; θ) = σ2ρ(s −s′; φ), so that θ = (σ2, φ)T . Here μ is a trend surface with coeﬃcient vector β, while σ2 is the process variance and φ denotes the parameters associated with the stationary correlation function ρ. Beginning with point data observed at sites s1, ..., sI, let YT s = (Y (s1), . . . , Y (sI)). Then
+Ys | β, θ ∼N(μs(β), σ2Hs(φ)) ,
+(7.2) where μs(β)i = μ(si; β) and (Hs(φ))ii′ = ρ(si −si′; φ).
+Given a prior on β, σ2, and φ, models such as (7.2) are straightforwardly ﬁt using simulation methods as described in Section 6.1, yielding posterior samples (β∗ g, θ∗ g), g =
+1, . . . , G from f(β, θ | Ys).
+Then prediction at a set of new locations YT s′ = (Y (s′
+1), ..., Y (s′
+K)) is really just multiple kriging; we require only the predictive distribution, f(Ys′ | Ys) =
+# f(Ys′ | Ys, β, θ)f(β, θ | Ys)dβdθ .
+(7.3)
+
+=== p.193 ===
+POINT-LEVEL MODELING
+By drawing Y∗ s′,g ∼f(Ys′ | Ys, β∗ g, θ∗ g) we obtain a sample from (7.3) via composition which provides any desired inference about Ys′ and its components.
+Under a Gaussian process, f
+Ys
+Ys′
+%%%% β, θ
+= N
+μs(β)
+μs′(β) , σ2
+Hs(φ)
+Hs,s′(φ)
+HT s,s′(φ)
+Hs′(φ) ,
+(7.4) with entries deﬁned as in (7.2). Hence, Ys′|Ys, β, θ is distributed as
+N
+μs′(β) + HT s,s′(φ)H−1 s (φ)(Ys −μs(β)) ,
+σ2[Hs′(φ) −HT s,s′(φ)H−1 s (φ)Hs,s′(φ)]
+
+.
+(7.5)
+Sampling from (7.5) requires the inversion of Hs(φ∗ g), which will already have been done in sampling φ∗ g, and then the square root of the K × K covariance matrix in (7.5).
+For a single set
+B, it is straightforward to show
+(see
+Exercise
+6.2) that
+Y (B) simN(μB(β), σ2
+B(θ)) where μB(β) =
+|B|
+B μ(s, β)ds and σ2
+B(θ) = σ2
+|B|2
+B
+B ρ(s− s′; φ)dsds′. Since ρ < 1, we immediately see that var(Y (B)) < var(Y (s)) for any s ∈B (and, in fact, this holds for the average of any ﬁnite set of points in B).
+Now, turning to prediction for YT
+B = (Y (B1), ..., Y (BK)), the vector of averages over blocks B1, ..., BK, we again require the predictive distribution, which is now f(YB | Ys) =
+# f(YB | Ys; β, θ)f(β, θ | Ys)dβdθ .
+(7.6)
+Under a Gaussian process, we now have f
+Ys
+YB
+%%%% β, θ
+= N
+μs(β)
+μB(β) , σ2
+Hs(φ)
+Hs,B(φ)
+HT s,B(φ)
+HB(φ) ,
+(7.7) where
+(μB(β))k
+=
+E(Y (Bk) | β) = |Bk|−1
+#
+Bk
+μ(s; β)ds ,
+(HB(φ))kk′
+=
+|Bk|−1 |Bk′|−1
+#
+Bk
+#
+Bk′
+ρ(s −s′; φ)ds′ds , and
+(Hs,B(φ))ik
+=
+|Bk|−1
+#
+Bk
+ρ(si −s′; φ)ds′ .
+Analogously to (7.5), YB|Ys, β, θ is distributed as
+N
+μB(β) + HT s,B(φ)H−1 s (φ)(Ys −μs(β)) ,
+σ2 
+HB(φ) −HT s,B(φ)H−1 s (φ)Hs,B(φ)
+
+.
+(7.8)
+The major diﬀerence between (7.5) and (7.8) is that in (7.5), given (β∗ g, θ∗ g), numerical values for all of the entries in μs′(β), Hs′(φ), and Hs,s′(φ) are immediately obtained. In
+(7.8) every analogous entry requires an integration as above. Anticipating irregularly shaped
+Bk’s, Riemann approximation to integrate over these regions may be awkward. Instead, noting that each such integration is an expectation with respect to a uniform distribution, we propose Monte Carlo integration. In particular, for each Bk we propose to draw a set of locations sk,ℓ, ℓ= 1, 2, ..., Lk, distributed independently and uniformly over Bk. Here Lk can vary with k to allow for very unequal |Bk|.
+Hence, we replace (μB(β))k, (HB(φ))kk′, and (Hs,B(φ))ik with
+( μB(β))k
+=
+L−1 k
+
+ℓ
+μ(sk,ℓ; β) ,
+
+=== p.194 ===
+SPATIAL MISALIGNMENT
+( HB(φ))kk′
+=
+L−1 k L−1 k′
+
+ℓ
+
+ℓ′
+ρ(skℓ−sk′ℓ′; φ) ,
+(7.9) and ( Hs,B(φ))ik
+=
+L−1 k
+
+ℓ
+ρ(si −skℓ; φ) .
+In our notation, the “hat” denotes a Monte Carlo integration that can be made arbitrarily accurate and has nothing to do with the data Ys. Note also that the same set of skℓ’s can be used for each integration and with each (β∗ g, θ∗ g); we need only obtain this set once.
+In obvious notation we replace (7.7) with the (I + K)-dimensional multivariate normal distribution f
+
+(Ys, YB)T β, θ
+ with entries using (7.9).
+It is important to note that we can observe Y (B) but we cannot sample Y (B). However, if we deﬁne Y (Bk) = L−1 k
+
+ℓY (skℓ), then Y (Bk) is a Monte Carlo integration for Y (Bk) as given in (7.1). With an obvious deﬁnition for YB, it is apparent that f
+(Ys, YB)T | β, θ
+
+= f
+
+(Ys, YB)T | β, θ
+
+(7.10) where (7.10) is interpreted to mean that the approximate joint distribution of (Ys, YB) is the exact joint distribution of Ys, YB. In practice, we will work with f, converting to f(YB | Ys, β, θ) to sample YB rather than sampling the Y (Bk)’s through the Y (skℓ)’s.
+But, evidently, we are sampling YB rather than YB.
+As a technical point, we might ask when YB
+P→YB. An obvious suﬃcient condition is that realizations of the Y (s) process are almost surely continuous. In the stationary case,
+Kent (1989) provides suﬃcient conditions on C(s −t; θ) to ensure this. Alternatively, Stein
+(1999a) deﬁnes Y (s) to be mean square continuous if limh→0 E(Y (s + h) −Y (s))2 = 0 for all s. But then Y (s + h)
+P→Y (s) as h →0, which is suﬃcient to guarantee that YB
+P→YB.
+Stein notes that if Y (s) is stationary, we only require c(·; θ) continuous at 0 for mean square continuity. (See Subsection 3.1.4 and Section 13.2 for further discussion of smoothness of process realizations.)
+This leads us to an opportunity to make an important distinction between estimation and prediction in the spatial context. Suppose we assume a constant mean surface over the bounded set B, say, at height μ. Then we could consider ˆY (B) as an estimator of μ as well as a predictor of Y (B). We note that ˆY (B) →Y (B) in probability and, in fact, if the process covariance function is continuous at 0, we have mean square convergence, as we argued above. However, ˆY (B) need not converge in probability to μ. It suﬃces to look at var( ˆY (B)) which, for a sample of size L, from (7.6), is σ2 1
+L2
+
+ℓ
+
+ℓ′ ρ(sℓ−sℓ′). In this double sum, the “diagonal” terms contribute σ2/L and so will tend to 0 as ℓ→∞. However, the remaining L(L −1) terms in the double sum, when divided by L2 need not tend to 0.
+For instance, with an isotropic covariance function that reaches 0 only when distance goes to ∞, we will have every entry in the remaining double sum bigger than ρ(dmax), where dmax is the largest pairwise distance between the locations. Therefore, the remaining sum is greater than L(L−1)
+L2
+ρ(dmax). And, as L →∞, this term will not tend to 0 since dmax is bounded because B is bounded. The result holds more generally, even with covariance functions having bounded support since, as L →∞, the proportion of points that will stay within a subset such that the maximum distance over the subset will be less than the upper support bound for the covariance function will also tend to ∞. In summary, we have consistent prediction but need not have consistency for estimation.
+A related block averaging is associated with a binary process. Binary processes are routinely created from continuous processes using indicator functions. In any event, suppose
+Z(s) is either 1 or 0. For instance, with presence/absence data, we observe an indicator of whether a particular species is present at location s. Now, let Z(B) =
+|B|
+B Z(s)ds. How
+
+=== p.195 ===
+POINT-LEVEL MODELING shall we interpret Z(B)? If we think of Z(s) as a light bulb that is either on (1) or oﬀ
+(0) at each location, then Z(B) is the proportion of light bulbs that are on in areal unit
+B. Evidently, while every Z(s) is either 1 or 0, Z(B) will be in (0, 1). This reminds us of the foregoing issue of scaling from blocks to points. However, suppose we deﬁne the binary variable U(B) as the result of choosing a location at random in B and taking the value of the binary variable at that location. Then, we see that P(U(B) = 1) = E(Z(B)). These issues, in the context of modeling presence/absence data are considered in detail in Gelfand et al. (2005).
+Returning to the prediction problem, starting with block data YT
+B = (Y (B1), . . . , Y (BI)), analogous to (7.2) the likelihood is well deﬁned as f(YB | β, θ) = N(μB(β) , σ2HB(φ)).
+(7.11)
+Hence, given a prior on β and θ, the Bayesian model is completely speciﬁed. As above, evaluation of the likelihood requires integrations. So, we replace (7.11) with f(YB | β, θ) = N( μB(β) , σ2 HB(φ)).
+(7.12)
+Simulation-based ﬁtting is now straightforward, as below (7.2), albeit somewhat more time consuming due to the need to calculate μB(β) and HB(φ).
+To predict for Ys′ we require f(Ys′ | YB). As above, we only require f(YB, Ys′ | β, θ), which has been given in (7.7). Using (7.10) we now obtain f(Ys′ | YB, β, θ) to sample
+Ys′. Note that f is used in (7.12) to obtain the posterior samples and again to obtain the predictive samples. Equivalently, the foregoing discussion shows that we can replace YB with YB throughout. To predict for new blocks B′
+1, ..., B′
+K, let YT
+B′ = (Y (B′
+1), ..., Y (B′
+K)).
+Now we require f(YB′ | YB), which in turn requires f (YB, YB′ | β, θ). The approximate distribution f (YB, YB′|β, θ) employs Monte Carlo integrations over the B′ k’s as well as the Bi’s, and yields f(YB′ | YB, β, θ) to sample YB′. Again f is used to obtain both the posterior and predictive samples.
+Note that in all four prediction cases, we can conﬁne ourselves to an (I +K)-dimensional multivariate normal. Moreover, we have only an I × I matrix to invert repeatedly in the model ﬁtting, and a K ×K matrix whose square root is required for the predictive sampling.
+For the modiﬁable areal unit problem (i.e., prediction at new blocks using data for a given set of blocks), suppose we take as our point estimate for a generic new set B0 the posterior mean,
+E(Y (B0) | YB) = E{μ(B0; β) + HT
+B,B0(φ)H−1
+B (φ)(YB −μB(β)) | YB} , where HB,B0(φ) is I×1 with ith entry equal to cov(Y (Bi), Y (B0) | θ)/σ2. If μ(s; β) ≡μi for s ∈Bi, then μ(B0; β) = |B0|−1  i |Bi ∩B0| μi. But E(μi | YB) ≈Y (Bi) to a ﬁrst-order approximation, so in this case E(Y (B0) | YB) ≈|B0|−1  i |Bi ∩B0| Y (Bi), the areally weighted estimate.
+Example 7.1 We now use the foregoing approach to perform point-point and point-block inference for the Atlanta ozone data pictured in Figure 7.2. Recall that the target points are those marked A and B on the map, while the target blocks are the 36 Atlanta city zips. The diﬀering block sizes suggest use of a diﬀerent Lk for each k in equation (7.9).
+Conveniently, our GIS (ARC/INFO) can generate random points over the whole study area, and then allocate them to each zip. Thus Lk is proportional to the area of the zip, |Bk|.
+Illustratively, our procedure produced 3743 randomly chosen locations distributed over the
+36 city zips, an average Lk of nearly 104.
+Suppose that log-ozone exposure Y (s) follows a second-order stationary spatial Gaussian process, using the exponential covariance function c(si −si′; θ) = σ2e−φ∥si−si′ ∥. A
+
+=== p.196 ===
+SPATIAL MISALIGNMENT
+Figure 7.3 Posterior point-point and point-block summaries, static spatial model, Atlanta ozone data for July 15, 1995.
+preliminary exploratory analysis of our data set suggested that a constant mean function
+μ(si; β) = μ is adequate for our data set. We place the customary ﬂat prior on μ, and assume that σ2 ∼IG(a, b) and φ ∼G(c, d). We chose a = 3, b = 0.5, c = 0.03, and d = 100, corresponding to fairly vague priors. We then ﬁt this three-parameter model using an MCMC implementation, which ran 3 parallel sampling chains for 1000 iterations each, sampling μ and σ2 via Gibbs steps and φ through Metropolis-Hastings steps with a G(3, 1) candidate density. Convergence of the sampling chains was virtually immediate. We obtained the following posterior medians and 95% equal-tail credible intervals for the three parameters: for
+μ, 0.111 and (0.072, 0.167); for σ2, 1.37 and (1.18, 2.11); and for φ, 1.62 and (0.28, 4.13).
+Figure 7.3 maps summaries of the posterior samples for the 36 target blocks (city zips) and the 2 target points (A and B); speciﬁcally, the posterior medians, q.50, upper and lower .025 points, q.975 and q.025, and the lengths of the 95% equal-tail credible intervals, q.975 −q.025. The zip-level medians show a clear spatial pattern, with the highest predicted block averages occurring in the southeastern part of the city near the two high observed
+
+=== p.197 ===
+NESTED BLOCK-LEVEL MODELING readings (0.144 and 0.136), and the lower predictions in the north apparently the result of smoothing toward the low observed value in this direction (0.076). The interval lengths reﬂect spatial variability, with lower values occurring in larger areas (which require more averaging) or in areas nearer to observed monitoring stations (e.g., those near the southeastern, northeastern, and western city boundaries). Finally, note that our approach allows sensibly diﬀering predicted medians for points A and B, with A being higher due to the slope of the ﬁtted surface. Previous centroid-based analyses (like that of Carlin et al., 1999) would instead implausibly impute the same ﬁtted value to both points, since both lie within the same zip.
+7.2
+Nested block-level modeling
+We now turn to the case of variables available (and easily deﬁnable) only as block-level summaries. For example, it might be that disease data are known at the county level, but hypotheses of interest pertain to sociodemographically depressed census tracts. We refer to regions on which data are available as “source” zones and regions for which data are needed as “target” zones.
+As mentioned earlier, the block-block interpolation problem has a rich literature and is often referred to as the modiﬁable areal unit problem (see, e.g., Cressie, 1996). In the case of an extensive variable (i.e., one whose value for a block can be viewed as a sum of sub-block values, as in the case of population, disease counts, productivity, or wealth), areal weighting oﬀers a simple imputation strategy. While rather naive, such allocation proportional to area has a long history and is routinely available in GIS software.
+The validity of simple areal interpolation obviously depends on the spatial variable in question being more or less evenly distributed across each region. For instance, Tobler
+(1979) introduced the so-called pycnophylactic approach. He assumed population density to be a continuous function of location, and proposed a simple “volume preserving” (with regard to the observed areal data) estimator of that function. This method is appropriate for continuous outcome variables but is harder to justify for count data, especially counts of human populations, since people do not generally spread out continuously over an areal unit; they tend to cluster.
+Flowerdew and Green (1989) presented an approach wherein the variable of interest is count data and which uses information about the distribution of a binary covariate in the target zone to help estimate the counts. Their approach applies Poisson regression iteratively, using the EM algorithm, to estimate target zone characteristics. While subsequent work (Flowerdew and Green, 1992) extended this EM approach to continuous (typically normally distributed) outcome variables, neither of these papers reﬂects a fully inferential approach to the population interpolation problem.
+In this section we follow Mugglin and Carlin (1998), and focus on the setting where the target zonation of the spatial domain D is a reﬁnement of the source zonation, a situation we term nested misalignment. In the data setting we describe below, the source zones are U.S.
+census tracts, while the target zones (and the zones on which covariate data are available) are U.S. census block groups.
+7.2.1
+Methodology for nested block-level realignment
+Consider the diagram in Figure 7.4. Assume that a particular rectangular tract of land is divided into two regions (I and II), and spatial variables (say, disease counts) y1 and y2 are known for these regions (the source zones). But suppose that the quantity of interest is Y3, the unknown corresponding count in Region III (the target zone), which is comprised of subsections (IIIa and IIIb) of Regions I and II.
+
+=== p.198 ===
+SPATIAL MISALIGNMENT
+Figure 7.4 Regional map for motivating example.
+As already mentioned, a crude way to approach the problem is to assume that disease counts are distributed evenly throughout Regions I and II, and so the number of aﬀected individuals in Region III is just y1
+1area(IIIa) area(I)
++ y2
+1area(IIIb) area(II)
+.
+(7.13)
+This simple areal interpolation approach is available within many GIS’s. However, (7.13) is based on an assumption that is likely to be unviable, and also oﬀers no associated estimate of uncertainty.
+Let us now assume that the entire tract can be partitioned into smaller subsections, where on each subsection we can measure some other variable that is correlated with the disease count for that region. For instance, if we are looking at a particular tract of land, in each subsection we might record whether the land is predominantly rural or urban in character. We do this in the belief that this variable aﬀects the likelihood of disease. Continuous covariates could also be used (say, the median household income in the subsection). Note that the subsections could arise simply as a reﬁnement of the original scale of aggregation
+(e.g., if disease counts were available only by census tract, but covariate information arose at the census block group level), or as the result of overlaying a completely new set of boundaries (say, a zip code map) onto our original map. The statistical model is easier to formulate in the former case, but the latter case is of course more general, and is the one motivated by modern GIS technology (and to which we return in Section 7.3).
+To facilitate our discussion in the former case, we consider a data set on the incidence of leukemia in Tompkins County, NY, that was originally presented and analyzed by Waller et al. (1994), and available on the web at www.biostat.umn.edu/~brad/data/tompkins.dat.
+As seen in Figure 7.5, Tompkins County, located in west-central New York state, is roughly centered around the city of Ithaca, NY. The county is divided into 23 census tracts, with each tract further subdivided into between 1 and 5 block groups, for a total of 51 such subregions. We have leukemia counts available at the tract level, and we wish to predict them at the block group level with the help of population counts and covariate information available on this more reﬁned scale. In this illustration, the two covariates we consider are whether the block group is coded as “rural” or “urban,” and whether or not the block group centroid is located within 2 kilometers of a hazardous chemical waste site. There are two waste sites in the county, one in the northeast corner and the other in downtown
+
+=== p.199 ===
+NESTED BLOCK-LEVEL MODELING
+Figure 7.5 Map of Tompkins County, NY.
+Ithaca, near the county’s center. (For this data set, we in fact have leukemia counts at the block group level, but we use only the tract totals in the model-ﬁtting process, reserving the reﬁned information to assess the accuracy of our results.) In this example, the unequal population totals in the block groups will play the weighting role that unequal areas would have played in (7.13).
+Figure 7.6 shows a census tract-level disease map produced by the GIS MapInfo. The data record the block group-level population counts nij and covariate values uij and wij, where uij is 1 if block group j of census tract i is classiﬁed as urban, 0 if rural, and wij is 1 if the block group centroid is within 2 km of a waste site, 0 if not. Typical of GIS software, MapInfo permits allocation of the census tract totals to the various block groups proportional to block group area or population. We use our hierarchical Bayesian method to incorporate the covariate information, as well as to obtain variance estimates to accompany the block group-level point estimates.
+As in our earlier disease mapping discussion (Subsection 6.4.1), we introduce a ﬁrst-stage
+Poisson model for the disease counts,
+Yij|mk(i,j) ind
+∼Po(Eijmk(i,j)), i = 1, . . . , I, j = 1, . . . , Ji , where I = 23, Ji varies from 1 to 5, Yij is the disease count in block group j of census tract i, and Eij is the corresponding “expected” disease count, computed as Eij = nijλ where nij is the population count in the cell and λ is the overall probability of contracting the disease. This “background” probability could be estimated from our data; here we take
+λ = 5.597 × 10−4, the crude leukemia rate for the eight-county region studied by Waller et al. (1994), an area that includes Tompkins County. Hence, mk(i,j) is the relative risk of contracting leukemia in block group (i, j), and k = k(i, j) = 1, 2, 3, or 4 depending on the covariate status of the block group. Speciﬁcally, we let k(i, j) =
+⎧
+⎪
+⎪
+⎨
+⎪
+⎪
+⎩
+1 , if (i, j) is rural, not near a waste site
+2 , if (i, j) is urban, not near a waste site
+3 , if (i, j) is rural, near a waste site
+4 , if (i, j) is urban, near a waste site
+.
+
+=== p.200 ===
+SPATIAL MISALIGNMENT
+Figure 7.6 GIS map of disease counts by census tract, Tompkins County, NY.
+Deﬁning m = (m1, m2, m3, m4) and again adopting independent and minimally informative gamma priors for these four parameters, we seek estimates of p(mk|y), where y = (y1., . . . , yI.), and yi. = Ji j=1 yij, the census tract disease count totals. We also wish to obtain block group-speciﬁc mean and variance estimates E[Yij|y] and V ar[Yij|y], to be plotted in a disease map at the block group (rather than census tract) level. Finally, we may also wish to estimate the distribution of the total disease count in some conglomeration of block groups (say, corresponding to some village or city).
+By the conditional independence of the block group counts we have Yi.|m ind
+∼
+Po(4 k=1 skmk), i = 1, . . . , I, where sk =  j:k(i,j)=k Eij, the sum of the expected cases in block groups j of region i corresponding to covariate pattern k, k = 1, . . . , 4. The likelihood
+L(m; y) is then the product of the resulting I = 23 Poisson kernels. After multiplying this by the prior distribution term $4 k=1 p(mk), we can obtain forms proportional to the four full conditional distributions p(mk|ml̸=k, y), and sample these sequentially via univariate
+Metropolis steps.
+Once again it is helpful to reparameterize to δk = log(mk), k = 1, . . . , 4, and perform the
+Metropolis sampling on the log scale. We specify reasonably vague Gamma(a, b) priors for the mk by taking a = 2 and b = 10 (similar results were obtained with even less informative gamma priors unless a was quite close to 0, in which case convergence was unacceptably poor). For this “base prior,” convergence obtains after 200 iterations, and the remaining
+1800 iterations in 5 parallel MCMC chains are retained as posterior samples from p(m|y).
+A second reparametrization aids in interpreting our results. Suppose we write
+δk(i,j) = θ0 + θ1uij + θ2wij + θ3uijwij ,
+(7.14) so that θ0 is an intercept, θ1 is the eﬀect of living in an urban area, θ2 is the eﬀect of living near a waste site, and θ3 is the urban/waste site interaction. This reparametrization expresses the log-relative risk of disease as a linear model, a common approach in spatial disease mapping (Besag et al., 1991; Waller et al., 1997). A simple 1-1 transformation converts our (m(g)
+1 , m(g)
+2 , m(g)
+3 , m(g)
+4 ) samples to (θ(g)
+0 , θ(g)
+1 , θ(g)
+2 , θ(g)
+3 ) samples on the new scale, which in turn allows direct investigation of the main eﬀects of urban area and waste site proximity, as well as the eﬀect of interaction between these two. Figure 7.7 shows the
+
+=== p.201 ===
+NESTED BLOCK-LEVEL MODELING
+-1.0
+-0.5
+0.0
+0.5
+0.0
+0.5
+1.0
+1.5 median = -0.22, 95% BCI = (-0.66, 0.16) posterior for theta0
+(reference)
+-4
+-2
+0.0
+0.2
+0.4
+0.6 median = 0.18, 95% BCI = (-1.65, 1.23) posterior for theta1
+(urban effect)
+-2
+-1
+0.0
+0.2
+0.4
+0.6 median = 1.24, 95% BCI = (-0.03, 2.21) posterior for theta2
+(waste site effect)
+-4
+-2
+0.0
+0.1
+0.2
+0.3
+0.4 median = -1.38, 95% BCI = (-3.01, 0.81) posterior for theta3
+(interaction)
+Figure 7.7 Posterior histograms of sampled log-relative risk parameters, Tompkins County, NY, data set.
+histograms of the posterior samples for θi, i = 0, 1, 2, 3. We note that θ0, θ1, and θ3 are not signiﬁcantly diﬀerent from 0 as judged by the 95% BCI, while θ2 is “marginally signiﬁcant”
+(in a Bayesian sense) at this level. This suggests a moderately harmful eﬀect of residing within 2 km of a waste site, but no eﬀect of merely residing in an urban area (in this case, the city of Ithaca). The preponderance of negative θ(g) samples is somewhat surprising; we might have expected living near an urban waste site to be associated with an increased
+(rather than decreased) risk of leukemia. This is apparently the result of the high leukemia rate in a few rural block groups not near a waste site (block groups 1 and 2 of tract 7, and block group 2 of tract 20), forcing θ3 to adjust for the relatively lower overall rate near the
+Ithaca waste site.
+7.2.2
+Individual block group estimation
+To create the block group-level estimated disease map, for those census tracts having Ji > 1, we obtain a conditional binomial distribution for Yij given the parameters m and the census tract totals y, so that
+E(Yij|y) = E[E(Yij|m, y)] ≈yi.
+G
+G
+ g=1 p(g) ij ,
+(7.15) where pij is the appropriate binomial probability arising from conditioning a Poisson random variable on the sum of itself and a second, independent Poisson variable. For example, for p(g)
+11 we have p(g)
+11 =
+1617m(g)
+(1617 + 702)m(g)
++ (1526 + 1368)m(g) ,
+
+=== p.202 ===
+SPATIAL MISALIGNMENT
+Figure 7.8 GIS maps of interpolated (a) and actual (b) block group disease counts, Tompkins
+County, NY.
+as determined by the covariate patterns in the ﬁrst four rows of the data set. Note that when Ji = 1 the block group total equals the known census tract total, hence no estimation is necessary.
+The resulting collection of estimated block group means E(Yij|y) are included in the data set on our webpage, along with the actual case counts yij. (The occasional noninteger values of yij in the data are not errors, but arise from a few cases in which the precise block group of occurrence is unknown, resulting in fractional counts being allocated to several block groups.) Note that, like other interpolation methods, the sum of the estimated cases in each census tract is the same as the corresponding sum for the actual case counts. The
+GIS maps of the E(Yij|y) and the actual yij shown in Figure 7.8 reveal two pockets of elevated disease counts (in the villages of Cayuga Heights and Groton).
+To get an idea of the variability inherent in the posterior surface, we might consider mapping the estimated posterior variances of our interpolated counts. Since the block
+
+=== p.203 ===
+NONNESTED BLOCK-LEVEL MODELING group-level variances do not involve aggregation across census tracts, these variances may be easily estimated as V ar(Yij|y) = E(Y 2 ij|y) −[E(Yij|y)]2, where the E(Yij|y) are the estimated means (already calculated), and
+E(Y 2 ij|y)
+=
+E[E(Y 2 ij|m, y)] = E[yi.pij(1 −pij) + y2 i.(pij)2]
+≈
+G
+G
+ g=1 yi.p(g) ij (1 −p(g) ij ) + y2 i.(p(g) ij )2 ,
+(7.16) where pij is again the appropriate binomial probability for block group (i, j); see Mugglin and Carlin (1998) for more details.
+We remark that most of the census tracts are composed of homogeneous block groups
+(e.g., all rural with no waste site nearby); in these instances the resulting binomial probability for each block group is free of m. In such cases, posterior means and variances are readily available without any need for mixing over the Metropolis samples, as in Equations
+(7.15) and (7.16).
+7.2.3
+Aggregate estimation: Block groups near the Ithaca, NY, waste site
+In order to assess the number of leukemia cases we expect in those block groups within 2 km of the Ithaca waste site, we can sample the predictive distributions for these blocks, sum the results, and draw a histogram of these sums. Twelve block groups in ﬁve census tracts fall within these 2-km radii: all of the block groups in census tracts 11, 12, and 13, plus two of the three (block groups 2 and 3) in tract 6 and three of the four (block groups 2, 3, and
+4) in tract 10. Since the totals in census tracts 11, 12, and 13 are known to our analysis, we need only sample from two binomial distributions, one each for the conglomerations of near-waste site block groups within tracts 6 and 10. Deﬁning the sum over the 12 block groups as Z, we have
+Z(g) = Y (g)
+6,(2,3) + Y (g)
+10,(2,3,4) + y11,. + y12,. + y13,. .
+A histogram of these values is shown in Figure 7.9. The estimated median value of 10 happens to be exactly equal to the true value of 10 cases in this area. The sample mean, 9.43, is also an excellent estimate. Note that the minimum and maximum values in Figure 7.9,
+Z = 7 and Z = 11, are imposed by the data structure: there must be at least as many cases as the total known to have occurred in census tracts 11, 12, and 13 (which is 7), and there can be no more than the total number known to have occurred in tracts 6, 10, 11, 12, and
+13 (which is 11).
+Finally, we may again compare our results to those produced by a GIS under either area-based or population-based interpolation. The former produces a mean estimate of
+9.28, while the latter gives 9.59. These are close to the Bayesian mean 9.43, but neither approach produces an associated conﬁdence interval, much less a full graphical display of the sort given in Figure 7.9.
+7.3
+Nonnested block-level modeling
+The approach of the previous section (see also Mugglin and Carlin, 1998, and Mugglin et al., 1999) oﬀered a hierarchical Bayesian method for interpolation and smoothing of

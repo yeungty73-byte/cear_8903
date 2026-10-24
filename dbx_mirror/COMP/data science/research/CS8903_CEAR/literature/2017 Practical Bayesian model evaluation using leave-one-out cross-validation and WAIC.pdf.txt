@@ -1,0 +1,2447 @@
+
+=== p.1 ===
+Stat Comput (2017) 27:1413–1432
+DOI 10.1007/s11222-016-9696-4
+Practical Bayesian model evaluation using leave-one-out
+cross-validation and WAIC
+Aki Vehtari1 · Andrew Gelman2 · Jonah Gabry2
+Received: 23 January 2016 / Accepted: 22 August 2016 / Published online: 30 August 2016
+© Springer Science+Business Media New York 2016
+Abstract Leave-one-out cross-validation (LOO) and the
+widely applicable information criterion (WAIC) are methods
+for estimating pointwise out-of-sample prediction accuracy
+from a ﬁtted Bayesian model using the log-likelihood eval-
+uated at the posterior simulations of the parameter values.
+LOO and WAIC have various advantages over simpler esti-
+mates of predictive error such as AIC and DIC but are less
+used in practice because they involve additional computa-
+tional steps. Here we lay out fast and stable computations for
+LOO and WAIC that can be performed using existing simu-
+lation draws. We introduce an efﬁcient computation of LOO
+using Pareto-smoothed importance sampling (PSIS), a new
+procedure for regularizing importance weights. Although
+WAIC is asymptotically equal to LOO, we demonstrate
+that PSIS-LOO is more robust in the ﬁnite case with weak
+priors or inﬂuential observations. As a byproduct of our cal-
+culations, we also obtain approximate standard errors for
+estimated predictive errors and for comparison of predictive
+errors between two models. We implement the computations
+in an R package called loo and demonstrate using models
+ﬁt with the Bayesian inference package Stan.
+B Aki Vehtari
+aki.vehtari@aalto.ﬁ
+Andrew Gelman
+gelman@stat.columbia.edu
+1
+Department of Computer Science, Helsinki Institute for
+Information Technology HIIT, Aalto University, Espoo,
+Finland
+2
+Department of Statistics, Columbia University, New York,
+USA
+Keywords Bayesian computation · Leave-one-out cross-
+validation (LOO) · K-fold cross-validation · Widely
+applicable information criterion (WAIC) · Stan · Pareto
+smoothed importance sampling (PSIS)
+1 Introduction
+After ﬁtting a Bayesian model we often want to measure its
+predictive accuracy, for its own sake or for purposes of model
+comparison, selection, or averaging (Geisser and Eddy 1979;
+Hoeting et al. 1999; Vehtari and Lampinen 2002; Ando and
+Tsay 2010; Vehtari and Ojanen 2012). Cross-validation and
+information criteria are two approaches to estimating out-of-
+sample predictive accuracy using within-sample ﬁts (Akaike
+1973; Stone 1977). In this article we consider computations
+usingthelog-likelihoodevaluatedattheusualposteriorsimu-
+lationsoftheparameters.Computationtimeforthepredictive
+accuracy measures should be negligible compared to the cost
+of ﬁtting the model and obtaining posterior draws in the ﬁrst
+place.
+Exact cross-validation requires re-ﬁtting the model with
+different training sets. Approximate leave-one-out cross-
+validation (LOO) can be computed easily using importance
+sampling (IS; Gelfand et al. 1992; Gelfand 1996) but the
+resulting estimate is noisy, as the variance of the importance
+weights can be large or even inﬁnite (Peruggia 1997; Epifani
+et al. 2008). Here we propose to use Pareto smoothed impor-
+tance sampling (PSIS), a new approach that provides a more
+accurate and reliable estimate by ﬁtting a Pareto distribution
+to the upper tail of the distribution of the importance weights.
+PSIS allows us to compute LOO using importance weights
+that would otherwise be unstable.
+The widely applicable or Watanabe-Akaike information
+criterion (WAIC; Watanabe 2010) can be viewed as an
+123
+
+=== p.2 ===
+1414
+Stat Comput (2017) 27:1413–1432
+improvement on the deviance information criterion (DIC) for
+Bayesian models. DIC has gained popularity in recent years,
+in part through its implementation in the graphical modeling
+package BUGS (Spiegelhalter et al. 2002; Spiegelhalter et al.
+1994, 2003), but it is known to have some problems, which
+arise in part from not being fully Bayesian in that it is based
+on a point estimate (van der Linde 2005; Plummer 2008). For
+example, DIC can produce negative estimates of the effec-
+tive number of parameters in a model and it is not deﬁned for
+singular models. WAIC is fully Bayesian in that it uses the
+entire posterior distribution, and it is asymptotically equal to
+Bayesian cross-validation. Unlike DIC, WAIC is invariant to
+parametrization and also works for singular models.
+Although WAIC is asymptotically equal to LOO, we
+demonstrate that PSIS-LOO is more robust in the ﬁnite
+case with weak priors or inﬂuential observations. We pro-
+vide diagnostics for both PSIS-LOO and WAIC which tell
+when these approximations are likely to have large errors
+and computationally more intensive methods such as K-fold
+cross-validation should be used. Fast and stable computation
+and diagnostics for PSIS-LOO allows safe use of this new
+method in routine statistical practice. As a byproduct of our
+calculations, we also obtain approximate standard errors for
+estimated predictive errors and for the comparison of predic-
+tive errors between two models.
+We implement the computations in a package for R (R
+Core Team 2016) called loo (Vehtari et al. 2016a,b) and
+demonstrate using models ﬁt with the Bayesian inference
+package Stan (Stan Development Team 2016a,b).1 All the
+computations are fast compared to the typical time required
+to ﬁt the model in the ﬁrst place. Although the examples
+provided in this paper all use Stan, the loo package is inde-
+pendent of Stan and can be used with models estimated
+by other software packages or custom user-written algo-
+rithms.
+2 Estimating out-of-sample pointwise predictive
+accuracy using posterior simulations
+Consider data y1, . . . , yn, modeled as independent given
+parametersθ;thus p(y|θ) = n
+i=1 p(yi|θ).Thisformulation
+also encompasses latent variable models with p(yi| fi, θ),
+where fi are latent variables. Also suppose we have a
+prior distribution p(θ), thus yielding a posterior distribu-
+tion p(θ|y) and a posterior predictive distribution p( ˜y|y) =
+
+p( ˜yi|θ)p(θ|y)dθ. To maintain comparability with the
+given dataset and to get easier interpretation of the differ-
+ences in scale of effective number of parameters, we deﬁne
+1 The loo R package is available from CRAN and https://github.com/
+stan-dev/loo. The corresponding code for Matlab, Octave, and Python
+is available at https://github.com/avehtari/PSIS.
+a measure of predictive accuracy for the n data points taken
+one at a time:
+elpd = expected log pointwise predictive density
+for a new dataset
+=
+n
+
+i=1
+
+pt( ˜yi) log p( ˜yi|y)d ˜yi,
+(1)
+where pt( ˜yi) is the distribution representing the true data-
+generating process for ˜yi. The pt( ˜yi)’s are unknown, and
+we will use cross-validation or WAIC to approximate (1).
+In a regression, these distributions are also implicitly con-
+ditioned on any predictors in the model. See Vehtari and
+Ojanen (2012) for other approaches to approximating pt( ˜yi)
+and discussion of alternative prediction tasks.
+Instead of the log predictive density log p( ˜yi|y), other util-
+ity (or cost) functions u(p( ˜y|y), ˜y) could be used, such as
+classiﬁcation error. Here we take the log score as the default
+for evaluating the predictive density (Geisser and Eddy 1979;
+Bernardo and Smith 1994; Gneiting and Raftery 2007).
+A helpful quantity in the analysis is
+lpd = log pointwise predictive density
+=
+n
+
+i=1
+log p(yi|y) =
+n
+
+i=1
+log
+
+p(yi|θ)p(θ|y)dθ.
+(2)
+The lpd of observed data y is an overestimate of the elpd
+for future data (1). To compute the lpd in practice, we can
+evaluate the expectation using draws from ppost(θ), the usual
+posterior simulations, which we label θs, s = 1, . . . , S:
+
+lpd = computed log pointwise predictive density
+=
+n
+
+i=1
+log
+
+1
+S
+S
+
+s=1
+p(yi|θs)
+
+.
+(3)
+2.1 Leave-one-out cross-validation
+The Bayesian LOO estimate of out-of-sample predictive ﬁt
+is
+elpdloo =
+n
+
+i=1
+log p(yi|y−i),
+(4)
+where
+p(yi|y−i) =
+
+p(yi|θ)p(θ|y−i)dθ
+(5)
+is the leave-one-out predictive density given the data without
+the ith data point.
+123
+
+=== p.3 ===
+Stat Comput (2017) 27:1413–1432
+1415
+2.1.1 Raw importance sampling
+As noted by Gelfand et al. (1992), if the n points are condi-
+tionally independent in the data model we can then evaluate
+(5) with draws θs from the full posterior p(θ|y) using impor-
+tance ratios
+rs
+i =
+1
+p(yi|θs) ∝p(θs|y−i)
+p(θs|y)
+(6)
+to get the importance sampling leave-one-out (IS-LOO) pre-
+dictive distribution,
+p( ˜yi|y−i) ≈
+	S
+s=1 rs
+i p( ˜yi|θs)
+	S
+s=1 rs
+i
+.
+(7)
+Evaluating this LOO log predictive density at the held-out
+data point yi, we get
+p(yi|y−i) ≈
+1
+1
+S
+	S
+s=1
+1
+p(yi|θs)
+.
+(8)
+However, the posterior p(θ|y) is likely to have a smaller
+variance and thinner tails than the leave-one-out distribu-
+tions p(θ|y−i), and thus a direct use of (8) induces instability
+because the importance ratios can have high or inﬁnite vari-
+ance.
+For simple models the variance of the importance weights
+may be computed analytically. The necessary and sufﬁcient
+conditions for the variance of the case-deletion importance
+sampling weights to be ﬁnite for a Bayesian linear model
+are given by Peruggia (1997). Epifani et al. (2008) extend
+the analytical results to generalized linear models and non-
+linear Michaelis-Menten models. However, these conditions
+can not be computed analytically in general.
+Koopman et al. (2009) propose to use the maximum like-
+lihood ﬁt of the generalized Pareto distribution to the upper
+tail of the distribution of the importance ratios and use the
+ﬁtted parameters to form a test for whether the variance of the
+importance ratios is ﬁnite. If the hypothesis test suggests the
+variance is inﬁnite then they abandon importance sampling.
+2.1.2 Truncated importance sampling
+Ionides (2008) proposes a modiﬁcation of importance sam-
+pling where the raw importance ratios rs are replaced by
+truncated weights
+ws = min(rs,
+√
+S¯r),
+(9)
+where ¯r
+=
+1
+S
+	S
+s=1 rs. Ionides (2008) proves that the
+variance of the truncated importance sampling weights is
+guaranteed to be ﬁnite, and provides theoretical and exper-
+imental results showing that truncation using the threshold
+√
+S¯r gives an importance sampling estimate with a mean
+square error close to an estimate with a case speciﬁc opti-
+mal truncation level. The downside of the truncation is that
+it introduces a bias, which can be large as we demonstrate in
+our experiments.
+2.1.3 Pareto smoothed importance sampling
+We can improve the LOO estimate using Pareto smoothed
+importance sampling (PSIS; Vehtari and Gelman 2015),
+which applies a smoothing procedure to the importance
+weights. We brieﬂy review the motivation and steps of PSIS
+here, before moving on to focus on the goals of using and
+evaluating predictive information criteria.
+As noted above, the distribution of the importance weights
+used in LOO may have a long right tail. We use the empirical
+Bayes estimate of Zhang and Stephens (2009) to ﬁt a gener-
+alized Pareto distribution to the tail (20% largest importance
+ratios). By examining the shape parameter k of the ﬁtted
+Pareto distribution, we are able to obtain sample based esti-
+mates of the existence of the moments (Koopman et al. 2009).
+This extends the diagnostic approach of Peruggia (1997) and
+Epifani et al. (2008) to be used routinely with IS-LOO for
+any model with a factorizing likelihood.
+Epifani et al. (2008) show that when estimating the leave-
+one-out predictive density, the central limit theorem holds
+if the distribution of the weights has ﬁnite variance. These
+results can be extended via the generalized central limit theo-
+rem for stable distributions. Thus, even if the variance of the
+importance weight distribution is inﬁnite, if the mean exists
+then the accuracy of the estimate improves as additional pos-
+terior draws are obtained.
+When the tail of the weight distribution is long, a direct use
+of importance sampling is sensitive to one or few largest val-
+ues. By ﬁtting a generalized Pareto distribution to the upper
+tail of the importance weights, we smooth these values. The
+procedure goes as follows:
+1. Fit the generalized Pareto distribution to the 20% largest
+importance ratios rs as computed in (6). The computa-
+tion is done separately for each held-out data point i. In
+simulation experiments with thousands and tens of thou-
+sands of draws, we have found that the ﬁt is not sensitive
+to the speciﬁc cutoff value (for a consistent estimation,
+the proportion of the samples above the cutoff should get
+smaller when the number of draws increases).
+2. Stabilize the importance ratios by replacing the M largest
+ratios by the expected values of the order statistics of the
+ﬁtted generalized Pareto distribution
+F−1
+
+z −1/2
+M
+
+,
+z = 1, . . . , M,
+123
+
+=== p.4 ===
+1416
+Stat Comput (2017) 27:1413–1432
+where M is the number of simulation draws used to ﬁt the
+Pareto (in this case, M = 0.2 S) and F−1 is the inverse-
+CDF of the generalized Pareto distribution. Label these
+new weights as ˜ws
+i where, again, s indexes the simulation
+draws and i indexes the data points; thus, for each i there
+is a distinct vector of S weights.
+3. To guarantee ﬁnite variance of the estimate, truncate each
+vector of weights at S3/4 ¯wi, where ¯wi is the average of
+the S smoothed weights corresponding to the distribution
+holding out data point i. Finally, label these truncated
+weights as ws
+i .
+The above steps must be performed for each data point i.
+The result is a vector of weights ws
+i , s = 1, . . . , S, for each
+i, which in general should be better behaved than the raw
+importance ratios rs
+i from which they are constructed.
+The results can then be combined to compute the desired
+LOO estimates. The PSIS estimate of the LOO expected log
+pointwise predictive density is
+
+elpdpsis−loo =
+n
+
+i=1
+log
+	S
+s=1 ws
+i p(yi|θs)
+	S
+s=1 ws
+i
+
+.
+(10)
+The estimated shape parameter ˆk of the generalized Pareto
+distribution can be used to assess the reliability of the esti-
+mate:
+• If k < 1
+2, the variance of the raw importance ratios is
+ﬁnite, the central limit theorem holds, and the estimate
+converges quickly.
+• If k is between 1
+2 and 1, the variance of the raw impor-
+tance ratios is inﬁnite but the mean exists, the generalized
+central limit theorem for stable distributions holds, and
+the convergence of the estimate is slower. The variance
+of the PSIS estimate is ﬁnite but may be large.
+• If k > 1, the variance and the mean of the raw ratios dis-
+tribution do not exist. The variance of the PSIS estimate
+is ﬁnite but may be large.
+If the estimated tail shape parameter ˆk exceeds 0.5, the user
+should be warned, although in practice we have observed
+good performance for values of ˆk up to 0.7. Even if the PSIS
+estimate has a ﬁnite variance, when ˆk exceeds 0.7 the user
+should consider sampling directly from p(θs|y−i) for the
+problematic i, use K-fold cross-validation (see Sect. 2.3), or
+use a more robust model.
+The additional computational cost of sampling directly
+from each p(θs|y−i) is approximately the same as sampling
+from the full posterior, but it is recommended if the number
+of problematic data points is not too high.
+A more robust model may also help because importance
+sampling is less likely to work well if the marginal posterior
+p(θs|y) and LOO posterior p(θs|y−i) are very different. This
+is more likely to happen with a non-robust model and highly
+inﬂuential observations. A robust model may reduce the sen-
+sitivity to one or several highly inﬂuential observations, as
+we show in the examples in Sect. 4.
+2.2 WAIC
+WAIC (Watanabe 2010) is an alternative approach to esti-
+mating the expected log pointwise predictive density and is
+deﬁned as
+
+elpdwaic = 
+lpd −pwaic,
+(11)
+where pwaic is the estimated effective number of parameters
+and is computed based on the deﬁnition2
+pwaic =
+n
+
+i=1
+varpost (log p(yi|θ)) ,
+(12)
+which we can calculate using the posterior variance of
+the log predictive density for each data point yi, that is,
+V S
+s=1 log p(yi|θs), where V S
+s=1 represents the sample vari-
+ance, V S
+s=1as =
+1
+S−1
+	S
+s=1(as −¯a)2. Summing over all the
+data points yi gives a simulation-estimated effective number
+of parameters,
+pwaic =
+n
+
+i=1
+V S
+s=1
+
+log p(yi|θs)
+
+.
+(13)
+For DIC, there is a similar variance-based computation
+of the number of parameters that is notoriously unreliable,
+but the WAIC version is more stable because it computes the
+variance separately for each data point and then takes the
+sum; the summing yields stability.
+The effective number of parameters pwaic can be used as
+measure of complexity of the model, but it should not be over-
+interpreted, as the original goal is to estimate the difference
+between lpd and elpd. As shown by Gelman et al. (2014) and
+demonstrated also in Sect. 4, in the case of a weak prior, pwaic
+can severely underestimate the difference between lpd and
+elpd. For pwaic there is no similar theory as for the moments
+of the importance sampling weight distribution, but based on
+our simulation experiments it seems that pwaic is unreliable
+if any of the terms V S
+s=1 log p(yi|θs) exceeds 0.4.
+The different behavior of LOO and WAIC seen in the
+experiments can be understood by comparing Taylor series
+approximations. By deﬁning a generating function of func-
+tional cumulants,
+2 In Gelman et al. (2013), the variance-based pwaic deﬁned here is called
+pwaic 2. There is also a mean-based formula, pwaic 1, which we do not
+use here.
+123
+
+=== p.5 ===
+Stat Comput (2017) 27:1413–1432
+1417
+F(α) =
+n
+
+i=1
+log Epost(p(yi|θ)α),
+(14)
+and applying a Taylor expansion of F(α) around 0 with α =
+−1 we obtain an expansion of lpdloo
+elpdloo = F′(0) −1
+2 F′′(0) + 1
+6 F(3)(0)
+−
+∞
+
+i=4
+(−1)i F(i)(0)
+i!
+.
+(15)
+From the deﬁnition of F(α) we get
+F(0) = 0
+F(1) =
+n
+
+i=1
+log Epost(p(yi|θ))
+F′(0) =
+n
+
+i=1
+Epost(log p(yi|θ))
+F′′(0) =
+n
+
+i=1
+varpost(log p(yi|θ)).
+(16)
+Furthermore
+lpd = F(1) = F′(0) + 1
+2 F′′(0) + 1
+6 F(3)(0) +
+∞
+
+i=4
+F(i)(0)
+i!
+,
+(17)
+and the expansion for WAIC is then
+WAIC = F(1) −F′′(0)
+= F′(0) −1
+2 F′′(0) + 1
+6 F(3)(0) +
+∞
+
+i=4
+F(i)(0)
+i!
+.
+(18)
+The ﬁrst three terms of the expansion of WAIC match the
+expansion of LOO, and the rest of the terms match the expan-
+sion of lpd. Watanabe (2010) argues that, asymptotically, the
+latter terms have negligible contribution and thus asymptotic
+equivalence with LOO is obtained. However, the error can
+be signiﬁcant in the case of ﬁnite n and weak prior infor-
+mation as shown by Gelman et al. (2014), and demonstrated
+also in Sect. 4. If the higher order terms are not negligible,
+then WAIC is biased towards lpd. To reduce this bias it is
+possible to compute additional series terms, but computing
+higher moments using a ﬁnite posterior sample increases the
+variance of the estimate and, based on our experiments, it
+is more difﬁcult to control the bias-variance tradeoff than
+in PSIS-LOO. WAIC’s larger bias compared to LOO is
+also demonstrated by Vehtari et al. (2016a,b) in the case
+of Gaussian processes with distributional posterior approxi-
+mations. In the experiments we also demonstrate that we can
+use truncated IS-LOO with heavy truncation to obtain similar
+bias towards lpd and similar estimate variance as in WAIC.
+2.3 K-fold cross-validation
+In this paper we focus on leave-one-out cross-validation and
+WAIC, but, for statistical and computational reasons, it can
+make sense to cross-validate using K ≪n hold-out sets. In
+some ways, K-fold cross-validation is simpler than leave-
+one-out cross-validation but in other ways it is not. K-fold
+cross-validation requires reﬁtting the model K times which
+can be computationally expensive whereas approximative
+LOO methods, such as PSIS-LOO, require only one eval-
+uation of the model.
+If in PSIS-LOO ˆk > 0.7 for a few i we recommend
+sampling directly from each corresponding p(θs|y−i), but
+if there are more than K problematic i, then we recommend
+checking the results using K-fold cross-validation. Vehtari
+and Lampinen (2002) demonstrate cases where IS-LOO fails
+(according to effective sample size estimates instead of the
+ˆk diagnostic proposed here) for a large number of i and K-
+fold-CV produces more reliable results.
+In Bayesian K-fold cross-validation, the data are parti-
+tioned into K subsets yk, for k = 1, . . . , K, and then the
+model is ﬁt separately to each training set y(−k), thus yield-
+ing a posterior distribution ppost(−k)(θ) = p(θ|y(−k)). If the
+number of partitions is small (a typical value in the literature
+is K = 10), it is not so costly to simply re-ﬁt the model sepa-
+rately to each training set. To maintain consistency with LOO
+and WAIC, we deﬁne predictive accuracy for each data point,
+so that the log predictive density for yi, if it is in subset k, is
+log p(yi|y(−k)) = log
+
+p(yi|θ)p(θ|y(−k))dθ,
+i ∈k.
+(19)
+Assuming the posterior distribution p(θ|y(−k)) is summa-
+rized by S simulation draws θk,s, we calculate its log
+predictive density as
+
+elpdi = log
+
+1
+S
+S
+
+s=1
+p(yi|θk,s)
+
+(20)
+using the simulations corresponding to the subset k that con-
+tains data point i. We then sum to get the estimate
+
+elpdxval =
+n
+
+i=1
+
+elpdi.
+(21)
+There remains a bias as the model is learning from a frac-
+tion 1
+K less of the data. Methods for correcting this bias exist
+but are rarely used as they can increase the variance, and if
+K ≥10 the size of the bias is typically small compared to
+123
+
+=== p.6 ===
+1418
+Stat Comput (2017) 27:1413–1432
+the variance of the estimate (Vehtari and Lampinen 2002). In
+our experiments, exact LOO is the same as K-fold-CV with
+K = N and we also analyze the effect of this bias and bias
+correction in Sect. 4.2.
+For K-fold cross-validation, if the subjects are exchange-
+able, that is, the order does not contain information, then
+there is no need for random selection. If the order does con-
+tain information, e.g. in survival studies the later patients
+have shorter follow-ups, then randomization is often useful.
+In most cases we recommend partitioning the data into
+subsets by randomly permuting the observations and then
+systemically dividing them into K subgroups. If the subjects
+are exchangeable, that is, the order does not contain infor-
+mation, then there is no need for random selection, but if the
+order does contain information, e.g. in survival studies the
+later patients have shorter follow-ups, then randomization is
+useful. In some cases it may be useful to stratify to obtain bet-
+ter balance among groups. See Vehtari and Lampinen (2002),
+Arolot and Celisse (2010), and Vehtari and Ojanen (2012) for
+further discussion of these points.
+As the data can be divided in many ways into K groups it
+introduces additional variance in the estimates, which is also
+evident from our experiments. This variance can be reduced
+by repeating K-fold-CV several times with different permu-
+tations in the data division, but this will further increase the
+computational cost.
+2.4 Data division
+The purpose of using LOO or WAIC is to estimate the accu-
+racy of the predictive distribution p( ˜yi|y). Computation of
+PSIS-LOO and WAIC (and AIC and DIC) is based on com-
+puting terms log p(yi|y) = log
+
+p(yi|θ)p(θ|y) assuming
+some agreed-upon division of the data y into individual data
+points yi. Although often yi will denote a single scalar obser-
+vation, in the case of hierarchical data, it may denote a group
+of observations. For example, in cognitive or medical stud-
+ies we may be interested in prediction for a new subject (or
+patient), and thus it is natural in cross-validation to consider
+an approach where yi would denote all observations for a
+single subject and y−i would denote the observations for
+all the other subjects. In theory, we can use PSIS-LOO and
+WAIC in this case, too, but as the number of observations per
+subject increases it is more likely that they will not work as
+well. The fact that importance sampling is difﬁcult in higher
+dimensions is well known and is demonstrated for IS-LOO
+by Vehtari and Lampinen (2002) and for PSIS by Vehtari
+and Gelman (2015). The same problem can also be shown
+to hold for WAIC. If diagnostics warn about the reliability
+of PSIS-LOO (or WAIC), then K-fold cross-validation can
+be used by taking into account the hierarchical structure in
+the data when doing the data division as demonstrated, for
+example, by Vehtari and Lampinen (2002).
+3 Implementation in Stan
+We have set up code to implement LOO, WAIC, and K-fold
+cross-validation in R and Stan so that users will have a quick
+and convenient way to assess and compare model ﬁts. Imple-
+mentation is not automatic, though, because of the need to
+compute the separate factors p(yi|θ) in the likelihood. Stan
+works with the joint density and in its usual computations
+does not “know” which parts come from the prior and which
+from the likelihood. Nor does Stan in general make use of
+any factorization of the likelihood into pieces corresponding
+to each data point. Thus, to compute these measures of pre-
+dictive ﬁt in Stan, the user needs to explicitly code the factors
+of the likelihood (actually, the terms of the log-likelihood)
+as a vector. We can then pull apart the separate terms and
+compute cross-validation and WAIC at the end, after all sim-
+ulations have been collected. Sample code for carrying out
+this procedure using Stan and the loo R package is pro-
+vided in Appendix. This code can be adapted to apply our
+procedure in other computing languages.
+Although the implementation is not automatic when writ-
+ing custom Stan programs, we can create implementations
+thatareautomaticforusersofournewrstanarmRpackage
+(Gabry and Goodrich 2016). rstanarm provides a high-
+level interface to Stan that enables the user to specify many
+of the most common applied Bayesian regression models
+using standard R modeling syntax (e.g. like that of glm).
+The models are then estimated using Stan’s algorithms and
+the results are returned to the user in a form similar to the
+ﬁtted model objects to which R users are accustomed. For
+the models implemented in rstanarm, we have prepro-
+grammed many tasks, including computing and saving the
+pointwise predictive measures and importance ratios which
+we use to compute WAIC and PSIS-LOO. The loo method
+for rstanarm models requires no additional programming
+from the user after ﬁtting a model, as we can compute all
+of the needed quantities internally from the contents of the
+ﬁtted model object and then pass them to the functions in the
+loo package. Examples of using loo with rstanarm can
+be found in the rstanarm vignettes, and we also provide
+an example in Appendix 3 of this paper.
+4 Examples
+We illustrate with six simple examples: two examples from
+our earlier research in computing the effective number of
+parameters in a hierarchical model, three examples that were
+used by Epifani et al. (2008) to illustrate the estimation of
+the variance of the weight distribution, and one example of a
+multilevel regression from our earlier applied research. For
+each example we used the Stan default of 4 chains run for
+1000 warmup and 1000 post-warmup iterations, yielding a
+123
+
+=== p.7 ===
+Stat Comput (2017) 27:1413–1432
+1419
+total of 4000 saved simulation draws. With Gibbs sampling
+or random-walk Metropolis, 4000 is not a large number of
+simulation draws. The algorithm used by Stan is Hamil-
+tonian Monte Carlo with No-U-Turn-Sampling (Hoffman
+and Gelman 2014), which is much more efﬁcient, and 1000
+is already more than sufﬁcient in many real-world settings. In
+these examples we followed standard practice and monitored
+convergence and effective sample sizes as recommended by
+Gelman et al. (2013). We performed 100 independent repli-
+cations of all experiments to obtain estimates of variation. For
+the exact LOO results and convergence plots we run longer
+chains to obtain a total of 100,000 draws (except for the radon
+example which is much slower to run).
+4.1 Example: Scaled 8 schools
+For our ﬁrst example we take an analysis of an education
+experiment used by Gelman et al. (2014) to demonstrate the
+use of information criteria for hierarchical Bayesian models.
+The goal of the study was to measure the effects of a
+test preparation program conducted in eight different high
+schools in New Jersey. A separate randomized experiment
+was conducted in each school, and the administrators of
+each school implemented the program in their own way.
+Rubin (1981) performed a Bayesian meta-analysis, partially
+pooling the eight estimates toward a common mean. The
+model has the form, yi ∼N(θi, σ 2
+i ) and θi ∼N(μ, τ 2), for
+i = 1, . . . , n = 8,withauniformpriordistributionon(μ, τ).
+The measurements yi and uncertainties σi are the estimates
+and standard errors from separate regressions performed for
+each school, as shown in Table 1. The test scores for the
+individual students are no longer available.
+This model has eight parameters but they are constrained
+through their hierarchical distribution and are not estimated
+Table 1 In a controlled study, independent randomized experiments
+were conducted in 8 different high schools to estimate the effect of
+special preparation for college admission tests
+School
+Estimated effect, y j
+Standard error of estimate, σ j
+A
+28
+15
+B
+8
+10
+C
+−3
+16
+D
+7
+11
+E
+−1
+9
+F
+1
+11
+G
+18
+10
+H
+12
+18
+Each row of the table gives an estimate and standard error from one
+of the schools. A hierarchical Bayesian model was ﬁt to perform meta-
+analysis and use partial pooling to get more accurate estimates of the 8
+effects. From Rubin (1981)
+independently;thuswewouldanticipatetheeffectivenumber
+of parameters should be some number between 1 and 8.
+To better illustrate the behavior of LOO and WAIC, we
+repeat the analysis, rescaling the data points y by a factor
+ranging from 0.1 to 4 while keeping the standard errors σ
+unchanged. With a small data scaling factor the hierarchical
+model nears complete pooling and with a large data scaling
+factor the model approaches separate ﬁts to the data for each
+school. Figure 1 shows 
+elpd for the various LOO approxi-
+mation methods as a function of the scaling factor, based on
+4000 simulation draws at each grid point.
+When the data scaling factor is small (here, less than
+1.5), all measures largely agree. As the data scaling factor
+increases and the model approaches no pooling, the popu-
+lation prior for θi gets ﬂat and pwaic ≈
+p
+2 . This is correct
+behavior, as discussed by Gelman et al. (2014).
+In the case of exact LOO, 
+lpd −
+elpdloo can be larger than
+p. As the prior for θi approaches ﬂatness, the log predictive
+density ppost(−i)(yi) →−∞. At the same time, the full
+posterior becomes an inadequate approximation to ppost(−i)
+and all approximations become poor approximations to the
+actual out-of-sample prediction error under the model.
+WAIC starts to fail when one of the posterior variances
+of the log predictive densities exceeds 0.4. LOO approxi-
+mations work well even if the tail shape k of the generalized
+Pareto distribution is between 1
+2 and 1, and the variance of the
+raw importance ratios is inﬁnite. The error of LOO approx-
+imations increases with k, with a clearer difference between
+the methods when k > 0.7.
+4.2 Example: Simulated 8 schools
+In the previous example, we used exact LOO as the gold
+standard. In this section, we generate simulated data from the
+same statistical model and compare predictive performance
+on independent test data. Even when the number of obser-
+vations n is ﬁxed, as the scale of the population distribution
+increases we observe the effect of weak prior information in
+hierarchical models discussed in the previous section and by
+Gelman et al. (2014). Comparing the error, bias and variance
+of the various approximations, we ﬁnd that PSIS-LOO offers
+the best balance.
+For i = 1, . . . , n = 8, we simulate θ0,i ∼N(μ0, τ 2
+0 ) and
+yi ∼N(θ0,i, σ 2
+0,i), where we set σ0,i = 10, μ0 = 0, and
+τ0 ∈{1, 2, . . . , 30}. The simulated data is similar to the real
+8 schools data, for which the empirical estimate is ˆτ ≈10.
+For each value of τ0 we generate 100 training sets of size
+8 and one test data set of size 1000. Posterior inference is
+based on 4000 draws for each constructed model.
+Figure 2a shows the root mean square error (RMSE) for
+the various LOO approximation methods as a function of
+τ0, the scale of the population distribution. When τ0 is large
+all of the approximations eventually have ever increasing
+123
+
+=== p.8 ===
+1420
+Stat Comput (2017) 27:1413–1432
+0
+1
+2
+3
+4
+−44
+−42
+−40
+−38
+−36
+−34
+−32
+−30
+−28
+a
+b
+c
+d
+Data scaling factor
+elppd
+WAIC
+TIS-LOO
+IS-LOO
+PSIS-LOO
+LOO
+0
+1
+2
+3
+4
+0
+2
+4
+6
+8
+10
+12
+14
+Data scaling factor
+lppd −elppd
+0
+1
+2
+3
+4
+0
+0.2
+0.4
+0.6
+0.8
+1
+1.2
+Data scaling factor
+Tail shape k
+0
+1
+2
+3
+4
+0
+0.2
+0.4
+0.6
+0.8
+1
+1.2
+1.4
+1.6
+Data scaling factor
+V S
+s=1 log p(yi|θs)
+∧
+Fig. 1 8 Schools example: a WAIC, Truncated Importance Sam-
+pling LOO, Importance Sampling LOO, Pareto Smoothed Importance
+Sampling LOO, and exact LOO (which in this case corresponds to
+eightfold-CV); b estimated effective number of parameters for each of
+these measures; c tail shape ˆk for the importance weights; and d the
+posterior variances of the log predictive densities, for scaled versions of
+the 8 schools data (the original observations y have been multiplied by
+a common factor). We consider scaling factors ranging from 0.1 (cor-
+responding to near-zero variation of the underlying parameters among
+the schools) to 4 (implying that the true effects in the schools vary by
+much more than their standard errors of measurement). As the scaling
+increases, eventually LOO approximations and WAIC fail to approxi-
+mate exact LOO as the leave-one-out posteriors are not close to the full
+posterior. When the estimated tail shape ˆk exceeds 1, the importance-
+weighted LOO approximations start to fail. When posterior variances of
+the log predictive densities exceeds 0.4, WAIC starts to fail. PSIS-LOO
+performs the best among the approximations considered here
+RMSE, while exact LOO has an upper limit. For medium
+scales the approximations have smaller RMSE than exact
+LOO. As discussed later, this is explained by the difference
+in the variance of the estimates. For small scales WAIC has
+slightly smaller RMSE than the other methods (including
+exact LOO).
+Watanabe (2010) shows that WAIC gives an asymptot-
+ically unbiased estimate of the out-of-sample prediction
+error—this does not hold for hierarchical models with weak
+prior information as shown by Gelman et al. (2014)—but
+exact LOO is slightly biased as the LOO posteriors use only
+n −1 observations. WAIC’s different behavior can be under-
+stood through the truncated Taylor series correction to the
+lpd, that is, not using the entire series will bias it towards lpd
+(see Sect. 2.2). The bias in LOO is negligible when n is large,
+but with small n it can be be larger.
+Figure 2b shows RMSE for the bias corrected LOO
+approximations using the ﬁrst order correction of Burman
+(1989). For small scales the error of bias corrected LOOs is
+smaller than WAIC. When the scale increases the RMSEs
+are close to the non-corrected versions. Although the bias
+correction is easy to compute, the difference in accuracy is
+negligible for most applications.
+We shall discuss Fig. 2c in a moment, but ﬁrst consider
+Fig. 3, which shows the RMSE of the approximation meth-
+ods and the lpd of observed data decomposed into bias and
+standard deviation. All methods (except the lpd of observed
+data) have small biases and variances with small population
+distribution scales. Bias corrected exact LOO has practi-
+cally zero bias for all scale values but the highest variance.
+When the scale increases the LOO approximations even-
+tually fail and bias increases. As the approximations start
+to fail, there is a certain region where implicit shrinkage
+towards the lpd of observed data decelerates the increase in
+RMSE as the variance is reduced, even if the bias continues
+to grow.
+If the goal were to minimize the RMSE for smaller and
+medium scales, we could also shrink exact LOO and increase
+123
+
+=== p.9 ===
+Stat Comput (2017) 27:1413–1432
+1421
+5
+10
+15
+20
+25
+30
+0
+2
+4
+6
+Population distribution scale τ0
+RMSE
+WAIC
+TIS-LOO
+IS-LOO
+PSIS-LOO
+LOO
+5
+10
+15
+20
+25
+30
+0
+2
+4
+6
+Population distribution scale τ0
+RMSE
+WAIC
+BC-PSIS-LOO
+BC-LOO
+5
+10
+15
+20
+25
+30
+0
+2
+4
+6
+Population distribution scale τ0
+RMSE
+WAIC
+TIS(1/4)-LOO
+PSIS-LOO
+BC-LOO
+Shrunk LOO
+a
+b
+c
+Fig. 2 Simulated 8 schools example: a Root mean square error of
+WAIC, Truncated Importance Sampling LOO, Importance Sampling
+LOO, Pareto Smoothed Importance Sampling LOO, and exact LOO
+with the true predictive performance computed using independently
+simulated test data; the error for all the methods increases, but the RMSE
+of exact LOO has an upper limit. Eventually the LOO approximations
+and WAIC fail to return exact LOO, as the leave-one-out posteriors
+are not close to the full posterior. When the estimated tail shape k
+exceeds 1, the importance-weighted LOO approximations start to fail.
+Among the approximations IS-LOO has the smallest RMSE as it has
+the smallest bias, and as the tail shape k is mostly below 1, it does not
+fail badly. b Root mean square error of WAIC, bias corrected Pareto
+Smoothed Importance Sampling LOO, and bias corrected exact LOO
+with the true predictive performance computed using independently
+simulated test data. The bias correction also reduces RMSE, having the
+clearest impact with smaller population distribution scales, but over-
+all the reduction in RMSE is negligible. c Root mean square error of
+WAIC, Truncated Importance Sampling LOO with heavy truncation
+(
+4√
+S¯r), Pareto Smoothed Importance Sampling LOO, bias corrected
+exact LOO, and shrunk exact LOO with the true predictive perfor-
+mance computed using independently simulated test data. Truncated
+Importance Sampling LOO with heavy truncation matches WAIC accu-
+rately. Shrinking exact LOO towards the lpd of observed data reduces
+the RMSE for some scale values with small increase in error for larger
+scale values
+shrinkage in approximations. Figure 2c shows the RMSE
+of the LOO approximations with two new choices. Trun-
+cated Importance Sampling LOO with very heavy truncation
+(to
+4√
+S¯r) closely matches the performance of WAIC. In the
+experiments not included here, we also observed that adding
+more correct Taylor series terms to WAIC will make it behave
+similar to Truncated Importance Sampling with less trunca-
+tion (see discussion of Taylor series expansion in Sect. 2.2).
+Shrunk exact LOO (α ·elpdloo +(1−α)·lpd, with α = 0.85
+chosen by hand for illustrative purposes only) has a smaller
+RMSE for small and medium scale values as the variance is
+reduced, but the price is increased bias at larger scale values.
+If the goal is robust estimation of predictive performance,
+then exact LOO is the best general choice because the
+error is limited even in the case of weak priors. Of the
+approximations, PSIS-LOO offers the best balance as well
+as diagnostics for identifying when it is likely failing.
+4.3 Example: Linear regression for stack loss data
+To check the performance of the proposed diagnostic for our
+second example we analyze the stack loss data used by Perug-
+gia(1997)whichisknowntohaveanalyticallyproveninﬁnite
+variance of one of the importance weight distributions.
+The data consist of n = 21 daily observations on one
+outcome and three predictors pertaining to a plant for the oxi-
+dation of ammonia to nitric acid. The outcome y is an inverse
+measure of the efﬁciency of the plant and the three predic-
+tors x1, x2, and x3 measure rate of operation, temperature of
+cooling water, and (a transformation of the) concentration of
+circulating acid.
+Peruggia (1997) shows that the importance weights for
+leave-one-out cross-validation for the data point y21 have
+inﬁnite variance. Figure 4 shows the distribution of the esti-
+mated tail shapes ˆk and estimation errors compared to LOO
+in 100 independent Stan runs.3 The estimates of the tail shape
+ˆk for i = 21 suggest that the variance of the raw importance
+ratios is inﬁnite, however the generalized central limit the-
+orem for stable distributions holds and we can still obtain
+an accurate estimate of the component of LOO for this data
+point using PSIS.
+Figure 5 shows that if we continue sampling, the estimates
+for both the tail shape ˆk and 
+elpdi do converge (although
+slowly as ˆk is close to 1). As the convergence is slow it would
+be more efﬁcient to sample directly from p(θs|y−i) for the
+problematic i.
+High estimates of the tail shape parameter ˆk indicate that
+the full posterior is not a good importance sampling approx-
+imation to the desired leave-one-out posterior, and thus the
+observation is surprising according to the model. It is natural
+to consider an alternative model. We tried replacing the nor-
+mal observation model with a Student-t to make the model
+3 Smoothed density estimates were made using a logistic Gaussian
+process (Vehtari and Riihimäki 2014).
+123
+
+=== p.10 ===
+1422
+Stat Comput (2017) 27:1413–1432
+5
+10
+15
+20
+25
+30
+0
+2
+4
+6
+Population distribution scale τ0
+Bias
+WAIC
+PSIS-LOO
+BC-LOO
+LPD
+5
+10
+15
+20
+25
+30
+0
+0.5
+1
+1.5
+2
+2.5
+Population distribution scale τ0
+Std
+WAIC
+PSIS-LOO
+BC-LOO
+LPD
+a
+b
+Fig. 3 Simulated 8 schools example: a Absolute bias of WAIC, Pareto
+Smoothed Importance Sampling LOO, bias corrected exact LOO, and
+the lpd (log predictive density) of observed data with the true predic-
+tive performance computed using independently simulated test data; b
+standard deviation for each of these measures; All methods except the
+lpd of observed data have small biases and variances with small pop-
+ulation distribution scales. When the scale increases the bias of WAIC
+increases faster than the bias of the other methods (except the lpd of
+observed data). Bias corrected exact LOO has practically zero bias for
+allscalevalues.WAICandParetoSmoothedImportanceSamplingLOO
+have lower variance than exact LOO, as they are shrunk towards the lpd
+of observed data, which has the smallest variance with all scales
+0
+5
+10
+15
+20
+−0.2
+0
+0.2
+0.4
+0.6
+0.8
+1
+1.2
+i
+ˆk
+0
+5
+10
+15
+20
+−0.4
+−0.2
+0
+0.2
+0.4
+i
+LOO −PSIS-LOO
+a
+b
+Fig. 4 Stack loss example with normal errors: Distributions of a tail
+shape estimates and b PSIS-LOO estimation errors compared to LOO,
+from 100 independent Stan runs. The pointwise calculation of the terms
+in PSIS-LOO reveals that much of the uncertainty comes from a single
+data point, and it could make sense to simply re-ﬁt the model to the
+subset and compute LOO directly for that point
+0
+0.2
+0.4
+0.6
+0.8
+1
+·105
+0.8
+1
+1.2
+Number of posterior draws
+Shape parameter k for i = 21
+0
+0.2
+0.4
+0.6
+0.8
+1
+·105
+−6.6
+−6.4
+−6.2
+−6
+−5.8
+Number of posterior draws
+elppd for i = 21
+WAIC
+TIS-LOO
+IS-LOO
+PSIS-LOO
+LOO
+a
+b
+∧
+Fig. 5 Stack loss example with normal errors: a Tail shape estimate and b LOO approximations for the difﬁcult point, i = 21. When more draws
+are obtained, the estimates converge (slowly) following the generalized central limit theorem
+more robust for the possible outlier. Figure 6 shows the distri-
+bution of the estimated tail shapes ˆk and estimation errors for
+PSIS-LOO compared to LOO in 100 independent Stan runs
+for the Student-t linear regression model. The estimated tail
+shapes and the errors in computing this component of LOO
+are smaller than with Gaussian model.
+123
+
+=== p.11 ===
+Stat Comput (2017) 27:1413–1432
+1423
+0
+5
+10
+15
+20
+−0.2
+0
+0.2
+0.4
+0.6
+0.8
+1
+i
+ˆk
+0
+5
+10
+15
+20
+−0.4
+−0.2
+0
+0.2
+0.4
+i
+LOO −PSIS-LOO
+a
+b
+Fig. 6 Stack loss example with Student-t errors: Distributions of a tail shape estimates and b PSIS-LOO estimation errors compared to LOO,
+from 100 independent Stan runs. The computations are more stable than with normal errors (compare to Fig. 4)
+0
+2
+4
+6
+8
+10
+12
+0
+0.2
+0.4
+0.6
+0.8
+1
+i
+Shape parameter k
+0
+2
+4
+6
+8
+10
+12
+−0.4
+−0.2
+0
+0.2
+0.4
+i
+LOO −PSIS-LOO
+a
+b
+∧
+Fig. 7 Puromycin example: Distributions of a tail shape estimates and b PSIS-LOO estimation errors compared to LOO, from 100 independent
+Stan runs. In an applied example we would only perform these calculations once, but here we replicate 100 times to give a sense of the Monte Carlo
+error of our procedure
+4.4 Example: Nonlinear regression for Puromycin
+reaction data
+As a nonlinear regression example, we use the Puromycin
+biochemical reaction data also analyzed by Epifani et al.
+(2008). For a group of cells not treated with the drug
+Puromycin, there are n = 11 measurements of the initial
+velocity of a reaction, Vi , obtained when the concentration
+of the substrate was set at a given positive value, ci. Velocity
+on concentration is given by the Michaelis-Menten relation,
+Vi ∼N(mci/(κ + ci), σ 2). Epifani et al. (2008) show that
+the raw importance ratios for observation i = 1 have inﬁnite
+variance.
+Figure 7 shows the distribution of the estimated tail shapes
+k and estimation errors compared to LOO in 100 indepen-
+dent Stan runs. The estimates of the tail shape k for i = 1
+suggest that the variance of the raw importance ratios is inﬁ-
+nite.However,thegeneralizedcentrallimittheoremforstable
+distributions still holds and we can get an accurate estimate
+of the corresponding term in LOO. We could obtain more
+draws to reduce the Monte Carlo error, or again consider a
+more robust model.
+4.5 Example: Logistic regression for leukemia survival
+Our next example uses a logistic regression model to predict
+survival of leukemia patients past 50 weeks from diagno-
+sis. These data were also analyzed by Epifani et al. (2008).
+Explanatory variables are white blood cell count at diagno-
+sis and whether “Auer rods and/or signiﬁcant granulature of
+the leukemic cells in the bone marrow at diagnosis” were
+present.
+Epifani et al. (2008) show that the raw importance ratios
+for data point i = 15 have inﬁnite variance. Figure 8 shows
+the distribution of the estimated tail shapes k and estimation
+errors compared to LOO in 100 independent Stan runs. The
+estimates of the tail shape k for i = 15 suggest that the mean
+and variance of the raw importance ratios do not exist. Thus
+the generalized central limit theorem does not hold.
+Figure 9 shows that if we continue sampling, the tail shape
+estimate stays above 1 and 
+elpdi will not converge.
+Large estimates for the tail shape parameter indicate that
+the full posterior is not a good importance sampling approx-
+imation for the desired leave-one-out posterior, and thus the
+observation is surprising. The original model used the white
+bloodcellcountdirectlyasapredictor,anditwouldbenatural
+123
+
+=== p.12 ===
+1424
+Stat Comput (2017) 27:1413–1432
+0
+5
+10
+15
+20
+25
+30
+−0.4
+−0.2
+0
+0.2
+0.4
+0.6
+0.8
+1
+1.2
+1.4
+1.6
+i
+Shape parameter k
+0
+5
+10
+15
+20
+25
+30
+−2
+−1
+0
+i
+LOO −PSIS-LOO
+a
+b
+∧
+Fig. 8 Leukemia example: Distributions of a tail shape estimates and
+b PSIS-LOO estimation errors compared to LOO, from 100 indepen-
+dent Stan runs. The pointwise calculation of the terms in PSIS-LOO
+reveals that much of the uncertainty comes from a single data point,
+and it could make sense to simply re-ﬁt the model to the subset and
+compute LOO directly for that point
+0
+1
+2
+3
+4
+5
+·105
+1
+1.1
+1.2
+1.3
+Number of posterior draws
+Shape parameter k for i = 15
+0
+1
+2
+3
+4
+5
+·105
+−6
+−5
+−4
+−3
+Number of posterior draws
+elppd for i = 15
+WAIC
+TIS-LOO
+IS-LOO
+PSIS-LOO
+LOO
+a
+b
+∧
+Fig. 9 Leukemia example: Distributions of a tail shape estimate and b LOO approximations for i = 15. If we continue sampling, the tail shape
+estimate stays above 1 and 
+elpdi will not converge
+0
+5
+10
+15
+20
+25
+30
+−0.4
+−0.2
+0
+0.2
+0.4
+0.6
+0.8
+1
+i
+Shape parameter k
+0
+5
+10
+15
+20
+25
+30
+−0.2
+0
+0.2
+i
+LOO −PSIS-LOO
+a
+b
+∧
+Fig. 10 Leukemia example with log-transformed predictor: a Distributions of tail shape estimates for each data point and b PSIS-LOO estimation
+errors compared to LOO, from 100 independent Stan runs. Computations are more stable compared to the model ﬁt on the original scale and
+displayed in Fig. 8
+to use its logarithm instead. Figure 10 shows the distrib-
+ution of the estimated tail shapes k and estimation errors
+compared to LOO in 100 independent Stan runs for this
+modiﬁed model. Both the tail shape values and errors are
+now smaller.
+4.6 Example: Multilevel regression for radon
+contamination
+Gelman and Hill (2007) describe a study conducted by the
+United States Environmental Protection Agency designed to
+123
+
+=== p.13 ===
+Stat Comput (2017) 27:1413–1432
+1425
+0
+200
+400
+600
+800
+−0.2
+0
+0.2
+0.4
+0.6
+0.8
+i
+Shape parameter k
+0
+200
+400
+600
+800
+−0.2
+−0.1
+0
+0.1
+i
+LOO −PSIS-LOO
+a
+b
+∧
+Fig. 11 Radon example: a Tail shape estimates for each point’s contribution to LOO, and b error in PSIS-LOO accuracy for each data point, all
+based on a single ﬁt of the model in Stan
+measure levels of the carcinogen radon in houses throughout
+the United States. In high concentrations radon is known
+to cause lung cancer and is estimated to be responsible for
+several thousands of deaths every year in the United States.
+Here we focus on the sample of 919 houses in the state of
+Minnesota, which are distributed (unevenly) throughout 85
+counties.
+We ﬁt the following multilevel linear model to the radon
+data
+yi ∼N
+
+α j[i] + β j[i]xi, σ 2
+,
+i = 1, . . . , 919
+
+α j
+β j
+
+∼N
+
+
+γ α
+0 + γ α
+1 u j
+γ β
+0 + γ β
+1 u j
+
+,
+
+σ 2
+α
+ρσασβ
+ρσασβ
+σ 2
+β
+
+,
+j = 1, . . . , 85,
+where yi is the logarithm of the radon measurement in the
+ith house, xi = 0 for a measurement made in the basement
+and xi = 1 if on the ﬁrst ﬂoor (it is known that radon enters
+more easily when a house is built into the ground), and the
+county-level predictor u j is the logarithm of the soil uranium
+level in the county. The residual standard deviation σ and all
+hyperparameters are given weakly informative priors. Code
+for ﬁtting this model is provided in Appendix 3.
+The sample size in this example (n = 919) is not huge but
+is large enough that it is important to have a computational
+method for LOO that is fast for each data point. Although the
+MCMC for the full posterior inference (using four parallel
+chains) ﬁnished in only 93 s, the computations for exact brute
+force LOO require ﬁtting the model 919 times and took more
+than 20 h to complete (Macbook Pro, 2.6 GHz Intel Core i7).
+With the same hardware the PSIS-LOO computations took
+less than 5 s.
+Figure 11 shows the results for the radon example and
+indeed the estimated shape parameters k are small and all
+of the tested methods are accurate. For two observations the
+estimate of k is slightly higher than the preferred threshold
+of 0.7, but we can easily compute the elpd contributions for
+these points directly and then combine with the PSIS-LOO
+estimates for the remaining observations.4 This is the proce-
+dure we refer to as PSIS-LOO+ in Sect. 4.7 below.
+4.7 Summary of examples
+Table 2 compares the performance of Pareto smoothed
+importance sampling, raw importance sampling, truncated
+importance sampling, and WAIC for estimating expected
+out-of-sample prediction accuracy for each of the examples
+in Sects. 4.1–4.6. Models were ﬁt in Stan to obtain 4000
+simulation draws. In each case, the distributions come from
+100 independent simulations of the entire ﬁtting process, and
+the root mean squared error is evaluated by comparing to
+exact LOO, which was computed by separately ﬁtting the
+model to each leave-one-out dataset for each example. The
+last three lines of Table 2 show additionally the performance
+of PSIS-LOO combined with direct sampling for the prob-
+lematic i with ˆk > 0.7 (PSIS-LOO+), 10-fold-CV, and 10
+times repeated 10-fold-CV.5 For the Stacks-N, Puromycin,
+and Leukemia examples, there was one i with ˆk > 0.7, and
+thus the improvement has the same computational cost as
+the full posterior inference. 10-fold-CV has higher RMSE
+than LOO approximations except in the Leukemia case. The
+higher RMSE of 10-fold-CV is due to additional variance
+from the data division. The repeated 10-fold-CV has smaller
+RMSE than basic 10-fold-CV, but now the cost of computa-
+tion is already 100 times the original full posterior inference.
+4 As expected, the two slightly high estimates for k correspond to par-
+ticularly inﬂuential observations, in this case houses with extremely low
+radon measurements.
+5 10-fold-CV results were not computed for data sets with n ≤11, and
+10 times repeated 10-fold-CV was not feasible for the radon example
+due to the computation time required.
+123
+
+=== p.14 ===
+1426
+Stat Comput (2017) 27:1413–1432
+Table 2 Root mean square error for different computations of LOO as determined from a simulation study, in each case based on running Stan to
+obtain 4000 posterior draws and repeating 100 times
+Method
+8 schools
+Stacks-N
+Stacks-t
+Puromycin
+Leukemia
+Leukemia-log
+Radon
+PSIS-LOO
+0.21
+0.21
+0.12
+0.20
+1.33
+0.18
+0.34
+IS-LOO
+0.28
+0.37
+0.12
+0.28
+1.43
+0.21
+0.39
+TIS-LOO
+0.19
+0.37
+0.12
+0.27
+1.80
+0.18
+0.36
+WAIC
+0.40
+0.68
+0.12
+0.46
+2.30
+0.29
+1.30
+PSIS-LOO+
+0.21
+0.11
+0.12
+0.10
+0.11
+0.18
+0.34
+10-fold-CV
+−
+1.34
+1.01
+−
+1.62
+1.40
+2.87
+10 × 10-fold-CV
+−
+0.46
+0.38
+−
+0.43
+0.36
+−
+Methods compared are Pareto smoothed importance sampling (PSIS), PSIS with direct sampling if ˆki > 0.7 (PSIS-LOO+), raw importance
+sampling (IS), truncated importance sampling (TIS), WAIC, 10-fold-CV, and 10 times repeated 10-fold-CV for the different examples considered
+in Sects. 4.1–4.6: the hierarchical model for the 8 schools, the stack loss regression (with normal and t models), nonlinear regression for Puromycin,
+logistic regression for leukemia (in original and log scale), and hierarchical linear regression for radon. See text for explanations. PSIS-LOO and
+PSIS-LOO+ give the smallest error in all examples except the 8 schools, where it gives the second smallest error. In each case, we compared the
+estimates to the correct value of LOO by the brute-force procedure of ﬁtting the model separately to each of the n possible training sets for each
+example
+Table 3 Partial replication of
+Table 2 using 16,000 posterior
+draws in each case
+Method
+8 schools
+Stacks-N
+Stacks-t
+Puromycin
+Leukemia
+Leukemia-log
+Radon
+PSIS-LOO
+0.19
+0.12
+0.07
+0.10
+1.02
+0.09
+0.18
+IS-LOO
+0.13
+0.21
+0.07
+0.25
+1.21
+0.11
+0.24
+TIS-LOO
+0.15
+0.27
+0.07
+0.17
+1.60
+0.09
+0.24
+WAIC
+0.40
+0.67
+0.09
+0.44
+2.27
+0.25
+1.30
+Monte Carlo errors are slightly lower. The errors for WAIC do not simply scale with 1/
+√
+S because most of
+its errors come from bias not variance
+These results show that K-fold-CV is needed only if LOO
+approximations fail badly (see also the results in Vehtari and
+Lampinen 2002).
+As measured by root mean squared error, PSIS consis-
+tently performs well. In general, when IS-LOO has problems
+it is because of the high variance of the raw importance
+weights, while TIS-LOO and WAIC have problems because
+of bias. Table 3 shows a replication using 16,000 Stan draws
+for each example. The results are similar results and PSIS-
+LOO is able to improve the most given additional draws.
+5 Standard errors and model comparison
+We next consider some approaches for assessing the uncer-
+tainty of cross-validation and WAIC estimates of prediction
+error. We present these methods in a separate section rather
+than in our main development because, as discussed below,
+the diagnostics can be difﬁcult to interpret when the sample
+size is small.
+5.1 Standard errors
+The computed estimates
+elpdloo and
+elpdwaic are each deﬁned
+as the sum of n independent components so it is trivial to
+compute their standard errors by computing the standard
+deviation of the n components and multiplying by √n. For
+example, deﬁne
+
+elpdloo,i = log p(yi|y−i),
+(22)
+so that
+elpdloo in (4) is the sum of these n independent terms.
+Then
+se (
+elpdloo) =
+
+n V n
+i=1
+elpdloo,i,
+(23)
+and similarly for WAIC and K-fold cross-validation. The
+effective numbers of parameters, ploo and pwaic, are also
+sums of independent terms so we can compute their stan-
+dard errors in the same way.
+These standard errors come from considering the n data
+points as a sample from a larger population or, equivalently,
+as independent realizations of an error model. One can also
+compute Monte Carlo standard errors arising from the ﬁnite
+number of simulation draws using the formula from Gelman
+et al. (2013) which uses both between and within-chain infor-
+mation and is implemented in Stan. In practice we expect
+Monte Carlo standard errors to not be so interesting because
+we would hope to have enough simulations that the compu-
+tations are stable, but it could make sense to look at them just
+123
+
+=== p.15 ===
+Stat Comput (2017) 27:1413–1432
+1427
+to check that they are low enough to be negligible compared
+to sampling error (which scales like 1/n rather than 1/S).
+The standard error (23) and the corresponding formula
+for se (
+elpdwaic) have two difﬁculties when the sample size
+is low. First, the n terms are not strictly independent because
+they are all computed from the same set of posterior simula-
+tions θs. This is a generic issue when evaluating the standard
+error of any cross-validated estimate. Second, the terms in
+any of these expressions can come from highly skewed dis-
+tributions, so the second moment might not give a good
+summary of uncertainty. Both of these problems should sub-
+side as n becomes large. For small n, one could instead
+compute nonparametric error estimates using a Bayesian
+bootstrap on the computed log-likelihood values correspond-
+ing to the n data points (Vehtari and Lampinen 2002).
+5.2 Model comparison
+When comparing two ﬁtted models, we can estimate the
+difference in their expected predictive accuracy by the differ-
+ence in
+elpdloo or
+elpdwaic (multiplied by −2, if desired, to be
+on the deviance scale). To compute the standard error of this
+difference we can use a paired estimate to take advantage of
+the fact that the same set of n data points is being used to ﬁt
+both models.
+For example, suppose we are comparing models A and
+B, with corresponding ﬁt measures
+elpd
+A
+loo = 	n
+i=1
+elpd
+A
+loo,i
+and 
+elpd
+B
+loo = 	n
+i=1
+elpd
+B
+loo,i. The standard error of their
+difference is simply,
+se (
+elpd
+A
+loo −
+elpd
+B
+loo) =
+
+n V n
+i=1(
+elpd
+A
+loo,i −
+elpd
+B
+loo,i),
+(24)
+and similarly for WAIC and K-fold cross-validation. Alter-
+natively the non-parametric Bayesian bootstrap approach can
+be used (Vehtari and Lampinen 2002).
+As before, these calculations should be most useful when
+n is large, because then non-normality of the distribution is
+not such an issue when estimating the uncertainty of these
+sums.
+In any case, we suspect that these standard error formulas,
+for all their ﬂaws, should give a better sense of uncertainty
+than what is obtained using the current standard approach
+for comparing differences of deviances to a χ2 distribu-
+tion, a practice that is derived for Gaussian linear models
+or asymptotically and, in any case, only applies to nested
+models.
+Further research needs to be done to evaluate the perfor-
+mance in model comparison of (24) and the corresponding
+standard error formula for LOO. Cross-validation and WAIC
+should not be used to select a single model among a
+large number of models due to a selection induced bias
+as demonstrated, for example, by Piironen and Vehtari
+(2016).
+We demonstrate the practical use of LOO in model com-
+parison using the radon example from Sect. 4.6. Model A is
+the multilevel linear model discussed in Sect. 4.6 and Model
+B is the same model but without the county-level uranium
+predictor. That is, at the county-level Model B has
+
+α j
+β j
+
+∼N
+
+
+μα
+μβ
+
+,
+
+σ 2
+α
+ρσασβ
+ρσασβ
+σ 2
+β
+
+,
+j = 1, . . . , 85.
+Comparing the models on PSIS-LOO reveals an estimated
+difference in elpd of 10.2 (with a standard error of 5.1) in
+favor of Model A.
+5.3 Model comparison using pointwise prediction errors
+We can also compare models in their leave-one-out errors,
+point by point. We illustrate with an analysis of a survey of
+residentsfromasmallareainBangladeshthatwasaffectedby
+arsenic in drinking water. Respondents with elevated arsenic
+levels in their wells were asked if they were interested in get-
+ting water from a neighbor’s well, and a series of models were
+ﬁt to predict this binary response given various information
+about the households (Gelman and Hill 2007).
+Here we start with a logistic regression for the well-
+switching response given two predictors: the arsenic level
+of the water in the resident’s home, and the distance of the
+house from the nearest safe well. We compare this to an
+alternative logistic regression with the arsenic predictor on
+the logarithmic scale. The two models have the same number
+of parameters but give different predictions.
+Figure 12 shows the pointwise results for the arsenic
+example. The scattered blue dots on the left side of Fig. 12a
+and on the lower right of Fig. 12b correspond to data points
+which Model A ﬁts particularly poorly—that is, large nega-
+tive contributions to the expected log predictive density. We
+can also sum these n terms to yield an estimated difference
+in elpdloo of 16.4 with a standard error of 4.4. This standard
+error derives from the ﬁnite sample size and is scaled by the
+variation in the differences displayed in Fig. 12; it is not a
+Monte Carlo error and does not decline to 0 as the number
+of Stan simulation draws increases.
+6 Discussion
+This paper has focused on the practicalities of implementing
+LOO, WAIC, and K-fold cross-validation within a Bayesian
+simulation environment, in particular the coding of the log-
+likelihood in the model, the computations of the information
+123
+
+=== p.16 ===
+1428
+Stat Comput (2017) 27:1413–1432
+−3.5
+−3
+−2.5
+−2
+−1.5
+−1
+−0.5
+0
+−3
+−2
+−1
+0
+LOO1
+LOO2
+Didn’t switch
+Switched
+−1
+−0.5
+0
+0.5
+1
+1.5
+2
+2.5
+−1
+−0.5
+0
+log(arsenic)
+LOO1 −LOO2
+Didn’t switch
+Switched
+a
+b
+Fig. 12 Arsenic example, comparing two models in terms of their
+pointwise contributions to LOO: a comparing contributions of LOO
+directly; b plotting the difference in LOO as a function of a key pre-
+dictor (the existing arsenic level). To aid insight, we have colored the
+data according to the (binary) output, with red corresponding to y = 1
+and blue representing y = 0. For any given data point, one model will
+ﬁt better than another, but for this example the graphs reveal that the
+difference in LOO between the models arises from the linear model’s
+poor predictions for 10–15 non-switchers with high arsenic levels
+measures, and the stabilization of weights to enable an
+approximation of LOO without requiring reﬁtting the model.
+Some difﬁculties persist, however. As discussed above,
+any predictive accuracy measure involves two deﬁnitions:
+(1) the choice of what part of the model to label as “the
+likelihood”, which is directly connected to which potential
+replications are being considered for out-of-sample predic-
+tion; and (2) the factorization of the likelihood into “data
+points”,whichisreﬂectedinthelatercalculationsofexpected
+log predictive density.
+Some choices of replication can seem natural for a par-
+ticular dataset but less so in other comparable settings. For
+example, the 8 schools data are available only at the school
+level and so it seems natural to treat the school-level estimates
+as data. But if the original data had been available, we would
+surely have deﬁned the likelihood based on the individual
+students’ test scores. It is an awkward feature of predic-
+tive error measures that they might be determined based on
+computational convenience or data availability rather than
+fundamental features of the problem. To put it another way,
+we are assessing the ﬁt of the model to the particular data at
+hand.
+Finally, these methods all have limitations. The concern
+with WAIC is that formula (12) is an asymptotic expression
+for the bias of lpd for estimating out-of-sample predic-
+tion error and is only an approximation for ﬁnite samples.
+Cross-validation (whether calculated directly by re-ﬁtting
+the model to several different data subsets, or approximated
+using importance sampling as we did for LOO) has a different
+problem in that it relies on inference from a smaller subset
+of the data being close to inference from the full dataset, an
+assumption that is typically but not always true.
+For example, as we demonstrated in Sect. 4.1, in a hierar-
+chical model with only one data point per group, PSIS-LOO
+and WAIC can dramatically understate prediction accuracy.
+Another setting where LOO (and cross-validation more gen-
+erally) can fail is in models with weak priors and sparse data.
+For example, consider logistic regression with ﬂat priors on
+the coefﬁcients and data that happen to be so close to sep-
+aration that the removal of a single data point can induce
+separation and thus inﬁnite parameter estimates. In this case
+the LOO estimate of average prediction accuracy will be zero
+(that is, 
+elpdis−loo will be −∞) if it is calculated to full pre-
+cision, even though predictions of future data from the actual
+ﬁtted model will have bounded loss. Such problems should
+not arise asymptotically with a ﬁxed model and increasing
+sample size but can occur with actual ﬁnite data, especially
+in settings where models are increasing in complexity and
+are insufﬁciently constrained.
+That said, quick estimates of out-of-sample prediction
+error can be valuable for summarizing and comparing mod-
+els, as can be seen from the popularity of AIC and DIC. For
+Bayesian models, we prefer PSIS-LOO and K-fold cross-
+validation to those approximations which are based on point
+estimation.
+Acknowledgements We thank Bob Carpenter, Avraham Adler, Joona
+Karjalainen, Sean Raleigh, Sumio Watanabe, and Ben Lambert for help-
+ful comments, Juho Piironen for R help, Tuomas Sivula for Python port,
+and the U.S. National Science Foundation, Institute of Education Sci-
+ences, and Ofﬁce of Naval Research for partial support of this research.
+Appendix: Implementation in Stan and R
+Appendix 1: Stan code for computing and storing the
+pointwise log-likelihood
+We illustrate how to write Stan code that computes and stores
+the pointwise log-likelihood using the arsenic example from
+Sect. 5.3. We save the program in the ﬁle logistic.stan:
+123
+
+=== p.17 ===
+Stat Comput (2017) 27:1413–1432
+1429
+data {
+int N;
+int P;
+int<lower=0,upper=1> y[N];
+matrix[N,P] X;
+}
+parameters {
+vector[P] b;
+}
+model {
+b ˜ normal(0,1);
+y ˜ bernoulli_logit(X*b);
+}
+generated quantities {
+vector[N] log_lik;
+for (n in 1:N)
+log_lik[n] = bernoulli_logit_lpmf(y[n] | X[n]*b);
+}
+We have deﬁned the log-likelihood as a vector log_lik
+in the generated quantities block so that the individual terms
+will be saved by Stan.6 It would seem desirable to compute
+the terms of the log-likelihood directly without requiring the
+repetition of code, perhaps by ﬂagging the appropriate lines
+in the model or by identifying the log likelihood as those lines
+in the model that are deﬁned relative to the data. But there
+are so many ways of writing any model in Stan—anything
+goes as long as it produces the correct log posterior density,
+up to any arbitrary constant—that we cannot see any gen-
+eral way at this time for computing LOO and WAIC without
+repeating the likelihood part of the code. The good news is
+that the additional computations are relatively cheap: sitting
+as they do in the generated quantities block (rather than in the
+transformed parameters and model blocks), the expressions
+for the terms of the log posterior need only be computed once
+per saved iteration rather than once per HMC leapfrog step,
+and no gradient calculations are required.
+Appendix 2: The loo R package for LOO and WAIC
+The loo R package provides the functions loo() and
+waic() for efﬁciently computing PSIS-LOO and WAIC for
+ﬁtted Bayesian models using the methods described in this
+paper.
+These functions take as their argument an S × n log-
+likelihood matrix, where S is the size of the posterior sample
+(the number of retained draws) and n is the number of data
+points.7 The required means and variances across simula-
+6 The code in the generated quantities block is written using the new
+syntax introduced in Stan version 2.10.0.
+7 For models ﬁt to large datasets it can be infeasible to store the entire
+log-likelihood matrix in memory. A function for computing the log-
+likelihood from the data and posterior draws of the relevant parameters
+may be speciﬁed instead of the log-likelihood matrix—the necessary
+data and draws are supplied as an additional argument—and columns
+of the log-likelihood matrix are computed as needed. This requires less
+memory than storing the entire log-likelihood matrix and allows loo
+to be used with much larger datasets.
+tions are calculated and then used to compute the effective
+number of parameters and LOO or WAIC.
+The loo() function returns 
+elpdloo, ploo, looic = −2
+
+elpdloo (to provide the output on the conventional scale of
+“deviance” or AIC),8 the pointwise contributions of each of
+these measures, and standard errors. The waic() function
+computes the analogous quantities for WAIC. Also returned
+by the loo() function is the estimated shape parameter ˆk
+for the generalized Pareto ﬁt to the importance ratios for each
+leave-one-out distribution. These computations could also
+be implemented directly in Stan C++, perhaps following the
+rule that the calculations are performed if there is a variable
+named log_lik. The loo R package, however, is more
+general and does not require that a model be ﬁt using Stan,
+as long as an appropriate log-likelihood matrix is supplied.
+Using the loo package. Below, we provide R code for
+preparing and running the logistic regression for the arsenic
+example in Stan. After ﬁtting the model we then use the loo
+package to compute LOO and WAIC.9
+library("rstan")
+library("loo")
+# Read in and prepare the data
+wells <- read.csv("wells.csv")
+N <- nrow(wells)
+X <- cbind(rep(1,N), wells$dist100, wells$arsenic)
+y <- wells$y
+P <- ncol(X)
+# Fit the model with Stan
+fit_1 <- stan("logistic.stan")
+print(fit_1, "b")
+# Compute LOO
+log_lik_1 <- extract_log_lik(fit_1)
+loo_1 <- loo(log_lik_1)
+print(loo_1)
+The printed output shows 
+elpdloo, ploo, looic, and their
+standard errors:
+Computed from 4000 by 3020 log-likelihood matrix
+Estimate
+SE
+elpd_loo
+-1968.3 15.6
+p_loo
+3.1
+0.1
+looic
+3936.6 31.2
+All Pareto k estimates OK (k < 0.5)
+By default, the estimates for the shape parameter ˆk of the
+generalized Pareto distribution are also checked and a mes-
+sage is displayed informing the user if any ˆk are problematic
+(see the end of Sect. 2.1). In the example above the message
+8 In statistics there is a tradition of looking at deviance, while in com-
+puter science the log score is more popular, so we return both.
+9 The extract_log_lik() function used in the example is a con-
+venience function for extracting the log-likelihood matrix from a
+ﬁtted Stan model provided that the user has computed and stored
+the pointwise log-likelihood in their Stan program (see, for exam-
+ple, the generated quantities block in 1). The argument
+parameter_name (defaulting to “log_lik”) can also be supplied
+to indicate which parameter or generated quantity corresponds to the
+log-likelihood.
+123
+
+=== p.18 ===
+1430
+Stat Comput (2017) 27:1413–1432
+tells us that all of the estimates for ˆk are ﬁne. However, if any
+ˆk were between 1/2 and 1 or greater than 1 the message
+would instead look something like this:
+Warning messages:
+1: 200 (7\%) Pareto k estimates between 0.5 and 1
+2: 85 (3\%) Pareto k estimates greater than 1
+If there are any warnings then it can be useful to visualize the
+estimatestocheckwhichdatapointscorrespondtothelarge ˆk
+values. A plot of the ˆk estimates can also be generated using
+plot(loo1) and the list returned by the loo function also
+contains the full vector of ˆk values.
+Model comparison To compare this model to a second model
+on their values of LOO we can use the compare function:
+# First fit a second model, using log(arsenic)
+# instead of arsenic
+X <- cbind(rep(1,N), wells$dist100,
+log(wells$arsenic))
+P <- ncol(X)
+fit_2 <- stan("logistic.stan")
+print(fit_2, "b")
+log_lik_2 <- extract_log_lik(fit_2)
+loo_2 <- loo(log_lik_2)
+# Compare the models
+loo_diff <- compare(loo_1, loo_2)
+print(loo_diff)
+This new object, loo_diff, contains the estimated differ-
+ence of expected leave-one-out prediction errors between the
+two models, along with the standard error:
+elpd_diff
+SE
+16.1
+4.4
+Code for WAIC For WAIC the code is analogous and the
+objects returned have the same structure (except there are no
+Pareto k estimates). The compare() function can also be
+used to estimate the difference in WAIC between two models:
+waic_1 <- waic(log_lik_1)
+waic_2 <- waic(log_lik_2)
+waic_diff <- compare(waic_1, waic_2)
+Appendix 3: Using the loo R package with rstanarm
+models
+Hereweshowhowtoﬁtthemodelfortheradonexamplefrom
+Sect. 4.6 and carry out PSIS-LOO using the rstanarm and
+loo packages.
+library("rstanarm")
+# The subset of the radon data we need is included
+# in rstanarm
+data(radon)
+# Fit the first model
+modelA <- stan_lmer(
+log_radon ˜ floor + log_uranium + floor:log_uranium
++ (1 + floor | county),
+data = radon,
+cores = 4,
+iter = 2000,
+chains = 4
+)
+# Fit the model without the county-level
+# uranium predictor
+modelB <- update(fitA, formula = log_radon ˜
+floor + (1 + floor | county))
+After ﬁtting the models we can pass the ﬁtted model objects
+modelA and modelB directly to rstanarm’s loo method
+and it will call the necessary functions from the loo package
+internally.
+# Compare models
+looA <- loo(modelA)
+looB <- loo(modelB)
+compare(looA, looB)
+This returns:
+elpd_diff
+se
+-10.2
+5.2
+If there are warnings about large values of the estimated
+Pareto shape parameter
+ˆk
+for the importance ratios,
+rstanarm is also able to automatically carry out the
+procedure we call PSIS-LOO+ (see Sect. 4.7). That is,
+rstanarm can reﬁt the model, leaving out these prob-
+lematic observations one at a time and computing their
+elpd contributions directly. Then these values are com-
+bined with the results from PSIS-LOO for the other obser-
+vations and returned to the user. We recommended this
+when there are only a few large ˆk estimates. If there
+are many of them then we recommend K-fold cross-
+validation, which is also implemented in the latest release
+of rstanarm.
+Appendix 4: Stan code for K-fold cross-validation
+To implement K-fold cross-validation we repeatedly parti-
+tion the data, with each partition ﬁtting the model to the
+training set and using it to predict the holdout set. The
+code for cross-validation does not look so generic because
+of the need to repeatedly partition the data. However, in
+any particular example the calculations are not difﬁcult
+to implement, the main challenge being the increase in
+computation time by roughly a factor of K. We recom-
+mend doing the partitioning in R (or Python, or whichever
+data-processing environment is being used) and then pass-
+ing the training data and holdout data to Stan in two
+pieces.
+Again we illustrate with the logistic regression for the
+arsenic example. We start with the model from above, but we
+pass in both the training data (N_t, y_t, X_t) and the
+holdout set (N_h, y_h, X_h), augmenting the data block
+accordingly. We then alter the generated quantities block to
+operate on the holdout data:
+123
+
+=== p.19 ===
+Stat Comput (2017) 27:1413–1432
+1431
+data {
+int P;
+// Number of regression predictors
+int N_t;
+// (Training) number of data points
+int<lower=0,upper=1> y_t[N_t];
+// (Training) binary data
+matrix[N_t,P] X_t;
+// (Training) predictors
+int N_h;
+// (Holdout)
+int y_h[N_h];
+// (Holdout)
+matrix[N_h,P] X_h;
+// (Holdout)
+real a;
+}
+parameters {
+vector[P] b;
+}
+model {
+y_t ˜ bernoulli_logit(X_t*b);
+}
+generated quantities {
+vector[N_t] log_lik_t;
+vector[N_h] log_lik_h;
+for (n in 1:N_t)
+log_lik_t[n] = bernoulli_logit_lpmf(y_t[n] | X_t[n]*b);
+for (n in 1:N_h)
+log_lik_h[n] = bernoulli_logit_lpmf(y_h[n] | X_h[n]*b);
+}
+LOOcouldbealsoimplementedinthisway,setting Nt to N−
+1 and Nh to 1. But, as discussed in the article, for large
+datasetsitismorepracticaltoapproximateLOOusingimpor-
+tance sampling on the draws from the posterior distribution
+ﬁt to the entire dataset.
+References
+Akaike, H.: Information theory and an extension of the maximum like-
+lihood principle. In: Petrov, B.N., Csaki, F. (eds.) Proceedings of
+the Second International Symposium on Information Theory, pp.
+267–281. Akademiai Kiado, Budapest (1973)
+Ando, T., Tsay, R.: Predictive likelihood for Bayesian model selection
+and averaging. Int. J. Forecast. 26, 744–763 (2010)
+Arolot, S., Celisse, A.: A survey of cross-validation procedures for
+model selection. Stat. Surv. 4, 40–79 (2010)
+Bernardo, J.M., Smith A.F.M.: Bayesian Theory. Wiley, New York
+(1994)
+Burman, P.: A comparative study of ordinary cross-validation, v-fold
+cross-validation and the repeated learning-testing methods. Bio-
+metrika 76, 503–514 (1989)
+Epifani, I., MacEachern, S.N., Peruggia, M.: Case-deletion importance
+sampling estimators: central limit theorems and related results.
+Electron. J. Stat. 2, 774–806 (2008)
+Gabry, J., Goodrich, B.: rstanarm: Bayesian applied regression model-
+ing via Stan. R package version 2.10.0. (2016). http://mc-stan.org/
+interfaces/rstanarm
+Geisser, S., Eddy, W.: A predictive approach to model selection. J. Am.
+Stat. Assoc. 74, 153–160 (1979)
+Gelfand, A.E.: Model determination using sampling-based methods.
+In: Gilks, W.R., Richardson, S., Spiegelhalter, D.J. (eds.) Markov
+Chain Monte Carlo in Practice, pp. 145–162. Chapman and Hall,
+London (1996)
+Gelfand, A.E., Dey, D.K., Chang, H.: Model determination using
+predictive distributions with implementation via sampling-based
+methods. In: Bernardo, J.M., Berger, J.O., Dawid, A.P., Smith,
+A.F.M. (eds.) Bayesian Statistics, 4th edn, pp. 147–167. Oxford
+University Press, Oxford (1992)
+Gelman, A., Carlin, J.B., Stern, H.S., Dunson, D.B., Vehtari, A., Rubin,
+D.B.: Bayesian Data Analysis, 3rd edn. CRC Press, London (2013)
+Gelman, A., Hill, J.: Data Analysis Using Regression and Multi-
+level/Hierarchical Models. Cambridge University Press, Cam-
+bridge (2007)
+Gelman, A., Hwang, J., Vehtari, A.: Understanding predictive infor-
+mation criteria for Bayesian models. Stat. Comput. 24, 997–1016
+(2014)
+Gneiting, T., Raftery, A.E.: Strictly proper scoring rules, prediction, and
+estimation. J. Am. Stat. Assoc. 102, 359–378 (2007)
+Hoeting, J., Madigan, D., Raftery, A.E., Volinsky, C.: Bayesian model
+averaging. Stat. Sci. 14, 382–417 (1999)
+Hoffman, M.D., Gelman, A.: The no-U-turn sampler: adaptively setting
+path lengths in Hamiltonian Monte Carlo. J. Mach. Learn. Res. 15,
+1593–1623 (2014)
+Ionides, E.L.: Truncated importance sampling. J. Comput. Graph. Stat.
+17, 295–311 (2008)
+Koopman, S.J., Shephard, N., Creal, D.: Testing the assumptions behind
+importance sampling. J. Econom. 149, 2–11 (2009)
+Peruggia, M.: On the variability of case-deletion importance sampling
+weights in the Bayesian linear model. J. Am. Stat. Assoc. 92, 199–
+207 (1997)
+Piironen, J., Vehtari, A.: Comparison of Bayesian predictive methods
+for model selection. Stat. Comput. (2016) (In press). http://link.
+springer.com/article/10.1007/s11222-016-9649-y
+Plummer, M.: Penalized loss functions for Bayesian model comparison.
+Biostatistics 9, 523–539 (2008)
+R Core Team: R: A language and environment for statistical computing.
+R Foundation for Statistical Computing, Vienna, Austria (2016).
+https://www.R-project.org/
+Rubin, D.B.: Estimation in parallel randomized experiments. J. Educ.
+Stat. 6, 377–401 (1981)
+Spiegelhalter, D.J., Best, N.G., Carlin, B.P., van der Linde, A.: Bayesian
+measures of model complexity and ﬁt. J. R. Stat. Soc. B 64, 583–
+639 (2002)
+Spiegelhalter, D., Thomas, A., Best, N., Gilks, W., Lunn, D.: BUGS:
+Bayesian inference using Gibbs sampling. MRC Biostatistics Unit,
+Cambridge, England (1994, 2003). http://www.mrc-bsu.cam.ac.
+uk/bugs/
+Stan Development Team: The Stan C++ Library, version 2.10.0 (2016a).
+http://mc-stan.org/
+123
+
+=== p.20 ===
+1432
+Stat Comput (2017) 27:1413–1432
+Stan Development Team: RStan: the R interface to Stan, version 2.10.1
+(2016b). http://mc-stan.org/interfaces/rstan.html
+Stone, M.: An asymptotic equivalence of choice of model cross-
+validation and Akaike’s criterion. J. R. Stat. Soc. B 36, 44–47
+(1977)
+van der Linde, A.: DIC in variable selection. Stat. Neerl. 1, 45–56 (2005)
+Vehtari, A., Gelman, A.: Pareto smoothed importance sampling (2015).
+arXiv:1507.02646
+Vehtari, A., Gelman, A., Gabry, J.: loo: Efﬁcient leave-one-out cross-
+validationandWAICforBayesianmodels.Rpackageversion0.1.6
+(2016a). https://github.com/stan-dev/loo
+Vehtari,A.,Mononen,T.,Tolvanen,V.,Sivula,T.,Winther,O.:Bayesian
+leave-one-out cross-validation approximations for Gaussian latent
+variable models. J. Mach. Learn. Res. 17, 1–38 (2016b)
+Vehtari, A., Lampinen, J.: Bayesian model assessment and comparison
+using cross-validation predictive densities. Neural Comput. 14,
+2439–2468 (2002)
+Vehtari, A., Ojanen, J.: A survey of Bayesian predictive methods for
+model assessment, selection and comparison. Stat. Surv. 6, 142–
+228 (2012)
+Vehtari, A., Riihimäki, J.: Laplace approximation for logistic Gaussian
+process density estimation and regression. Bayesian Anal. 9, 425–
+448 (2014)
+Watanabe, S.: Asymptotic equivalence of Bayes cross validation and
+widely applicable information criterion in singular learning theory.
+J. Mach. Learn. Res. 11, 3571–3594 (2010)
+Zhang, J., Stephens, M.A.: A new and efﬁcient estimation method for
+the generalized Pareto distribution. Technometrics 51, 316–325
+(2009)
+123

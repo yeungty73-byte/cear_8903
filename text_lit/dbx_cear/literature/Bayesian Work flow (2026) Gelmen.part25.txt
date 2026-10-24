@@ -1,0 +1,1570 @@
+ And then on the happy ﬁnal day of adoption, the probability is 푝푘.
+We can and will use this expression in the statistical model. But for the simulation, it can be useful to generate synthetic data without using the probability expressions, because this provides additional chances to validate our derivations and logic. So instead of just simulating from the geometric distribution, using for example R’s rgeom function, we can write a more general simulation that is more transparent and easier to adapt to other processes.
+Here is a recursive function that simulates the process of waiting until adoption:
+cat_adopt <- function(day, prob) { if (runif(1) > prob) {
+# keep waiting...
+day <- cat_adopt(day+1, prob)
+} day
+# adopted
+}
+We can embed this function in a wrapper that lets us alter the probabilities of adoption and link them to color:
+sim_cats1 <- function(n=10, p=c(0.1, 0.2)) { color <- rep(NA, n) days <- rep(NA, n) for (i in 1:n) { color[i] <- sample(c(1, 2), size=1, replace=TRUE) days[i] <- cat_adopt(1, p[color[i]])
+} list(N=n, days=days, color=color, adopted=rep(1,n))
+}
+
+=== p.358 ===
+22.3. MODELING CENSORED DATA
+When we run this function, we get a list of synthetic variables for n synthetic cats:
+> sim_cats1(n=10)
+$N
+[1] 10
+$days
+[1] 8 2 9 15 6 2 3 23 6 7
+$color
+[1] 1 2 1 2 1 2 2 1 2 1
+$adopted
+[1] 11 1 1 1 1 1 1 1 1
+The days variable is the outcome of interest. If you simulate a large number of cats, the result is a mixture of both colors. So it is a mixture of geometric distributions. If we plot the colors separately however, we can verify that the first color has a longer average wait until adoption than the second color. But we'd like to estimate the posterior distribution of each color. So that's next.
+22.3
+Modeling censored data
+Many of the cats in the sample are right censored: they were not adopted before the end of observation.
+Observation can end because some other event happens (death, escape, transfer) or because the cat was still there when the data were downloaded. These records contain information about the probability of adoption, because time spent waiting is information about the expected waiting time.
+Estimation without accounting for censoring
+The first Stan program must produce posterior distributions for the time until adoption for both black cats and all other colors pooled together. We will ignore censoring for the moment, to manage complexity. Here is the first model:
+// observed adoptions only data{ int N;
+array<lower=0, upper=1>[N] int adopted;
+array [N] int days;
+// days until event array [N] int color;
+// 1=black, 2=other
+} parameters { vector<lower=0, upper=1>[2] p;
+} model { p ~ beta(1,10);
+for (i in 1:N) { real P = p[color[i]] ;
+if (adopted [i] == 1) { target += log((1-P)^(days[i]-1) * P);
+} else {
+// censored observations
+}
+}
+Before attempting to sample from the posterior distribution for the simulated cats, we should evaluate the choice of prior distribution. The above model assigns identical beta(1, 10) distributions to the probabilities of adoption. We can sample from these priors and simulate adoptions in order to
+22.3. MODELING CENSORED DATA
+When we run this function, we get a list of synthetic variables for n synthetic cats:
+> sim_cats1(n=10)
+$N
+[1] 10
+$days
+[1]
+9 15
+3 23
+$color
+[1] 1 2 1 2 1 2 2 1 2 1
+$adopted
+[1] 1 1 1 1 1 1 1 1 1 1
+The days variable is the outcome of interest. If you simulate a large number of cats, the result is a mixture of both colors. So it is a mixture of geometric distributions. If we plot the colors separately however, we can verify that the ﬁrst color has a longer average wait until adoption than the second color. But we’d like to estimate the posterior distribution of each color. So that’s next.
+22.3
+Modeling censored data
+Many of the cats in the sample are right censored: they were not adopted before the end of observation.
+Observation can end because some other event happens (death, escape, transfer) or because the cat was still there when the data were downloaded. These records contain information about the probability of adoption, because time spent waiting is information about the expected waiting time.
+Estimation without accounting for censoring
+The ﬁrst Stan program must produce posterior distributions for the time until adoption for both black cats and all other colors pooled together. We will ignore censoring for the moment, to manage complexity. Here is the ﬁrst model:
+// observed adoptions only data{ int N;
+array<lower=0, upper=1>[N] int adopted;
+array[N] int days;
+// days until event array[N] int color;
+// 1=black, 2=other
+} parameters { vector<lower=0, upper=1>[2] p;
+} model { p ~ beta(1,10);
+for (i in 1:N) { real P = p[color[i]];
+if (adopted[i]==1) { target += log((1-P)^(days[i]-1) * P);
+} else {
+// censored observations
+}
+}
+Before attempting to sample from the posterior distribution for the simulated cats, we should evaluate the choice of prior distribution. The above model assigns identical beta(1, 10) distributions to the probabilities of adoption. We can sample from these priors and simulate adoptions in order to
+
+=== p.359 ===
+22. INCREMENTAL DEVELOPMENT AND TESTING: BLACK CAT ADOPTIONS
+Prior predictive distribution
+1.0 proportion un-adopted
+0.8
+0.6
+0.4
+0.2
+0.0 days
+Figure 22.1: Prior predictive distribution of waiting times for the first adoption model (without censoring). Each curve is a survival plot for an individual prior simulation. Black curves correspond to black cats. Light curves correspond to all other cat colors .~ visualize the implications on the outcome scale. We use empirical survival curves for the simulated outcomes, so we can see the survival curves implied by the total model.
+n <- 12 sim_prior <- replicate(n, rbeta(2, 1, 10)) cols <- c(col.alpha("black", 0.5), col.alpha("orange", 0.5) ) plot(NULL, xlab="days", ylab="proportion un-adopted", xlim=c(0, 60), ylim=c(0, 1)) mtext ("Prior predictive distribution") for (i in 1:n) { days_rep <- sim_cats1(n=1e3, p=sim_prior[,i]) xfit <- survfit (Surv(days, adopted) ~ color, data=days_rep) lines (xfit, lwd=2, col=cols)
+}
+The resulting plot is shown in Figure 22.1. These priors are not informative. They allow very slow adoption rates, as well as very fast adoption. And since the priors for black and non-black cats are independent, the difference can be very small or very large. Probably these priors could be improved with domain knowledge about typical waiting times. If the sample were small, more informative priors might be needed to downweight implausible estimates, like the very fast and very slow curves in the graph.
+Now we are ready to try the first model on synthetic data. Let's start with one-thousand simulated cat adoptions:
+p <- c(0.1, 0.15) sim_dat <- sim_cats1(n=1000, p=p) modell <- cstan(cat_code1, data=sim_dat)
+The diagnostics indicate good convergence, and the posterior means of the p variables seem to recover the simulated process.
+variable mean median sd mad q5 q95 rhat ess_bulk ess_tail lp.
+-3028.82 -3028.49 1.04 0.73 -3030.94 -3027.84 1.00 p[1]
+0.10
+0.10 0.00 0.00
+0.09
+0.11 1.00 p[2]
+0.16
+0.16 0.01 0.01
+0.14
+0.17 1.00
+Now we can go ahead and feed the real sample of 22,000 cats into the model, which yields the following posterior summary:
+22. INCREMENTAL DEVELOPMENT AND TESTING: BLACK CAT ADOPTIONS
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0 days proportion un-adopted
+Prior predictive distribution
+Figure 22.1: Prior predictive distribution of waiting times for the ﬁrst adoption model (without censoring). Each curve is a survival plot for an individual prior simulation. Black curves correspond to black cats. Light curves correspond to all other cat colors.
+visualize the implications on the outcome scale. We use empirical survival curves for the simulated outcomes, so we can see the survival curves implied by the total model.
+n <- 12 sim_prior <- replicate(n,rbeta(2, 1, 10)) cols <- c(col.alpha("black", 0.5), col.alpha("orange", 0.5)) plot(NULL, xlab="days", ylab="proportion un-adopted", xlim=c(0, 60), ylim=c(0, 1)) mtext("Prior predictive distribution") for (i in 1:n) { days_rep <- sim_cats1(n=1e3, p=sim_prior[,i]) xfit <- survfit(Surv(days, adopted) ~ color, data=days_rep) lines(xfit, lwd=2, col=cols)
+}
+The resulting plot is shown in Figure 22.1. These priors are not informative. They allow very slow adoption rates, as well as very fast adoption. And since the priors for black and non-black cats are independent, the diﬀerence can be very small or very large. Probably these priors could be improved with domain knowledge about typical waiting times. If the sample were small, more informative priors might be needed to downweight implausible estimates, like the very fast and very slow curves in the graph.
+Now we are ready to try the ﬁrst model on synthetic data. Let’s start with one-thousand simulated cat adoptions:
+p <- c(0.1, 0.15) sim_dat <- sim_cats1(n=1000, p=p) model1 <- cstan(cat_code1, data=sim_dat)
+The diagnostics indicate good convergence, and the posterior means of the 푝variables seem to recover the simulated process.
+variable mean median sd mad q5 q95 rhat ess_bulk ess_tail lp__ -3028.82 -3028.49 1.04 0.73 -3030.94 -3027.84 1.00 p[1]
+0.10
+0.10 0.00 0.00
+0.09
+0.11 1.00 p[2]
+0.16
+0.16 0.01 0.01
+0.14
+0.17 1.00
+Now we can go ahead and feed the real sample of 22,000 cats into the model, which yields the following posterior summary:
+⏎
+
+=== p.360 ===
+22.3. MODELING CENSORED DATA
+Posterior predictive distribution (1000 cats)
+Posterior predictive distribution (100 cats)
+1.0
+1.0 proportion un-adopted
+0.8 proportion un-adopted
+0.8
+0.6
+0.6
+0.4
+0.4
+0.2
+0.0
+0.0 days days
+Figure 22.2: Posterior predictive distributions of waiting times for the first adoption model (without censoring). Each curve is a survival plot for an individual posterior simulation. Black curves correspond to black cats. Light curves correspond to all other cat colors. Simulated curves for samples of (a) 1000 cats and (b) only 100 cats .~ variable mean median sd mad q5 q95 rhat ess_bulk lp.
+-52604.74 -52604.40 0.98 0.74 -52606.70 -52603.80 1.00 p[1]
+0.02
+0.02 0.00 0.00
+0.02
+0.02 1.00 p[2]
+0.03
+0.03 0.00 0.00
+0.03
+0.03 1.00
+Black cats, p[1], do seem to have a lower probability of adoption. After checking convergence, let's go straight to plotting posterior predictive distributions for black and non-black cats. Again we use survival curves, and this time we will use two different sample sizes, to illustrate how uncertainty in predictions is a mix of uncertainty in the posterior distribution and uncertainty in the data generating process. Figure 22.2 displays posterior predictive simulations for samples of 1000 cats (left) and 100 cats (right). The difference in probabilities of adoption is clear in the plot on the left, with a large population of cats. The process variation has a larger influence on the right, where there are only 100 cats in each simulation.
+This is initial evidence that black cats are adopted more slowly. But we know this model is misspecified, because it ignores the censored (unadopted) cats. After we develop a basic model that includes censoring, then we can compare the two models and see what ignoring censoring does.
+Censored cats
+Our next step is to include censoring into the model. If the probability of adoption p is the same on each day, then the probability that a cat of color k is still not adopted by day d is:
+p(d|p,k)=(1-pk)d.
+(22.2)
+The probability p doesn't have to be the same every day. But this constant probability model is a good place to start. Even if you knew you would use a variable-probability model for ultimate inference, the constant-probability model is the right place to start, so you can gradually add model features and ensure that each feature works as intended.
+This is exactly what we are doing with censoring. We started with a model that we knew was wrong (omitted censoring), but now that the basic model runs, we are ready to add censoring. If something doesn't work, it will be easier to debug, because we have developed the model incrementally.
+Being smart means working smart.
+Now before we add the data model above to the Stan model, we should add censoring to the
+0.2
+22.3. MODELING CENSORED DATA
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0 days proportion un-adopted
+Posterior predictive distribution (1000 cats)
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0 days proportion un-adopted
+Posterior predictive distribution (100 cats)
+Figure 22.2: Posterior predictive distributions of waiting times for the ﬁrst adoption model (without censoring). Each curve is a survival plot for an individual posterior simulation. Black curves correspond to black cats. Light curves correspond to all other cat colors. Simulated curves for samples of (a) 1000 cats and (b) only 100 cats.
+variable mean median sd mad q5 q95 rhat ess_bulk lp__ -52604.74 -52604.40 0.98 0.74 -52606.70 -52603.80 1.00 p[1]
+0.02
+0.02 0.00 0.00
+0.02
+0.02 1.00 p[2]
+0.03
+0.03 0.00 0.00
+0.03
+0.03 1.00
+Black cats, p[1], do seem to have a lower probability of adoption. After checking convergence, let’s go straight to plotting posterior predictive distributions for black and non-black cats. Again we use survival curves, and this time we will use two diﬀerent sample sizes, to illustrate how uncertainty in predictions is a mix of uncertainty in the posterior distribution and uncertainty in the data generating process. Figure 22.2 displays posterior predictive simulations for samples of 1000 cats (left) and 100 cats (right). The diﬀerence in probabilities of adoption is clear in the plot on the left, with a large population of cats. The process variation has a larger inﬂuence on the right, where there are only 100 cats in each simulation.
+This is initial evidence that black cats are adopted more slowly. But we know this model is misspeciﬁed, because it ignores the censored (unadopted) cats. After we develop a basic model that includes censoring, then we can compare the two models and see what ignoring censoring does.
+Censored cats
+Our next step is to include censoring into the model. If the probability of adoption 푝is the same on each day, then the probability that a cat of color 푘is still not adopted by day 푑is:
+푝(푑|푝, 푘) = (1 −푝푘)푑.
+(22.2)
+The probability 푝doesn’t have to be the same every day. But this constant probability model is a good place to start. Even if you knew you would use a variable-probability model for ultimate inference, the constant-probability model is the right place to start, so you can gradually add model features and ensure that each feature works as intended.
+This is exactly what we are doing with censoring. We started with a model that we knew was wrong (omitted censoring), but now that the basic model runs, we are ready to add censoring. If something doesn’t work, it will be easier to debug, because we have developed the model incrementally.
+Being smart means working smart.
+Now before we add the data model above to the Stan model, we should add censoring to the
+⏎
+
+=== p.361 ===
+22. INCREMENTAL DEVELOPMENT AND TESTING: BLACK CAT ADOPTIONS simulation. Censoring itself isn't usually modeled in a statistical model. The reason is that we typically assume that censoring happens for reasons that are conditionally independent of the cat and how long it has waited. This means that the censoring event is not part of the data model, most of the time. But when we simulate data, we have to include a censoring process just so the data have censored values. This provides another example of how the data model and the data-generating model may not be the same.
+We will use a simple limit of 50 days in the simulation, just to validate that our censored observation code works correctly. Here is the new simulation function, which censors any adoption that happens after 50 days. So any cat who ends up being adopted after 50 days is recorded at 50 days in the data. And the adopted indicator variable marks which cats were censored.
+sim_cats2 <- function(n=10, p=c(0.01, 0.02), cens=50) { color <- rep(NA, n) days <- rep(NA, n) for (i in 1:n) { color[i] <- sample(c(1,2), size=1, replace=TRUE) days[i] <- cat_adopt (1, p[color[i]] )
+} adopted <- ifelse(days < cens, 1, 0) days <- ifelse(adopted == 1, days, cens) return(list (N=n, days=days, color=color, adopted=adopted) )
+}
+There are two different strategies for writing the data model for censored observations. The first is to use the analytical data model, equation (22.2) in this case. This expression can be included in the Stan model block as target += log( (1-P) \textasciicircum days[i]). The other strategy is to impute the unobserved adoption times, treating each censored observation as a partially measured adoption. We will show both, because sometimes one or the other is more efficient, and knowing both is good for understanding the model.
+First, we include a target update for each censored observation. This gives the probability for waiting d days and still not being adopted. Here is the code:
+// all events, including censored data { int N;
+array<lower=0, upper=1>[N] int adopted;
+array [N] int days;
+// days until event array [N] int color;
+// 1=black, 2=other
+} parameters { vector<lower=0, upper=1>[2] p;
+} model { p ~ beta(1, 10);
+for (i in 1:N) { real P = p[color[i]] ;
+if (adopted[i] == 1) { target += log((1-P)^(days[i]-1) * P);
+} else { target += log((1-P)^days[i]);
+}
+}
+}
+Before using this code, we should validate it on synthetic data. The minimal test is to recover estimates that are centered on the true data-generating values.
+22. INCREMENTAL DEVELOPMENT AND TESTING: BLACK CAT ADOPTIONS simulation. Censoring itself isn’t usually modeled in a statistical model. The reason is that we typically assume that censoring happens for reasons that are conditionally independent of the cat and how long it has waited. This means that the censoring event is not part of the data model, most of the time. But when we simulate data, we have to include a censoring process just so the data have censored values. This provides another example of how the data model and the data-generating model may not be the same.
+We will use a simple limit of 50 days in the simulation, just to validate that our censored observation code works correctly. Here is the new simulation function, which censors any adoption that happens after 50 days. So any cat who ends up being adopted after 50 days is recorded at 50 days in the data. And the adopted indicator variable marks which cats were censored.
+sim_cats2 <- function(n=10, p=c(0.01, 0.02), cens=50) { color <- rep(NA, n) days <- rep(NA, n) for (i in 1:n) { color[i] <- sample(c(1,2), size=1, replace=TRUE) days[i] <- cat_adopt(1, p[color[i]])
+} adopted <- ifelse(days < cens, 1, 0) days <- ifelse(adopted==1, days, cens) return(list(N=n, days=days, color=color, adopted=adopted))
+}
+There are two diﬀerent strategies for writing the data model for censored observations. The ﬁrst is to use the analytical data model, equation (22.2) in this case. This expression can be included in the Stan model block as target += log((1-P)\textasciicircum days[i]). The other strategy is to impute the unobserved adoption times, treating each censored observation as a partially measured adoption. We will show both, because sometimes one or the other is more eﬃcient, and knowing both is good for understanding the model.
+First, we include a target update for each censored observation. This gives the probability for waiting 푑days and still not being adopted. Here is the code:
+// all events, including censored data { int N;
+array<lower=0, upper=1>[N] int adopted;
+array[N] int days;
+// days until event array[N] int color;
+// 1=black, 2=other
+} parameters { vector<lower=0,upper=1>[2] p;
+} model { p ~ beta(1, 10);
+for (i in 1:N) { real P = p[color[i]];
+if (adopted[i]==1) { target += log((1-P)^(days[i]-1) * P);
+} else { target += log((1-P)^days[i]);
+}
+}
+}
+Before using this code, we should validate it on synthetic data. The minimal test is to recover estimates that are centered on the true data-generating values.
+
+=== p.362 ===
+22.3. MODELING CENSORED DATA
+Posterior predictive distribution (1000 cats)
+1.0 proportion un-adopted
+0.8
+0.6
+0.4
+0.2
+0.0 days
+Figure 22.3: Posterior predictive distributions of waiting times for the second adoption model (with censoring). Each curve is a survival plot for an individual prior simulation. Black curves correspond to black cats. Light curves correspond to all other cat colors.
+## test censoring model sim_dat <- sim_cats2(n=1e3,p=c(0.01,0.02))
+( model2 <- cstan(cat_code2, data=sim_dat) ) variable mean median sd mad q5 q95 rhat ess_bulk ess_tail lp.
+-2586.47 -2586.16 0.98 0.70 -2588.37 -2585.54 1.00 p[1]
+0.01
+0.01 0.00 0.00
+0.01
+0.01 1.00 p[2]
+0.02
+0.02 0.00 0.00
+0.02
+0.02 1.00
+To ensure that the code is working, try some other data-generating values. That means adjusting the p=c(0.01,0.02) in the code above. To be very sure, you could perform a large number of simulations to complete a simulation-based calibration.
+We can also demonstrate the impact of ignoring censoring, by feeding the synthetic censored data to the previous model.
+( model1 <- cstan(cat_code1,data=sim_dat) ) variable mean median sd mad q5 q95 rhat ess_bulk ess_tail lp_ -2019.18 -2018.87 1.00 0.71 -2021.20 -2018.23 1.00 p[1]
+0.04
+0.04 0.00 0.00
+0.04 p[2]
+0.05 1.00
+0.05
+0.05 0.00 0.00
+0.04
+0.05 1.00
+Ignoring censoring exaggerates the estimated rates of adoption. The expected waiting times until adoption are actually 1/0.01 = 100 days (for black cats) and 1/0.02 = 50 days (for other cats), but the model that ignores censoring estimates instead 1/0.04 = 25 days and 1/0.05 = 20 days.
+Once you are confident the censoring model works as intended-it might still be misspecified with respect to the real data-generating process, but it should at least work for synthetic data-it is time to feed in the real sample. Figure 22.3 shows simulated survival curves from the posterior for the censoring model. These curves decay slightly slower than the previous estimates, owing to the impact of censoring: The previous estimates are over-estimates, because they ignore censored observations.
+There is more to do with the posterior predictions. For example, we could examine individual cases or consider heterogeneity within the different cat colors. One goal is to find ways in which the model is misspecified or underspecified. But sometimes it is the case that data coding problems are only discovered through examining model-based predictions.
+22.3. MODELING CENSORED DATA
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0 days proportion un-adopted
+Posterior predictive distribution (1000 cats)
+Figure 22.3: Posterior predictive distributions of waiting times for the second adoption model (with censoring). Each curve is a survival plot for an individual prior simulation. Black curves correspond to black cats. Light curves correspond to all other cat colors.
+## test censoring model sim_dat <- sim_cats2(n=1e3,p=c(0.01,0.02))
+( model2 <- cstan(cat_code2,data=sim_dat) ) variable mean median sd mad q5 q95 rhat ess_bulk ess_tail lp__ -2586.47 -2586.16 0.98 0.70 -2588.37 -2585.54 1.00 p[1]
+0.01
+0.01 0.00 0.00
+0.01
+0.01 1.00 p[2]
+0.02
+0.02 0.00 0.00
+0.02
+0.02 1.00
+To ensure that the code is working, try some other data-generating values. That means adjusting the p=c(0.01,0.02) in the code above. To be very sure, you could perform a large number of simulations to complete a simulation-based calibration.
+We can also demonstrate the impact of ignoring censoring, by feeding the synthetic censored data to the previous model.
+( model1 <- cstan(cat_code1,data=sim_dat) ) variable mean median sd mad q5 q95 rhat ess_bulk ess_tail lp__ -2019.18 -2018.87 1.00 0.71 -2021.20 -2018.23 1.00 p[1]
+0.04
+0.04 0.00 0.00
+0.04
+0.05 1.00 p[2]
+0.05
+0.05 0.00 0.00
+0.04
+0.05 1.00
+Ignoring censoring exaggerates the estimated rates of adoption. The expected waiting times until adoption are actually 1/0.01 = 100 days (for black cats) and 1/0.02 = 50 days (for other cats), but the model that ignores censoring estimates instead 1/0.04 = 25 days and 1/0.05 = 20 days.
+Once you are conﬁdent the censoring model works as intended—it might still be misspeciﬁed with respect to the real data-generating process, but it should at least work for synthetic data—it is time to feed in the real sample. Figure 22.3 shows simulated survival curves from the posterior for the censoring model. These curves decay slightly slower than the previous estimates, owing to the impact of censoring: The previous estimates are over-estimates, because they ignore censored observations.
+There is more to do with the posterior predictions. For example, we could examine individual cases or consider heterogeneity within the diﬀerent cat colors. One goal is to ﬁnd ways in which the model is misspeciﬁed or underspeciﬁed. But sometimes it is the case that data coding problems are only discovered through examining model-based predictions.
+⏎
+
+=== p.363 ===
+22. INCREMENTAL DEVELOPMENT AND TESTING: BLACK CAT ADOPTIONS
+Censoring as missing data
+As mentioned earlier, there is another way to code the censoring model. Each time an adoption is censored, it means we don't know when (if ever) the cat would have been adopted. The usual approach, implemented in the previous section, is to marginalize over the unknown adoption time.
+This means effectively that we don't model the censored values themselves, but only the probability of the observed minimum (the censoring time).
+But there is nothing wrong with treating the censored values as ordinary missing values. The data model, together with the censoring times, gives us all we need to impute the missing values.
+In effect this means adding a parameter for each censored value. In the sample, there are 11,005 censored observations out of 22,356 cats. So that's a lot of parameters. But don't worry-the number of parameters isn't such an obstacle in many cases.
+Here is the imputation version of the censoring model. This model still accounts for censoring, but it does so by imputing each censored observation. In principle, this is easy: just use a parameter for each censored value and use this parameter inside the same probability expression as for the observed values. The key trick is to use the observed censoring time as a minimum bound for each unknown value. This can be done within Stan by using the lower argument when declaring a vector of parameters.
+Here is the code:
+// imputation version data { int N;
+array [N] int adopted; // 1/0 indicator vector [N] days;
+// days until event array [N] int color;
+// 1=black, 2=other
+} parameters { vector<lower=0, upper=1>[2] p;
+vector<lower=days>[N] days_imputed;
+} model { p ~ beta(1, 10);
+for (i in 1:N) { real P = p[color[i]] ;
+if (adopted[i] == 1) { target += log((1-P)^(days[i]-1) * P);
+days_imputed[i] ~ normal(days[i], 0.01);
+} else { target += log((1-P)^(days_imputed[i]-1) * P);
+}
+}
+}
+The target update for the imputed values is identical to the update for observed values, except the parameter days_imputed [i] stands in for an observed value. This statement is effectively a prior on the censored value. For the observed values, the same probability statement would normally be called a "likelihood." This duality is an ordinary feature of Bayesian models-aspects of the model logically precede the sample, so whether or not a variable is observed or not does not change the probability.
+An awkward part of this kind of model is how to manage all the imputation parameters. Not every case is censored, so we don't need a full N unknown days_imputed parameters. One option is to manage a list of the cases that need imputed values and match those to entries in a vector of parameters only of the necessary length. This requires some detailed coding and subsetting-not fun code to write and easy code to mess up. Another option is just to declare a free parameter for every
+22. INCREMENTAL DEVELOPMENT AND TESTING: BLACK CAT ADOPTIONS
+Censoring as missing data
+As mentioned earlier, there is another way to code the censoring model. Each time an adoption is censored, it means we don’t know when (if ever) the cat would have been adopted. The usual approach, implemented in the previous section, is to marginalize over the unknown adoption time.
+This means eﬀectively that we don’t model the censored values themselves, but only the probability of the observed minimum (the censoring time).
+But there is nothing wrong with treating the censored values as ordinary missing values. The data model, together with the censoring times, gives us all we need to impute the missing values.
+In eﬀect this means adding a parameter for each censored value. In the sample, there are 11,005 censored observations out of 22,356 cats. So that’s a lot of parameters. But don’t worry—the number of parameters isn’t such an obstacle in many cases.
+Here is the imputation version of the censoring model. This model still accounts for censoring, but it does so by imputing each censored observation. In principle, this is easy: just use a parameter for each censored value and use this parameter inside the same probability expression as for the observed values. The key trick is to use the observed censoring time as a minimum bound for each unknown value. This can be done within Stan by using the lower argument when declaring a vector of parameters.
+Here is the code:
+// imputation version data { int N;
+array[N] int adopted; // 1/0 indicator vector[N] days;
+// days until event array[N] int color;
+// 1=black, 2=other
+} parameters { vector<lower=0,upper=1>[2] p;
+vector<lower=days>[N] days_imputed;
+} model { p ~ beta(1, 10);
+for (i in 1:N) { real P = p[color[i]];
+if (adopted[i]==1) { target += log((1-P)^(days[i]-1) * P);
+days_imputed[i] ~ normal(days[i], 0.01);
+} else { target += log((1-P)^(days_imputed[i]-1) * P);
+}
+}
+}
+The target update for the imputed values is identical to the update for observed values, except the parameter days_imputed[i] stands in for an observed value. This statement is eﬀectively a prior on the censored value. For the observed values, the same probability statement would normally be called a “likelihood.” This duality is an ordinary feature of Bayesian models—aspects of the model logically precede the sample, so whether or not a variable is observed or not does not change the probability.
+An awkward part of this kind of model is how to manage all the imputation parameters. Not every case is censored, so we don’t need a full 푁unknown days_imputed parameters. One option is to manage a list of the cases that need imputed values and match those to entries in a vector of parameters only of the necessary length. This requires some detailed coding and subsetting—not fun code to write and easy code to mess up. Another option is just to declare a free parameter for every
+
+=== p.364 ===
+22.4. DISCRETE OUTCOMES INSTEAD OF DURATIONS case, censored or not. Then in the uncensored cases, the parameter is "assigned" the value of the observed duration. That is what happens in the code above. The line, days_imputed[i] ~ normal(days[i], 0.01);
+effectively pins the parameter days_imputed [i] at the corresponding observed value days [i]. This tactic works, but then the model retains many unnecessary parameters, which could slow the computation.
+A version of the model without unnecessary parameters must somehow match a short vector of missing value parameters to the positions of the censored values in the longer outcome vector. This can be accomplished before model run time, by preparing an extra vector that contains the index values of the censored values.
+// imputation version with fewer parameters data { int N;
+int N_censored;
+array [N_censored] int censored; // locations of censored observations array [N] int adopted; // 1/0 indicator vector [N] days;
+// days until event array [N] int color;
+// 1=black, 2=other
+} parameters { vector<lower=0, upper=1>[2] p;
+vector<lower=days [censored]>[N_censored] days_imputed;
+} model { p ~ beta(1, 10);
+for (i in 1:N) { real P = p[color[i]] ;
+if (adopted[i] == 1) { target += log((1-P)^(days[i]-1) * P);
+}
+}
+// censored values now in separate loop for (i in 1:N_censored) { real P = p[color[censored [i]] ] ;
+target += log((1-P)^(days_imputed[i]-1) * P);
+}
+}
+22.4 Discrete outcomes instead of durations
+We said there are two ways to fit these survival models. There is a third way as well, and it can be easier for some people to understand. In the previous models, the idea was to model the duration until the event, either adoption or censoring. This forces us to use different probability expressions for observed and censored events.
+Another approach is to use the kind of event, observed adoption or censored, as a binary outcome variable, y = 1 for adoption and y = 0 for censoring. You can think of this as the number of adoptions observed for an individual cat in the observed duration. Then the probability of the event is:
+yi ~ Poisson(Aidi)
+(22.3) where di is the rate of adoption and di again the duration. As Stan code:
+22.4. DISCRETE OUTCOMES INSTEAD OF DURATIONS case, censored or not. Then in the uncensored cases, the parameter is “assigned” the value of the observed duration. That is what happens in the code above. The line, days_imputed[i] ~ normal(days[i], 0.01);
+eﬀectively pins the parameter days_imputed[i] at the corresponding observed value days[i]. This tactic works, but then the model retains many unnecessary parameters, which could slow the computation.
+A version of the model without unnecessary parameters must somehow match a short vector of missing value parameters to the positions of the censored values in the longer outcome vector. This can be accomplished before model run time, by preparing an extra vector that contains the index values of the censored values.
+// imputation version with fewer parameters data { int N;
+int N_censored;
+array[N_censored] int censored; // locations of censored observations array[N] int adopted; // 1/0 indicator vector[N] days;
+// days until event array[N] int color;
+// 1=black, 2=other
+} parameters { vector<lower=0,upper=1>[2] p;
+vector<lower=days[censored]>[N_censored] days_imputed;
+} model { p ~ beta(1, 10);
+for (i in 1:N) { real P = p[color[i]];
+if (adopted[i]==1) { target += log((1-P)^(days[i]-1) * P);
+}
+}
+// censored values now in separate loop for (i in 1:N_censored) { real P = p[color[censored[i]]];
+target += log((1-P)^(days_imputed[i]-1) * P);
+}
+}
+22.4
+Discrete outcomes instead of durations
+We said there are two ways to ﬁt these survival models. There is a third way as well, and it can be easier for some people to understand. In the previous models, the idea was to model the duration until the event, either adoption or censoring. This forces us to use diﬀerent probability expressions for observed and censored events.
+Another approach is to use the kind of event, observed adoption or censored, as a binary outcome variable, 푦= 1 for adoption and 푦= 0 for censoring. You can think of this as the number of adoptions observed for an individual cat in the observed duration. Then the probability of the event is:
+푦푖∼Poisson(휆푖푑푖)
+(22.3) where 휆푖is the rate of adoption and 푑푖again the duration. As Stan code:
+
+=== p.365 ===
+22. INCREMENTAL DEVELOPMENT AND TESTING: BLACK CAT ADOPTIONS
+// Poisson version data { int N;
+array<lower=0, upper=1>[N] int adopted;
+vector [N] days;
+// days until event array [N] int color;
+// 1=black, 2=other
+} parameters { vector<lower=0>[2] lambda;
+} model { lambda ~ exponential(10.0);
+adopted ~ poisson (lambda [color] .* days) ;
+}
+This model produces the same inference as the previous two models. But this approach can be easier to understand and easier to compute, depending upon the person and the data.
+We can understand better why this works by remembering two probability facts. First, the geometric distribution is a discrete version of the exponential distribution. Second, the Poisson distribution is intimately related to the exponential distribution through the assumption of a constant rate. The probability density of a duration d under an exponential distribution is 2 exp(-Ad), and the probability of observing exactly one adoption in a duration window d is 21 exp(-2d)
+1!
+= 2 exp(-2d).
+The two statistical models thus have the same expression for the observed adoption probability.
+Similarly, the probability density of a duration d without an observed adoption, using the complementary cumulative exponential distribution, is exp(-Ad), and the corresponding Poisson probability of observing no adoptions in the interval d is
+0!
+20 exp(-2d)= exp(-Ad). So the probability expressions really are identical, in the ideal world of mathematics at least. Inside the computer, the different versions impose different tradeoffs. And inside a person's head, the different versions can be understood and expanded in different ways.
+In this version of the model, if the probability of adoption is not constant in time, then the probability expressions above may no longer be simply equivalent. But if your model permits reformulation in this way, it can be an effective way to deal with censoring that is otherwise difficult to code or compute.
+In addition, the model being fit does not include censoring, so it is not the same as the generative model. Another way to say this is that it does not contain a model for generating the observed durations d. This is like the other censoring models in this chapter but perhaps is less clear, because it seems like the adoptions follow a Poisson distribution, but only if we ignore the generative model of the d variable.
+22.5 General lessons from the cat adoptions example
+The models above are scaffolds. We built them incrementally, testing as we worked, and they could be developed further. A realistic analysis might go on to consider alternative functions for how the probability of adoption changes over time and include measured variables such as age that plausibly influence adoption. In each case, a new version of the model should be modified, and a new simulation function written, so that each new feature of the model can be tested and understood.
+The imputation approach is not just a clever probability trick. Sometimes the introduction of a latent variable is computationally superior to marginalizing, because it doesn't require using a cumulative distribution function to marginalize the unknown values. In this example, the cumulative distribution can be derived from the geometric distribution, and it poses no computational problems.
+But if you used a different distribution for the probability of adoption over time, the calculation might be more difficult. When the probability of adoption on any particular day is a function of many
+22. INCREMENTAL DEVELOPMENT AND TESTING: BLACK CAT ADOPTIONS
+// Poisson version data { int N;
+array<lower=0, upper=1>[N] int adopted;
+vector[N] days;
+// days until event array[N] int color;
+// 1=black, 2=other
+} parameters { vector<lower=0>[2] lambda;
+} model { lambda ~ exponential(10.0);
+adopted ~ poisson(lambda[color] .* days);
+}
+This model produces the same inference as the previous two models. But this approach can be easier to understand and easier to compute, depending upon the person and the data.
+We can understand better why this works by remembering two probability facts. First, the geometric distribution is a discrete version of the exponential distribution. Second, the Poisson distribution is intimately related to the exponential distribution through the assumption of a constant rate. The probability density of a duration 푑under an exponential distribution is 휆exp(−휆푑), and the probability of observing exactly one adoption in a duration window 푑is 휆1 exp(−휆푑)
+1!
+= 휆exp(−휆푑).
+The two statistical models thus have the same expression for the observed adoption probability.
+Similarly, the probability density of a duration 푑without an observed adoption, using the complementary cumulative exponential distribution, is exp(−휆푑), and the corresponding Poisson probability of observing no adoptions in the interval 푑is 휆0 exp(−휆푑)
+0!
+= exp(−휆푑). So the probability expressions really are identical, in the ideal world of mathematics at least. Inside the computer, the diﬀerent versions impose diﬀerent tradeoﬀs. And inside a person’s head, the diﬀerent versions can be understood and expanded in diﬀerent ways.
+In this version of the model, if the probability of adoption is not constant in time, then the probability expressions above may no longer be simply equivalent. But if your model permits reformulation in this way, it can be an eﬀective way to deal with censoring that is otherwise diﬃcult to code or compute.
+In addition, the model being ﬁt does not include censoring, so it is not the same as the generative model. Another way to say this is that it does not contain a model for generating the observed durations 푑. This is like the other censoring models in this chapter but perhaps is less clear, because it seems like the adoptions follow a Poisson distribution, but only if we ignore the generative model of the 푑variable.
+22.5
+General lessons from the cat adoptions example
+The models above are scaﬀolds. We built them incrementally, testing as we worked, and they could be developed further. A realistic analysis might go on to consider alternative functions for how the probability of adoption changes over time and include measured variables such as age that plausibly inﬂuence adoption. In each case, a new version of the model should be modiﬁed, and a new simulation function written, so that each new feature of the model can be tested and understood.
+The imputation approach is not just a clever probability trick. Sometimes the introduction of a latent variable is computationally superior to marginalizing, because it doesn’t require using a cumulative distribution function to marginalize the unknown values. In this example, the cumulative distribution can be derived from the geometric distribution, and it poses no computational problems.
+But if you used a diﬀerent distribution for the probability of adoption over time, the calculation might be more diﬃcult. When the probability of adoption on any particular day is a function of many
+
+=== p.366 ===
+22.6. EXERCISES variables and the time spent already waiting, the numerical work required for marginalization can be unstable. So the imputation approach is not silly at all.
+Beyond that, the imputation approach clarifies the relationship between the marginal data model and the data generating model. Sometimes we can use a data model that looks as similar as possible to the data-generating model. But we don't have to, and sometimes the marginalization approach is computationally easier.
+The same general lesson is true of the count model, the Poisson model. Survival analyses can usually be expressed as discrete event models, models of the counts of events. But they require thinking carefully about rates and exposure (duration) variables. If nothing else, successfully expressing the same estimand with different probabilistic programs gives us confidence that we understand the data generating model and have not made a mistake in coding.
+22.6 Exercises
+22.1 Fit the model in this chapter separately to the first and second halves of the data (as determined by the dates that the cats were admitted to the shelters).
+(a) Compare the inferences from the two halves of the data to the inferences in the chapter from all the cats fit together. What differences do you see? Use leave-one-out cross validation to compare the two separate models to the combined model.
+(b) Use the model fit to the first half of the data to predict the data in the second half, and vice-versa. Discuss anything interesting that you see.
+22.2 What happens if the sample size is much smaller? Try dividing the data into K roughly equal pieces, ordering by the dates that the cats were admitted to the shelters.
+(a) Fit separate models to K = 2,4,8, 16, ... subsets, doubling until you have convergence problems fitting the model.
+(b) For each K, make a graph to display the inferences for the K fitted models. You will have to figure out the best way to design this graph.
+(c) The model has several parameters that do not vary by cat. For each of these parameters, make a plot with log K on the x-axis and, for each K, the K estimates of that parameter on the y-axis. This should give a sense of how the estimates vary across subsets and if there is any systematic dependence of the inferences on sample size.
+22.6. EXERCISES variables and the time spent already waiting, the numerical work required for marginalization can be unstable. So the imputation approach is not silly at all.
+Beyond that, the imputation approach clariﬁes the relationship between the marginal data model and the data generating model. Sometimes we can use a data model that looks as similar as possible to the data-generating model. But we don’t have to, and sometimes the marginalization approach is computationally easier.
+The same general lesson is true of the count model, the Poisson model. Survival analyses can usually be expressed as discrete event models, models of the counts of events. But they require thinking carefully about rates and exposure (duration) variables. If nothing else, successfully expressing the same estimand with diﬀerent probabilistic programs gives us conﬁdence that we understand the data generating model and have not made a mistake in coding.
+22.6
+Exercises
+22.1 Fit the model in this chapter separately to the ﬁrst and second halves of the data (as determined by the dates that the cats were admitted to the shelters).
+(a) Compare the inferences from the two halves of the data to the inferences in the chapter from all the cats ﬁt together. What diﬀerences do you see? Use leave-one-out cross validation to compare the two separate models to the combined model.
+(b) Use the model ﬁt to the ﬁrst half of the data to predict the data in the second half, and vice-versa. Discuss anything interesting that you see.
+22.2 What happens if the sample size is much smaller? Try dividing the data into 퐾roughly equal pieces, ordering by the dates that the cats were admitted to the shelters.
+(a) Fit separate models to 퐾= 2, 4, 8, 16, . . . subsets, doubling until you have convergence problems ﬁtting the model.
+(b) For each 퐾, make a graph to display the inferences for the 퐾ﬁtted models. You will have to
+ﬁgure out the best way to design this graph.
+(c) The model has several parameters that do not vary by cat. For each of these parameters, make a plot with log 퐾on the 푥-axis and, for each 퐾, the 퐾estimates of that parameter on the 푦-axis. This should give a sense of how the estimates vary across subsets and if there is any systematic dependence of the inferences on sample size.
+
+=== p.367 ===
+Taylor & Francis
+Taylor & Francis Group http://taylorandfrancis.com
+
+=== p.368 ===
+Chapter 23
+Debugging a model: World Cup football
+We use an item-response model similar to that of Chapter 16 to estimate the abilities of the teams in the 2014 football World Cup. We use score differentials as data (ignoring the tiebreaker shootouts).
+We also have a feeling that, when the game is not close, the extra goals don't provide as much information, so we alter the model by fitting it on the square-root scale.
+As is often the case, adapting an existing model to a new problem introduces its own statistical and computational issues. For the World Cup problem, challenges include discrete data, and setting up the model introduced a bug that took some effort to find, as discussed below.
+23.1 Constructing a model for score differentials
+The model is as follows: if game i has teams j1 and team j2 playing, and they score s1 and s2 goals, respectively, then the data point for this game is yi = sign($1- $2) \\$1 - $2|, and the data model is:
+yi ~ normal(aj1[i] -aj2[i], Oy), where a j] and @ j2 are the ability parameters (to use psychometrics jargon) for the two teams and oy is a scale parameter estimated from the data. But then before fitting the model we were thinking of occasional outliers such as a famous semifinal match where Germany beat Brazil by a score of 7 to 1, so we decided that a t model could make more sense:
+yi ~ ty (a ji[i] - aj2[i], Oy), setting the degrees of freedom to v = 7 which has been recommended as a robust alternative to the normal (Liu 2004).
+Ideally we would fit the model to the discrete data, perhaps using an ordered logistic model (see
+Section 15.5 of Regression and Other Stories) or a diagonal-inflated bivariate Poisson distribution which has been found useful for modeling sports scores (Karlis and Ntzoufras 2003; Egidi, MacrìDemartino, and Palaskas 2024). Here our focus is in model debugging and workflow, and so we are starting with a simple continuous model for the square root of the score differential. Near the end of the case study we consider various discrete models.
+It turned out, when the continuous model was all fit and we started tinkering with it, that neither the square-root transformation nor the long-tailed t distribution were really necessary to model the football scores; a simple normal model would have been fine for most purposes, and in any case it would be better ultimately to fit a model to predict the discrete outcomes. But we'll work with this particular model because that was how we first thought of setting it up.
+The 23 teams in the 2014 World Cup played only 64 games in total, so we augmented the dataset by partially pooling the ability parameters toward an external data source, something called the
+Soccer Power Index that was available on the internet a month before the tournament (Silver 2014).
+We took the rankings, with Brazil at the top (getting a score of 32) and Australia at the bottom (with a score of 1), and then for simplicity in interpretation of the parameters we rescaled these to have mean
+O and standard deviation 1/2, to get "prior scores" that ranged from -0.83 to +0.83.
+Our model for the team abilities was then simply, aj ~ normal (u + b . prior_score ;, "a), which we write as a j = p + b . prior_score; +o a@ j, with @ j ~normal(0, 1) for j = 1, ... , J = 32. Actually,
+DOI: 10.1201/9781003044024-27
+Chapter 23
+Debugging a model: World Cup football
+We use an item-response model similar to that of Chapter 16 to estimate the abilities of the teams in the 2014 football World Cup. We use score diﬀerentials as data (ignoring the tiebreaker shootouts).
+We also have a feeling that, when the game is not close, the extra goals don’t provide as much information, so we alter the model by ﬁtting it on the square-root scale.
+As is often the case, adapting an existing model to a new problem introduces its own statistical and computational issues. For the World Cup problem, challenges include discrete data, and setting up the model introduced a bug that took some eﬀort to ﬁnd, as discussed below.
+23.1
+Constructing a model for score differentials
+The model is as follows: if game 푖has teams 푗1 and team 푗2 playing, and they score 푠1 and 푠2 goals, respectively, then the data point for this game is 푦푖= sign(푠1 −푠2) p
+|푠1 −푠2|, and the data model is:
+푦푖∼normal(푎푗1[푖] −푎푗2[푖], 휎푦), where 푎푗1 and 푎푗2 are the ability parameters (to use psychometrics jargon) for the two teams and 휎푦is a scale parameter estimated from the data. But then before ﬁtting the model we were thinking of occasional outliers such as a famous semiﬁnal match where Germany beat Brazil by a score of 7 to 1, so we decided that a 푡model could make more sense:
+푦푖∼t휈(푎푗1[푖] −푎푗2[푖], 휎푦), setting the degrees of freedom to 휈= 7 which has been recommended as a robust alternative to the normal (Liu 2004).
+Ideally we would ﬁt the model to the discrete data, perhaps using an ordered logistic model (see
+Section 15.5 of Regression and Other Stories) or a diagonal-inﬂated bivariate Poisson distribution which has been found useful for modeling sports scores (Karlis and Ntzoufras 2003; Egidi, MacrìDemartino, and Palaskas 2024). Here our focus is in model debugging and workﬂow, and so we are starting with a simple continuous model for the square root of the score diﬀerential. Near the end of the case study we consider various discrete models.
+It turned out, when the continuous model was all ﬁt and we started tinkering with it, that neither the square-root transformation nor the long-tailed 푡distribution were really necessary to model the football scores; a simple normal model would have been ﬁne for most purposes, and in any case it would be better ultimately to ﬁt a model to predict the discrete outcomes. But we’ll work with this particular model because that was how we ﬁrst thought of setting it up.
+The 23 teams in the 2014 World Cup played only 64 games in total, so we augmented the dataset by partially pooling the ability parameters toward an external data source, something called the
+Soccer Power Index that was available on the internet a month before the tournament (Silver 2014).
+We took the rankings, with Brazil at the top (getting a score of 32) and Australia at the bottom (with a score of 1), and then for simplicity in interpretation of the parameters we rescaled these to have mean
+0 and standard deviation 1/2, to get “prior scores” that ranged from −0.83 to +0.83.
+Our model for the team abilities was then simply, 푎푗∼normal(휇+ 푏· prior_score푗, 휎푎), which we write as 푎푗= 휇+ 푏·prior_score푗+휎푎훼푗, with 훼푗∼normal(0, 1) for 푗= 1, . . . , 퐽= 32. Actually,
+DOI: 10.1201/9781003044024-27
+
+=== p.369 ===
+23. DEBUGGING A MODEL: WORLD CUP FOOTBALL though, all we care about are the relative, not the absolute, team abilities, so we can just set p = 0, so that the model is, a j = b . prior_score; +Oa@j, with @j ~normal(0, 1), for j =1, ... , J =32.
+Following our general practice we add weakly informative priors for b, oa, and o y. The data and model are roughly on unit scale, so normal(0, 1) priors should give some computational stability while letting the data be dominant in estimating the parameters.
+We now set up the model in Stan:
+/* This program has a mistake in it, as will be explained later */ data { int N_teams;
+int N_games;
+vector [N_teams] prior_score;
+array[N_games] int team_1;
+array [N_games] int team_2;
+vector [N_games] score_1;
+vector[N_games] score_2;
+real df;
+} transformed data { vector [N_games] dif = score_1 - score_2;
+vector [N_games] sqrt_dif;
+for (i in 1:N_games) { sqrt_dif[i] = (step(dif[i]) - 0.5) * sqrt(abs(dif[i]));
+}
+} parameters { vector[N_teams] alpha;
+real b;
+real<lower=0> sigma_a;
+real<lower=0> sigma_y;
+} transformed parameters { vector [N_teams] a = b * prior_score + sigma_a * alpha;
+} model { alpha ~ normal(0, 1);
+b ~ normal(0, 1);
+sigma_a ~ normal(0, 1);
+sigma_y ~ normal(0, 1);
+sqrt_dif ~ student_t(df, a[team_1] - a[team_2], sigma_y);
+}
+The transformed data block computes the score differentials and their signed square roots. It turns out this code has a mistake in it, which we will get to in a bit.
+Here is the result of fitting the model:
+variable mean median sd mad q5 q95 rhat ess_bulk ess_tail a [1]
+0.29
+0.29 0.15 0.15
+0.03
+0.51 1.00 a [2]
+0.37
+0.37 0.13 0.12
+0.16
+0.59 1.00 a [32]
+-0.39
+-0.39 0.15 0.14
+-0.64 -0.13 1.00 b
+0.45
+0.45 0.10 0.10
+0.29
+0.62 1.00 sigma_a
+0.17
+0.17 0.08 0.07
+0.04
+0.30 1.00 sigma_y
+0.42
+0.66
+0.42 0.05 0.05
+0.34
+0.51 1.00 lp
+0.72 6.40 6.61 -10.03 10.72 1.00
+23. DEBUGGING A MODEL: WORLD CUP FOOTBALL though, all we care about are the relative, not the absolute, team abilities, so we can just set 휇= 0, so that the model is,
+푎푗= 푏· prior_score푗+ 휎푎훼푗, with 훼푗∼normal(0, 1), for 푗= 1, . . . , 퐽= 32.
+Following our general practice we add weakly informative priors for 푏, 휎푎, and 휎푦. The data and model are roughly on unit scale, so normal(0, 1) priors should give some computational stability while letting the data be dominant in estimating the parameters.
+We now set up the model in Stan:
+/* This program has a mistake in it, as will be explained later */ data { int N_teams;
+int N_games;
+vector[N_teams] prior_score;
+array[N_games] int team_1;
+array[N_games] int team_2;
+vector[N_games] score_1;
+vector[N_games] score_2;
+real df;
+} transformed data { vector[N_games] dif = score_1 - score_2;
+vector[N_games] sqrt_dif;
+for (i in 1:N_games) { sqrt_dif[i] = (step(dif[i]) - 0.5) * sqrt(abs(dif[i]));
+}
+} parameters { vector[N_teams] alpha;
+real b;
+real<lower=0> sigma_a;
+real<lower=0> sigma_y;
+} transformed parameters { vector[N_teams] a = b * prior_score + sigma_a * alpha;
+} model { alpha ~ normal(0, 1);
+b ~ normal(0, 1);
+sigma_a ~ normal(0, 1);
+sigma_y ~ normal(0, 1);
+sqrt_dif ~ student_t(df, a[team_1] - a[team_2], sigma_y);
+}
+The transformed data block computes the score diﬀerentials and their signed square roots. It turns out this code has a mistake in it, which we will get to in a bit.
+Here is the result of ﬁtting the model:
+variable mean median sd mad q5 q95 rhat ess_bulk ess_tail a[1]
+0.29
+0.29 0.15 0.15
+0.03
+0.51 1.00 a[2]
+0.37
+0.37 0.13 0.12
+0.16
+0.59 1.00
+...
+a[32]
+-0.39
+-0.39 0.15 0.14
+-0.64 -0.13 1.00 b
+0.45
+0.45 0.10 0.10
+0.29
+0.62 1.00 sigma_a
+0.17
+0.17 0.08 0.07
+0.04
+0.30 1.00 sigma_y
+0.42
+0.42 0.05 0.05
+0.34
+0.51 1.00 lp__
+0.66
+0.72 6.40 6.61 -10.03 10.72 1.00
+
+=== p.370 ===
+23.2. MODEL CHECKING AND EXPLORATION
+The simulations have mixed, and the estimates seem reasonable, so the next step is to look at the parameter estimates:
+· Recall that the 32 teams are listed in order of their prior ranking, with Brazil and Argentina at the top and Australia at the bottom, so the posterior mean estimates for the team abilities a seem reasonable. The posterior intervals for the different teams overlap a lot, which makes sense given that most of teams only play 3 or 4 games in the tournament.
+· The estimated coefficient b is positive, indicating that teams with higher prior rankings did better in the tournament, which makes sense; the estimate of 0.45 implies that a good team is about half a goal (on the square-root scale) better than a poor team. We can give this latter interpretation because we have already put the prior score predictor on a standardized scale.
+· The group-level error standard deviation o a is estimated at 0.17, which is a small value, indicating that, unsurprisingly, our final estimates of team abilities are not far from the initial ranking. (If
+O a were exactly zero, then the team abilities would be a perfect linear function of those prior rankings.) We can attribute this good fit to a combination of two factors: first, the initial ranking is pretty accurate; second, there aren't a lot of data points here so not much information that would pull the teams away from this assumed linear model.
+. The data-level error oy is estimated at 0.42, implying that the uncertainty in any game is about half a goal on the square-root scale, about as much as the variation between good and bad teams.
+On any given day, any team could beat any other team.
+Now it's time to make some graphs, starting with a simple list of estimates and standard errors of team abilities. We'll order the teams based on prior ranking, which makes sense for two reasons. First, this ordering is informative: there's a general trend from good to bad, so it should be easy to understand the results. Second, the prior ranking is what we were using to pull toward in the multilevel model, so this graph is equivalent to a plot of estimate vs. group-level predictor, which is the sort of graph we like to make to understand what a multilevel model is doing. Figure 23.1 shows the plot.
+At this point we could compute lots of fun things such as the probability that Argentina would beat Germany if the final were played again, but it's clear enough from this picture that the estimate will be close to 50%, so really the model isn't giving us much for that one game. The intervals have wide uncertainties, which is no surprise given the small number of games available to estimate team abilities.
+23.2 Model checking and exploration
+Now let's check model fit. For this we'll go back to the model that includes the prior ranking as a linear predictor. We add the following code to the Stan program to predict replications of the games:
+generated quantities { vector[N_games] y_rep;
+vector [N_games] y_rep_original_scale;
+for (n in 1:N_games) { y_rep [n] = student_t_rng(df, a[team_1[n]] - a[team_2[n]], sigma_y) ;
+} y_rep_original_scale = y_rep .* abs(y_rep) ;
+}
+The last line of this code reverses the signed square root in the original model, thus producing predictions for score differentials.
+The result is a matrix of simulations, y_rep_original_scale, representing the posterior distribution of the outcomes of the 64 games, if the tournament were to be repeated. For each game we can then collect a 95% predictive interval, and we plot these along with the actual game outcomes.
+The graph is displayed in Figure 23.2. Something went wrong. Far more than 5% of the data points are outside the 95% intervals.
+23.2. MODEL CHECKING AND EXPLORATION
+The simulations have mixed, and the estimates seem reasonable, so the next step is to look at the parameter estimates:
+• Recall that the 32 teams are listed in order of their prior ranking, with Brazil and Argentina at the top and Australia at the bottom, so the posterior mean estimates for the team abilities 푎seem reasonable. The posterior intervals for the diﬀerent teams overlap a lot, which makes sense given that most of teams only play 3 or 4 games in the tournament.
+• The estimated coeﬃcient 푏is positive, indicating that teams with higher prior rankings did better in the tournament, which makes sense; the estimate of 0.45 implies that a good team is about half a goal (on the square-root scale) better than a poor team. We can give this latter interpretation because we have already put the prior score predictor on a standardized scale.
+• The group-level error standard deviation 휎푎is estimated at 0.17, which is a small value, indicating that, unsurprisingly, our ﬁnal estimates of team abilities are not far from the initial ranking. (If
+휎푎were exactly zero, then the team abilities would be a perfect linear function of those prior rankings.) We can attribute this good ﬁt to a combination of two factors: ﬁrst, the initial ranking is pretty accurate; second, there aren’t a lot of data points here so not much information that would pull the teams away from this assumed linear model.
+• The data-level error 휎푦is estimated at 0.42, implying that the uncertainty in any game is about half a goal on the square-root scale, about as much as the variation between good and bad teams.
+On any given day, any team could beat any other team.
+Now it’s time to make some graphs, starting with a simple list of estimates and standard errors of team abilities. We’ll order the teams based on prior ranking, which makes sense for two reasons. First, this ordering is informative: there’s a general trend from good to bad, so it should be easy to understand the results. Second, the prior ranking is what we were using to pull toward in the multilevel model, so this graph is equivalent to a plot of estimate vs. group-level predictor, which is the sort of graph we like to make to understand what a multilevel model is doing. Figure 23.1 shows the plot.
+At this point we could compute lots of fun things such as the probability that Argentina would beat Germany if the ﬁnal were played again, but it’s clear enough from this picture that the estimate will be close to 50%, so really the model isn’t giving us much for that one game. The intervals have wide uncertainties, which is no surprise given the small number of games available to estimate team abilities.
+23.2
+Model checking and exploration
+Now let’s check model ﬁt. For this we’ll go back to the model that includes the prior ranking as a linear predictor. We add the following code to the Stan program to predict replications of the games:
+generated quantities { vector[N_games] y_rep;
+vector[N_games] y_rep_original_scale;
+for (n in 1:N_games) { y_rep[n] = student_t_rng(df, a[team_1[n]] - a[team_2[n]], sigma_y);
+} y_rep_original_scale = y_rep .* abs(y_rep);
+}
+The last line of this code reverses the signed square root in the original model, thus producing predictions for score diﬀerentials.
+The result is a matrix of simulations, y_rep_original_scale, representing the posterior distribution of the outcomes of the 64 games, if the tournament were to be repeated. For each game we can then collect a 95% predictive interval, and we plot these along with the actual game outcomes.
+The graph is displayed in Figure 23.2. Something went wrong. Far more than 5% of the data points are outside the 95% intervals.
+
+=== p.371 ===
+23. DEBUGGING A MODEL: WORLD CUP FOOTBALL
+Team quality (estimate +/- 1 s.e.)
+-0.4
+-0.2
+0.0
+0.2
+0.4
+Bresil
+Argentine
+Allemagne
+Espagne
+Chili
+France
+Colombie
+Uruguay
+Angleterre
+Belgique
+Pays-Bas
+Bosnie
+Equateur
+Portugal
+Coted'Ivoire
+Russie
+Italie
+Suisse
+Etats-Unis
+Mexique
+Ghana
+Grece
+Croatie
+Nigeria
+Coree
+CostaRica
+Japon
+Cameroun
+Iran
+Honduras
+Algerie
+Australie
+Figure 23.1: Estimated team abilities from the first model fit to the World Cup data. Abilities are on the square root scale, so if two teams differ by 1 in ability, this corresponds to a prediction that the better team will win by, on average, 1 on the square root scale (for example, a score of 1-0 or 4-1).
+Teams are listed in order of prior ranking .~
+The next step is to figure out what happened. Our first thought was that there was some problem with the t distribution-but replacing it by a normal, or keeping the t but estimating the degrees of freedom parameter, did not change anything noticeably. Our next idea was that the discreteness of the data could be causing the problem. But, no, that wasn't it either: the poor coverage of these intervals goes well beyond rounding error.
+What about the square-root transformation? Could that be the problem? Let's model the score differentials directly:
+data { int N_teams;
+int N_games;
+vector [N_teams] prior_score;
+array [N_games] int team_1;
+array [N_games] int team_2;
+vector[N_games] score_1;
+vector [N_games] score_2;
+real df;
+} transformed data { vector [N_games] dif = score_1 - score_2;
+} parameters { vector[N_teams] alpha;
+real b;
+real<lower=0> sigma_a;
+real<lower=0> sigma_y;
+}
+23. DEBUGGING A MODEL: WORLD CUP FOOTBALL
+Team quality (estimate +/− 1 s.e.)
+−0.4
+−0.2
+0.0
+0.2
+0.4
+Australie
+Algerie
+Honduras
+Iran
+Cameroun
+Japon
+CostaRica
+Coree
+Nigeria
+Croatie
+Grece
+Ghana
+Mexique
+Etats−Unis
+Suisse
+Italie
+Russie
+Coted'Ivoire
+Portugal
+Equateur
+Bosnie
+Pays−Bas
+Belgique
+Angleterre
+Uruguay
+Colombie
+France
+Chili
+Espagne
+Allemagne
+Argentine
+Bresil
+Figure 23.1: Estimated team abilities from the ﬁrst model ﬁt to the World Cup data. Abilities are on the square root scale, so if two teams diﬀer by 1 in ability, this corresponds to a prediction that the better team will win by, on average, 1 on the square root scale (for example, a score of 1-0 or 4-1).
+Teams are listed in order of prior ranking.
+The next step is to ﬁgure out what happened. Our ﬁrst thought was that there was some problem with the 푡distribution—but replacing it by a normal, or keeping the 푡but estimating the degrees of freedom parameter, did not change anything noticeably. Our next idea was that the discreteness of the data could be causing the problem. But, no, that wasn’t it either: the poor coverage of these intervals goes well beyond rounding error.
+What about the square-root transformation? Could that be the problem? Let’s model the score diﬀerentials directly:
+data { int N_teams;
+int N_games;
+vector[N_teams] prior_score;
+array[N_games] int team_1;
+array[N_games] int team_2;
+vector[N_games] score_1;
+vector[N_games] score_2;
+real df;
+} transformed data { vector[N_games] dif = score_1 - score_2;
+} parameters { vector[N_teams] alpha;
+real b;
+real<lower=0> sigma_a;
+real<lower=0> sigma_y;
+}
+⏎
+
+=== p.372 ===
+Game score differentials compared to 95% predictive interval from model
+-6
+-4
+-2
+Bresil vs. Croatie
+Mexique vs. Cameroun
+Bresil vs. Mexique
+Cameroun vs. Croatie
+Cameroun vs. Bresil
+Croatie vs. Mexique
+.
+Espagne vs. Pays-Bas
+Chili vs. Australie
+Espagne vs. Chili
+Australie vs. Pays-Bas
+Australie vs. Espagne
+Pays-Bas vs. Chili
+.
+Colombie vs. Grece
+Coted'Ivoire vs. Japon
+Colombie vs. Coted'Ivoire
+Japon vs. Grece
+Japon vs. Colombie
+Grece vs. Coted'Ivoire
+Uruguay vs. CostaRica
+Angleterre vs. Italie
+Uruguay vs. Angleterre
+Italie vs. CostaRica
+Italie vs. Uruguay
+CostaRica vs. Angleterre
+Suisse vs. Equateur
+France vs. Honduras
+Suisse vs. France
+Honduras vs. Equateur
+Honduras vs. Suisse
+Equateur vs. France
+Argentine vs. Bosnie
+Iran vs. Nigeria
+Argentine vs. Iran
+Nigeria vs. Bosnie
+Nigeria vs. Argentine
+Bosnie vs. Iran
+Allemagne vs. Portugal
+Ghana vs. Etats-Unis
+Allemagne vs. Ghana
+Etats-Unis vs. Portugal
+Etats-Unis vs. Allemagne
+Portugal vs. Ghana
+Belgique vs. Algerie
+Russie vs. Coree
+Belgique vs. Russie
+Coree vs. Algerie
+Coree vs. Belgique
+Algerie vs. Russie
+Bresil vs. Chili
+Colombie vs. Uruguay
+Pays-Bas vs. Mexique
+CostaRica vs. Grece
+France vs. Nigeria
+Allemagne vs. Algerie
+Argentine vs. Suisse
+Belgique vs. Etats-Unis
+Bresil vs. Colombie
+France vs. Allemagne
+Pays-Bas vs. CostaRica
+Argentine vs. Belgique
+Bresil vs. Allemagne
+Pays-Bas vs. Argentine
+Bresil vs. Pays-Bas
+Allemagne vs. Argentine
+Figure 23.2: Posterior predictive check for the football model from Figure 23.1. Each row shows a game outcome and the 95% posterior predictive distribution under the model. The intervals are too narrow, indicating a problem with the inference .~ transformed parameters { vector[N_teams] a = b * prior_score + sigma_a * alpha;
+} model { alpha ~ normal(0, 1);
+b ~ normal(0, 1) ;
+sigma_a ~ normal(0, 1);
+sigma_y ~ normal(0, 1);
+dif ~ student_t(df, a[team_1] - a[team_2], sigma_y);
+} generated quantities { vector [N_games] y_rep;
+for (n in 1:N_games) { y_rep [n] = student_t_rng(df, a[team_1[n]] - a[team_2[n]], sigma_y) ;
+}
+}
+Figure 23.3 shows the estimated team abilities from fitting this model to the 2014 World Cup data. The parameter estimates are similar to those from Figure 23.1, but on a different scale, which makes sense given that we're no longer working on the square root scale.
+23.2. MODEL CHECKING AND EXPLORATION
+23.2. MODEL CHECKING AND EXPLORATION
+Game score differentials compared to 95% predictive interval from model
+−6
+−4
+−2
+Allemagne vs. Argentine
+Bresil vs. Pays−Bas
+Pays−Bas vs. Argentine
+Bresil vs. Allemagne
+Argentine vs. Belgique
+Pays−Bas vs. CostaRica
+France vs. Allemagne
+Bresil vs. Colombie
+Belgique vs. Etats−Unis
+Argentine vs. Suisse
+Allemagne vs. Algerie
+France vs. Nigeria
+CostaRica vs. Grece
+Pays−Bas vs. Mexique
+Colombie vs. Uruguay
+Bresil vs. Chili
+Algerie vs. Russie
+Coree vs. Belgique
+Coree vs. Algerie
+Belgique vs. Russie
+Russie vs. Coree
+Belgique vs. Algerie
+Portugal vs. Ghana
+Etats−Unis vs. Allemagne
+Etats−Unis vs. Portugal
+Allemagne vs. Ghana
+Ghana vs. Etats−Unis
+Allemagne vs. Portugal
+Bosnie vs. Iran
+Nigeria vs. Argentine
+Nigeria vs. Bosnie
+Argentine vs. Iran
+Iran vs. Nigeria
+Argentine vs. Bosnie
+Equateur vs. France
+Honduras vs. Suisse
+Honduras vs. Equateur
+Suisse vs. France
+France vs. Honduras
+Suisse vs. Equateur
+CostaRica vs. Angleterre
+Italie vs. Uruguay
+Italie vs. CostaRica
+Uruguay vs. Angleterre
+Angleterre vs. Italie
+Uruguay vs. CostaRica
+Grece vs. Coted'Ivoire
+Japon vs. Colombie
+Japon vs. Grece
+Colombie vs. Coted'Ivoire
+Coted'Ivoire vs. Japon
+Colombie vs. Grece
+Pays−Bas vs. Chili
+Australie vs. Espagne
+Australie vs. Pays−Bas
+Espagne vs. Chili
+Chili vs. Australie
+Espagne vs. Pays−Bas
+Croatie vs. Mexique
+Cameroun vs. Bresil
+Cameroun vs. Croatie
+Bresil vs. Mexique
+Mexique vs. Cameroun
+Bresil vs. Croatie
+Figure 23.2: Posterior predictive check for the football model from Figure 23.1. Each row shows a game outcome and the 95% posterior predictive distribution under the model. The intervals are too narrow, indicating a problem with the inference.
+transformed parameters { vector[N_teams] a = b * prior_score + sigma_a * alpha;
+} model { alpha ~ normal(0, 1);
+b ~ normal(0, 1);
+sigma_a ~ normal(0, 1);
+sigma_y ~ normal(0, 1);
+dif ~ student_t(df, a[team_1] - a[team_2], sigma_y);
+} generated quantities { vector[N_games] y_rep;
+for (n in 1:N_games) { y_rep[n] = student_t_rng(df, a[team_1[n]] - a[team_2[n]], sigma_y);
+}
+}
+Figure 23.3 shows the estimated team abilities from ﬁtting this model to the 2014 World Cup data. The parameter estimates are similar to those from Figure 23.1, but on a diﬀerent scale, which makes sense given that we’re no longer working on the square root scale.
+⏎
+
+=== p.373 ===
+23. DEBUGGING A MODEL: WORLD CUP FOOTBALL
+Team quality (estimate +/- 1 s.e.)
+(model with no square root)
+-1.0
+-0.5
+0.0
+0.5
+1.0
+Bresil
+Argentine
+Allemagne
+Espagne
+Chili
+France
+Colombie
+Uruguay
+Angleterre
+Belgique
+Pays-Bas
+Bosnie
+Equateur
+Portugal
+Coted'Ivoire
+Russie
+Italie
+Suisse
+Etats-Unis
+Mexique
+Ghana
+Grece
+Croatie
+Nigeria
+Coree
+CostaRica
+Japon
+Cameroun
+Iran
+Honduras
+Algerie
+Australie
+Figure 23.3: Estimated team abilities from the model fit to the World Cup data on the original (not square root) scale. Teams are listed in order of prior ranking. ~
+Next we make the graph comparing game outcomes to 95% posterior predictive intervals. The graph, shown in Figure 23.4, looks fine: approximately 95% of the game outcomes fall within the
+95% predictive intervals.
+23.3 Finding the bug and checking the corrected model
+At this point we could declare stop and declare victory, but first we would like to figure out what went wrong with that square root model. We look again at the code and find the error, which is inside the transformed data block of our original Stan program:
+sqrt_dif[i] = (step(dif[i]) - 0.5) * sqrt(abs(dif[i]));
+That last line above is wrong-it's missing a factor of 2. Stan doesn't have a sign () function, so we hacked something using mstep(dif[i]) - 0.5. But this difference takes on the value + 0.5 if dif is positive or -0.5 if dif is negative. Here is the correct code:
+sqrt_dif[i] = 2 * (step(dif[i]) - 0.5) * sqrt (abs(dif[i]));
+We now fix that line of the Stan program, re-fit the model, and display the parameter estimates and the two graphs as before. Figure 23.5 shows the estimated team abilities and the posterior predictive check on the game outcomes.
+All is fine now. In retrospect we never needed that square root in the first place, but it's good to have figured out our error, in case we need to fit such a model in the future. It was also instructive how we found that mistake through a routine plot comparing data to the posterior predictive distribution.
+The final 95% predictive intervals are wide, indicating that with the information used in this model, we can't say much about any individual game. That's fine; it is what it is.
+23. DEBUGGING A MODEL: WORLD CUP FOOTBALL
+Team quality (estimate +/− 1 s.e.)
+(model with no square root)
+−1.0
+−0.5
+0.0
+0.5
+1.0
+Australie
+Algerie
+Honduras
+Iran
+Cameroun
+Japon
+CostaRica
+Coree
+Nigeria
+Croatie
+Grece
+Ghana
+Mexique
+Etats−Unis
+Suisse
+Italie
+Russie
+Coted'Ivoire
+Portugal
+Equateur
+Bosnie
+Pays−Bas
+Belgique
+Angleterre
+Uruguay
+Colombie
+France
+Chili
+Espagne
+Allemagne
+Argentine
+Bresil
+Figure 23.3: Estimated team abilities from the model ﬁt to the World Cup data on the original (not square root) scale. Teams are listed in order of prior ranking.
+Next we make the graph comparing game outcomes to 95% posterior predictive intervals. The graph, shown in Figure 23.4, looks ﬁne: approximately 95% of the game outcomes fall within the
+95% predictive intervals.
+23.3
+Finding the bug and checking the corrected model
+At this point we could declare stop and declare victory, but ﬁrst we would like to ﬁgure out what went wrong with that square root model. We look again at the code and ﬁnd the error, which is inside the transformed data block of our original Stan program:
+sqrt_dif[i] = (step(dif[i]) - 0.5) * sqrt(abs(dif[i]));
+That last line above is wrong—it’s missing a factor of 2. Stan doesn’t have a sign() function, so we hacked something using mstep(dif[i]) - 0.5. But this diﬀerence takes on the value + 0.5 if dif is positive or −0.5 if dif is negative. Here is the correct code:
+sqrt_dif[i] = 2 * (step(dif[i]) - 0.5) * sqrt(abs(dif[i]));
+We now ﬁx that line of the Stan program, re-ﬁt the model, and display the parameter estimates and the two graphs as before. Figure 23.5 shows the estimated team abilities and the posterior predictive check on the game outcomes.
+All is ﬁne now. In retrospect we never needed that square root in the ﬁrst place, but it’s good to have ﬁgured out our error, in case we need to ﬁt such a model in the future. It was also instructive how we found that mistake through a routine plot comparing data to the posterior predictive distribution.
+The ﬁnal 95% predictive intervals are wide, indicating that with the information used in this model, we can’t say much about any individual game. That’s ﬁne; it is what it is.
+⏎
+
+=== p.374 ===
+23.4. ASSESSING THE ROLE OF THE PRIOR TEAM RANKINGS
+Game score differentials compared to 95% predictive interval
+(model with no square root)
+-6
+-4
+-2
+-
+Bresil vs. Croatie
+Mexique vs. Cameroun
+Bresil vs. Mexique
+Cameroun vs. Croatie
+.
+Cameroun vs. Bresil
+Croatie vs. Mexique
+Espagne vs. Pays-Bas
+Chili vs. Australie
+Espagne vs. Chili
+Australie vs. Pays-Bas
+Australie vs. Espagne
+Pays-Bas vs. Chili
+Colombie vs. Grece
+Coted'Ivoire vs. Japon
+Colombie vs. Coted'Ivoire
+Japon vs. Grece
+Japon vs. Colombie
+Grece vs. Coted'Ivoire
+Uruguay vs. CostaRica
+Angleterre vs. Italie
+Uruguay vs. Angleterre
+Italie vs. CostaRica
+Italie vs. Uruguay
+CostaRica vs. Angleterre
+Suisse vs. Equateur
+France vs. Honduras
+Suisse vs. France
+Honduras vs. Equateur
+Honduras vs. Suisse
+Equateur vs. France
+Argentine vs. Bosnie
+Iran vs. Nigeria
+Argentine vs. Iran
+Nigeria vs. Bosnie
+Nigeria vs. Argentine
+Bosnie vs. Iran
+Allemagne vs. Portugal
+Ghana vs. Etats-Unis
+Allemagne vs. Ghana
+Etats-Unis vs. Portugal
+Etats-Unis vs. Allemagne
+Portugal vs. Ghana
+Belgique vs. Algerie
+Russie vs. Coree
+Belgique vs. Russie
+Coree vs. Algerie
+Coree vs. Belgique
+Algerie vs. Russie
+Bresil vs. Chili
+Colombie vs. Uruguay
+Pays-Bas vs. Mexique
+CostaRica vs. Grece
+France vs. Nigeria
+Allemagne vs. Algerie
+Argentine vs. Suisse
+Belgique vs. Etats-Unis
+Bresil vs. Colombie
+France vs. Allemagne
+Pays-Bas vs. CostaRica
+Argentine vs. Belgique
+Bresil vs. Allemagne
+Pays-Bas vs. Argentine
+Bresil vs. Pays-Bas
+Allemagne vs. Argentine
+Figure 23.4: Posterior predictive check for the football model from Figure 23.3. Each row shows a game outcome and the 95% posterior predictive distribution under the model. The intervals have reasonable coverage, unlike those from our earlier model as shown in Figure 23.2. ~
+23.4 Assessing the role of the prior team rankings
+One thing we should try to understand is how much these estimates are coming from the prior ranking.
+So we slightly alter the model, changing two lines by moving b from the parameters block to the data block in the Stan program. Then we call the model with b set to 0.
+Figure 23.6 shows the results. This is roughly similar to before but much noisier. The prior information is helpful here, and this could also be seen by comparing the models' leave-one-out
+(LOO) predictive accuracy.
+At this point we might be concerned that the prior is too strong and is driving the estimates: Are
+Brazil, Argentina, Germany, and other countries at the top of the graph just because they were ranked high before the tournament? The answer to this question is Yes and No. Yes, the fitted multilevel model partially pools the team ability estimates toward a linear model fit to their prior rankings.
+But, no, we did not assign the coefficient of the linear model ahead of time. For the data at hand, the coefficient b was estimated to be positive, but it didn't have to be. Had the worse-ranked teams performed better than the top-ranked in the tournament, b would have been estimated to be negative.
+Thus, the model allowed the prior rankings to help predict teams' estimated abilities, but only to the extent informed by the data.
+That said, the model does make assumptions, most notably the underlying linear relation between team ability and prior ranking. The data are informative about the slope of this relation, but it would
+23.4. ASSESSING THE ROLE OF THE PRIOR TEAM RANKINGS
+Game score differentials compared to 95% predictive interval
+(model with no square root)
+−6
+−4
+−2
+Allemagne vs. Argentine
+Bresil vs. Pays−Bas
+Pays−Bas vs. Argentine
+Bresil vs. Allemagne
+Argentine vs. Belgique
+Pays−Bas vs. CostaRica
+France vs. Allemagne
+Bresil vs. Colombie
+Belgique vs. Etats−Unis
+Argentine vs. Suisse
+Allemagne vs. Algerie
+France vs. Nigeria
+CostaRica vs. Grece
+Pays−Bas vs. Mexique
+Colombie vs. Uruguay
+Bresil vs. Chili
+Algerie vs. Russie
+Coree vs. Belgique
+Coree vs. Algerie
+Belgique vs. Russie
+Russie vs. Coree
+Belgique vs. Algerie
+Portugal vs. Ghana
+Etats−Unis vs. Allemagne
+Etats−Unis vs. Portugal
+Allemagne vs. Ghana
+Ghana vs. Etats−Unis
+Allemagne vs. Portugal
+Bosnie vs. Iran
+Nigeria vs. Argentine
+Nigeria vs. Bosnie
+Argentine vs. Iran
+Iran vs. Nigeria
+Argentine vs. Bosnie
+Equateur vs. France
+Honduras vs. Suisse
+Honduras vs. Equateur
+Suisse vs. France
+France vs. Honduras
+Suisse vs. Equateur
+CostaRica vs. Angleterre
+Italie vs. Uruguay
+Italie vs. CostaRica
+Uruguay vs. Angleterre
+Angleterre vs. Italie
+Uruguay vs. CostaRica
+Grece vs. Coted'Ivoire
+Japon vs. Colombie
+Japon vs. Grece
+Colombie vs. Coted'Ivoire
+Coted'Ivoire vs. Japon
+Colombie vs. Grece
+Pays−Bas vs. Chili
+Australie vs. Espagne
+Australie vs. Pays−Bas
+Espagne vs. Chili
+Chili vs. Australie
+Espagne vs. Pays−Bas
+Croatie vs. Mexique
+Cameroun vs. Bresil
+Cameroun vs. Croatie
+Bresil vs. Mexique
+Mexique vs. Cameroun
+Bresil vs. Croatie
+Figure 23.4: Posterior predictive check for the football model from Figure 23.3. Each row shows a game outcome and the 95% posterior predictive distribution under the model. The intervals have reasonable coverage, unlike those from our earlier model as shown in Figure 23.2.
+23.4
+Assessing the role of the prior team rankings
+One thing we should try to understand is how much these estimates are coming from the prior ranking.
+So we slightly alter the model, changing two lines by moving 푏from the parameters block to the data block in the Stan program. Then we call the model with 푏set to 0.
+Figure 23.6 shows the results. This is roughly similar to before but much noisier. The prior information is helpful here, and this could also be seen by comparing the models’ leave-one-out
+(LOO) predictive accuracy.
+At this point we might be concerned that the prior is too strong and is driving the estimates: Are
+Brazil, Argentina, Germany, and other countries at the top of the graph just because they were ranked high before the tournament? The answer to this question is Yes and No. Yes, the ﬁtted multilevel model partially pools the team ability estimates toward a linear model ﬁt to their prior rankings.
+But, no, we did not assign the coeﬃcient of the linear model ahead of time. For the data at hand, the coeﬃcient 푏was estimated to be positive, but it didn’t have to be. Had the worse-ranked teams performed better than the top-ranked in the tournament, 푏would have been estimated to be negative.
+Thus, the model allowed the prior rankings to help predict teams’ estimated abilities, but only to the extent informed by the data.
+That said, the model does make assumptions, most notably the underlying linear relation between team ability and prior ranking. The data are informative about the slope of this relation, but it would
+⏎
+
+=== p.375 ===
+23. DEBUGGING A MODEL: WORLD CUP FOOTBALL
+Game score differentials compared to 95% predictive interval
+(corrected model)
+-6
+-4
+-2
+Bresil vs. Croatie
+Mexique vs. Cameroun
+Bresil vs. Mexique
+Cameroun vs. Croatie
+Cameroun vs. Bresil
+Croatie vs. Mexique
+Espagne vs. Pays-Bas
+Chili vs. Australie
+Espagne vs. Chili
+Australie vs. Pays-Bas
+Australie vs. Espagne
+Pays-Bas vs. Chili
+Colombie vs. Grece
+Coted'Ivoire vs. Japon
+Colombie vs. Coted'Ivoire
+Japon vs. Grece
+-1.0
+-0.5
+0.0
+0.5
+1.0
+Bresil
+Italie vs. CostaRica
+Argentine
+Allemagne
+Espagne
+France vs. Honduras
+.
+France
+Honduras vs. Suisse
+Colombie
+Argentine vs. Bosnie
+Uruguay
+Iran vs. Nigeria
+Angleterre
+Argentine vs. Iran
+Belgique
+Nigeria vs. Argentine
+Pays-Bas
+Bosnie vs. Iran
+Bosnie
+Allemagne vs. Portugal
+Equateur
+Allemagne vs. Ghana
+Portugal
+Etats-Unis vs. Portugal
+Coted'Ivoire
+Etats-unis vs. Allemagne
+Russie
+Belgique vs. Algerie
+Italie
+Russie vs. Coree
+Suisse
+Coree vs. Algerie
+Etats-Unis
+Coree vs. Belgique
+Mexique
+Algerie vs. Russie
+Ghana
+Colombie vs. Uruguay
+Grece
+Pays-Bas vs. Mexique
+Croatie
+France vs. Nigeria
+Nigeria
+Allemagne vs. Algerie
+Coree
+Argentine vs. Suisse
+CostaRica
+Bresil vs. Colombie
+Japon
+France vs. Allemagne
+Cameroun
+Pays-Bas vs. CostaRica
+Iran
+Bresil vs. Allemagne
+Honduras
+Pays-Bas vs. Argentine
+Algerie
+Bresil vs. Pays-Bas
+.
+Australie
+Figure 23.5: (a) Estimates of team abilities (on square root scale) and (b) posterior predictive check on game outcomes, both from corrected football model fit to the 2014 World Cup data. The left plot is in order of the teams' prior rankings; the right plot is in time order of the games. In practice we would make these graphs larger and more readable; here we are showing them in compressed form so that the overall patterns of interval coverage can be seen .~
+Model without prior rankings: Team quality (estimate +/- 1 s.e.)
+-0.4
+-0.2
+0.0
+0.2
+0.4
+Bresil
+Argentine
+Allemagne
+Espagne
+Chili
+France
+Colombie
+Uruguay
+Angleterre
+Belgique
+Pays-Bas
+Bosnie
+Equateur
+Portugal
+Coted'Ivoire
+Russie
+Italie
+Suisse
+Etats-Unis
+Mexique
+Ghana
+Grece
+Croatie
+Nigeria
+Coree
+CostaRica
+Japon
+Cameroun
+Iran
+Honduras
+Algerie
+Australie
+Figure 23.6: Estimated team abilities from the model set up to ignore the prior ranking. Estimates are much more noisy compared to the full model shown in Figure 23.1 .~
+Team quality (estimate +/- 1 s.e.)
+(corrected model)
+Japon vs. Colombie
+Grece vs. Coted'Ivoire
+Uruguay vs. CostaRica
+Angleterre vs. Italie
+Uruguay vs. Angleterre
+Italie vs. Uruguay
+Costa Rica vs. Angleterre
+Suisse vs. Equateur
+Chili
+Suisse vs. France
+Honduras vs. Equateur
+Equateur vs. France
+Nigeria vs. Bosnie
+Ghana vs. Etats-unis
+Portugal vs. Ghana
+Belgique vs. Russie
+Bresil vs. Chili
+CostaRica vs. Grece
+Belgique vs. Etats-Unis
+Argentine vs. Belgique
+.
+Allemagne vs. Argentine
+.
+23. DEBUGGING A MODEL: WORLD CUP FOOTBALL
+Team quality (estimate +/− 1 s.e.)
+(corrected model)
+−1.0
+−0.5
+0.0
+0.5
+1.0
+Australie
+Algerie
+Honduras
+Iran
+Cameroun
+Japon
+CostaRica
+Coree
+Nigeria
+Croatie
+Grece
+Ghana
+Mexique
+Etats−Unis
+Suisse
+Italie
+Russie
+Coted'Ivoire
+Portugal
+Equateur
+Bosnie
+Pays−Bas
+Belgique
+Angleterre
+Uruguay
+Colombie
+France
+Chili
+Espagne
+Allemagne
+Argentine
+Bresil
+Game score differentials compared to 95% predictive interval
+(corrected model)
+−6
+−4
+−2
+Allemagne vs. Argentine
+Bresil vs. Pays−Bas
+Pays−Bas vs. Argentine
+Bresil vs. Allemagne
+Argentine vs. Belgique
+Pays−Bas vs. CostaRica
+France vs. Allemagne
+Bresil vs. Colombie
+Belgique vs. Etats−Unis
+Argentine vs. Suisse
+Allemagne vs. Algerie
+France vs. Nigeria
+CostaRica vs. Grece
+Pays−Bas vs. Mexique
+Colombie vs. Uruguay
+Bresil vs. Chili
+Algerie vs. Russie
+Coree vs. Belgique
+Coree vs. Algerie
+Belgique vs. Russie
+Russie vs. Coree
+Belgique vs. Algerie
+Portugal vs. Ghana
+Etats−Unis vs. Allemagne
+Etats−Unis vs. Portugal
+Allemagne vs. Ghana
+Ghana vs. Etats−Unis
+Allemagne vs. Portugal
+Bosnie vs. Iran
+Nigeria vs. Argentine
+Nigeria vs. Bosnie
+Argentine vs. Iran
+Iran vs. Nigeria
+Argentine vs. Bosnie
+Equateur vs. France
+Honduras vs. Suisse
+Honduras vs. Equateur
+Suisse vs. France
+France vs. Honduras
+Suisse vs. Equateur
+CostaRica vs. Angleterre
+Italie vs. Uruguay
+Italie vs. CostaRica
+Uruguay vs. Angleterre
+Angleterre vs. Italie
+Uruguay vs. CostaRica
+Grece vs. Coted'Ivoire
+Japon vs. Colombie
+Japon vs. Grece
+Colombie vs. Coted'Ivoire
+Coted'Ivoire vs. Japon
+Colombie vs. Grece
+Pays−Bas vs. Chili
+Australie vs. Espagne
+Australie vs. Pays−Bas
+Espagne vs. Chili
+Chili vs. Australie
+Espagne vs. Pays−Bas
+Croatie vs. Mexique
+Cameroun vs. Bresil
+Cameroun vs. Croatie
+Bresil vs. Mexique
+Mexique vs. Cameroun
+Bresil vs. Croatie
+Figure 23.5: (a) Estimates of team abilities (on square root scale) and (b) posterior predictive check on game outcomes, both from corrected football model ﬁt to the 2014 World Cup data. The left plot is in order of the teams’ prior rankings; the right plot is in time order of the games. In practice we would make these graphs larger and more readable; here we are showing them in compressed form so that the overall patterns of interval coverage can be seen.
+Model without prior rankings: Team quality (estimate +/− 1 s.e.)
+−0.4
+−0.2
+0.0
+0.2
+0.4
+Australie
+Algerie
+Honduras
+Iran
+Cameroun
+Japon
+CostaRica
+Coree
+Nigeria
+Croatie
+Grece
+Ghana
+Mexique
+Etats−Unis
+Suisse
+Italie
+Russie
+Coted'Ivoire
+Portugal
+Equateur
+Bosnie
+Pays−Bas
+Belgique
+Angleterre
+Uruguay
+Colombie
+France
+Chili
+Espagne
+Allemagne
+Argentine
+Bresil
+Figure 23.6: Estimated team abilities from the model set up to ignore the prior ranking. Estimates are much more noisy compared to the full model shown in Figure 23.1.
+⏎
+⏎
+
+=== p.376 ===
+23.5. EXPANDING TO A DISCRETE-DATA MODEL be difficult to detect any nonlinearity given the small number of games available. There is little we can do here other than be aware of this assumption when interpreting inferences.
+We can also compare the models using leave-one-out cross validation. The model including the prior rankings predicts much better, which is no surprise given that the importance of the prior rankings is estimated from the data; the model ignoring the prior rankings is just the special case of b = 0.
+23.5 Expanding to a discrete-data model
+We next consider discrete-data models and show how continuous and discrete-data models can be compared. For the goal of estimating team abilities, we have assumed that it was fine to treat the score differentials as continuous data. For the goal of prediction, however, we should model the discrete outcome. By implementing a discrete-data model, we can also illu
