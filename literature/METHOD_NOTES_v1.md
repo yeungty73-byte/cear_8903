@@ -4144,3 +4144,7 @@ Dictionary: open_data/HOLC_2022/README.HOLC.all.txt;2010 CACES predictions and c
 
 ## HM43 comparator sensitivity and temporal support
 2010 CACES grade-fragment inputs; weight=total*PHOLC. All four comparator contrasts use common4000 gamma draws per block or tract. Leave-one-tract-out changes are descriptive influence diagnostics, not new posterior fits. Spatial weights do not propagate CACES model error or establish causation. Temporal support is measured from actual retained files, with unverified AIS day conventions flagged. Outputs: met/hm43_support. No contemporary joint model is claimed.
+
+## HM45 joint weather comparison
+
+Condition minus dry is standardized to fixed empirical condition-stratum proportions; both groups use shared exponential calendar-block weights. Site and Tybee are paired before subtraction.7/14/28-day sensitivity; no parametric likelihood, source share or validated physical verdict. RH flags are used only when sensor-derived PM matches the wide panel. Fog remains a proxy. SO2 not refit. Source reading: Barkjohn2021 repository excerpt pp1-5, true collocation and daily averaging; Rubin1981 cleaned reading aid, assumptions and empirical support, not a verified original transcription. Local compilation and visual QA are separate.
