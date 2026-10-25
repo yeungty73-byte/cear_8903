@@ -3960,3 +3960,6 @@ CEAR consequence: define separately the emission-source boundary, receptor domai
 
 ## HM41 verified archive and conditional HOLC analysis
 Dictionary: open_data/HOLC_2022/README.HOLC.all.txt;2010 CACES predictions and census counts; population weight=total*PHOLC. Archive integrity and actual counts: met/hm41_archive/summary.json. Conditional block/tract Bayesian bootstrap uses4000 shared gamma-weight draws. Results: holc_spatial_reweighting.csv. Spatial dependence beyond tracts and CACES error remain unvalidated; no causal or current dispersion claim.
+
+## HM43 comparator sensitivity and temporal support
+2010 CACES grade-fragment inputs; weight=total*PHOLC. All four comparator contrasts use common4000 gamma draws per block or tract. Leave-one-tract-out changes are descriptive influence diagnostics, not new posterior fits. Spatial weights do not propagate CACES model error or establish causation. Temporal support is measured from actual retained files, with unverified AIS day conventions flagged. Outputs: met/hm43_support. No contemporary joint model is claimed.
