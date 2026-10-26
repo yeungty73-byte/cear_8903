@@ -4001,3 +4001,9 @@ Robert (2007), The Bayesian Choice, section5.5.1, selected project-file paragrap
 ## HM54 style integration: empirical measures
 
 Continues the preceding native style preparation: selected Rubin repository-aid paragraphs pp.1-2, graph15 nodes and8 PMI edges,radius1.930. The probability-weight paragraph and its preceding assumptions paragraph were inspected. This is not an original-transcription verification or new whole-corpus run. The empirical-measure formulation re-expresses the existing paired block functional; it does not introduce a Dirichlet-process estimator. The preparation fixture matched the two formulations across1000 draws and7 strata to1.78e-15.
+
+## HM57 joint HOLC ordering and export audit
+
+Lane et al. (2022), DOI10.1021/acs.estlett.1c01012:2010 model-predicted pollution, population weighting, within-city and within-grade distinctions. Zhou, X., Yang, S., and Reich, B. J. (2025), Estimating the Causal Effect of Redlining on Present-day Air Pollution, arXiv:2501.16958v2, DOI10.48550/arXiv.2501.16958, preprint. Sections3-7 inspected; a short normalized-symbol assumptions excerpt was processed natively with hh_reading_graph and hh_reading_radius:10 nodes,2 PMI edges,radius1.758,5 paragraphs covering6 phrases. Sparse retrieval, not exhaustive literature coverage.
+
+Implemented consequence: evaluate the joint ordering claim directly instead of substituting D-A for a monotone gradient. A causal extension must defend proxy timing, interference restrictions, latent-model identification and multi-chain diagnostics. It is not the model fitted here. No user acquisition is required for the accessible preprint.
