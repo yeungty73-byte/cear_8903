@@ -4179,3 +4179,9 @@ The runner pins HM47 contrasts and the original HM48 weather section by normaliz
 The patch states the paired estimand, defines the operational comparator without asserting observed dry weather, converts the two weather prose panels into equation-led panels, and adds the singleton proof and measured bounds. No parameter fit, row exclusion, new likelihood, source fraction, or posterior verdict occurs. Inspected context establishes that Table64 still needs a separate coherence repair; the runner exports exact source contexts rather than guessing markup.
 
 Native tests cover exhaustive small positive-count allocations, weight cancellation, the nondegenerate comparator counterexample, CRLF preservation, idempotence, missing and changed anchors, and note-append deduplication. Tests are synthetic unless explicitly identified as stored empirical summaries. Full-manuscript compilation, visual QA and Dropbox publication are separate checks. The launcher stops on failure and never mirrors an unreviewed PDF.
+
+## HM52 coherence and build evidence
+
+Three exact replacements from HM51 coherence_context.txt remove assumed future file delivery, blanket statistical and meteorological adequacy, and none-local. All numerical tables and models remain untouched. Source:1e5234d9, manuscript blob30d50732f971f5224c869df38df4f34954d45274. Changed or ambiguous anchors stop before writes; repeat application is idempotent. Backups remain under .git.
+
+HM51 compile2.txt confirms66 pages and14612975 bytes. Its compiled:false manifest described the earlier patch phase, not the later build. HM52 records completion after two successful compiler calls and matching PDF byte count. Compilation is not visual QA. The microtype footnote warning remains unresolved: line208 is the execution location, not an established root cause. No package suppression or typography change. Native snippet fixtures do not establish full-manuscript layout.
