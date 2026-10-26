@@ -1,0 +1,16 @@
+# Urban Transportation and Air Pollution (2018) Schulte, N., & Venkatram, A..txt -- radius 1.031 (edge length 1/PMI), seeds ['emissions', 'concentrations', 'meteorology', 'emission factor', 'receptor'], 6 phrases in radius, 3 paragraphs of 793 (R4b), coverage 6/6
+
+## p.10 para 2 -- hits: receptor
+
+MODELS TREATED IN THIS BOOK
+An air quality model is a mathematical description of the system that governs the fate of air pollutants emitted into the atmosphere. The air quality system consists of a large number of processes, which include transport by the mean wind, dispersion through turbulence, scavenging through dry and wet deposition, and chemistry involving the chemical species in the atmosphere. The relative importance of these processes depends on the source-receptor distance of concern. For example, at distances of a few tens of kilometers from a source, transport and dispersion are the dominant processes although this is not always true.
+
+## p.10 para 3 -- hits: receptor; emissions; meteorology
+
+It is convenient to use different approaches to modeling air pollution depending on source-receptor distances. For distances of tens of kilometers from the source, a continuously emitted pollutant is treated as a plume governed by meteorology in the vicinity of the source. For larger distances, when meteorological variables show significant spatial and temporal variations, it is more convenient to model the fate of emissions using puff models or Eulerian grid models. In puff models, an emission over a short period of time is embedded in a puff or air parcel, which is then tracked as it follows the varying wind field. The puff grows in response to turbulent dispersion, and the chemical species inside the puff undergo scavenging and chemical reactions. Puff models require a great deal of bookkeeping because one needs to keep track of the large number of puffs that correspond to each hour of emission. Some of this bookkeeping can be avoided through receptor-oriented puff models. In this approach, the concentration of the species at a receptor is governed only by the puff that arrives at the time and location of interest. The final state of this puff is determined by calculating the history of puff before it arrives at the receptor. This involves tracing the path of the puff as it passes over emissions and is subject to scavenging and chemical reactions.
+
+## p.131 para 1 -- hits: emission factor; emissions; concentrations; emission rate
+
+accelerating or idling, increasing uncertainty of the emission rates (Smit et al., 2008). Emission models of gaseous pollutants and particle mass are usually accurate to about a factor of two or three (Smit et al., 2010). UFP number, which we use as the primary measured pollutant in the field study, has emission factors that vary by about an order of magnitude
+Kumar et al. (2011). Because of the uncertainty in the emission estimates, when possible the experiments were designed so that UFP concentration measurements were made at two sections on the same street: one section with tall buildings adjacent to the street and another where there are no buildings or very short buildings adjacent. This design ensures that local vehicle emissions are similar at the two locations, allowing us to directly compare concentrations at the open and building sections to isolate the building effect.
+

@@ -4007,3 +4007,9 @@ Continues the preceding native style preparation: selected Rubin repository-aid 
 Lane et al. (2022), DOI10.1021/acs.estlett.1c01012:2010 model-predicted pollution, population weighting, within-city and within-grade distinctions. Zhou, X., Yang, S., and Reich, B. J. (2025), Estimating the Causal Effect of Redlining on Present-day Air Pollution, arXiv:2501.16958v2, DOI10.48550/arXiv.2501.16958, preprint. Sections3-7 inspected; a short normalized-symbol assumptions excerpt was processed natively with hh_reading_graph and hh_reading_radius:10 nodes,2 PMI edges,radius1.758,5 paragraphs covering6 phrases. Sparse retrieval, not exhaustive literature coverage.
 
 Implemented consequence: evaluate the joint ordering claim directly instead of substituting D-A for a monotone gradient. A causal extension must defend proxy timing, interference restrictions, latent-model identification and multi-chain diagnostics. It is not the model fitted here. No user acquisition is required for the accessible preprint.
+
+## HM58 transport reading and reference semantics
+
+Native preparation used selected extraction-page10-13 prose from Venkatram and Schulte(2018),Urban Transportation and Air Pollution,repository text blob9f29e5671bbb93f3348133fd84c90a2c7735446b. Graph36 nodes,118 PMI edges;initial radius1.747,expanded3.493. Phrase coverage still omitted the page11 scale-and-steadiness premises,which were inspected explicitly. Extraction labels are not printed book pagination. The full-book local graph is a separate retrieval product,not a claim of exhaustive manual reading.
+
+Implemented consequence:separate emissions from counts and receptor concentrations;verify what a reference-subtracted variable contains before subtracting another reference. The native fixtures distinguish persistent level differences,weekly differences,and double-reference cancellation. No unverified numerical validity radius is taken from the damaged OCR comparison sign.
