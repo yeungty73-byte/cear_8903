@@ -3993,3 +3993,11 @@ No acquisition request: this source and the previously investigated Mathieu-Camp
 Corburn introduction repository reading aid, blob 9907348ad3296de1c24a80bd16a1a8ae450bfa18; selected paragraphs labelled pp.15,17-19. Original-page verification was not performed. Native graph and radius:28 nodes,44 PMI edges,radius1.894; adjoining pp.18-19 paragraphs selected,5/5 phrase coverage. This is a bounded revisit, not newly acquired literature. The aid distinguishes community involvement in problem framing from experts assigning communities only a values role, and cautions against unjustified generalization.
 
 Implemented consequence: absent connector-specific identification restricts an empirical claim; it does not require community priorities to await a discontinued data request. Existing policy citations remain. No demonstrated local intervention effect or new acquisition is asserted.
+
+## HM53 credible regions
+
+Robert (2007), The Bayesian Choice, section5.5.1, selected project-file paragraphs12082 and12109. Native graph:14 nodes,3 PMI edges;radius1.661,two paragraphs,5/5 phrases. Sparse excerpt retrieval, not whole-book review. Credible-region construction presupposes a defined posterior; it is not a point-null test or an equivalence criterion. Native two-posterior fixture:both Pr(positive)=0.879 and both intervals include zero,but equivalence mass at epsilon0.1 is1 versus0. Synthetic only. The source motivates the separate equivalence condition; the fixture proves the implementation-independent distinction.
+
+## HM54 style integration: empirical measures
+
+Continues the preceding native style preparation: selected Rubin repository-aid paragraphs pp.1-2, graph15 nodes and8 PMI edges,radius1.930. The probability-weight paragraph and its preceding assumptions paragraph were inspected. This is not an original-transcription verification or new whole-corpus run. The empirical-measure formulation re-expresses the existing paired block functional; it does not introduce a Dirichlet-process estimator. The preparation fixture matched the two formulations across1000 draws and7 strata to1.78e-15.

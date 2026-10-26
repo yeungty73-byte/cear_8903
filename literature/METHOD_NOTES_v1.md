@@ -4185,3 +4185,15 @@ Native tests cover exhaustive small positive-count allocations, weight cancellat
 Three exact replacements from HM51 coherence_context.txt remove assumed future file delivery, blanket statistical and meteorological adequacy, and none-local. All numerical tables and models remain untouched. Source:1e5234d9, manuscript blob30d50732f971f5224c869df38df4f34954d45274. Changed or ambiguous anchors stop before writes; repeat application is idempotent. Backups remain under .git.
 
 HM51 compile2.txt confirms66 pages and14612975 bytes. Its compiled:false manifest described the earlier patch phase, not the later build. HM52 records completion after two successful compiler calls and matching PDF byte count. Compilation is not visual QA. The microtype footnote warning remains unresolved: line208 is the execution location, not an established root cause. No package suppression or typography change. Native snippet fixtures do not establish full-manuscript layout.
+
+## HM53 manuscript and figure repair
+
+Matched HM52 attachment hashes. All66 PDF pages have text;no nonblank glyph box exceeds the page by more than1pt. This is geometry,not global visual clearance. E6 medians are nonadditive by up to0.0049;WV510129 profile probability0.988. Redraw preserves values,uses compact units,separate scales and unstacked marks;hh_style passes all geometry flags. Old figure retained. Projection identity beta-beta_r=C-(V_c/V)beta_r passes100 weighted fixtures,max error4.44e-16. Requires common sample,weights,partition and positive variances.
+
+Weekly caption and derivation corrected together;SO2 pooling overclaims corrected in caption,table cell,status. Weather section moves to8.4.6 before8.5;references start after a page break. No refit. Input source and target candidate hashes guard repeat application. Notes append once;backups remain in.git. No direct footnote calls or Hfootnote auxiliary anchors found;microtype root cause unresolved,no suppression. Native full-source transformation verified;local compilation and full PDF visual inspection remain required before Dropbox publication.
+
+## HM54 integration after concurrent HM53
+
+HM53 commit a5d59272 was inspected, and its target3c3b9bc9313210ea72c1e47f012389bb9d5fa430818aa5f41ba38e064c8b430f was reproduced exactly. HM54 applies only after that target, preserving weekly and SO2 interpretation repairs and the new figure reference. No concurrent file is overwritten. The earlier HM52-based style candidate is superseded.
+
+Reuse native derivation and table macros; preserve21 numerical weather rows, existing labels, bibliography and figure references. Add measure-theoretic numbered steps, table captions and links, consistent striping, header bands and row spacing; separate the long parking cell and decision paragraph into derivations. No model refit. Preparatory palette checks:ink/sand13.80,navy/sand7.54,rust/sand5.17. Full-source tests, dependency and target hashes, repeat application, and changed-source refusal are distinct from compilation and visual QA. The microtype warning remains unsuppressed; no Dropbox mirror.
