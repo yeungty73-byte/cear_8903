@@ -4013,3 +4013,9 @@ Implemented consequence: evaluate the joint ordering claim directly instead of s
 Native preparation used selected extraction-page10-13 prose from Venkatram and Schulte(2018),Urban Transportation and Air Pollution,repository text blob9f29e5671bbb93f3348133fd84c90a2c7735446b. Graph36 nodes,118 PMI edges;initial radius1.747,expanded3.493. Phrase coverage still omitted the page11 scale-and-steadiness premises,which were inspected explicitly. Extraction labels are not printed book pagination. The full-book local graph is a separate retrieval product,not a claim of exhaustive manual reading.
 
 Implemented consequence:separate emissions from counts and receptor concentrations;verify what a reference-subtracted variable contains before subtracting another reference. The native fixtures distinguish persistent level differences,weekly differences,and double-reference cancellation. No unverified numerical validity radius is taken from the damaged OCR comparison sign.
+
+## HM59 calibration evidence and fixed support
+
+Barkjohn,Gantt,and Clements(2021),doi10.5194/amt-14-4617-2021. Repository aid blob835c647e9e47fac7cc6848bb7807ad98d1c2d3d8 and primary article sections2.1,2.2,3.2 consulted. Native graph on selected extraction pages3-4:23 nodes,31 PMI edges;radius1.868 selected the collocation paragraph,5/5 phrase coverage. The daily-averaging paragraph was inspected separately because phrase coverage omitted that premise. Whole-aid local retrieval is additional evidence,not a whole-paper reading claim.
+
+The study distinguishes true collocation from apparent proximity and validates principal comparisons at24-hour resolution. A distant Tybee comparison is an exposure comparison,not an instrumental collocation. Implemented consequence:hold observation support fixed across block lengths,compare receptors directly,and quantify constant differential-offset sensitivity without borrowing the national RMSE as a Savannah bias prior. No new acquisition required.
