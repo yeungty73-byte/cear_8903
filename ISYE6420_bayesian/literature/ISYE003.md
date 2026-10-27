@@ -1,0 +1,15 @@
+# ISYE003 readback and method decision
+
+Checkpoint 6e7f1081219058d85eccfa5a460de7f136d4cb90; input SHA256 0c2d7abd51f1ab8474274ed6fc61b4e1d9802e24c48225e4f9fc226c76d38816. Monthly site totals reproduce all marginal finite counts. Endpoint span contains 20472 hourly positions; exact key-grid validation is performed by the exporter, not assumed from matching counts.
+
+Coverage: Ogeecheeton 98.3294%, Woodville 88.2278%, Hudson 40.2745%, Tybee 99.6630%. Negative fractions among finite values: 2.1610%, 2.9786%, 7.1559%, 1.0783%. Retain signed corrected values; no log transform or clipping is justified merely for convenience.
+
+Matched hours with Tybee: Ogeecheeton 20094, Woodville 18029, Hudson 8230. All-four support is 5989 hours, 29.2546% of the panel. Hudson has 2147 matched hours in Dec 2024-Feb 2025 and zero in Dec 2025-Feb 2026. Its pooled seasonal contrast cannot establish a repeatable within-year meteorological relation. Primary: high-coverage Ogeecheeton; comparison: Woodville; Hudson remains separately qualified. Selection is based on coverage, not effect sign. Marginal site quantiles are not paired contrasts.
+
+The monthly column named hour_utc actually labels local months. Four hours in May 2024 and twenty in October 2026 are boundary fragments of the UTC window. The new exporter flags partial local days. Root .gitignore ignores *_stdout.txt, explaining the two absent logs; the scoped met/.gitignore restores their eligibility. Existing logs can be committed without rerunning ISYE002.
+
+Reading: Klein, Lee and Mateu (2026), arXiv:2606.12164v1, sections 2.2, 3.1, Assumption A1, 4.1. Year effects remain in the model rather than being selected away. Consistency assumes iid observations and the asymmetric Laplace law is a working likelihood. Those guarantees do not automatically transfer to this dependent hourly panel. Native graph: 68 nodes, 591 edges, all exported; radius 1.818; phrase coverage 7/8; pages 4,8,16 selected. The confounder and assumption passages were read directly as well. No acquisition request.
+
+The hash-bound exporter uses exactly ISYE002's local source bytes. It forms site/reference means on identical hours, preserves every observed day/site row and signed values, and exports both component means. Eligibility flags at 12/18/22 paired hours require a complete local day and complete values of the five meteorological fields on all paired hours. These are design choices, not EPA or course requirements. No sensor-health or smoke screening, imputation or model fit is performed. Eligibility is not a validity certificate. Daily means are candidate outcomes, not hourly extreme quantiles; exporting both means avoids imposing unit Tybee loading in a later regression.
+
+Native fixtures passed: 25-hour DST day, matched-mean identity, negative retention, input immutability, partial-day exclusion, missing-weather flag and duplicate rejection. Real-data export and Bayesian fitting remain pending. Parent data, manuscript and notes are unchanged.
