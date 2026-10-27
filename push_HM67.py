@@ -1,0 +1,8 @@
+import subprocess
+f=['push_HM67.py','verify_HM67.py', 'run_HM67.cmd', 'text_lit/extracts/HM67', 'text_lit/qa/HM67', 'text_lit/graph/keber2008__HM67_nodes_v4.csv', 'text_lit/graph/keber2008__HM67_edges_v4.csv', 'text_lit/graph/keber2008__HM67_boilerplate_v4.csv', 'text_lit/graph/keber2008__HM67_radius_v1.csv', 'text_lit/graph/keber2008__HM67_radius_v1.md', 'text_lit/graph/batterman2015temporal__HM67_nodes_v4.csv', 'text_lit/graph/batterman2015temporal__HM67_edges_v4.csv', 'text_lit/graph/batterman2015temporal__HM67_boilerplate_v4.csv', 'text_lit/graph/batterman2015temporal__HM67_radius_v1.csv', 'text_lit/graph/batterman2015temporal__HM67_radius_v1.md', 'text_lit/graph/mujahid2022holc__HM67_nodes_v4.csv', 'text_lit/graph/mujahid2022holc__HM67_edges_v4.csv', 'text_lit/graph/mujahid2022holc__HM67_boilerplate_v4.csv', 'text_lit/graph/mujahid2022holc__HM67_radius_v1.csv', 'text_lit/graph/mujahid2022holc__HM67_radius_v1.md', 'text_lit/graph/noelke2022__HM67_nodes_v4.csv', 'text_lit/graph/noelke2022__HM67_edges_v4.csv', 'text_lit/graph/noelke2022__HM67_boilerplate_v4.csv', 'text_lit/graph/noelke2022__HM67_radius_v1.csv', 'text_lit/graph/noelke2022__HM67_radius_v1.md', 'literature/READING_NOTES_v1.md', 'literature/METHOD_NOTES_v1.md']
+subprocess.run(['git','add','-f','--',*f],check=True)
+r=subprocess.run(['git','diff','--cached','--quiet','--',*f]).returncode
+if r not in [0,1]:raise RuntimeError('git diff failed')
+if r:subprocess.run(['git','commit','--only','-m','HM67 native full-text intake and graph products; explicit extraction QA limits','--',*f],check=True)
+subprocess.run(['git','pull','--rebase','--autostash','origin','main'],check=True)
+subprocess.run(['git','push','origin','main'],check=True)
