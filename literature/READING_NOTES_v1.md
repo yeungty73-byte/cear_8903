@@ -4071,3 +4071,7 @@ Examined staged Driscoll-Kraay1998 text,blob89a4b5a5433ab686efd86f7237a2758a41e2
 ## HM75 covariance-method identity
 
 Examined met/hm74_calibration/graph/1998_Consistent_Covariance_Matrix_Estimation_with_Spatially___HM74_radius_v1.md,blob a1c09f593893a4dfd38501ba8a108f4500b9cdc4,especially extracted p13:the normality argument requires mixing,moments and asymptotic covariance stationarity. The paper defines a time-series HAC covariance construction on cross-sectional average moments. HM74 instead uses disjoint calendar-group CR1;three-day grouping is not DK3. Neither successful compilation nor the oracle benchmark validates the untested HAC implementation.
+
+## HM76 temporal methods and spatial support
+
+Verified sb_var in hh_network_shift.py:geometric circular blocks with mean3weeks feed scalar sampling variances to Bayesian pooling. This is not the same algorithm as Dirichlet fixed-week regression in hh_l1_bb.py,and neither was tested by HM74. The hierarchy takes scalar SEs rather than a full cross-station covariance. Examined text_lit/repo/literature/lane2022_redlining_excerpt_b.txt,pp345-348:historical grades,within-grade disparities and population-weighted intraurban comparisons do not define physical diffusion coefficients. Existing municipal GeoJSON is staged;old waiting-for-boundaries language cannot be inferred from the comparison code comments.
