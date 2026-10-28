@@ -4075,3 +4075,7 @@ Examined met/hm74_calibration/graph/1998_Consistent_Covariance_Matrix_Estimation
 ## HM76 temporal methods and spatial support
 
 Verified sb_var in hh_network_shift.py:geometric circular blocks with mean3weeks feed scalar sampling variances to Bayesian pooling. This is not the same algorithm as Dirichlet fixed-week regression in hh_l1_bb.py,and neither was tested by HM74. The hierarchy takes scalar SEs rather than a full cross-station covariance. Examined text_lit/repo/literature/lane2022_redlining_excerpt_b.txt,pp345-348:historical grades,within-grade disparities and population-weighted intraurban comparisons do not define physical diffusion coefficients. Existing municipal GeoJSON is staged;old waiting-for-boundaries language cannot be inferred from the comparison code comments.
+
+## HM77 geographical support without outcome selection
+
+Examined text_lit/extracts/HM67/noelke2022.txt,particularly pp2-8. Historical grades and present tracts overlap rather than nest;classification rules and unrated portions change the question. The published construction excludes water. HM77 instead compares the full staged municipal footprint with the legacy HH circle proxy and explicitly reports no water mask. Do not call either definition the true HH constituency or report area differences as exposure errors.
