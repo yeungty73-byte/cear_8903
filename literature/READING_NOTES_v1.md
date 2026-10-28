@@ -4079,3 +4079,7 @@ Verified sb_var in hh_network_shift.py:geometric circular blocks with mean3weeks
 ## HM77 geographical support without outcome selection
 
 Examined text_lit/extracts/HM67/noelke2022.txt,particularly pp2-8. Historical grades and present tracts overlap rather than nest;classification rules and unrated portions change the question. The published construction excludes water. HM77 instead compares the full staged municipal footprint with the legacy HH circle proxy and explicitly reports no water mask. Do not call either definition the true HH constituency or report area differences as exposure errors.
+
+## HM78 area support and recorded satellite evidence
+
+Examined HM77 noelke2022 radius output,especially extraction pp4 and6:overlap fractions,mixed classifications,unrated areas and exclusion of water change interpretation. Read bwpw_field_stdout.txt and met/between_within_pw_no2field_v1.csv:6HHcells,1AB,1D,1E,388NG;field summaries have no weekday signature. All12contrasts are TOO-THIN and SPATIAL;population weights fell back to equal weights. Do not conflate this archived field run with the distinct2010grade-fragment analysis or every other TEMPO model.
