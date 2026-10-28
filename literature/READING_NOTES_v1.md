@@ -4047,3 +4047,7 @@ Native graph/radius runtime functions were recovered from source blobs3abbb86e56
 ## HM69 traffic bins and community scope
 
 Batterman,Cook,and Justin(2015),DOI10.1016/j.atmosenv.2015.02.047,author-manuscript pp.4-6 read beyond the graph selector. Their commercial class4-13 aggregate includes buses and is not interchangeable with our legacy heavy class8-13 or9-13 sensitivities. Their descriptive same-weekday normalization uses preceding AND subsequent weeks;do not reuse that baseline across a forward-validation boundary. REAL Task Force(2021),printed57/PDF29,read:Dr.Mildred McClain is EJ convener and approach designer;retain co-founder in our project attribution. HH/CFEJ constituency is broader than sampled communities. No new health claim is inferred.
+
+## HM70 validation and source scope
+
+Batterman,Cook,and Justin(2015),Temporal variation of traffic on highways and the development of accurate temporal allocation factors for air pollution analyses,DOI10.1016/j.atmosenv.2015.02.047,pp11-13 read beyond HM69 radius. The authors separate best-case site-specific performance from the independent I-96 evaluation. National profiles can have high correlation yet substantial relative bias;vehicle class and weekday/Saturday/Sunday/holiday distinctions matter. FHWA axle-size classes do not identify fuel or emissions. Do not import Detroit coefficients or passenger-car-equivalent factors into Savannah. Implemented here: prohibit emission claims and separate predictor construction audit from held-out validation and pollution inference.
