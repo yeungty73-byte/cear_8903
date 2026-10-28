@@ -4083,3 +4083,7 @@ Examined text_lit/extracts/HM67/noelke2022.txt,particularly pp2-8. Historical gr
 ## HM78 area support and recorded satellite evidence
 
 Examined HM77 noelke2022 radius output,especially extraction pp4 and6:overlap fractions,mixed classifications,unrated areas and exclusion of water change interpretation. Read bwpw_field_stdout.txt and met/between_within_pw_no2field_v1.csv:6HHcells,1AB,1D,1E,388NG;field summaries have no weekday signature. All12contrasts are TOO-THIN and SPATIAL;population weights fell back to equal weights. Do not conflate this archived field run with the distinct2010grade-fragment analysis or every other TEMPO model.
+
+## HM79 existing collection paths and physical integration
+
+Examined ga511_poll.py:511GA event/messagesign endpoints,point coordinates,reported/polled timestamps and message-derived travel times. They are not municipal polygons or historical truck trajectories. Examined ksav_pull.py:IEM GA_ASOS SAV METAR/ASOS observations,year caches and UTC processing;do not substitute a new meteorological period for the study record. Both collectors have obsolete home-directory defaults,so this run consumes only pinned canonical inputs rather than invoking those defaults. SAGIS supplies existing municipal boundaries. Examined route-line and point-kernel implementations. Attempts to retrieve two physical text_lit files returned binary responses,not readable text;no new full-text reading of them is claimed. The staged Noelke reading pipeline is repeated locally for observation-support interpretation.
