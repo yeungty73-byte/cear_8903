@@ -81,3 +81,7 @@ Exhibits A–D are lettered in the order received or sent on 2026-10-05; E was r
 - GPA R002588-100226 (filed 2026-10-02): Gabi Green, Records, acknowledged; retrieval and redaction "estimated complete by October 16, 2026";
   notification to sign in to the Records Request Center will follow. Items: gate transactions/moves, turn time, single/dual move, queue or wait
   time, appointments, idling, route/connector-use measures, with time zone, interval, range and summary type.
+
+## HM73 acquisition boundary
+
+Author instruction for the current manuscript:the GPA R002587 route is a dead end and is not a prospective data source. Earlier acknowledgements and forecast entries above remain historical records,not the current acquisition plan. No renewed request or follow-up is proposed. Public releases already obtained can provide dated aggregate context;they do not supply hourly gate counts,route shares or neighborhood exposure. No reason for the acquisition failure is inferred here.
