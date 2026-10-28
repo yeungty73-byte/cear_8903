@@ -4067,3 +4067,7 @@ Examined text_lit/repo/literature/2004 How much should we trust differences-in-d
 ## HM74 covariance conditions and coverage experiment
 
 Examined staged Driscoll-Kraay1998 text,blob89a4b5a5433ab686efd86f7237a2758a41e2a865,returned pp1-6:large-time asymptotics,mixing and moment conditions,covariance stationarity for estimator normality. This does not validate a finite-sample interval by citation alone. Revisited HM73 Bertrand-Duflo-Mullainathan radius selection,especially extracted p17:their state-block bootstrap preserves whole state time series and refits the model;it is not evidence that one-day blocks suffice in CEAR. Li et al2023,chapter4,pp174-179 distinguishes the regression error law and coefficient covariance.
+
+## HM75 covariance-method identity
+
+Examined met/hm74_calibration/graph/1998_Consistent_Covariance_Matrix_Estimation_with_Spatially___HM74_radius_v1.md,blob a1c09f593893a4dfd38501ba8a108f4500b9cdc4,especially extracted p13:the normality argument requires mixing,moments and asymptotic covariance stationarity. The paper defines a time-series HAC covariance construction on cross-sectional average moments. HM74 instead uses disjoint calendar-group CR1;three-day grouping is not DK3. Neither successful compilation nor the oracle benchmark validates the untested HAC implementation.
