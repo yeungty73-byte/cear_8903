@@ -1,172 +1,205 @@
-#!/usr/bin/env python
-r"""hh_l1_joint_v3.py v0.3 (2026-10-17, CEAR v1.0.29) -- L1 joint Bayesian model, third form, run beside v0.1 and v0.2.
-Why: the v0.2 NO2 run fixed mixing (ESS 459-592 for every parameter; R-hat 1.005-1.013) but still failed coverage: held-out 0.873,
-  leave-one-week-out 0.868 in Oct-Mar against 0.959 in Apr-Sep, with the cool-season nugget 8.5 times the warm one (tau ratio 0.117).
-  The Yeo-Johnson fit returned lambda 0.988, i.e. no power transform reduces the skew (1.51 -> 1.21): the excess is not a smooth power
-  of a Gaussian but Gaussian days plus episodic positive days, concentrated in the cool season (hypothesis: shallow, stable boundary
-  layers that trap NO2; satellite retrieval noise is a second candidate). The remedy that matches that mechanism is a heavy-tailed nugget.
-Change from v0.2 (each switchable): (1) Student-t nugget by scale mixture, eps_i | omega_i ~ N(0, tau_season^2 / omega_i),
-  omega_i ~ Gamma(nu/2, nu/2), nu = 4 fixed before the run (sensitivity --nu 8); omega updated every 5 iterations by Matheron's rule
-  (draw u1 ~ N(0, K_f), u2 ~ N(0, D); eps = u2 - D M^-1 (u1 + u2 - y), M = K_f + D), then omega_i ~ Gamma((nu+1)/2, (nu + eps_i^2/tau_i^2)/2);
-  theta by adaptive Metropolis on the collapsed likelihood given omega. (2) Predictive intervals by simulation with t_nu noise; kriging
-  weights use the t nugget's variance tau^2 nu/(nu-2). (3) Rule R12 (higher-numbered, fixed before this run): TRAFFIC-LINKED :<=> checks
-  pass AND Pr(beta_H + beta_L > 0 | y) >= 0.95, because the two standardised classes share the weekly cycle (VIF 2.5) and split it;
-  FREIGHT-LINKED keeps its rule on beta_H alone and takes precedence. (4) default 14,000 iterations (v0.2 R-hat 1.013 on sigma and A).
-Kept from v0.2: rotated axis log(sigma^2 c); seasonal nugget; Yeo-Johnson (on by default; near-identity on these data); holdout 0.20;
-  checks R-hat <= 1.01, ESS >= 400, held-out coverage in [0.90, 0.98]; LOWO coverage by season reported, outside [0.85, 0.99] flags the verdict.
-Covariance: C = sigma^2 psi^-1 exp(-c h psi^(-b/2)), psi = A|u|^(2 alpha) + 1 (Gneiting 2002 eq. 14; valid for d = 2).
-Usage: python hh_l1_joint_v3.py --daily met/weekend_daily_no2_v1.csv --drakewell DIR --weights met/hh_linesource_weight_hourly_v2.csv
-         --iters 14000 --chains 4 --tag no2 [--nu 4] [--gauss] [--classes]      |  --selftest
-Needs hh_l1_joint.py v0.1.1 and hh_l1_classes.py for loaders. Output: met/l1_joint3_<tag>_v1.csv, draws met/l1_joint3_<tag>_draws_v1.npz."""
-import argparse, math, os, sys, types
-import numpy as np, pandas as pd
-from scipy import linalg, stats
-try: sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-except Exception: pass
-REC = ("woodville", "hudson", "ogeecheeton")
-OPT = dict(yj=True, season=True, t=True, nu=4.0, holdout=0.20)
-HOOK = types.SimpleNamespace()
-NAMES = ("sigma", "tau_cool", "c", "A", "alpha", "b", "tau_warm")
-def gneiting(H, U, sig, c, A, al, b):
-    psi = A * np.abs(U) ** (2 * al) + 1.0; return sig ** 2 / psi * np.exp(-c * H / psi ** (b / 2))
+"""L1 joint v3 repaired: paired latent draws and coherent predictive mixtures.
+The Gneiting covariance and seasonal Student-t observation family are retained.
+The documented HM80 adapter changes the input construction;it is not a numerical
+reproduction of the old summed-route design. No causal verdict is emitted.
+"""
+from pathlib import Path
+import argparse,ast,hashlib,json,math,time
+import numpy as np,pandas as pd
+from scipy import linalg,special,stats
+ROOT=Path(__file__).resolve().parent
+NAMES=['sigma','tau_cool','c','A','alpha','b','tau_warm']
+REC={'wv':'woodville','hh':'hudson','og':'ogeecheeton'}
+JITTER=1e-9
+
+def sha(b):return hashlib.sha256(b).hexdigest()
+def read_local(p):
+ p=Path(p)
+ if p.is_symlink() or getattr(p.stat(),'st_file_attributes',0)&0x441000:raise ValueError('Not staged:'+str(p))
+ return p.read_bytes()
+def gneiting(H,U,theta):
+ sig,tc,c,A,al,b,tw=theta;psi=1+A*np.abs(U)**(2*al)
+ return sig**2/psi*np.exp(-c*H/psi**(b/2))
 def to_theta(z):
-    sig = math.exp(z[0]); c = math.exp(z[2]) / sig ** 2; t2 = math.exp(z[6]) if OPT["season"] else math.exp(z[1])
-    return np.array([sig, math.exp(z[1]), c, math.exp(z[3]), 1 / (1 + math.exp(-z[4])), 1 / (1 + math.exp(-z[5])), t2])
+ sig,tc,sc,A,tw=np.exp(np.asarray(z)[[0,1,2,3,6]]);return np.array([sig,tc,sc/sig**2,A,special.expit(z[4]),special.expit(z[5]),tw])
 def log_prior(z):
-    th = to_theta(z); lc = math.log(th[2])
-    if not (math.log(1 / 20) <= lc <= math.log(2) and math.log(1 / 60) <= z[3] <= math.log(2)): return -np.inf
-    lp = stats.halfnorm.logpdf(th[0]) + z[0] + stats.halfnorm.logpdf(th[1]) + z[1]
-    lp += (stats.halfnorm.logpdf(th[6]) + z[6]) if OPT["season"] else stats.norm.logpdf(z[6])
-    al, b = th[4], th[5]; return lp + stats.beta.logpdf(al, 2, 2) + math.log(al * (1 - al)) + math.log(b * (1 - b))
-def parts(z, H, U, warm, om):
-    th = to_theta(z); tau = np.where(warm, th[6], th[1]); return gneiting(H, U, th[0], th[2], th[3], th[4], th[5]), tau ** 2 / om
-def loglik(z, y, X, H, U, warm, om, V0):
-    G, d = parts(z, H, U, warm, om); M = G + V0 * X @ X.T + np.diag(d)
-    try: L = linalg.cholesky(M, lower=True)
-    except linalg.LinAlgError: return -np.inf, None
-    a = linalg.solve_triangular(L, y, lower=True); return -0.5 * a @ a - np.log(np.diag(L)).sum(), L
-def omega_update(z, y, X, H, U, warm, om, V0, L, rng):
-    G, d = parts(z, H, U, warm, om); Kf = G + V0 * X @ X.T; n = len(y)
-    Lf = linalg.cholesky(Kf + 1e-8 * np.eye(n), lower=True); u1 = Lf @ rng.normal(size=n); u2 = np.sqrt(d) * rng.normal(size=n)
-    eps = u2 - d * linalg.cho_solve((L, True), u1 + u2 - y); th = to_theta(z); tau2 = np.where(warm, th[6], th[1]) ** 2; nu = OPT["nu"]
-    return rng.gamma((nu + 1) / 2, 2 / (nu + eps ** 2 / tau2))
-def chain(y, X, H, U, warm, V0, iters, rng, z0):
-    p = len(z0); z = z0.copy(); om = np.ones(len(y)); ll, L = loglik(z, y, X, H, U, warm, om, V0); lp = ll + log_prior(z)
-    out = np.empty((iters, p)); S = np.diag([0.1] * p) ** 2; acc = 0; Om = np.zeros(len(y)); k = 0
-    for i in range(iters):
-        if i >= 200 and i % 100 == 0: S = np.cov(out[i // 4:i].T) * 2.38 ** 2 / p + 1e-6 * np.eye(p)
-        zp = rng.multivariate_normal(z, S); lpp = log_prior(zp)
-        if np.isfinite(lpp):
-            llp, Lp = loglik(zp, y, X, H, U, warm, om, V0); lpp += llp
-            if math.log(rng.random()) < lpp - lp: z, lp, L = zp, lpp, Lp; acc += 1
-        if OPT["t"] and i % 5 == 4:
-            om = omega_update(z, y, X, H, U, warm, om, V0, L, rng); ll, L = loglik(z, y, X, H, U, warm, om, V0); lp = ll + log_prior(z)
-            if i >= iters // 2: Om += om; k += 1
-        out[i] = z
-    return out, acc / iters, (Om / max(k, 1) if k else om)
-def rhat_ess(ch):
-    m, n = ch.shape; half = n // 2; s = np.concatenate([ch[:, :half], ch[:, half:2 * half]]); M, N = s.shape
-    W = s.var(axis=1, ddof=1).mean(); B = N * s.mean(axis=1).var(ddof=1); rh = math.sqrt(((N - 1) / N * W + B / N) / W) if W > 0 else np.nan
-    x = s - s.mean(axis=1, keepdims=True); rho = []
-    for k in range(1, N // 2):
-        r = (x[:, k:] * x[:, :-k]).sum() / (x ** 2).sum()
-        if r < 0.05: break
-        rho.append(r)
-    return rh, M * N / (1 + 2 * sum(rho))
-def design(D, sites, Hcols, Lcols):
-    rows = []; ys = []
-    for j, s in enumerate(sites):
-        d = D.dropna(subset=[f"e_{s}", "lws", Hcols[s], Lcols[s]])
-        for day, r in d.iterrows():
-            rows.append(dict(site=j, day=day, month=day.month, lws=r.lws, H=r[Hcols[s]], L=r[Lcols[s]])); ys.append(r[f"e_{s}"])
-    R = pd.DataFrame(rows); y = np.array(ys, float)
-    S = pd.get_dummies(R.site, prefix="site").astype(float); Mo = pd.get_dummies(R.month, prefix="m", drop_first=True).astype(float)
-    Z = R[["lws", "H", "L"]]; Z = (Z - Z.mean()) / Z.std(); return R, y, pd.concat([S, Mo, Z], axis=1), 1.0
-HOOK.design = design
-def transform(y, tr):
-    lam = 1.0; yt = y.copy()
-    if OPT["yj"]: _, lam = stats.yeojohnson(y[tr]); yt = stats.yeojohnson(y, lmbda=lam)
-    return (yt - yt[tr].mean()) / yt[tr].std(), lam
-def beta_draw(z, y, X, H, U, warm, om, V0, rng):
-    G, d = parts(z, H, U, warm, om); L = linalg.cholesky(G + np.diag(d), lower=True); Xi = linalg.cho_solve((L, True), X)
-    Vb = linalg.inv(X.T @ Xi + np.eye(X.shape[1]) / V0); m = Vb @ (Xi.T @ y); return rng.multivariate_normal(m, (Vb + Vb.T) / 2)
-def interval_hits(z, b, y, X, Hd, Ud, warm, tr_idx, te_idx, rng):
-    th = to_theta(z); G = gneiting(Hd, Ud, th[0], th[2], th[3], th[4], th[5]); tau = np.where(warm, th[6], th[1])
-    oo, nn = te_idx, tr_idx; Kn = G[np.ix_(nn, nn)] + np.diag(tau[nn] ** 2 * (OPT["nu"] / (OPT["nu"] - 2) if OPT["t"] else 1.0))
-    Ln = linalg.cholesky(Kn, lower=True); Kon = G[np.ix_(oo, nn)]; r = y - X @ b
-    mu = X[oo] @ b + Kon @ linalg.cho_solve((Ln, True), r[nn]); vf = np.maximum(np.diag(G[np.ix_(oo, oo)]) - (Kon * linalg.cho_solve((Ln, True), Kon.T).T).sum(1), 1e-12)
-    if OPT["t"]:
-        sim = mu[:, None] + np.sqrt(vf)[:, None] * rng.normal(size=(len(oo), 400)) + tau[oo][:, None] * rng.standard_t(OPT["nu"], size=(len(oo), 400))
-        lo, hi = np.percentile(sim, 2.5, axis=1), np.percentile(sim, 97.5, axis=1)
-    else:
-        s = np.sqrt(vf + tau[oo] ** 2); lo, hi = mu - 1.96 * s, mu + 1.96 * s
-    return (y[oo] >= lo) & (y[oo] <= hi)
-def run(D, xy, Hcols, Lcols, iters=14000, chains=4, seed=8903, tag="x"):
-    rng = np.random.default_rng(seed); sites = [s for s in REC if f"e_{s}" in D]
-    R, yraw, Xdf, _ = HOOK.design(D, sites, Hcols, Lcols); X = Xdf.values
-    wk = R.day.dt.to_period("W-SUN"); weeks = wk.unique(); hold = set(rng.choice(weeks, max(1, int(OPT["holdout"] * len(weeks))), replace=False))
-    te = np.array([w in hold for w in wk]); tr = ~te; y, lam = transform(yraw, tr); warm = R.month.between(4, 9).values
-    if OPT["season"] and (warm.all() or not warm.any()): OPT["season"] = False; print("one season only: seasonal nugget off")
-    P = np.array([xy[sites[j]] for j in R.site]); Hd = np.sqrt(((P[:, None, :] - P[None, :, :]) ** 2).sum(-1))
-    t = (R.day - R.day.min()).dt.days.values.astype(float); Ud = np.abs(t[:, None] - t[None, :]); I = np.ix_(tr, tr); V0 = 10.0
-    z0 = np.array([0.0, -0.5, math.log(0.3), math.log(0.2), 0.0, 0.0, -0.5]); C = []; OM = []
-    for k in range(chains):
-        out, a, om = chain(y[tr], X[tr], Hd[I], Ud[I], warm[tr], V0, iters, rng, z0 + rng.normal(0, 0.2, 7)); C.append(out[iters // 2:]); OM.append(om)
-        print(f"chain {k + 1}: acceptance {a:.2f}", flush=True)
-    C = np.array(C); om = np.mean(OM, axis=0); act = [i for i in range(7) if OPT["season"] or i != 6]
-    diag = {NAMES[i]: rhat_ess(np.array([to_theta(z)[i] for z in C.reshape(-1, 7)]).reshape(C.shape[:2])) for i in act}
-    flat = C.reshape(-1, 7); idx = rng.choice(len(flat), min(400, len(flat)), replace=False)
-    B = np.array([beta_draw(z, y[tr], X[tr], Hd[I], Ud[I], warm[tr], om, V0, rng) for z in flat[idx]])
-    jH, jL = list(Xdf.columns).index("H"), list(Xdf.columns).index("L"); tri, tei = np.where(tr)[0], np.where(te)[0]
-    cov95 = float(np.mean([interval_hits(z, b, y, X, Hd, Ud, warm, tri, tei, rng) for z, b in zip(flat[idx[:60]], B[:60])])) if te.any() else np.nan
-    low = []; wa = wk.values
-    for z, b in zip(flat[idx[:10]], B[:10]):
-        for w in weeks:
-            o = np.where(wa == w)[0]; n = np.where(wa != w)[0]; low += list(zip(warm[o], interval_hits(z, b, y, X, Hd, Ud, warm, n, o, rng)))
-    lw = pd.DataFrame(low, columns=["warm", "hit"]).groupby("warm").hit.mean()
-    ok = all(v[0] <= 1.01 and v[1] >= 400 for v in diag.values()) and 0.90 <= cov95 <= 0.98; flag = any(not (0.85 <= v <= 0.99) for v in lw.values)
-    bh, bl = B[:, jH], B[:, jL]; prH = float((bh > 0).mean()); prS = float((bh + bl > 0).mean()); th = np.array([to_theta(z) for z in flat])
-    tail = " [LOWO season FLAG]" if flag else ""
-    verdict = (("FREIGHT-LINKED" if prH >= 0.95 else ("TRAFFIC-LINKED" if prS >= 0.95 else "UNRESOLVED")) + tail) if ok else "CHECKS-FAILED (no verdict)"
-    S = dict(tag=tag, n=len(y), n_train=int(tr.sum()), weeks_held=len(hold), nu=OPT["nu"] if OPT["t"] else np.inf, yj_lambda=lam,
-             share_omega_below_half=float((om < 0.5).mean()), share_omega_below_half_cool=float((om[~warm[tr]] < 0.5).mean()) if (~warm[tr]).any() else np.nan,
-             beta_H_med=float(np.median(bh)), beta_H_lo=float(np.percentile(bh, 2.5)), beta_H_hi=float(np.percentile(bh, 97.5)), Pr_betaH_pos=prH,
-             beta_L_med=float(np.median(bl)), Pr_betaL_pos=float((bl > 0).mean()), Pr_sum_pos=prS, Pr_H_gt_L=float((bh > bl).mean()),
-             b_sep_med=float(np.median(th[:, 5])), b_lo=float(np.percentile(th[:, 5], 2.5)), b_hi=float(np.percentile(th[:, 5], 97.5)),
-             tau_ratio_warm_cool=float(np.median(th[:, 6] / th[:, 1])), coverage95=cov95, lowo_cool=float(lw.get(False, np.nan)), lowo_warm=float(lw.get(True, np.nan)),
-             checks_pass=ok, verdict=verdict, **{f"rhat_{k}": v[0] for k, v in diag.items()}, **{f"ess_{k}": v[1] for k, v in diag.items()})
-    S["_draws"] = dict(theta=th, beta=B, omega=om); return S, th, B
+ if not np.isfinite(z).all():return -np.inf
+ with np.errstate(over='ignore',under='ignore',divide='ignore',invalid='ignore'):
+  t=to_theta(z);sig,tc,c,A,al,b,tw=t
+  if not np.isfinite(t).all() or min(sig,tc,tw)<=0 or not(0<al<1 and 0<b<1) or not .05<=c<=2 or not 1/60<=A<=2:return -np.inf
+  value=stats.halfnorm.logpdf(sig)+z[0]+stats.halfnorm.logpdf(tc)+z[1]+stats.halfnorm.logpdf(tw)+z[6]+stats.beta.logpdf(al,2,2)+np.log(al*(1-al))+np.log(b*(1-b))
+ return float(value) if np.isfinite(value) else -np.inf
+def factor(z,omega,y,X,H,U,warm,V0,Kbeta=None):
+ theta=to_theta(z);G=gneiting(H,U,theta)+JITTER*np.eye(len(y));tau=np.where(warm,theta[6],theta[1]);d=tau*tau/omega
+ M=G+(V0*(X@X.T) if Kbeta is None else Kbeta)+np.diag(d)
+ L=linalg.cholesky(M,lower=True,check_finite=False);q=linalg.solve_triangular(L,y,lower=True,check_finite=False)
+ return float(-.5*q@q-np.log(np.diag(L)).sum()),L,G,d
+
+def beta_moments(y,X,L,V0):
+ invy=linalg.cho_solve((L,True),y,check_finite=False);invX=linalg.cho_solve((L,True),X,check_finite=False)
+ mean=V0*(X.T@invy);cov=V0*np.eye(X.shape[1])-V0*V0*(X.T@invX);return mean,(cov+cov.T)/2
+
+def sample_chain(y,X,H,U,warm,iters,warmup,retain_every,seed,nu=4,V0=10):
+ rng=np.random.default_rng(seed);z=np.array([0.,-.5,np.log(.3),np.log(.2),0.,0.,-.5])+rng.normal(0,.12,7);omega=np.ones(len(y))
+ Kbeta=V0*(X@X.T)
+ ll,L,G,d=factor(z,omega,y,X,H,U,warm,V0,Kbeta);lp=ll+log_prior(z);proposal=np.eye(7)*.01
+ allz=np.empty((iters,7));saved_z=[];saved_o=[];saved_b=[];saved_i=[];accepted=0;t0=time.monotonic()
+ for i in range(iters):
+  if 200<=i<warmup and i%100==0:proposal=np.cov(allz[:i].T)*(2.38**2/7)+1e-6*np.eye(7)
+  zp=rng.multivariate_normal(z,proposal);prior=log_prior(zp)
+  if np.isfinite(prior):
+   try:llp,Lp,Gp,dp=factor(zp,omega,y,X,H,U,warm,V0,Kbeta)
+   except linalg.LinAlgError:llp=-np.inf
+   if np.log(rng.random())<llp+prior-lp:z,lp,L,G,d=zp,llp+prior,Lp,Gp,dp;accepted+=1
+  if i%5==4:
+   K=G+Kbeta;Lf=linalg.cholesky(K,lower=True,check_finite=False)
+   u1=Lf@rng.normal(size=len(y));u2=np.sqrt(d)*rng.normal(size=len(y))
+   eps=u2-d*linalg.cho_solve((L,True),u1+u2-y,check_finite=False)
+   theta=to_theta(z);tau=np.where(warm,theta[6],theta[1]);omega=rng.gamma((nu+1)/2,2/(nu+eps**2/(tau*tau)))
+   ll,L,G,d=factor(z,omega,y,X,H,U,warm,V0,Kbeta);lp=ll+log_prior(z)
+  allz[i]=z
+  if i>=warmup and (i-warmup)%retain_every==0:
+   m,V=beta_moments(y,X,L,V0);Lb=linalg.cholesky(V,lower=True)
+   saved_z.append(z.copy());saved_o.append(omega.copy());saved_b.append(m+Lb@rng.normal(size=len(m)));saved_i.append(i)
+  if (i+1)%500==0:print('chain',seed,'iteration',i+1,'of',iters,'elapsed seconds',round(time.monotonic()-t0),flush=True)
+ return dict(z_raw=allz[warmup:],z=np.array(saved_z),omega=np.array(saved_o),beta=np.array(saved_b),iteration=np.array(saved_i),proposal_covariance=proposal,acceptance=accepted/iters)
+
+def conditional_gp(theta,omega,beta,y_train,X_train,X_test,Hnn,Unn,Htn,Utn,Htt,Utt,warm_train):
+ G=gneiting(Hnn,Unn,theta);d=np.where(warm_train,theta[6],theta[1])**2/omega
+ C=G+np.diag(d+JITTER);L=linalg.cholesky(C,lower=True,check_finite=False);cross=gneiting(Htn,Utn,theta)
+ mu=X_test@beta+cross@linalg.cho_solve((L,True),y_train-X_train@beta,check_finite=False)
+ V=gneiting(Htt,Utt,theta)-cross@linalg.cho_solve((L,True),cross.T,check_finite=False)
+ return mu,(V+V.T)/2
+
+def inv_yj(z,lam):
+ z=np.asarray(z);result=np.empty_like(z);pos=z>=0
+ result[pos]=np.expm1(np.log1p(lam*z[pos])/lam)
+ k=2-lam;result[~pos]=-np.expm1(np.log1p(-k*z[~pos])/k)
+ return result
+
+def transform_response(y,train,use_yj=True):
+ lam=float(stats.yeojohnson_normmax(y[train])) if use_yj else 1.
+ if not 0<lam<2:raise ValueError('Yeo-Johnson power does not map onto the real line;do not fit unbounded residuals without revising the model')
+ transformed=stats.yeojohnson(y,lmbda=lam);mean=float(transformed[train].mean());sd=float(transformed[train].std())
+ if not sd>0:raise ValueError('No training outcome variation')
+ logjac=np.where(y>=0,(lam-1)*np.log1p(np.maximum(y,0)),(1-lam)*np.log1p(np.maximum(-y,0)))-np.log(sd)
+ return (transformed-mean)/sd,dict(lambda_yj=lam,mean=mean,sd=sd),logjac
+
+def design(frame,train,geometry,mode):
+ sites=sorted(frame.site.unique());A=pd.DataFrame(index=frame.index)
+ for site in sites:A['site_'+site]=frame.site.eq(site).astype(float)
+ for month in range(2,13):A['month_'+str(month)]=frame.day.dt.month.eq(month).astype(float)
+ A['lws']=frame.logwind
+ if mode!='L-only':A['H']=frame['X_'+geometry]
+ if mode!='H-only':A['L']=frame['XL_'+geometry]
+ mu=A.loc[train].mean();sd=A.loc[train].std(ddof=0);keep=[c for c in A if c.startswith(('site_','month_')) or sd[c]>1e-12]
+ A=A[keep].copy()
+ for c in keep:
+  if not c.startswith(('site_','month_')):A[c]=(A[c]-mu[c])/sd[c]
+ if any(not frame.loc[train,'site'].eq(s).any() for s in sites):raise ValueError('Site absent from training')
+ if (mode!='L-only' and 'H' not in keep) or (mode!='H-only' and 'L' not in keep):raise ValueError('Selected traffic predictor has no training variation')
+ return A,dict(means=mu.to_dict(),scales=sd.to_dict(),columns=keep,standardized_columns=[c for c in keep if not c.startswith(('site_','month_'))])
+
+def diagnostics(chains,columns):
+ import arviz as az
+ raw=np.stack([np.array([to_theta(z) for z in c['z_raw']]) for c in chains]);betas=np.stack([c['beta'] for c in chains]);rows=[]
+ for name,x in [(n,raw[:,:,i]) for i,n in enumerate(NAMES)]+[('beta_'+n,betas[:,:,i]) for i,n in enumerate(columns)]:
+  rows.append(dict(parameter=name,rhat=float(az.rhat(x,method='rank')),ess_bulk=float(az.ess(x,method='bulk')),ess_tail=float(az.ess(x,method='tail'))))
+ return pd.DataFrame(rows)
+
+def predictive(chains,frame,X,y,train,H,U,trmeta,logjac,draws,seed,nu):
+ rng=np.random.default_rng(seed);tn=np.flatnonzero(train);te=np.flatnonzero(~train);pairs=[(c,i) for c in chains for i in range(len(c['z']))]
+ selected=rng.choice(len(pairs),min(draws,len(pairs)),replace=False)
+ if len(selected)<100:raise ValueError('Fewer than100 predictive states retained;increase retained draws')
+ reps=[];logdens=[];warm=frame.day.dt.month.between(4,9).to_numpy()
+ for k,ind in enumerate(selected):
+  c,i=pairs[ind];theta=to_theta(c['z'][i]);mu,V=conditional_gp(theta,c['omega'][i],c['beta'][i],y[tn],X[tn],X[te],H[np.ix_(tn,tn)],U[np.ix_(tn,tn)],H[np.ix_(te,tn)],U[np.ix_(te,tn)],H[np.ix_(te,te)],U[np.ix_(te,te)],warm[tn])
+  noise=np.where(warm[te],theta[6],theta[1])**2/rng.gamma(nu/2,2/nu,len(te))
+  cov=V+np.diag(noise+JITTER);L=linalg.cholesky(cov,lower=True,check_finite=False);reps.append(mu+L@rng.normal(size=len(te)))
+  logdens.append(stats.norm.logpdf(y[te],mu,np.sqrt(np.diag(cov))))
+  if (k+1)%100==0:print('posterior predictive draw',k+1,'of',len(selected),flush=True)
+ reps=np.asarray(reps);rep_y=inv_yj(reps*trmeta['sd']+trmeta['mean'],trmeta['lambda_yj']);lo,med,hi=np.quantile(rep_y,[.025,.5,.975],axis=0)
+ pred=frame.loc[~train,['site','day','outcome']].copy();pred['median']=med;pred['lo95']=lo;pred['hi95']=hi;pred['covered']=((pred.outcome>=lo)&(pred.outcome<=hi));pred['log_predictive_density']=special.logsumexp(np.asarray(logdens),axis=0)-np.log(len(selected))+logjac[te]
+ pred['season']=np.where(warm[te],'warm','cool');rows=[]
+ for label,g in [('all',pred),*list(pred.groupby('season'))]:rows.append(dict(season=label,n=len(g),coverage95=float(g.covered.mean()),mean_width=float((g.hi95-g.lo95).mean()),MAE_of_predictive_median=float(abs(g.outcome-g['median']).mean()),mean_log_predictive_density=float(g.log_predictive_density.mean())))
+ return pred,pd.DataFrame(rows),rep_y
+
+def load_hm80(route,pollutant,firstheavy):
+ frames=[];inputs=[]
+ for code,site in REC.items():
+  path=ROOT/f'met/hm80_refits/{route}_{code}_{pollutant}_F{firstheavy}_daily.csv';raw=read_local(path);d=pd.read_csv(__import__('io').BytesIO(raw));d['day']=pd.to_datetime(d.day,errors='raise')
+  if d.day.duplicated().any():raise ValueError('Duplicate input days')
+  d['site']=site;d['outcome']=d.y-d.bg;frames.append(d);inputs.append(dict(path=str(path),sha256=sha(raw)))
+ frame=pd.concat(frames,ignore_index=True).sort_values(['day','site']).reset_index(drop=True)
+ if not np.isfinite(frame[['outcome','logwind','X_sensor','X_centroid','XL_sensor','XL_centroid']]).all().all():raise ValueError('Nonfinite common design')
+ mappath=ROOT/'hh_map.py';raw=read_local(mappath);tree=ast.parse(raw.decode('utf-8-sig'));sites=None
+ for node in tree.body:
+  if isinstance(node,ast.Assign) and any(isinstance(x,ast.Name) and x.id=='SITES' for x in node.targets):sites=ast.literal_eval(node.value)
+ if sites is None:raise ValueError('No literal sensor coordinates')
+ xy={s:np.array([(sites[s][1]+81.13)*111.32*np.cos(np.deg2rad(32.07)),(sites[s][0]-32.07)*110.57]) for s in REC.values()};inputs.append(dict(path=str(mappath),sha256=sha(raw)))
+ frame.attrs['observation_support']='site-assigned satellite daily columns in1e15molecules/cm2;point covariance approximation,not areal integration' if pollutant=='no2' else 'stored daily PM2.5 series;site-specific retained hours;point covariance approximation'
+ return frame,xy,inputs
+
+def run_frame(frame,xy,geometry,dest,iters=14000,warmup=7000,chains=4,retain_every=10,predictive_draws=800,seed=8903,nu=4.,mode='joint',use_yj=True):
+ dest=Path(dest);dest.mkdir(parents=True,exist_ok=True);weeks=frame.day.dt.to_period('W-SUN').astype(str);unique=np.array(sorted(weeks.unique()));rng=np.random.default_rng(seed);held=set(rng.choice(unique,max(1,int(.2*len(unique))),replace=False));train=~weeks.isin(held).to_numpy()
+ if train.sum()<100 or (~train).sum()<30:raise ValueError('Inadequate training/test support')
+ Xdf,xmeta=design(frame,train,geometry,mode);X=Xdf.to_numpy();y,ymeta,jac=transform_response(frame.outcome.to_numpy(),train,use_yj)
+ P=np.array([xy[s] for s in frame.site]);H=np.linalg.norm(P[:,None]-P[None,:],axis=-1);time_days=(frame.day-frame.day.min()).dt.days.to_numpy(float);U=abs(time_days[:,None]-time_days[None,:]);warm=frame.day.dt.month.between(4,9).to_numpy();ix=np.ix_(train,train)
+ frame.assign(training=train,week=weeks).to_csv(dest/'design_and_split.csv',index=False);(dest/'transforms.json').write_text(json.dumps(dict(predictors=xmeta,outcome=ymeta),indent=2))
+ chains_out=[]
+ for k in range(chains):
+  c=sample_chain(y[train],X[train],H[ix],U[ix],warm[train],iters,warmup,retain_every,seed+k*101,nu);chains_out.append(c);np.savez_compressed(dest/f'chain_{k+1}.npz',**c)
+ diag=diagnostics(chains_out,list(Xdf.columns));diag.to_csv(dest/'diagnostics.csv',index=False)
+ pred,scores,reps=predictive(chains_out,frame,X,y,train,H,U,ymeta,jac,predictive_draws,seed+13,nu);pred.to_csv(dest/'posterior_predictive.csv',index=False);scores.to_csv(dest/'predictive_scores.csv',index=False);np.savez_compressed(dest/'predictive_draws.npz',draws=reps)
+ omega_draws=np.concatenate([c['omega'] for c in chains_out]);omega_summary=frame.loc[train,['site','day']].copy();omega_summary['posterior_mean_omega']=omega_draws.mean(0);omega_summary['Pr_omega_below_half']=(omega_draws<.5).mean(0);omega_summary['mean_omega_below_half']=omega_draws.mean(0)<.5;omega_summary.to_csv(dest/'latent_scale_diagnostics.csv',index=False)
+ beta=np.concatenate([c['beta'] for c in chains_out]);coef=[]
+ for j,name in enumerate(Xdf.columns):
+  lo,med,hi=np.quantile(beta[:,j],[.025,.5,.975]);coef.append(dict(parameter=name,median=med,lo95=lo,hi95=hi,Pr_positive=float((beta[:,j]>0).mean()),scale='standardized transformed response;training predictor SD where standardized'))
+ pd.DataFrame(coef).to_csv(dest/'coefficients.csv',index=False)
+ comp=bool(np.isfinite(diag[['rhat','ess_bulk','ess_tail']]).all().all() and (diag.rhat<=1.01).all() and (diag.ess_bulk>=400).all() and (diag.ess_tail>=400).all());allscore=scores[scores.season=='all'].iloc[0];season_ok=set(scores.season)>={'cool','warm'} and all((scores[scores.season.isin(['cool','warm'])].n>=20)) and all(scores[scores.season.isin(['cool','warm'])].coverage95.between(.85,.99))
+ hl_corr=float(frame.loc[train,['X_'+geometry,'XL_'+geometry]].corr().iloc[0,1]);vif=1/(1-hl_corr*hl_corr) if abs(hl_corr)<1 else np.inf
+ receipt=dict(status='CORRECTED_JOINT_FIT_EXECUTED',geometry_predictor=geometry,covariance_coordinates='actual sensors for both predictor variants',mode=mode,nu=nu,observation_support=frame.attrs.get('observation_support','synthetic fixture'),prior='v3 priors retained;beta N(0,10 I);seasonal half-normal scales;bounded log c and log A;alpha Beta(2,2);b Uniform(0,1)',iters=iters,warmup=warmup,chains=chains,retention_interval=retain_every,adaptation_after_warmup=False,training_rows=int(train.sum()),test_rows=int((~train).sum()),heldout_weeks=sorted(held),numerical_checks_pass=comp,predictive_screen_pass=bool(.90<=allscore.coverage95<=.98 and season_ok),H_L_VIF=float(vif) if np.isfinite(vif) else None,weak_design_flag=bool(mode=='joint' and vif>=10),formal_causal_verdict=False,class_robustness_established=False,validation='development held-out-week interpolation;not untouched future validation;no LOWO claim',full_sampler_SBC_completed=False,response_transform_uncertainty_propagated=False,numerical_GP_nugget=JITTER,posterior_predictive_method='pooled paired-state predictive draws with latent GP covariance and fresh Student-t mixture noise',response_transform=ymeta,arviz_version=__import__('arviz').__version__)
+ (dest/'execution.json').write_text(json.dumps(receipt,indent=2));print(json.dumps(receipt,indent=2));return receipt
+
 def selftest():
-    rng = np.random.default_rng(4); days = pd.date_range("2024-01-01", periods=60); xy = {"woodville": np.array([0.0, 0.0]), "hudson": np.array([1.5, 1.0]), "ogeecheeton": np.array([3.0, -1.0])}
-    dow = days.dayofweek.values; Hd = np.where(dow < 5, 3000, 700) * rng.lognormal(0, .1, 60); Ld = np.where(dow < 5, 20000, 15000) * rng.lognormal(0, .1, 60)
-    P = np.array([xy[s] for s in REC for _ in days]); tt = np.tile(np.arange(60), 3).astype(float)
-    K = gneiting(np.sqrt(((P[:, None] - P[None]) ** 2).sum(-1)), np.abs(tt[:, None] - tt[None]), 0.5, 0.5, 0.3, 0.5, 0.8) + 1e-8 * np.eye(180)
-    eta = linalg.cholesky(K, lower=True) @ rng.normal(size=180); zH = (Hd - Hd.mean()) / Hd.std()
-    D = pd.DataFrame(index=days); D["lws"] = rng.normal(1, .3, 60); D["H"] = Hd; D["L"] = Ld
-    for j, s in enumerate(REC): D[f"e_{s}"] = 0.5 * zH + eta[j * 60:(j + 1) * 60] + 0.3 * rng.standard_t(2.5, 60)
-    res = {}
-    for nm, tflag in (("gauss", False), ("t4", True)):
-        OPT.update(t=tflag, season=True, yj=False); S, _, _ = run(D, xy, {s: "H" for s in REC}, {s: "L" for s in REC}, iters=500, chains=1, tag=nm); res[nm] = S
-    OPT.update(t=True, season=True, yj=True)
-    g, t4 = res["gauss"], res["t4"]
-    assert t4["share_omega_below_half"] > g["share_omega_below_half"] and t4["Pr_sum_pos"] >= 0.95 and t4["lowo_cool"] >= g["lowo_cool"] - 0.02, (g, t4)
-    print("selftest ok: planted t(2.5) nugget: Gaussian-nugget LOWO coverage %.2f, t4-nugget %.2f; %.0f%% of days down-weighted (omega < 0.5); "
-          "Pr(beta_H+beta_L>0) %.3f; short chains, so the R-hat/ESS gate is reported, not asserted" % (g["lowo_cool"], t4["lowo_cool"], 100 * t4["share_omega_below_half"], t4["Pr_sum_pos"]))
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("--daily"); ap.add_argument("--drakewell"); ap.add_argument("--stations", default="510107,510129,510649"); ap.add_argument("--weights")
-    ap.add_argument("--geom", default="met/receptor_polygon_geometry_v1.csv"); ap.add_argument("--iters", type=int, default=14000); ap.add_argument("--chains", type=int, default=4)
-    ap.add_argument("--nu", type=float, default=4.0); ap.add_argument("--gauss", action="store_true"); ap.add_argument("--tag", default="no2"); ap.add_argument("--classes", action="store_true")
-    ap.add_argument("--selftest", action="store_true"); a = ap.parse_args()
-    if a.selftest or not a.daily: selftest(); sys.exit()
-    OPT.update(t=not a.gauss, nu=a.nu)
-    import importlib; j1 = importlib.import_module("hh_l1_joint"); cl = importlib.import_module("hh_l1_classes")
-    if not hasattr(j1, "CODE"): sys.exit("hh_l1_joint.py is v0.1: run python patch_l1_v011.py first")
-    D, xy, Hc, Lc = cl.build(j1, a); os.makedirs("met", exist_ok=True); pd.set_option("display.width", 240)
-    if a.classes:
-        def fits_run(D_, xy_, Hc_, Lc_, it, ch, tag):
-            S, th, B = run(D_, xy_, Hc_, Lc_, it, ch, tag=tag); S.pop("_draws", None); return S, th, B
-        HOOK.run = fits_run; T = cl.fits(HOOK, D, xy, Hc, Lc, a.iters, a.chains, a.tag); T.to_csv(f"met/l1_classes3_{a.tag}_v1.csv", index=False)
-        print(T.drop(columns=[c for c in T.columns if c.startswith(("rhat_", "ess_"))]).T.to_string()); print("class verdict:", T.class_verdict.iloc[0])
-    else:
-        S, th, B = run(D, xy, Hc, Lc, a.iters, a.chains, tag=a.tag); dr = S.pop("_draws")
-        np.savez(f"met/l1_joint3_{a.tag}_draws_v1.npz", **dr); pd.DataFrame([S]).to_csv(f"met/l1_joint3_{a.tag}_v1.csv", index=False); print(pd.Series(S).to_string())
+ rng=np.random.default_rng(5);n=12;X=np.c_[np.ones(n),rng.normal(size=(n,2))];y=rng.normal(size=n);P=rng.normal(size=(n,2));H=np.linalg.norm(P[:,None]-P[None,:],axis=-1);U=abs(np.arange(n)[:,None]-np.arange(n)[None,:]);warm=np.arange(n)%2==0;z=np.array([0,-.5,np.log(.3),np.log(.2),0,0,-.5]);om=np.exp(rng.normal(0,.2,n))
+ ll,L,G,d=factor(z,om,y,X,H,U,warm,10.);m,V=beta_moments(y,X,L,10.);C=G+np.diag(d);CiX=linalg.solve(C,X,assume_a='pos');V2=linalg.inv(X.T@CiX+np.eye(3)/10);m2=V2@X.T@linalg.solve(C,y,assume_a='pos')
+ if not np.allclose(m,m2,atol=1e-9) or not np.allclose(V,V2,atol=1e-9):raise AssertionError('Conjugate beta oracle')
+ N=5000;K=G+10*X@X.T;u1=linalg.cholesky(K,lower=True)@rng.normal(size=(n,N));u2=np.sqrt(d)[:,None]*rng.normal(size=(n,N));eps=u2-d[:,None]*linalg.cho_solve((L,True),u1+u2-y[:,None]);em=d*linalg.cho_solve((L,True),y);ev=np.diag(d)-d[:,None]*linalg.cho_solve((L,True),np.diag(d))
+ if np.max(abs(eps.mean(1)-em)/np.sqrt(np.diag(ev)/N))>=6:raise AssertionError('Conditional residual mean')
+ if np.linalg.norm(np.cov(eps)-ev)/np.linalg.norm(ev)>=.09:raise AssertionError('Conditional residual covariance')
+ c=sample_chain(y,X,H,U,warm,240,200,2,9)
+ if c['z'].shape!=(20,7) or c['omega'].shape!=(20,n) or c['beta'].shape!=(20,3):raise AssertionError('Unpaired posterior states')
+ a=np.linspace(-5,5,101)
+ for lam in [.3,.8,1.,1.5,1.8]:
+  if not np.allclose(inv_yj(stats.yeojohnson(a,lmbda=lam),lam),a):raise AssertionError('Response inverse')
+ import arviz as az
+ sample=rng.normal(size=(4,1000));r=float(az.rhat(sample,method='rank'));e=float(az.ess(sample,method='bulk'));et=float(az.ess(sample,method='tail'))
+ if not np.isfinite([r,e,et]).all():raise AssertionError('Diagnostic API smoke test')
+ return dict(status='PASSED',checks=['conditional_beta_oracle','conditional_residual_moments','paired_state_retention','response_inverse','ArviZ_API'],full_sampler_SBC_completed=False,empirical_calibration=False)
+
+def artifact_hash(path):
+ b=Path(path).read_bytes()
+ if Path(path).suffix in ['.csv','.json','.txt','.py','.md']:b=b.replace(b'\r\n',b'\n')
+ return sha(b)
+
+def main():
+ p=argparse.ArgumentParser();p.add_argument('--hm80-route',choices=['510107','510129']);p.add_argument('--selftest',action='store_true');p.add_argument('--pollutant',choices=['no2','pm25'],default='no2');p.add_argument('--firstheavy',type=int,choices=[8,9],default=8);p.add_argument('--geometry',choices=['sensor','centroid'],default='sensor');p.add_argument('--mode',choices=['joint','H-only','L-only'],default='joint');p.add_argument('--iters',type=int,default=14000);p.add_argument('--warmup',type=int,default=7000);p.add_argument('--chains',type=int,default=4);p.add_argument('--retain-every',type=int,default=10);p.add_argument('--predictive-draws',type=int,default=800);p.add_argument('--no-yj',action='store_true');p.add_argument('--out');a=p.parse_args()
+ if a.selftest:print(json.dumps(selftest(),indent=2));return
+ if not a.hm80_route:raise ValueError('Specify --hm80-route;the unweighted/summed-route fallback is retired')
+ if a.chains<2 or a.warmup<200 or a.iters-a.warmup<100 or a.retain_every<1 or a.predictive_draws<100:raise ValueError('Invalid run dimensions')
+ frame,xy,inputs=load_hm80(a.hm80_route,a.pollutant,a.firstheavy);dest=Path(a.out or ROOT/f'met/joint_v3_repaired/{a.hm80_route}_{a.pollutant}_F{a.firstheavy}_{a.geometry}_{a.mode}');dest.mkdir(parents=True,exist_ok=True)
+ signature=sha(json.dumps(dict(arguments=vars(a),inputs=inputs,model_source=artifact_hash(__file__),versions={'numpy':np.__version__,'pandas':pd.__version__,'scipy':__import__('scipy').__version__,'arviz':__import__('arviz').__version__}),sort_keys=True).encode());job=dest/'job_complete.json'
+ if job.exists():
+  old=json.loads(job.read_text())
+  if old['signature']!=signature:raise ValueError('Existing completed job has different inputs/options;use a separate --out directory')
+  for name,pin in old['artifacts'].items():
+   if artifact_hash(dest/name)!=pin:raise ValueError('Completed result changed:'+name)
+  print('Completed matching refit verified;no resampling:',dest);return
+ (dest/'inputs.json').write_text(json.dumps(inputs,indent=2));(dest/'job_started.json').write_text(json.dumps(dict(signature=signature,arguments=vars(a)),indent=2))
+ run_frame(frame,xy,a.geometry,dest,a.iters,a.warmup,a.chains,a.retain_every,a.predictive_draws,mode=a.mode,use_yj=not a.no_yj)
+ for item in inputs:
+  if sha(read_local(item['path']))!=item['sha256']:raise ValueError('Input changed during computation')
+ artifacts={p.name:artifact_hash(p) for p in dest.iterdir() if p.is_file() and p.name!='job_complete.json'}
+ job.write_text(json.dumps(dict(signature=signature,artifacts=artifacts),indent=2))
+if __name__=='__main__':main()
