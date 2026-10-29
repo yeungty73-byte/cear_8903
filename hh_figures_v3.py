@@ -170,24 +170,9 @@ def fig_met(met="met", out="."):
 
 # ---------------- Fig 11
 def fig_femrecon(met="met", out="."):
-    """(a) window-mean excess over Tybee, post26 - ctrl25, from met/aqs_fem_vs_receptors_v1.csv (day bootstrap);
-    (b) delta_s under xi = 0 and xi = a_ty from met/hh_model_basis_sensitivity_v1.csv (corrected basis for the PurpleAir units, raw
-    for the T640, which needs none). Site colours as everywhere: og indigo, hh rust, wv sage, T640 orchid."""
-    a_ = pd.read_csv(f"{met}/aqs_fem_vs_receptors_v1.csv").set_index("series"); b_ = pd.read_csv(f"{met}/hh_model_basis_sensitivity_v1.csv")
-    rows = [("FEM_1002", "fem1002", "pm25", "LA T640", ORCH), ("og", "ogeecheeton", "pm25loc", "og", IND), ("hh", "hudson", "pm25loc", "hh", RUST), ("wv", "woodville", "pm25loc", "wv", SAGE)]
-    fig, (a, b) = plt.subplots(1, 2, figsize=(7.0, 2.7), gridspec_kw=dict(wspace=0.12, left=0.10, right=0.985, top=0.88, bottom=0.30), sharey=True)
-    y = np.arange(len(rows))[::-1]
-    for yi, (ka, kb, basis, lab, col) in zip(y, rows):
-        r = a_.loc[ka]; a.errorbar(r.d_post_ctrl, yi, xerr=[[r.d_post_ctrl - r.lo], [r.hi - r.d_post_ctrl]], fmt="o", color=col, mec="white", ms=6, capsize=2, lw=1.2)
-        d = b_[(b_.site == kb) & (b_.basis == basis)].set_index("xi")
-        b.errorbar(d.loc["none", "delta"], yi + 0.15, xerr=1.96 * d.loc["none", "se"], fmt="o", color=col, mec="white", ms=6, capsize=2, lw=1.2)
-        b.errorbar(d.loc["tybee", "delta"], yi - 0.15, xerr=1.96 * d.loc["tybee", "se"], fmt="s", color=col, mfc="white", mec=col, mew=1.4, ms=6, capsize=2, lw=1.2)
-    for ax in (a, b): ax.axvline(0, color=INK, lw=0.7); ax.set_ylim(-0.7, len(rows) - 0.3)
-    a.set_yticks(y); a.set_yticklabels([r[3] for r in rows]); a.set_xlabel(r"$\Delta\bar e$, post26 $-$ ctrl25, $\mu$g m$^{-3}$"); a.set_title("(a) window mean over Tybee")
-    b.set_xlabel(r"$\delta_s$, $\mu$g m$^{-3}$"); b.set_title("(b) port-sector hours")
-    figlegend(fig, [Line2D([], [], marker="o", color=INK, ls="none", ms=6), Line2D([], [], marker="s", color=INK, mfc="white", ls="none", ms=6, mew=1.4), Line2D([], [], color=INK, lw=1.2)],
-              [r"$\xi=0$", r"$\xi=a_{\mathrm{ty}}$", "95%: day bootstrap (a), CR1 (b)"], 3)
-    return save(fig, "fig_femrecon", out)
+    from hh_fig_femrecon import draw
+    draw(out=os.path.join(out,"fig_femrecon.pdf"),met=met)
+    return True
 
 # ---------------- Fig 12 (v0.5: quarter-audit marks from met/hh_westside_year_flags_v1.csv)
 def fig_westside(met="met", out="."):
