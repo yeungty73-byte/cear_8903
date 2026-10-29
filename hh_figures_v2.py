@@ -19,10 +19,7 @@ Usage: python hh_figures_v2.py [placebo|trend|split|all] | python hh_figures_v2.
 """
 import os, sys, tempfile, numpy as np, pandas as pd, matplotlib
 matplotlib.use("Agg"); import matplotlib.pyplot as plt
-try:
-    import hh_style; hh_style.apply()
-except ImportError:
-    pass
+import hh_style; hh_style.apply()
 NAVY, RUST, SAGE, ORCHID, INK, GREY = "#2B3F7A", "#9C3B1E", "#4A6B3A", "#93286B", "#14141A", "#8C8C86"
 SITE_LAB = {"ogeecheeton": "Ogeecheeton", "woodville": "Woodville", "hudson": "Hudson Hill", "la": "L&A T640"}
 SITE_COL = {"ogeecheeton": NAVY, "woodville": SAGE, "hudson": RUST, "la": ORCHID}
@@ -50,13 +47,18 @@ def qa(fig, name):
     for m in bad: print(f"  QA {name}: {m}")
     return len(bad)
 def save(fig, name, outdir="."):
-    if qa(fig, name): print(f"  {name}: layout violations; not saved"); plt.close(fig); return False
-    for ext, dpi in (("pdf", None), ("png", 300)): fig.savefig(os.path.join(outdir, f"{name}.{ext}"), dpi=dpi, bbox_inches="tight")
-    plt.close(fig); print("wrote", name); return True
+    try:
+        if qa(fig, name): raise ValueError("Layout QA failed: " + name)
+        import hh_style
+        hh_style.save_checked(fig, os.path.join(outdir,name))
+        print("wrote", name)
+        return True
+    finally:
+        plt.close(fig)
 def figlegend(fig, handles, labels, ncol, y=-0.02):
     fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, y), ncol=ncol, frameon=False, handlelength=2.2, columnspacing=1.6)
 def xmonths(ax, a, b):
-    tk = pd.date_range(a, b, freq="6MS"); ax.set_xticks(tk); ax.set_xticklabels([x.strftime("%Y-%m") for x in tk]); ax.tick_params(axis="x", rotation=90, labelsize=6.5)
+    tk = pd.date_range(a, b, freq="6MS"); ax.set_xticks(tk); ax.set_xticklabels([x.strftime("%Y-%m") for x in tk]); ax.tick_params(axis="x", rotation=90, labelsize=hh_style.MIN_PT)
 
 def fig_placebo_grid(met="met", outdir="."):
     g = pd.read_csv(f"{met}/hh_placebo_grid_v1.csv"); tr = pd.read_csv(f"{met}/hh_model_ym_v1.csv"); tr = tr[tr.xi == "tybee"]
@@ -89,17 +91,17 @@ def fig_port_trend(met="met", outdir="."):
     a = axes[0]; a.axhline(0, color=INK, lw=0.5); cool = p.m.dt.month.isin([12, 1, 2])
     h1 = a.bar(p.m[~cool], p.excess[~cool], width=20, color=ORCHID, alpha=0.55); h2 = a.bar(p.m[cool], p.excess[cool], width=20, color=SAGE, alpha=0.9)
     h3, = a.plot(p.m, p.excess_12m, color=ORCHID, lw=1.5); h4 = a.axvline(LAY, color=INK, lw=0.7, ls="--"); h5 = a.axvline(TAU, color=RUST, lw=0.8, ls=":")
-    a.set_title("(a) L\\&A: $\\bar y_{\\mathrm{port}}-\\bar y_{\\mathrm{other}}$ by month"); a.set_ylabel("$\\mu$g m$^{-3}$"); a.tick_params(axis="x", rotation=90, labelsize=6.5)
+    a.set_title("(a) L\\&A: $\\bar y_{\\mathrm{port}}-\\bar y_{\\mathrm{other}}$ by month"); a.set_ylabel("$\\mu$g m$^{-3}$"); a.tick_params(axis="x", rotation=90, labelsize=hh_style.MIN_PT)
     b = axes[1]; p["yr"] = p.m.dt.year; p["mon"] = p.m.dt.month; hist = None
     for yr, d in p.groupby("yr"):
         d = d.sort_values("mon"); last = yr == p.yr.max()
         ln, = b.plot(d.mon, d.excess, color=ORCHID if last else GREY, lw=1.8 if last else 0.7, alpha=1 if last else 0.6, marker="o" if last else None, ms=3, zorder=3 if last else 1)
         if last: h6 = ln
         elif hist is None: hist = ln
-    b.axhline(0, color=INK, lw=0.5); b.set_xticks(range(1, 13)); b.set_xticklabels(list("JFMAMJJASOND"), fontsize=6.5); b.set_title("(b) by calendar month")
+    b.axhline(0, color=INK, lw=0.5); b.set_xticks(range(1, 13)); b.set_xticklabels(list("JFMAMJJASOND"), fontsize=hh_style.MIN_PT); b.set_title("(b) by calendar month")
     c = axes[2]; h7, = c.plot(so2.m, so2.p99, color=RUST, lw=1.2); c.set_ylabel("$q_{0.99}$, ppb", color=RUST, labelpad=1)
     c2 = c.twinx(); h8, = c2.plot(so2.m, so2.share_ge_mdl, color=NAVY, lw=1.0, ls="--"); c2.set_ylabel("$\\Pr(\\mathrm{SO}_2\\geq\\mathrm{MDL})$", color=NAVY, labelpad=2); c2.set_ylim(0, 1); c2.grid(False)
-    c.axvline(LAY, color=INK, lw=0.7, ls="--"); c.axvline(TAU, color=RUST, lw=0.8, ls=":"); c.set_title("(c) SO$_2$, AQS 1002"); c.tick_params(axis="x", rotation=90, labelsize=6.5)
+    c.axvline(LAY, color=INK, lw=0.7, ls="--"); c.axvline(TAU, color=RUST, lw=0.8, ls=":"); c.set_title("(c) SO$_2$, AQS 1002"); c.tick_params(axis="x", rotation=90, labelsize=hh_style.MIN_PT)
     figlegend(fig, [h1, h2, h3, hist, h6, h7, h8, h4, h5], ["monthly excess", "Dec--Feb", "12-month centred mean", f"{p.yr.min()}--{p.yr.max()-1}", str(p.yr.max()), "$q_{0.99}$ SO$_2$, ppb", "share of hours $\\geq$ MDL", "lay berth 2025-09-11", "$\\tau$ = 2026-07-15"], 5, y=-0.18)
     return save(fig, "fig_port_trend", outdir)
 
@@ -122,7 +124,7 @@ def fig_source_split(met="met", outdir="."):
             for col, c in (("gctXpost1", NAVY), ("otXpost1", ORCHID)):
                 b.errorbar(LAY, t[col].iloc[0], yerr=1.96 * t[col + "_se"].iloc[0], fmt="D", color=INK, mfc=c, ms=4.5, capsize=2, lw=1, zorder=5)
         b.axvline(LAY, color=INK, lw=0.7, ls="--"); b.set_title("$\\hat d(\\tau')$, $\\tau'<$ 2026-07-15", color=SITE_COL[s])
-        for ax in (a, b): ax.tick_params(axis="x", rotation=90, labelsize=6.5)
+        for ax in (a, b): ax.tick_params(axis="x", rotation=90, labelsize=hh_style.MIN_PT)
     axes[0, 0].set_ylabel("anomaly, $\\mu$g m$^{-3}$"); axes[1, 0].set_ylabel("$\\hat d(\\tau')$, $\\mu$g m$^{-3}$")
     from matplotlib.lines import Line2D
     hs = [g1, g2, Line2D([], [], color=INK, marker="D", mfc="white", ls="none", ms=4.5), l1, l2]

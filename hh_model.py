@@ -18,7 +18,7 @@ from scipy import stats, optimize
 #   Near-far contrast NF^Q = mean Delta (d <= 6 km) - mean Delta (15 <= d <= 25 km).
 #   Placebo test: NF at P (Garden City Terminal) vs NF at 8 placebo points 10 km from P. P is identified as a resolved
 #   point source only if NF^P exceeds every placebo NF.
-D = r"C:\Users\TimothyLeung" + "\\"
+D = os.path.dirname(os.path.abspath(__file__)) + os.sep
 TZ = "America/New_York"
 OPEN = "2026-07-15"
 SITES = {"ogeecheeton": (32.058014, -81.12940), "hudson": (32.090885, -81.12134), "woodville": (32.088720, -81.14223),

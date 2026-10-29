@@ -57,8 +57,14 @@ def qa(fig, name, gap_px=6):
     return len(bad)
 
 def save(fig, name, out="."):
-    if qa(fig, name): print(f"  {name}: layout violations; not saved"); plt.close(fig); return False
-    fig.savefig(os.path.join(out, name + ".pdf")); fig.savefig(os.path.join(out, name + ".png"), dpi=300); plt.close(fig); print("wrote", name); return True
+    try:
+        if qa(fig, name): raise ValueError("Layout QA failed: " + name)
+        import hh_style
+        hh_style.save_checked(fig, os.path.join(out,name))
+        print("wrote", name)
+        return True
+    finally:
+        plt.close(fig)
 
 def figlegend(fig, handles, labels, ncol, y=0.01):
     fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, y), ncol=ncol, handlelength=2.0, columnspacing=1.4)
@@ -212,7 +218,7 @@ def fig_westside(met="met", out="."):
     hs2 = [Line2D([], [], marker="o", color=INK, ls="none", ms=3.6, label="four quarters, schedule met"), Line2D([], [], marker="o", color=INK, ls="none", ms=3.6, alpha=0.45, label="a quarter under 75% of schedule"),
            Line2D([], [], marker="o", mfc="white", mec=INK, mew=1.3, ls="none", ms=4.2, label="hard flag: few quarters, splice, in progress, shift > 0.5" if F is not None else "no flag file found")]
     fig.legend(hs, [h.get_label() for h in hs], loc="lower center", bbox_to_anchor=(0.5, 0.10), ncol=4, handlelength=2.0, columnspacing=1.4)
-    fig.legend(hs2, [h.get_label() for h in hs2], loc="lower center", bbox_to_anchor=(0.5, 0.01), ncol=3, handlelength=1.6, columnspacing=0.9, fontsize=7.0)
+    fig.legend(hs2, [h.get_label() for h in hs2], loc="lower center", bbox_to_anchor=(0.5, 0.01), ncol=3, handlelength=1.6, columnspacing=0.9, fontsize=hh_style.MIN_PT)
     return save(fig, "fig_westside_frm", out)
 
 # ---------------- Fig 16: two-site SO2 change point (v0.4)

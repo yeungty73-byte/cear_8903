@@ -33,10 +33,11 @@ def draw(A,E,out):
  cx.set(yticks=y,yticklabels=[s.upper()+' · '+r[-4:] for s,r in zip(e.receptor,e.road)],xlabel='E6 contribution (µg m⁻³ per count SD)',title='(c) E6 components',xlim=(-.62,.45),xticks=[-.6,-.4,-.2,0,.2,.4])
  cx.invert_yaxis();cx.axvline(0,color=hh_style.INK,lw=.7);cx.legend(loc='upper center',bbox_to_anchor=(.5,-.27),ncol=2,handlelength=1.5,columnspacing=1.4)
  fig.subplots_adjust(left=.13,right=.97,top=.93,bottom=.19)
- fig.savefig(out);fig.savefig(str(Path(out).with_suffix('.png')),dpi=160);plt.close(fig)
- row=hh_style.audit([str(out)])[0]
- if hh_style.flagged(row):raise ValueError('Figure geometry gate failed; do not integrate')
- return row
+ try:
+  rows=hh_style.save_checked(fig,Path(out).with_suffix(''),dpi=160)
+ finally:
+  plt.close(fig)
+ return rows[0]
 if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('--amplitude',default='met/weekly_amplitude_v1_abclean.csv');p.add_argument('--e6',default='met/weekly_structure_e6_v1.csv');p.add_argument('--out',default='fig_weekly_cycle_HM53.pdf');a=p.parse_args()
  verify(a.amplitude,'48402da2077363022ac103041d7896cbad371374');verify(a.e6,'8f4858e9aa3a1d153f32f75c7f007b013db227ff')

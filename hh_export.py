@@ -1,4 +1,4 @@
-"""
+r"""
 hh_export.py -- mirror the readable half of cear_8903 into the Dropbox research folder.
 
 Destination (default): C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\COMP\data science\research\cear_8903

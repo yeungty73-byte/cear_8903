@@ -103,41 +103,62 @@ def kerning(pg, em_wide=0.12, em_tight=-0.06, wall_words=12, chain_em=0.6):
 
 def audit(paths, verbose=True, gap_pt=2.0):
     import pdfplumber, logging; logging.getLogger("pdfminer").setLevel(logging.ERROR)
+    paths = list(paths)
+    if not paths: raise ValueError('No PDFs selected for audit')
     rows = []
     for f in paths:
         with pdfplumber.open(f) as pdf:
-            pg = pdf.pages[0]; W, H = pg.width, pg.height
-            words = pg.extract_words(extra_attrs=["fontname", "size", "non_stroking_color", "upright"], keep_blank_chars=True)
-            up = [w for w in words if w["upright"]]
-            wide, overlap, walls = kerning(pg)
-            fonts = sorted({w["fontname"].split("+")[-1] for w in words})
-            small = [(w["text"][:18], round(w["size"], 1)) for w in up if w["size"] < MIN_PT - 0.1 and not re.fullmatch(r"[\d.,\u2212-]+", w["text"].strip()) and len(w["text"].strip()) > 1]
-            off = [w["text"][:18] for w in up if w["x0"] < -0.5 or w["top"] < -0.5 or w["x1"] > W + 0.5 or w["bottom"] > H + 0.5]
-            coll, tight = [], []
-            for a, b in itertools.combinations(up, 2):
-                ix = min(a["x1"], b["x1"]) - max(a["x0"], b["x0"]); iy = min(a["bottom"], b["bottom"]) - max(a["top"], b["top"])
-                if ix > 1.0 and iy > 1.0: coll.append((a["text"][:18], b["text"][:18]))
-                elif abs(a["top"] - b["top"]) < 1.0 and -gap_pt < ix < -0.3 and a["size"] == b["size"]: tight.append((a["text"][:18], b["text"][:18], round(-ix, 1)))
-            tcol = {_hex(w.get("non_stroking_color")) for w in words} - {None}
-            dcol = {}
-            for r in pg.rects + pg.curves + pg.lines:
-                for k in ("stroking_color", "non_stroking_color"):
-                    h = _hex(r.get(k))
-                    if h: dcol[h] = dcol.get(h, 0) + 1
-            parch = [c for c in dcol if c in ("#EDE6D6", "#F3F3EE", "#F5F0E1", "#FAF6EA")]
-            row = dict(fig=f, w_in=round(W / 72, 2), h_in=round(H / 72, 2), fonts=";".join(fonts), sans=any("Sans" in x and "Mono" not in x for x in fonts),
-                       cm_or_stix=any(x.startswith(("Cm", "STIX")) for x in fonts), n_small=len(small), n_offpage=len(off), n_collisions=len(coll), n_tight=len(tight),
-                       n_wide=len(wide), n_overlap=len(overlap), n_walls=len(walls), text_colours_off_palette=";".join(sorted(tcol - PALETTE)), parchment=bool(parch))
-            rows.append(row)
-            if verbose:
-                flags = [k for k in ("sans", "cm_or_stix", "parchment") if row[k]] + [f"{k}={row[k]}" for k in ("n_small", "n_offpage", "n_collisions", "n_tight", "n_wide", "n_overlap", "n_walls") if row[k]]
-                print(f"{f:34s} {row['w_in']}x{row['h_in']} in  fonts={row['fonts']}  {'OK' if not flags and not row['text_colours_off_palette'] else 'FLAG ' + ' '.join(flags)}")
-                for lab, v in (("small upright text", small), ("off page", off), ("collisions", coll), ("tick gap < %.0f pt" % gap_pt, tight), ("letter-spaced runs (em)", wide), ("glyph overlap (em)", overlap), ("prose walls (words)", walls)):
-                    if v: print(f"    {lab}:", v[:6])
-                if row["text_colours_off_palette"]: print("    text colours off palette:", row["text_colours_off_palette"])
+            for page_number, pg in enumerate(pdf.pages, 1):
+                W, H = pg.width, pg.height
+                words = pg.extract_words(extra_attrs=["fontname", "size", "non_stroking_color", "upright"], keep_blank_chars=True)
+                up = [w for w in words if w["upright"]]
+                wide, overlap, walls = kerning(pg)
+                fonts = sorted({w["fontname"].split("+")[-1] for w in words})
+                small = [(w["text"][:18], round(w["size"], 1)) for w in up if w["size"] < MIN_PT - 0.1 and not re.fullmatch(r"[\d.,\u2212-]+", w["text"].strip()) and len(w["text"].strip()) > 1]
+                off = [w["text"][:18] for w in up if w["x0"] < -0.5 or w["top"] < -0.5 or w["x1"] > W + 0.5 or w["bottom"] > H + 0.5]
+                coll, tight = [], []
+                for a, b in itertools.combinations(up, 2):
+                    ix = min(a["x1"], b["x1"]) - max(a["x0"], b["x0"]); iy = min(a["bottom"], b["bottom"]) - max(a["top"], b["top"])
+                    if ix > 1.0 and iy > 1.0: coll.append((a["text"][:18], b["text"][:18]))
+                    elif abs(a["top"] - b["top"]) < 1.0 and -gap_pt < ix < -0.3 and a["size"] == b["size"]: tight.append((a["text"][:18], b["text"][:18], round(-ix, 1)))
+                tcol = {_hex(w.get("non_stroking_color")) for w in words} - {None}
+                dcol = {}
+                for r in pg.rects + pg.curves + pg.lines:
+                    for k in ("stroking_color", "non_stroking_color"):
+                        h = _hex(r.get(k))
+                        if h: dcol[h] = dcol.get(h, 0) + 1
+                parch = [c for c in dcol if c in ("#EDE6D6", "#F3F3EE", "#F5F0E1", "#FAF6EA")]
+                row = dict(fig=f, page=page_number, w_in=round(W / 72, 2), h_in=round(H / 72, 2), fonts=";".join(fonts), sans=any("Sans" in x and "Mono" not in x for x in fonts),
+                           cm_or_stix=any(x.startswith(("Cm", "STIX")) for x in fonts), n_small=len(small), n_offpage=len(off), n_collisions=len(coll), n_tight=len(tight),
+                           n_wide=len(wide), n_overlap=len(overlap), n_walls=len(walls), text_colours_off_palette=";".join(sorted(tcol - PALETTE)), parchment=bool(parch))
+                rows.append(row)
+                if verbose:
+                    flags = [k for k in ("sans", "cm_or_stix", "parchment") if row[k]] + [f"{k}={row[k]}" for k in ("n_small", "n_offpage", "n_collisions", "n_tight", "n_wide", "n_overlap", "n_walls") if row[k]]
+                    print(f"{f:34s} {row['w_in']}x{row['h_in']} in  fonts={row['fonts']}  {'OK' if not flags and not row['text_colours_off_palette'] else 'FLAG ' + ' '.join(flags)}")
+                    for lab, v in (("small upright text", small), ("off page", off), ("collisions", coll), ("tick gap < %.0f pt" % gap_pt, tight), ("letter-spaced runs (em)", wide), ("glyph overlap (em)", overlap), ("prose walls (words)", walls)):
+                        if v: print(f"    {lab}:", v[:6])
+                    if row["text_colours_off_palette"]: print("    text colours off palette:", row["text_colours_off_palette"])
     return rows
 def flagged(row):
     return bool(row["sans"] or row["cm_or_stix"] or row["parchment"] or row["text_colours_off_palette"] or any(row[x] for x in ("n_small", "n_offpage", "n_collisions", "n_tight", "n_wide", "n_overlap", "n_walls")))
+
+def save_checked(fig, stem, dpi=300):
+    'Automated print QA precedes PDF/PNG replacement; not human visual QA.'
+    from pathlib import Path
+    import os, tempfile
+    stem = Path(stem)
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.figure_candidate_', dir=stem.parent) as td:
+        pdf = Path(td) / (stem.name + '.pdf')
+        png = Path(td) / (stem.name + '.png')
+        fig.savefig(pdf)
+        fig.savefig(png, dpi=dpi)
+        rows = audit([str(pdf)])
+        if not rows or any(flagged(row) for row in rows):
+            raise ValueError('Automated PDF QA failed; existing figure retained: ' + str(stem))
+        os.replace(pdf, stem.parent / (stem.name + '.pdf'))
+        os.replace(png, stem.parent / (stem.name + '.png'))
+    return rows
 
 if __name__ == "__main__":
     if "--audit" in sys.argv or "--gate" in sys.argv:

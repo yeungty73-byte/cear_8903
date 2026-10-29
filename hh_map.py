@@ -1,20 +1,4 @@
-"""
-hh_map.py v10.1 (v9 + hh_style rc; 2026-10-14) -- study geography on satellite imagery; measured layers in palette colours, pending layers hatched grey.
-Output: fig_map.pdf / fig_map.png.   python hh_map.py --fetch  downloads the two basemap exports first (no key).
-
-Colour analysis (WCAG relative luminance, computed on the fetched Esri imagery for this box):
-  mean imagery luminance 0.09; local background under the labels 0.06-0.18.  Against that, every palette hue is
-  invisible: teal 1.1-1.7:1, crimson 1.1-1.5:1, amber 1.0-1.9:1, emerald 1.0-1.6:1.  White reaches 4.6-9.8:1, ink 1.9-4.0:1.
-  Consequences implemented here:
-    * a white veil (alpha VEIL) over the imagery lifts background luminance to ~0.35-0.45, so palette hues reach >= 3:1;
-    * every line and marker carries a white casing (path-effect stroke) so hue sits on a white edge, not on the ground;
-    * every label is ink on an opaque white box (contrast 17:1), bold, 9-10 pt; corridor lines use the amber hue at a
-      lighter tint (#D9A93A) with an ink casing because amber at 8A6A14 is too dark on the veiled ground.
-  The script prints the measured contrast of each label position so the check is reproducible, not asserted.
-Basemap order: basemap_imagery.(png|jpg) + basemap_roads.(png|jpg) beside this file (georeferenced to BBOX);
-else contextily tiles; else parchment.  HPMS routes via regex (NaN-safe); unmatched routes listed as "not drawn".
-Connector: OSM way via osmnx, else a dashed line Gate 3 -> I-16 labelled approximate.
-"""
+'Study geography on locally staged layers. Municipal boundaries and stored counted-road lines use the HM79 inputs. Sensor positions and comparison centroids are distinguished. No approximate connector is drawn; no implicit network fetch. The TEMPO overlay remains a legacy descriptive field contrast,not a posterior exposure surface. Explicit --fetch retains the separate basemap download operation. Shared automated print QA precedes file replacement;human visual QA and caption reconciliation remain separate.'
 import os, sys, re, textwrap, numpy as np, pandas as pd
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -82,10 +66,7 @@ def base(ax):
         contrast_report(img)
     p = _find("basemap_roads")
     if p: ax.imshow(_roads_rgba(p), extent=ext, zorder=1, alpha=1.0, aspect="auto"); got.append("Esri World Transportation")
-    if not got:
-        try:
-            import contextily as cx; cx.add_basemap(ax, crs="EPSG:4326", source=cx.providers.Esri.WorldImagery, alpha=0.6, attribution_size=5); got.append("Esri World Imagery (tiles)")
-        except Exception as e: print("  basemap unavailable:", type(e).__name__)
+    # No implicit online basemap fetch; --fetch is explicit.
     return got
 
 def load_roads():
@@ -103,11 +84,7 @@ def load_roads():
     return found, missing
 
 def connector():
-    try:
-        import osmnx as ox
-        gdf = ox.features_from_place("Garden City, Georgia, USA", {"name": "Brampton Road Connector"})
-        if len(gdf): return gdf.to_crs(4326)
-    except Exception: pass
+    raise RuntimeError("Live connector lookup retired; use staged counted-route geometry")
 
 
 def qa(fig, name, repair=True):
@@ -164,6 +141,42 @@ def label(ax, xy, text, dx, dy, size=FL, weight="bold"):
     ax.annotate(text, xy, (dx, dy), textcoords="offset points", fontsize=size, color=INK, fontweight=weight, ha="left" if dx > 0 else "right", va="center", bbox=LBL, gid="movable", zorder=12,
                 arrowprops=dict(arrowstyle="-", color=INK, lw=0.7, shrinkA=0, shrinkB=3))
 
+def adjusted_geometry(ax):
+    'Display staged HM79 inputs; no invented connector or exposure footprint.'
+    import json
+    from pathlib import Path
+    import geopandas as gpd
+    from shapely.geometry import LineString
+    from shapely.ops import transform
+    import hm77_overlay_core as G
+    root = Path(D)
+    paths = ['open_data/sagis/savannah_neighborhoods.geojson',
+             'met/receptor_polygon_geometry_v1.csv', 'met/route_lines_by_station_v2.jsonl']
+    for name in paths:
+        p = root / name
+        if not p.exists() or getattr(p.stat(),'st_file_attributes',0) & 0x441000:
+            raise ValueError('Required local geometry unavailable: ' + name)
+    meta = pd.read_csv(root / paths[1])
+    polygons, checks = G.select_polygons(json.loads((root / paths[0]).read_text(encoding='utf-8')), meta.polygon.tolist())
+    inverse = lambda x,y,z=None: (np.asarray(x)/G.KX+G.LON0, np.asarray(y)/G.KY+G.LAT0)
+    original = [transform(inverse,p) for p in polygons.values()]
+    gpd.GeoSeries(original, crs=4326).boundary.plot(ax=ax,color=EMER,linewidth=1.0,zorder=4)
+    rows = [json.loads(x) for x in (root/paths[2]).read_text(encoding='utf-8').splitlines() if x.strip()]
+    if len({str(r['station']) for r in rows}) != len(rows): raise ValueError('Duplicate stored route ID')
+    for r in rows:
+        g=LineString(r['coords'])
+        if g.is_empty or not g.is_valid: raise ValueError('Invalid stored route')
+        x,y=g.xy; ax.plot(x,y,color=AMBER_L,lw=3.2,zorder=6,path_effects=CASE_INK)
+        p=g.interpolate(.5,normalized=True);label(ax,(p.x,p.y),'Stored route '+str(r['station']),10,10,size=FS)
+    target={'ogeecheeton':'Ogeecheeton/Dawes Avenue','hudson':'Hudson Hill/Bayview','woodville':'Woodville'}
+    for site,name in target.items():
+        m=meta[meta.polygon==name]
+        if len(m)!=1:raise ValueError('Ambiguous comparison centroid')
+        lon,lat=float(m.iloc[0].centroid_lon),float(m.iloc[0].centroid_lat);sla,slo=SITES[site]
+        ax.plot([lon,slo],[lat,sla],color=GREY,lw=.8,ls=':',zorder=8)
+        ax.plot(lon,lat,marker='x',ms=8,color=GREY,mew=1.5,zorder=9)
+    return len(polygons), len(rows)
+
 def main():
     if "--fetch" in sys.argv: fetch(); return
     F = pd.read_csv(D + "hh_tempo_field_v2.csv"); g = F[(F.source == "P") & (F.win == "all")]
@@ -182,13 +195,7 @@ def main():
             try: r.to_crs(3857).buffer(1200).to_crs(4326).plot(ax=ax, fc="none", ec=GREY, hatch="////", lw=0.6, zorder=3, alpha=0.8)
             except Exception: pass
             c = (r.geometry.union_all() if hasattr(r.geometry, "union_all") else r.geometry.unary_union).representative_point(); label(ax, (c.x, c.y), k, 10, 10, size=FS)
-    con = connector()
-    if con is not None:
-        con.plot(ax=ax, color=AMBER_L, lw=4, zorder=6, path_effects=CASE_INK); c = con.geometry.unary_union.centroid; label(ax, (c.x, c.y), "Brampton Road Connector", 8, 10)
-    else:
-        ax.plot([P[1], I16_JCT[1]], [P[0], I16_JCT[0]], color=AMBER_L, lw=3.4, ls=(0, (4, 2)), zorder=6, path_effects=CASE_INK)
-        label(ax, ((P[1] + I16_JCT[1]) / 2, (P[0] + I16_JCT[0]) / 2), "Brampton Road Connector\n(approximate alignment, Gate 3 to I-16)", -14, 22, size=FS)
-    ax.add_patch(patches.Polygon(np.array([[P[1] - 0.005, P[0] + 0.007], [I16_JCT[1] - 0.005, I16_JCT[0] + 0.007], [I16_JCT[1] + 0.005, I16_JCT[0] - 0.007], [P[1] + 0.005, P[0] - 0.007]]), fc="white", ec=GREY, hatch="////", lw=0.8, zorder=3, alpha=0.55))
+    adjusted_geometry(ax)
     ax.plot(P[1], P[0], marker="*", ms=24, color=AMBER_L, mec=INK, mew=1.2, zorder=10); label(ax, (P[1], P[0]), "Garden City Terminal, Gate 3", 18, 20, size=9)
     gw, gh = klon(3.2), klat(1.7)
     ax.add_patch(patches.Rectangle((P[1] + klon(1.4), P[0] - klat(3.6)), gw, gh, fc="white", ec=GREY, hatch="////", lw=1.2, zorder=7, alpha=0.95))
@@ -206,17 +213,20 @@ def main():
          patches.Patch(fc=TEAL, alpha=0.35, ec="white", label="port sector, \u00b130\u00b0 about the bearing to the terminal"),
          plt.Line2D([], [], color=CRIM, lw=3, path_effects=CASE, label="dominant PM$_{2.5}$ anomaly direction, WSW\u2013W (Table 6)"),
          plt.Line2D([], [], marker="o", color=EMER, mec="white", mew=1.5, ls="", ms=10, label="Tybee background sensor"),
-         plt.Line2D([], [], color=AMBER_L, lw=3.2, path_effects=CASE_INK, label="carrier corridors and connector"),
+         plt.Line2D([], [], color=AMBER_L, lw=3.2, path_effects=CASE_INK, label="HPMS context and stored counted-road segments"),
          patches.Patch(fc="white", ec=GREY, hatch="////", label="pending: truck-hours on corridors; gate series at the terminal")]
+    h += [patches.Patch(fc='none',ec=EMER,label='Municipal neighbourhood boundaries'),
+          plt.Line2D([],[],marker='x',color=GREY,ls=':',label='Comparison centroid and link to sensor')]
     ax.legend(handles=h, loc="lower right", fontsize=FS, frameon=True, facecolor="white", edgecolor=INK, title="measured now (colour)  /  pending (grey, hatched)", title_fontsize=FS)
     note = "basemap: " + (", ".join(got) if got else "none (offline render)") + f"; imagery veiled {int(VEIL*100)}% white for label contrast" + (("; routes not drawn from HPMS: " + ", ".join(missing)) if missing else "")
     ax.text(0.01, 0.01, "\n".join(textwrap.wrap(note, 64)), transform=ax.transAxes, fontsize=FS, va="bottom", bbox=LBL)
-    fig.text(0.01, 0.985, "\n".join(textwrap.wrap("Study geography: Garden City Terminal, the Brampton Road Connector, carrier corridors, the three Harambee House receptors and the Tybee background", 95)), fontsize=11, fontweight="bold", va="top")
+    fig.text(0.01, 0.985, "\n".join(textwrap.wrap("Study geography: Garden City Terminal, stored counted-road segments, municipal boundaries, the three Harambee House receptors and the Tybee background", 95)), fontsize=11, fontweight="bold", va="top")
     ax.set_xlabel("longitude", fontsize=FS); ax.set_ylabel("latitude", fontsize=FS); ax.tick_params(labelsize=FS)
-    n = qa(fig, "fig_map")
-    out = "fig_map" if n == 0 else "fig_map_QAFAIL"
-    fig.savefig(D + out + ".pdf"); fig.savefig(D + out + ".png", dpi=250); print(f"wrote {out} | basemap:", got or "none", "| roads:", list(roads) if roads else "none", f"| QA violations: {n}")
-    hh_style.audit([D + out + ".pdf"])
+    try:
+        if qa(fig, "fig_map"): raise ValueError("Map layout QA failed; existing map retained")
+        hh_style.save_checked(fig, os.path.join(D,"fig_map"), dpi=250)
+    finally:
+        plt.close(fig)
 
 if __name__ == "__main__":
     main()

@@ -1,0 +1,498 @@
+--- a/hh_style.py
++++ b/hh_style.py
+@@ -103,41 +103,62 @@
+ 
+ def audit(paths, verbose=True, gap_pt=2.0):
+     import pdfplumber, logging; logging.getLogger("pdfminer").setLevel(logging.ERROR)
++    paths = list(paths)
++    if not paths: raise ValueError('No PDFs selected for audit')
+     rows = []
+     for f in paths:
+         with pdfplumber.open(f) as pdf:
+-            pg = pdf.pages[0]; W, H = pg.width, pg.height
+-            words = pg.extract_words(extra_attrs=["fontname", "size", "non_stroking_color", "upright"], keep_blank_chars=True)
+-            up = [w for w in words if w["upright"]]
+-            wide, overlap, walls = kerning(pg)
+-            fonts = sorted({w["fontname"].split("+")[-1] for w in words})
+-            small = [(w["text"][:18], round(w["size"], 1)) for w in up if w["size"] < MIN_PT - 0.1 and not re.fullmatch(r"[\d.,\u2212-]+", w["text"].strip()) and len(w["text"].strip()) > 1]
+-            off = [w["text"][:18] for w in up if w["x0"] < -0.5 or w["top"] < -0.5 or w["x1"] > W + 0.5 or w["bottom"] > H + 0.5]
+-            coll, tight = [], []
+-            for a, b in itertools.combinations(up, 2):
+-                ix = min(a["x1"], b["x1"]) - max(a["x0"], b["x0"]); iy = min(a["bottom"], b["bottom"]) - max(a["top"], b["top"])
+-                if ix > 1.0 and iy > 1.0: coll.append((a["text"][:18], b["text"][:18]))
+-                elif abs(a["top"] - b["top"]) < 1.0 and -gap_pt < ix < -0.3 and a["size"] == b["size"]: tight.append((a["text"][:18], b["text"][:18], round(-ix, 1)))
+-            tcol = {_hex(w.get("non_stroking_color")) for w in words} - {None}
+-            dcol = {}
+-            for r in pg.rects + pg.curves + pg.lines:
+-                for k in ("stroking_color", "non_stroking_color"):
+-                    h = _hex(r.get(k))
+-                    if h: dcol[h] = dcol.get(h, 0) + 1
+-            parch = [c for c in dcol if c in ("#EDE6D6", "#F3F3EE", "#F5F0E1", "#FAF6EA")]
+-            row = dict(fig=f, w_in=round(W / 72, 2), h_in=round(H / 72, 2), fonts=";".join(fonts), sans=any("Sans" in x and "Mono" not in x for x in fonts),
+-                       cm_or_stix=any(x.startswith(("Cm", "STIX")) for x in fonts), n_small=len(small), n_offpage=len(off), n_collisions=len(coll), n_tight=len(tight),
+-                       n_wide=len(wide), n_overlap=len(overlap), n_walls=len(walls), text_colours_off_palette=";".join(sorted(tcol - PALETTE)), parchment=bool(parch))
+-            rows.append(row)
+-            if verbose:
+-                flags = [k for k in ("sans", "cm_or_stix", "parchment") if row[k]] + [f"{k}={row[k]}" for k in ("n_small", "n_offpage", "n_collisions", "n_tight", "n_wide", "n_overlap", "n_walls") if row[k]]
+-                print(f"{f:34s} {row['w_in']}x{row['h_in']} in  fonts={row['fonts']}  {'OK' if not flags and not row['text_colours_off_palette'] else 'FLAG ' + ' '.join(flags)}")
+-                for lab, v in (("small upright text", small), ("off page", off), ("collisions", coll), ("tick gap < %.0f pt" % gap_pt, tight), ("letter-spaced runs (em)", wide), ("glyph overlap (em)", overlap), ("prose walls (words)", walls)):
+-                    if v: print(f"    {lab}:", v[:6])
+-                if row["text_colours_off_palette"]: print("    text colours off palette:", row["text_colours_off_palette"])
++            for page_number, pg in enumerate(pdf.pages, 1):
++                W, H = pg.width, pg.height
++                words = pg.extract_words(extra_attrs=["fontname", "size", "non_stroking_color", "upright"], keep_blank_chars=True)
++                up = [w for w in words if w["upright"]]
++                wide, overlap, walls = kerning(pg)
++                fonts = sorted({w["fontname"].split("+")[-1] for w in words})
++                small = [(w["text"][:18], round(w["size"], 1)) for w in up if w["size"] < MIN_PT - 0.1 and not re.fullmatch(r"[\d.,\u2212-]+", w["text"].strip()) and len(w["text"].strip()) > 1]
++                off = [w["text"][:18] for w in up if w["x0"] < -0.5 or w["top"] < -0.5 or w["x1"] > W + 0.5 or w["bottom"] > H + 0.5]
++                coll, tight = [], []
++                for a, b in itertools.combinations(up, 2):
++                    ix = min(a["x1"], b["x1"]) - max(a["x0"], b["x0"]); iy = min(a["bottom"], b["bottom"]) - max(a["top"], b["top"])
++                    if ix > 1.0 and iy > 1.0: coll.append((a["text"][:18], b["text"][:18]))
++                    elif abs(a["top"] - b["top"]) < 1.0 and -gap_pt < ix < -0.3 and a["size"] == b["size"]: tight.append((a["text"][:18], b["text"][:18], round(-ix, 1)))
++                tcol = {_hex(w.get("non_stroking_color")) for w in words} - {None}
++                dcol = {}
++                for r in pg.rects + pg.curves + pg.lines:
++                    for k in ("stroking_color", "non_stroking_color"):
++                        h = _hex(r.get(k))
++                        if h: dcol[h] = dcol.get(h, 0) + 1
++                parch = [c for c in dcol if c in ("#EDE6D6", "#F3F3EE", "#F5F0E1", "#FAF6EA")]
++                row = dict(fig=f, page=page_number, w_in=round(W / 72, 2), h_in=round(H / 72, 2), fonts=";".join(fonts), sans=any("Sans" in x and "Mono" not in x for x in fonts),
++                           cm_or_stix=any(x.startswith(("Cm", "STIX")) for x in fonts), n_small=len(small), n_offpage=len(off), n_collisions=len(coll), n_tight=len(tight),
++                           n_wide=len(wide), n_overlap=len(overlap), n_walls=len(walls), text_colours_off_palette=";".join(sorted(tcol - PALETTE)), parchment=bool(parch))
++                rows.append(row)
++                if verbose:
++                    flags = [k for k in ("sans", "cm_or_stix", "parchment") if row[k]] + [f"{k}={row[k]}" for k in ("n_small", "n_offpage", "n_collisions", "n_tight", "n_wide", "n_overlap", "n_walls") if row[k]]
++                    print(f"{f:34s} {row['w_in']}x{row['h_in']} in  fonts={row['fonts']}  {'OK' if not flags and not row['text_colours_off_palette'] else 'FLAG ' + ' '.join(flags)}")
++                    for lab, v in (("small upright text", small), ("off page", off), ("collisions", coll), ("tick gap < %.0f pt" % gap_pt, tight), ("letter-spaced runs (em)", wide), ("glyph overlap (em)", overlap), ("prose walls (words)", walls)):
++                        if v: print(f"    {lab}:", v[:6])
++                    if row["text_colours_off_palette"]: print("    text colours off palette:", row["text_colours_off_palette"])
+     return rows
+ def flagged(row):
+     return bool(row["sans"] or row["cm_or_stix"] or row["parchment"] or row["text_colours_off_palette"] or any(row[x] for x in ("n_small", "n_offpage", "n_collisions", "n_tight", "n_wide", "n_overlap", "n_walls")))
++
++def save_checked(fig, stem, dpi=300):
++    'Automated print QA precedes PDF/PNG replacement; not human visual QA.'
++    from pathlib import Path
++    import os, tempfile
++    stem = Path(stem)
++    stem.parent.mkdir(parents=True, exist_ok=True)
++    with tempfile.TemporaryDirectory(prefix='.figure_candidate_', dir=stem.parent) as td:
++        pdf = Path(td) / (stem.name + '.pdf')
++        png = Path(td) / (stem.name + '.png')
++        fig.savefig(pdf)
++        fig.savefig(png, dpi=dpi)
++        rows = audit([str(pdf)])
++        if not rows or any(flagged(row) for row in rows):
++            raise ValueError('Automated PDF QA failed; existing figure retained: ' + str(stem))
++        os.replace(pdf, stem.parent / (stem.name + '.pdf'))
++        os.replace(png, stem.parent / (stem.name + '.png'))
++    return rows
+ 
+ if __name__ == "__main__":
+     if "--audit" in sys.argv or "--gate" in sys.argv:
+--- a/hh_figures.py
++++ b/hh_figures.py
+@@ -90,10 +90,14 @@
+     return len(bad)
+ 
+ def save(fig, name):
+-    n = qa(fig, name)
+-    if n: print(f"  {name}: {n} layout violations; not saved"); plt.close(fig); return False
+-    fig.savefig(D + name + ".pdf"); fig.savefig(D + name + ".png", dpi=300); plt.close(fig); print("wrote", name)
+-    import hh_style; hh_style.audit([D + name + ".pdf"]); return True
++    try:
++        if qa(fig, name): raise ValueError("Layout QA failed: " + name)
++        import hh_style
++        hh_style.save_checked(fig, os.path.join(D,name))
++        print("wrote", name)
++        return True
++    finally:
++        plt.close(fig)
+ 
+ def _find(stem):
+     for ext in (".png", ".jpg", ".jpeg"):
+--- a/hh_figures_v2.py
++++ b/hh_figures_v2.py
+@@ -19,10 +19,7 @@
+ """
+ import os, sys, tempfile, numpy as np, pandas as pd, matplotlib
+ matplotlib.use("Agg"); import matplotlib.pyplot as plt
+-try:
+-    import hh_style; hh_style.apply()
+-except ImportError:
+-    pass
++import hh_style; hh_style.apply()
+ NAVY, RUST, SAGE, ORCHID, INK, GREY = "#2B3F7A", "#9C3B1E", "#4A6B3A", "#93286B", "#14141A", "#8C8C86"
+ SITE_LAB = {"ogeecheeton": "Ogeecheeton", "woodville": "Woodville", "hudson": "Hudson Hill", "la": "L&A T640"}
+ SITE_COL = {"ogeecheeton": NAVY, "woodville": SAGE, "hudson": RUST, "la": ORCHID}
+@@ -50,13 +47,18 @@
+     for m in bad: print(f"  QA {name}: {m}")
+     return len(bad)
+ def save(fig, name, outdir="."):
+-    if qa(fig, name): print(f"  {name}: layout violations; not saved"); plt.close(fig); return False
+-    for ext, dpi in (("pdf", None), ("png", 300)): fig.savefig(os.path.join(outdir, f"{name}.{ext}"), dpi=dpi, bbox_inches="tight")
+-    plt.close(fig); print("wrote", name); return True
++    try:
++        if qa(fig, name): raise ValueError("Layout QA failed: " + name)
++        import hh_style
++        hh_style.save_checked(fig, os.path.join(outdir,name))
++        print("wrote", name)
++        return True
++    finally:
++        plt.close(fig)
+ def figlegend(fig, handles, labels, ncol, y=-0.02):
+     fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, y), ncol=ncol, frameon=False, handlelength=2.2, columnspacing=1.6)
+ def xmonths(ax, a, b):
+-    tk = pd.date_range(a, b, freq="6MS"); ax.set_xticks(tk); ax.set_xticklabels([x.strftime("%Y-%m") for x in tk]); ax.tick_params(axis="x", rotation=90, labelsize=6.5)
++    tk = pd.date_range(a, b, freq="6MS"); ax.set_xticks(tk); ax.set_xticklabels([x.strftime("%Y-%m") for x in tk]); ax.tick_params(axis="x", rotation=90, labelsize=hh_style.MIN_PT)
+ 
+ def fig_placebo_grid(met="met", outdir="."):
+     g = pd.read_csv(f"{met}/hh_placebo_grid_v1.csv"); tr = pd.read_csv(f"{met}/hh_model_ym_v1.csv"); tr = tr[tr.xi == "tybee"]
+@@ -89,17 +91,17 @@
+     a = axes[0]; a.axhline(0, color=INK, lw=0.5); cool = p.m.dt.month.isin([12, 1, 2])
+     h1 = a.bar(p.m[~cool], p.excess[~cool], width=20, color=ORCHID, alpha=0.55); h2 = a.bar(p.m[cool], p.excess[cool], width=20, color=SAGE, alpha=0.9)
+     h3, = a.plot(p.m, p.excess_12m, color=ORCHID, lw=1.5); h4 = a.axvline(LAY, color=INK, lw=0.7, ls="--"); h5 = a.axvline(TAU, color=RUST, lw=0.8, ls=":")
+-    a.set_title("(a) L\\&A: $\\bar y_{\\mathrm{port}}-\\bar y_{\\mathrm{other}}$ by month"); a.set_ylabel("$\\mu$g m$^{-3}$"); a.tick_params(axis="x", rotation=90, labelsize=6.5)
++    a.set_title("(a) L\\&A: $\\bar y_{\\mathrm{port}}-\\bar y_{\\mathrm{other}}$ by month"); a.set_ylabel("$\\mu$g m$^{-3}$"); a.tick_params(axis="x", rotation=90, labelsize=hh_style.MIN_PT)
+     b = axes[1]; p["yr"] = p.m.dt.year; p["mon"] = p.m.dt.month; hist = None
+     for yr, d in p.groupby("yr"):
+         d = d.sort_values("mon"); last = yr == p.yr.max()
+         ln, = b.plot(d.mon, d.excess, color=ORCHID if last else GREY, lw=1.8 if last else 0.7, alpha=1 if last else 0.6, marker="o" if last else None, ms=3, zorder=3 if last else 1)
+         if last: h6 = ln
+         elif hist is None: hist = ln
+-    b.axhline(0, color=INK, lw=0.5); b.set_xticks(range(1, 13)); b.set_xticklabels(list("JFMAMJJASOND"), fontsize=6.5); b.set_title("(b) by calendar month")
++    b.axhline(0, color=INK, lw=0.5); b.set_xticks(range(1, 13)); b.set_xticklabels(list("JFMAMJJASOND"), fontsize=hh_style.MIN_PT); b.set_title("(b) by calendar month")
+     c = axes[2]; h7, = c.plot(so2.m, so2.p99, color=RUST, lw=1.2); c.set_ylabel("$q_{0.99}$, ppb", color=RUST, labelpad=1)
+     c2 = c.twinx(); h8, = c2.plot(so2.m, so2.share_ge_mdl, color=NAVY, lw=1.0, ls="--"); c2.set_ylabel("$\\Pr(\\mathrm{SO}_2\\geq\\mathrm{MDL})$", color=NAVY, labelpad=2); c2.set_ylim(0, 1); c2.grid(False)
+-    c.axvline(LAY, color=INK, lw=0.7, ls="--"); c.axvline(TAU, color=RUST, lw=0.8, ls=":"); c.set_title("(c) SO$_2$, AQS 1002"); c.tick_params(axis="x", rotation=90, labelsize=6.5)
++    c.axvline(LAY, color=INK, lw=0.7, ls="--"); c.axvline(TAU, color=RUST, lw=0.8, ls=":"); c.set_title("(c) SO$_2$, AQS 1002"); c.tick_params(axis="x", rotation=90, labelsize=hh_style.MIN_PT)
+     figlegend(fig, [h1, h2, h3, hist, h6, h7, h8, h4, h5], ["monthly excess", "Dec--Feb", "12-month centred mean", f"{p.yr.min()}--{p.yr.max()-1}", str(p.yr.max()), "$q_{0.99}$ SO$_2$, ppb", "share of hours $\\geq$ MDL", "lay berth 2025-09-11", "$\\tau$ = 2026-07-15"], 5, y=-0.18)
+     return save(fig, "fig_port_trend", outdir)
+ 
+@@ -122,7 +124,7 @@
+             for col, c in (("gctXpost1", NAVY), ("otXpost1", ORCHID)):
+                 b.errorbar(LAY, t[col].iloc[0], yerr=1.96 * t[col + "_se"].iloc[0], fmt="D", color=INK, mfc=c, ms=4.5, capsize=2, lw=1, zorder=5)
+         b.axvline(LAY, color=INK, lw=0.7, ls="--"); b.set_title("$\\hat d(\\tau')$, $\\tau'<$ 2026-07-15", color=SITE_COL[s])
+-        for ax in (a, b): ax.tick_params(axis="x", rotation=90, labelsize=6.5)
++        for ax in (a, b): ax.tick_params(axis="x", rotation=90, labelsize=hh_style.MIN_PT)
+     axes[0, 0].set_ylabel("anomaly, $\\mu$g m$^{-3}$"); axes[1, 0].set_ylabel("$\\hat d(\\tau')$, $\\mu$g m$^{-3}$")
+     from matplotlib.lines import Line2D
+     hs = [g1, g2, Line2D([], [], color=INK, marker="D", mfc="white", ls="none", ms=4.5), l1, l2]
+--- a/hh_figures_v3.py
++++ b/hh_figures_v3.py
+@@ -57,8 +57,14 @@
+     return len(bad)
+ 
+ def save(fig, name, out="."):
+-    if qa(fig, name): print(f"  {name}: layout violations; not saved"); plt.close(fig); return False
+-    fig.savefig(os.path.join(out, name + ".pdf")); fig.savefig(os.path.join(out, name + ".png"), dpi=300); plt.close(fig); print("wrote", name); return True
++    try:
++        if qa(fig, name): raise ValueError("Layout QA failed: " + name)
++        import hh_style
++        hh_style.save_checked(fig, os.path.join(out,name))
++        print("wrote", name)
++        return True
++    finally:
++        plt.close(fig)
+ 
+ def figlegend(fig, handles, labels, ncol, y=0.01):
+     fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, y), ncol=ncol, handlelength=2.0, columnspacing=1.4)
+@@ -212,7 +218,7 @@
+     hs2 = [Line2D([], [], marker="o", color=INK, ls="none", ms=3.6, label="four quarters, schedule met"), Line2D([], [], marker="o", color=INK, ls="none", ms=3.6, alpha=0.45, label="a quarter under 75% of schedule"),
+            Line2D([], [], marker="o", mfc="white", mec=INK, mew=1.3, ls="none", ms=4.2, label="hard flag: few quarters, splice, in progress, shift > 0.5" if F is not None else "no flag file found")]
+     fig.legend(hs, [h.get_label() for h in hs], loc="lower center", bbox_to_anchor=(0.5, 0.10), ncol=4, handlelength=2.0, columnspacing=1.4)
+-    fig.legend(hs2, [h.get_label() for h in hs2], loc="lower center", bbox_to_anchor=(0.5, 0.01), ncol=3, handlelength=1.6, columnspacing=0.9, fontsize=7.0)
++    fig.legend(hs2, [h.get_label() for h in hs2], loc="lower center", bbox_to_anchor=(0.5, 0.01), ncol=3, handlelength=1.6, columnspacing=0.9, fontsize=hh_style.MIN_PT)
+     return save(fig, "fig_westside_frm", out)
+ 
+ # ---------------- Fig 16: two-site SO2 change point (v0.4)
+--- a/hh_figures_v2_run.py
++++ b/hh_figures_v2_run.py
+@@ -1,5 +1,5 @@
+ """hh_figures_v2_run.py v0.2 -- shim. hh_figures_v2.py v0.2 applies hh_style itself; this file only prints the rc audit and delegates.
+ Usage: python hh_figures_v2_run.py [placebo|trend|split|all]
+ """
+-import sys, runpy, hh_style; hh_style.audit()
++import sys, runpy, hh_style; hh_style.rc_audit()
+ sys.argv = ['hh_figures_v2.py'] + sys.argv[1:]; runpy.run_path('hh_figures_v2.py', run_name='__main__')
+--- a/hh_fig_met_equivalence.py
++++ b/hh_fig_met_equivalence.py
+@@ -1,60 +1,15 @@
+-"""hh_fig_met_equivalence.py v0.2 -- 2026-10-11 CEAR v1.0.17
+-Draws fig_met_equivalence.{pdf,png}: (a) TV(W_a, W_b) on K = 86 sector x speed x stability cells for the three window pairs, against the
+-2008-2025 consecutive-year band (grey) and the sampling floor (dashed); (b) marginal shares Pr(Port), Pr(onshore), Pr(calm), Pr(k) by
+-window with the 2008-2025 port-share band. Inputs met/hh_met_equivalence_tv_v1.csv, met/hh_met_equivalence_marginals_v1.csv.
+-v0.2: window colours follow the repository convention of hh_figures.py v3.8 (fig_field, fig_dlm): ctrl25 = sage (the 2025 control),
+-post26 = rust (post-opening), pre26 = indigo; in (a) each pair takes the colour of its later window, with a square marker for the
+-post26-pre26 pair so the two rust pairs are told apart; historical bands and floors are grey. Style (white ground, wash grid, serif) is
+-hh_style, applied on import; the _run wrapper adds the rc audit. Titles are notation; the sentence belongs in the TeX caption.
+-Usage: python hh_fig_met_equivalence.py [outdir]
+-"""
++'Compatibility entry point for hh_figures_v3.fig_met;one implementation owns fig_met_equivalence output.'
+ import sys, os, pandas as pd, numpy as np
+ import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
+-try:
+-    import hh_style; hh_style.apply()
+-except ImportError:
+-    pass
++import hh_style; hh_style.apply()
+ IND, RUST, SAGE, ORCH, INK, GREY = '#2B3F7A', '#9C3B1E', '#4A6B3A', '#93286B', '#14141A', '#8C8C86'
+ WCOL = {'ctrl25': SAGE, 'pre26': IND, 'post26': RUST}
+ PCOL = {'post26_vs_ctrl25': RUST, 'post26_vs_pre26': RUST, 'pre26_vs_ctrl25': IND}
+ PMK = {'post26_vs_ctrl25': 'o', 'post26_vs_pre26': 's', 'pre26_vs_ctrl25': 'o'}
+ 
+ def main(out='.'):
+-    tv = pd.read_csv('met/hh_met_equivalence_tv_v1.csv').set_index('pair')
+-    mg = pd.read_csv('met/hh_met_equivalence_marginals_v1.csv')
+-    fig, (a, b) = plt.subplots(1, 2, figsize=(7.0, 2.6), gridspec_kw={'width_ratios': [1, 1.35], 'wspace': 0.38})
+-    pairs = ['post26_vs_ctrl25', 'post26_vs_pre26', 'pre26_vs_ctrl25']
+-    lab = {'post26_vs_ctrl25': 'post26, ctrl25', 'post26_vs_pre26': 'post26, pre26', 'pre26_vs_ctrl25': 'pre26, ctrl25'}
+-    y = np.arange(len(pairs))[::-1]
+-    h = tv.loc['consecutive_years_2008-2025']; nf = tv.loc['sampling_noise_floor_ctrl25']
+-    a.axvspan(h.tv_lo, h.tv_hi, color='0.86', lw=0, label=r'$\mathrm{TV}(W_y,W_{y+1})$, 2008--2025', zorder=0)
+-    a.axvline(h.tv_mean, color=GREY, lw=0.8, zorder=1)
+-    a.axvline(nf.tv_mean, color=GREY, ls='--', lw=0.9, label='sampling floor', zorder=1)
+-    for yi, p in zip(y, pairs):
+-        r = tv.loc[p]; c = PCOL[p]
+-        a.errorbar(r.tv_mean, yi, xerr=[[r.tv_mean - r.tv_lo], [r.tv_hi - r.tv_mean]], fmt=PMK[p], color=c, mec='white', mew=0.6, ms=5, capsize=2, lw=1.1, zorder=3)
+-        if pd.notna(r.pct_among_all_hist_pairs):
+-            a.text(r.tv_hi + 0.008, yi, f'pct {r.pct_among_all_hist_pairs:.2f}', va='center', fontsize=6.5, color=c)
+-    a.set_yticks(y); a.set_yticklabels([lab[p] for p in pairs]); a.set_xlim(0.05, 0.45); a.set_ylim(-0.7, len(pairs) - 0.3)
+-    a.set_xlabel(r'$\mathrm{TV}(W_a, W_b)$, $K=86$'); a.set_title(r'(a) $\mathrm{TV}(W_a,W_b)$ vs. $\mathrm{TV}(W_y,W_{y+1})$')
+-    a.legend(loc='lower right', fontsize=6)
+-    vars_ = ['port', 'onshore_pm', 'calm', 'stab_S', 'stab_N', 'stab_U']
+-    vlab = {'port': 'Port', 'onshore_pm': 'onshore', 'calm': 'calm', 'stab_S': 'stable', 'stab_N': 'neutral', 'stab_U': 'unstable'}
+-    wins = ['ctrl25', 'pre26', 'post26']; off = {'ctrl25': -0.22, 'pre26': 0.0, 'post26': 0.22}
+-    x = np.arange(len(vars_))
+-    pb = mg[(mg.window == 'placebo_2008-2025') & (mg['var'] == 'port')].iloc[0]
+-    b.add_patch(plt.Rectangle((x[0] - 0.42, pb.lo), 0.84, pb.hi - pb.lo, color='0.86', lw=0, zorder=0, label=r'$\Pr(\mathrm{Port})$, 2008--2025'))
+-    for w in wins:
+-        d = mg[(mg.window == w) & (mg['var'].isin(vars_))].set_index('var').loc[vars_]
+-        b.bar(x + off[w], d.value, width=0.2, color=WCOL[w], label=w, zorder=2)
+-        b.errorbar(x + off[w], d.value, yerr=[d.value - d.lo, d.hi - d.value], fmt='none', ecolor=INK, lw=0.6, capsize=1.5, zorder=3)
+-    b.set_xticks(x); b.set_xticklabels([vlab[v] for v in vars_]); b.set_ylabel(r'$\Pr(\cdot \mid W)$'); b.set_ylim(0, 0.64)
+-    b.set_title(r'(b) $\Pr(\mathrm{Port}),\ \Pr(\mathrm{onshore}),\ \Pr(\mathrm{calm}),\ \Pr(k)$ by $W$'); b.legend(fontsize=6, ncol=4, loc='upper right')
+-    for ax in (a, b):
+-        ax.spines['top'].set_visible(False); ax.spines['right'].set_visible(False)
+-    os.makedirs(out, exist_ok=True)
+-    fig.savefig(os.path.join(out, 'fig_met_equivalence.pdf'), bbox_inches='tight'); fig.savefig(os.path.join(out, 'fig_met_equivalence.png'), dpi=300, bbox_inches='tight')
+-    plt.close(fig); print('wrote fig_met_equivalence.pdf/png in', out)
++    from hh_figures_v3 import fig_met
++    return fig_met(out=out)
+ 
+ if __name__ == '__main__':
+     main(sys.argv[1] if len(sys.argv) > 1 else '.')
+--- a/fig_weekly_cycle.py
++++ b/fig_weekly_cycle.py
+@@ -1,37 +1,16 @@
+-# fig_weekly_cycle.py v0.2 -- 2026-10-23 CEAR v1.0.34 (turn 14, VQA pass after TL's print read: letter-spaced runs, crowded (b) tick labels, a panel title without face validity).
+-# v0.2: receptors abbreviated OG, WV, HH on the axis (the established abbreviations; the caption spells them); panel (a) titled "The working-week excess" with the quantity named in the axis
+-# label; panel (b) titled with beta defined as the hourly response of receptor PM2.5 to one sd of heavy count; (b) tick labels are two short tokens (road, receptor) with the long
+-# E6 ratio moved into the caption; every text element is plain text or short mathtext so pdf.fonttype 42 embeds one serif face and no run is tracked; the hh_style audit gate runs
+-# after saving and the script exits 1 on any flag, so the figure cannot reach the manuscript unaudited.
+-# (a) weekday-minus-weekend amplitude A with 95 per cent intervals: receptors in RUST lightness steps on the left axis (ug m-3), counted roads in NAVY steps on the right axis (sd),
+-#     Tybee as the GREY band and line (the comparator); zero line INK.
+-# (b) E6 per road x receptor: mean part NAVY bar, profile part RUST bar (whole = mean + profile), the whole as an INK marker with its 95 per cent interval.
+-# Inputs: met/weekly_amplitude_v1_abclean.csv, met/weekly_structure_e6_v1.csv. Output: fig_weekly_cycle.pdf, 7.2 x 3.0 in.
+-# Rules: F1 palette only, text >= 7.5 pt, no prose in the panel; F2 lightness steps 0, 0.3, 0.55 toward white; F3 no slash in any label; F4 the audit gate must pass before the file is kept.
++# Delegates to the existing HM53 non-stacked display of unchanged legacy summaries.
++# No new refit or posterior claim. Shared print QA precedes file replacement.
+ import sys, os, numpy as np, pandas as pd, matplotlib
+ matplotlib.use("Agg"); import matplotlib.pyplot as plt, hh_style
+ def tint(hexcol, t):
+     r, g, b = (int(hexcol[i:i + 2], 16) for i in (1, 3, 5)); return "#%02X%02X%02X" % tuple(int(round(c + (255 - c) * t)) for c in (r, g, b))
+-def draw(A, E, out="fig_weekly_cycle.pdf"):
+-    hh_style.apply(); fig, (ax, bx) = plt.subplots(1, 2, figsize=(7.2, 3.0), gridspec_kw=dict(width_ratios=[1.0, 1.25], wspace=0.55))
+-    rec = A[A.series.isin(["og", "wv", "hh"])].set_index("series").loc[["og", "wv", "hh"]]; ty = A[A.series == "ty"].iloc[0]; roads = A[A.kind.str.startswith("heavy")].reset_index(drop=True)
+-    cols = [tint(hh_style.RUST, t) for t in (0.0, 0.3, 0.55)]
+-    for i, (s, r) in enumerate(rec.iterrows()):
+-        ax.errorbar(i, r.A, yerr=[[r.A - r.lo], [r.hi - r.A]], fmt="o", color=cols[i], ecolor=cols[i], capsize=3, ms=5, lw=1.2)
+-    ax.axhspan(ty.lo, ty.hi, color=hh_style.GREY, alpha=0.18, lw=0); ax.axhline(ty.A, color=hh_style.GREY, lw=1.2); ax.axhline(0, color=hh_style.INK, lw=0.8)
+-    ax.set_xticks([0, 1, 2, 3.7, 4.5, 5.3]); ax.set_xticklabels(["OG", "WV", "HH", "0649", "0107", "0129"])
+-    for lab in ax.get_xticklabels()[3:]: lab.set_color(hh_style.NAVY)
+-    ax.set_ylabel("weekday minus weekend, PM2.5 anomaly (ug per cubic m)"); ax.set_title("(a) The working-week excess")
+-    ax2 = ax.twinx(); ax2.grid(False); rc = [tint(hh_style.NAVY, t) for t in (0.0, 0.3, 0.55)]
+-    for i, r in roads.iterrows():
+-        ax2.errorbar(3.7 + 0.8 * i, r.A, yerr=[[r.A - r.lo], [r.hi - r.A]], fmt="s", color=rc[i], ecolor=rc[i], capsize=3, ms=5, lw=1.2)
+-    ax2.set_ylabel("heavy count, weekday minus weekend (sd)", color=hh_style.NAVY); ax2.tick_params(axis="y", colors=hh_style.NAVY); ax2.set_ylim(0, 1.5); ax.set_xlim(-0.6, 5.9); ax.set_ylim(-1.4, 1.0)
+-    E = E.copy(); E["road"] = E.road.astype(str).str[-4:]; order = {"og": 0, "wv": 1, "hh": 2}; rorder = {"0649": 0, "0107": 1, "0129": 2}; E = E.sort_values(["receptor", "road"], key=lambda c: c.map(order) if c.name == "receptor" else c.map(rorder)).reset_index(drop=True); y = np.arange(len(E))
+-    bx.barh(y, E.mean_part, color=tint(hh_style.NAVY, 0.3), height=0.62, label="mean part"); bx.barh(y, E.profile_part, left=E.mean_part, color=tint(hh_style.RUST, 0.15), height=0.62, label="profile part")
+-    bx.errorbar(E.whole, y, xerr=[E.whole - E.lo, E.hi - E.whole], fmt="o", color=hh_style.INK, ecolor=hh_style.INK, ms=3.5, capsize=2, lw=1.0, label="whole, 95 pct")
+-    bx.axvline(0, color=hh_style.INK, lw=0.8); bx.set_yticks(y); bx.set_yticklabels([f"{r} {s.upper()}" for r, s in zip(E.road, E.receptor)]); bx.invert_yaxis()
+-    bx.set_xlabel("weekly share of beta (ug per cubic m per sd)"); bx.set_title("(b) The weekly share of the hourly response")
+-    bx.legend(loc="lower right", handlelength=1.2); fig.subplots_adjust(left=0.11, right=0.97, bottom=0.17, top=0.9); fig.savefig(out); plt.close(fig); return out
++def draw(A, E, out='fig_weekly_cycle.pdf'):
++    from pathlib import Path
++    from hm53_weekly_figure import draw as draw_nonstacked
++    A=A.copy(); E=E.copy()
++    A['series']=A['series'].astype(str);E['road']=E['road'].astype(str)
++    draw_nonstacked(A,E,Path(out))
++    return out
+ def gate(out):
+     """F4: the repository hh_style.audit row judged by hh_style.flagged; a sandbox copy without flagged() falls back to the count columns."""
+     row = hh_style.audit([out])[0]
+--- a/hm53_weekly_figure.py
++++ b/hm53_weekly_figure.py
+@@ -33,10 +33,11 @@
+  cx.set(yticks=y,yticklabels=[s.upper()+' · '+r[-4:] for s,r in zip(e.receptor,e.road)],xlabel='E6 contribution (µg m⁻³ per count SD)',title='(c) E6 components',xlim=(-.62,.45),xticks=[-.6,-.4,-.2,0,.2,.4])
+  cx.invert_yaxis();cx.axvline(0,color=hh_style.INK,lw=.7);cx.legend(loc='upper center',bbox_to_anchor=(.5,-.27),ncol=2,handlelength=1.5,columnspacing=1.4)
+  fig.subplots_adjust(left=.13,right=.97,top=.93,bottom=.19)
+- fig.savefig(out);fig.savefig(str(Path(out).with_suffix('.png')),dpi=160);plt.close(fig)
+- row=hh_style.audit([str(out)])[0]
+- if hh_style.flagged(row):raise ValueError('Figure geometry gate failed; do not integrate')
+- return row
++ try:
++  rows=hh_style.save_checked(fig,Path(out).with_suffix(''),dpi=160)
++ finally:
++  plt.close(fig)
++ return rows[0]
+ if __name__=='__main__':
+  p=argparse.ArgumentParser();p.add_argument('--amplitude',default='met/weekly_amplitude_v1_abclean.csv');p.add_argument('--e6',default='met/weekly_structure_e6_v1.csv');p.add_argument('--out',default='fig_weekly_cycle_HM53.pdf');a=p.parse_args()
+  verify(a.amplitude,'48402da2077363022ac103041d7896cbad371374');verify(a.e6,'8f4858e9aa3a1d153f32f75c7f007b013db227ff')
+--- a/hh_map.py
++++ b/hh_map.py
+@@ -1,20 +1,4 @@
+-"""
+-hh_map.py v10.1 (v9 + hh_style rc; 2026-10-14) -- study geography on satellite imagery; measured layers in palette colours, pending layers hatched grey.
+-Output: fig_map.pdf / fig_map.png.   python hh_map.py --fetch  downloads the two basemap exports first (no key).
+-
+-Colour analysis (WCAG relative luminance, computed on the fetched Esri imagery for this box):
+-  mean imagery luminance 0.09; local background under the labels 0.06-0.18.  Against that, every palette hue is
+-  invisible: teal 1.1-1.7:1, crimson 1.1-1.5:1, amber 1.0-1.9:1, emerald 1.0-1.6:1.  White reaches 4.6-9.8:1, ink 1.9-4.0:1.
+-  Consequences implemented here:
+-    * a white veil (alpha VEIL) over the imagery lifts background luminance to ~0.35-0.45, so palette hues reach >= 3:1;
+-    * every line and marker carries a white casing (path-effect stroke) so hue sits on a white edge, not on the ground;
+-    * every label is ink on an opaque white box (contrast 17:1), bold, 9-10 pt; corridor lines use the amber hue at a
+-      lighter tint (#D9A93A) with an ink casing because amber at 8A6A14 is too dark on the veiled ground.
+-  The script prints the measured contrast of each label position so the check is reproducible, not asserted.
+-Basemap order: basemap_imagery.(png|jpg) + basemap_roads.(png|jpg) beside this file (georeferenced to BBOX);
+-else contextily tiles; else parchment.  HPMS routes via regex (NaN-safe); unmatched routes listed as "not drawn".
+-Connector: OSM way via osmnx, else a dashed line Gate 3 -> I-16 labelled approximate.
+-"""
++'Study geography on locally staged layers. Municipal boundaries and stored counted-road lines use the HM79 inputs. Sensor positions and comparison centroids are distinguished. No approximate connector is drawn; no implicit network fetch. The TEMPO overlay remains a legacy descriptive field contrast,not a posterior exposure surface. Explicit --fetch retains the separate basemap download operation. Shared automated print QA precedes file replacement;human visual QA and caption reconciliation remain separate.'
+ import os, sys, re, textwrap, numpy as np, pandas as pd
+ import matplotlib; matplotlib.use("Agg")
+ import matplotlib.pyplot as plt
+@@ -82,10 +66,7 @@
+         contrast_report(img)
+     p = _find("basemap_roads")
+     if p: ax.imshow(_roads_rgba(p), extent=ext, zorder=1, alpha=1.0, aspect="auto"); got.append("Esri World Transportation")
+-    if not got:
+-        try:
+-            import contextily as cx; cx.add_basemap(ax, crs="EPSG:4326", source=cx.providers.Esri.WorldImagery, alpha=0.6, attribution_size=5); got.append("Esri World Imagery (tiles)")
+-        except Exception as e: print("  basemap unavailable:", type(e).__name__)
++    # No implicit online basemap fetch; --fetch is explicit.
+     return got
+ 
+ def load_roads():
+@@ -103,11 +84,7 @@
+     return found, missing
+ 
+ def connector():
+-    try:
+-        import osmnx as ox
+-        gdf = ox.features_from_place("Garden City, Georgia, USA", {"name": "Brampton Road Connector"})
+-        if len(gdf): return gdf.to_crs(4326)
+-    except Exception: pass
++    raise RuntimeError("Live connector lookup retired; use staged counted-route geometry")
+ 
+ 
+ def qa(fig, name, repair=True):
+@@ -164,6 +141,42 @@
+     ax.annotate(text, xy, (dx, dy), textcoords="offset points", fontsize=size, color=INK, fontweight=weight, ha="left" if dx > 0 else "right", va="center", bbox=LBL, gid="movable", zorder=12,
+                 arrowprops=dict(arrowstyle="-", color=INK, lw=0.7, shrinkA=0, shrinkB=3))
+ 
++def adjusted_geometry(ax):
++    'Display staged HM79 inputs; no invented connector or exposure footprint.'
++    import json
++    from pathlib import Path
++    import geopandas as gpd
++    from shapely.geometry import LineString
++    from shapely.ops import transform
++    import hm77_overlay_core as G
++    root = Path(D)
++    paths = ['open_data/sagis/savannah_neighborhoods.geojson',
++             'met/receptor_polygon_geometry_v1.csv', 'met/route_lines_by_station_v2.jsonl']
++    for name in paths:
++        p = root / name
++        if not p.exists() or getattr(p.stat(),'st_file_attributes',0) & 0x441000:
++            raise ValueError('Required local geometry unavailable: ' + name)
++    meta = pd.read_csv(root / paths[1])
++    polygons, checks = G.select_polygons(json.loads((root / paths[0]).read_text(encoding='utf-8')), meta.polygon.tolist())
++    inverse = lambda x,y,z=None: (np.asarray(x)/G.KX+G.LON0, np.asarray(y)/G.KY+G.LAT0)
++    original = [transform(inverse,p) for p in polygons.values()]
++    gpd.GeoSeries(original, crs=4326).boundary.plot(ax=ax,color=EMER,linewidth=1.0,zorder=4)
++    rows = [json.loads(x) for x in (root/paths[2]).read_text(encoding='utf-8').splitlines() if x.strip()]
++    if len({str(r['station']) for r in rows}) != len(rows): raise ValueError('Duplicate stored route ID')
++    for r in rows:
++        g=LineString(r['coords'])
++        if g.is_empty or not g.is_valid: raise ValueError('Invalid stored route')
++        x,y=g.xy; ax.plot(x,y,color=AMBER_L,lw=3.2,zorder=6,path_effects=CASE_INK)
++        p=g.interpolate(.5,normalized=True);label(ax,(p.x,p.y),'Stored route '+str(r['station']),10,10,size=FS)
++    target={'ogeecheeton':'Ogeecheeton/Dawes Avenue','hudson':'Hudson Hill/Bayview','woodville':'Woodville'}
++    for site,name in target.items():
++        m=meta[meta.polygon==name]
++        if len(m)!=1:raise ValueError('Ambiguous comparison centroid')
++        lon,lat=float(m.iloc[0].centroid_lon),float(m.iloc[0].centroid_lat);sla,slo=SITES[site]
++        ax.plot([lon,slo],[lat,sla],color=GREY,lw=.8,ls=':',zorder=8)
++        ax.plot(lon,lat,marker='x',ms=8,color=GREY,mew=1.5,zorder=9)
++    return len(polygons), len(rows)
++
+ def main():
+     if "--fetch" in sys.argv: fetch(); return
+     F = pd.read_csv(D + "hh_tempo_field_v2.csv"); g = F[(F.source == "P") & (F.win == "all")]
+@@ -182,13 +195,7 @@
+             try: r.to_crs(3857).buffer(1200).to_crs(4326).plot(ax=ax, fc="none", ec=GREY, hatch="////", lw=0.6, zorder=3, alpha=0.8)
+             except Exception: pass
+             c = (r.geometry.union_all() if hasattr(r.geometry, "union_all") else r.geometry.unary_union).representative_point(); label(ax, (c.x, c.y), k, 10, 10, size=FS)
+-    con = connector()
+-    if con is not None:
+-        con.plot(ax=ax, color=AMBER_L, lw=4, zorder=6, path_effects=CASE_INK); c = con.geometry.unary_union.centroid; label(ax, (c.x, c.y), "Brampton Road Connector", 8, 10)
+-    else:
+-        ax.plot([P[1], I16_JCT[1]], [P[0], I16_JCT[0]], color=AMBER_L, lw=3.4, ls=(0, (4, 2)), zorder=6, path_effects=CASE_INK)
+-        label(ax, ((P[1] + I16_JCT[1]) / 2, (P[0] + I16_JCT[0]) / 2), "Brampton Road Connector\n(approximate alignment, Gate 3 to I-16)", -14, 22, size=FS)
+-    ax.add_patch(patches.Polygon(np.array([[P[1] - 0.005, P[0] + 0.007], [I16_JCT[1] - 0.005, I16_JCT[0] + 0.007], [I16_JCT[1] + 0.005, I16_JCT[0] - 0.007], [P[1] + 0.005, P[0] - 0.007]]), fc="white", ec=GREY, hatch="////", lw=0.8, zorder=3, alpha=0.55))
++    adjusted_geometry(ax)
+     ax.plot(P[1], P[0], marker="*", ms=24, color=AMBER_L, mec=INK, mew=1.2, zorder=10); label(ax, (P[1], P[0]), "Garden City Terminal, Gate 3", 18, 20, size=9)
+     gw, gh = klon(3.2), klat(1.7)
+     ax.add_patch(patches.Rectangle((P[1] + klon(1.4), P[0] - klat(3.6)), gw, gh, fc="white", ec=GREY, hatch="////", lw=1.2, zorder=7, alpha=0.95))
+@@ -206,17 +213,20 @@
+          patches.Patch(fc=TEAL, alpha=0.35, ec="white", label="port sector, \u00b130\u00b0 about the bearing to the terminal"),
+          plt.Line2D([], [], color=CRIM, lw=3, path_effects=CASE, label="dominant PM$_{2.5}$ anomaly direction, WSW\u2013W (Table 6)"),
+          plt.Line2D([], [], marker="o", color=EMER, mec="white", mew=1.5, ls="", ms=10, label="Tybee background sensor"),
+-         plt.Line2D([], [], color=AMBER_L, lw=3.2, path_effects=CASE_INK, label="carrier corridors and connector"),
++         plt.Line2D([], [], color=AMBER_L, lw=3.2, path_effects=CASE_INK, label="HPMS context and stored counted-road segments"),
+          patches.Patch(fc="white", ec=GREY, hatch="////", label="pending: truck-hours on corridors; gate series at the terminal")]
++    h += [patches.Patch(fc='none',ec=EMER,label='Municipal neighbourhood boundaries'),
++          plt.Line2D([],[],marker='x',color=GREY,ls=':',label='Comparison centroid and link to sensor')]
+     ax.legend(handles=h, loc="lower right", fontsize=FS, frameon=True, facecolor="white", edgecolor=INK, title="measured now (colour)  /  pending (grey, hatched)", title_fontsize=FS)
+     note = "basemap: " + (", ".join(got) if got else "none (offline render)") + f"; imagery veiled {int(VEIL*100)}% white for label contrast" + (("; routes not drawn from HPMS: " + ", ".join(missing)) if missing else "")
+     ax.text(0.01, 0.01, "\n".join(textwrap.wrap(note, 64)), transform=ax.transAxes, fontsize=FS, va="bottom", bbox=LBL)
+-    fig.text(0.01, 0.985, "\n".join(textwrap.wrap("Study geography: Garden City Terminal, the Brampton Road Connector, carrier corridors, the three Harambee House receptors and the Tybee background", 95)), fontsize=11, fontweight="bold", va="top")
++    fig.text(0.01, 0.985, "\n".join(textwrap.wrap("Study geography: Garden City Terminal, stored counted-road segments, municipal boundaries, the three Harambee House receptors and the Tybee background", 95)), fontsize=11, fontweight="bold", va="top")
+     ax.set_xlabel("longitude", fontsize=FS); ax.set_ylabel("latitude", fontsize=FS); ax.tick_params(labelsize=FS)
+-    n = qa(fig, "fig_map")
+-    out = "fig_map" if n == 0 else "fig_map_QAFAIL"
+-    fig.savefig(D + out + ".pdf"); fig.savefig(D + out + ".png", dpi=250); print(f"wrote {out} | basemap:", got or "none", "| roads:", list(roads) if roads else "none", f"| QA violations: {n}")
+-    hh_style.audit([D + out + ".pdf"])
++    try:
++        if qa(fig, "fig_map"): raise ValueError("Map layout QA failed; existing map retained")
++        hh_style.save_checked(fig, os.path.join(D,"fig_map"), dpi=250)
++    finally:
++        plt.close(fig)
+ 
+ if __name__ == "__main__":
+     main()
+--- a/hh_model.py
++++ b/hh_model.py
+@@ -18,7 +18,7 @@
+ #   Near-far contrast NF^Q = mean Delta (d <= 6 km) - mean Delta (15 <= d <= 25 km).
+ #   Placebo test: NF at P (Garden City Terminal) vs NF at 8 placebo points 10 km from P. P is identified as a resolved
+ #   point source only if NF^P exceeds every placebo NF.
+-D = r"C:\Users\TimothyLeung" + "\\"
++D = os.path.dirname(os.path.abspath(__file__)) + os.sep
+ TZ = "America/New_York"
+ OPEN = "2026-07-15"
+ SITES = {"ogeecheeton": (32.058014, -81.12940), "hudson": (32.090885, -81.12134), "woodville": (32.088720, -81.14223),

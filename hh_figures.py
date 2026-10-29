@@ -90,10 +90,14 @@ def qa(fig, name, repair=True):
     return len(bad)
 
 def save(fig, name):
-    n = qa(fig, name)
-    if n: print(f"  {name}: {n} layout violations; not saved"); plt.close(fig); return False
-    fig.savefig(D + name + ".pdf"); fig.savefig(D + name + ".png", dpi=300); plt.close(fig); print("wrote", name)
-    import hh_style; hh_style.audit([D + name + ".pdf"]); return True
+    try:
+        if qa(fig, name): raise ValueError("Layout QA failed: " + name)
+        import hh_style
+        hh_style.save_checked(fig, os.path.join(D,name))
+        print("wrote", name)
+        return True
+    finally:
+        plt.close(fig)
 
 def _find(stem):
     for ext in (".png", ".jpg", ".jpeg"):

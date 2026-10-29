@@ -1,0 +1,203 @@
+--- a/hh_export.py
++++ b/hh_export.py
+@@ -1,4 +1,4 @@
+-"""
++r"""
+ hh_export.py -- mirror the readable half of cear_8903 into the Dropbox research folder.
+ 
+ Destination (default): C:\Users\TimothyLeung\Dropbox\Tim L's audio-textbooks!\COMP\data science\research\cear_8903
+--- a/hh_tex_orphan_audit.py
++++ b/hh_tex_orphan_audit.py
+@@ -1,34 +1,88 @@
+-"""hh_tex_orphan_audit.py v0.1 -- CEAR v1.0.17. Audits the report's figure/table linkage before a new panel or table is admitted.
+-Reads hh_preliminary_analysis.tex; reports all figure/table labels, label line, caption prefix, references (Fig.~\\ref, Figure~\\ref, \\tabref,
+-Table~\\ref), and tabback/return links. A label is orphaned when it has no in-body reference outside its own environment; a reference is dangling
+-when it names no label. The report's style requires both: every figure/table has an analytic use and a [return to ...] link. Output:
+-met/tex_orphan_audit_v1.csv and stdout grouped into orphaned, no-return, dangling. This is a structural audit, not a claim that an item is useful.
+-Usage: python hh_tex_orphan_audit.py [tex path]
+-"""
+-import os, re, sys, pandas as pd
+-P = sys.argv[1] if len(sys.argv) > 1 else "hh_preliminary_analysis.tex"
+-t = open(P, encoding="utf-8").read()
+-ENV = re.compile(r"\\begin\{(figure\*?|table\*?)\}(.*?)\\end\{\1\}", re.S)
+-LAB = re.compile(r"\\label\{([^}]+)\}")
+-REF = re.compile(r"\\(?:tabref|figref)\{([^}]+)\}|(?:Fig(?:ure)?|Table)~?\\ref\{([^}]+)\}")
+-BACK = re.compile(r"\\tabback\{([^}]+)\}")
+-rows=[]; labels=set(); envs=[]
+-for m in ENV.finditer(t):
+-    kind, body = m.group(1), m.group(2); ls=LAB.findall(body)
+-    cap=re.search(r"\\caption\{(.{0,240})", body, re.S)
+-    for lab in ls:
+-        labels.add(lab); envs.append((lab, kind, m.start(), (cap.group(1) if cap else "").replace("\n"," "))
+-refs=[]
+-for m in REF.finditer(t):
+-    lab=m.group(1) or m.group(2)
+-    refs.append((lab,m.start()))
+-for lab,kind,start,cap in envs:
+-    nref=sum(1 for x,p in refs if x==lab and not (start <= p <= start+8000))
+-    block=t[start:start+12000]
+-    rows.append(dict(label=lab, kind=kind, line=t[:start].count("\n")+1, n_body_refs=nref, has_tabback=bool(BACK.search(block)),
+-                     caption_prefix=cap[:180], status="ok" if nref and BACK.search(block) else ("orphan" if not nref else "no_return")))
+-dang=sorted(set(x for x,_ in refs)-labels)
+-for lab in dang: rows.append(dict(label=lab,kind="reference",line="",n_body_refs=0,has_tabback=False,caption_prefix="",status="dangling_reference"))
+-out=pd.DataFrame(rows).sort_values(["status","kind","label"]); os.makedirs("met",exist_ok=True); out.to_csv("met/tex_orphan_audit_v1.csv",index=False)
+-for s,g in out.groupby("status",sort=False): print("==",s); print(g[["kind","label","line","n_body_refs","has_tabback"]].to_string(index=False))
+-print("wrote met/tex_orphan_audit_v1.csv; labels",len(labels),"references",len(refs))
++"""Structural figure/table audit. No analytical modules are imported or executed."""
++from pathlib import Path
++import argparse,csv,re
++
++def strip_comments(text):
++ out=[]
++ for line in text.splitlines(keepends=True):
++  cut=None
++  for i,ch in enumerate(line):
++   if ch!='%':continue
++   j=i-1
++   while j>=0 and line[j]=='\\':j-=1
++   if (i-1-j)%2==0:cut=i;break
++  out.append(line if cut is None else line[:cut]+''.join('\n' if c=='\n' else ' ' for c in line[cut:]))
++ return ''.join(out)
++
++def balanced(text,start,left='{',right='}'):
++ if start>=len(text) or text[start]!=left:raise ValueError('Expected delimiter')
++ depth=1;i=start+1
++ while i<len(text):
++  if text[i]=='\\':i+=2;continue
++  if text[i]==left:depth+=1
++  elif text[i]==right:
++   depth-=1
++   if not depth:return text[start+1:i],i+1
++  i+=1
++ raise ValueError('Unclosed '+left)
++
++def commands(text,name):
++ for m in re.finditer(r'\\'+re.escape(name)+r'(?![A-Za-z@])\*?',text):
++  pos=m.end()
++  while pos<len(text) and text[pos].isspace():pos+=1
++  options=[]
++  while pos<len(text) and text[pos]=='[':
++   arg,pos=balanced(text,pos,'[',']');options.append(arg)
++   while pos<len(text) and text[pos].isspace():pos+=1
++  if pos<len(text) and text[pos]=='{':
++   arg,end=balanced(text,pos);yield dict(start=m.start(),end=end,arg=arg,options=options)
++
++def float_blocks(text):
++ stack=[];blocks=[]
++ for m in re.finditer(r'\\(begin|end)\{(figure\*?|table\*?)\}',text):
++  if m[1]=='begin':stack.append((m[2],m.start(),m.end()))
++  else:
++   if not stack or stack[-1][0]!=m[2]:raise ValueError('Mismatched float environment')
++   kind,start,body_start=stack.pop();blocks.append(dict(kind=kind,start=start,end=m.end(),body=text[body_start:m.start()]))
++ if stack:raise ValueError('Unclosed float environment')
++ return sorted(blocks,key=lambda x:x['start'])
++
++def scan_floats(path,text):
++ t=strip_comments(text);blocks=float_blocks(t);labels=set(re.findall(r'\\label\{([^}]+)\}',t));references=[]
++ for name in ['ref','autoref','cref','Cref','figref','tabref','eqref','secref','nameref']:
++  for q in commands(t,name):
++   for lab in q['arg'].split(','):references.append((lab.strip(),q['start']))
++ for m in re.finditer(r'\\hyperref\[([^\]]+)\]',t):references.append((m[1],m.start()))
++ def in_float(pos):return any(b['start']<=pos<b['end'] for b in blocks)
++ rows=[]
++ for b in blocks:
++  body=b['body'];labs=re.findall(r'\\label\{([^}]+)\}',body);caps=list(commands(body,'caption'));caption=caps[0]['arg'] if caps else '';graphics=[];origins=[]
++  for q in commands(body,'includegraphics'):
++   arg=q['arg'];det=re.fullmatch(r'\\detokenize\{(.*)\}',arg,re.S);arg=det[1] if det else arg
++   graphics.append(arg);origins.append('includegraphics_literal' if '\\' not in arg and '#' not in arg else 'includegraphics_dynamic')
++  for q in commands(body,'figfile'):
++   graphics.append(q['arg']+'.pdf');origins.append('figfile_project_wrapper_expected_suffix_pdf')
++  external=[(lab,pos) for lab,pos in references if lab in labs and not b['start']<=pos<b['end']]
++  nbody=sum(not in_float(pos) for lab,pos in external)
++  macro=bool(re.search(r'\\judg(?:e)?ment(?![A-Za-z])',caption));prose=bool(re.search(r'\bjudg(?:e)?ment\b',caption,re.I));back=bool(re.search(r'\\(?:figback|tabback|hyperref|hyperlink)(?![A-Za-z])',caption));problems=[]
++  if not labs:problems.append('NO_LABEL')
++  if not caps:problems.append('NO_CAPTION')
++  if not nbody:problems.append('NO_BODY_REFERENCE_DETECTED')
++  if not back:problems.append('NO_RETURN_LINK_DETECTED')
++  if b['kind'].startswith('figure') and not graphics:problems.append('NO_GRAPHIC_REFERENCE_DETECTED')
++  rows.append(dict(tex=str(path),line=t.count('\n',0,b['start'])+1,kind=b['kind'],labels=';'.join(labs),graphics=';'.join(graphics),graphics_resolution=';'.join(origins),caption_present=bool(caps),judgment_present=macro,judgment_prose_present=prose,return_link_present=back,n_body_refs=nbody,n_external_refs=len(external),status=';'.join(problems) if problems else 'STRUCTURE_DETECTED_NOT_SCIENTIFIC_APPROVAL',caption_prefix=caption[:180]))
++ dangling=sorted({lab for lab,pos in references if lab.startswith(('fig:','tab:')) and lab not in labels})
++ return rows,dangling
++
++def main():
++ p=argparse.ArgumentParser();p.add_argument('tex',nargs='?',default='hh_preliminary_analysis.tex');p.add_argument('--out',default='met/tex_orphan_audit_v1.csv');a=p.parse_args();source=Path(a.tex)
++ if getattr(source.stat(),'st_file_attributes',0)&0x441000:raise ValueError('Source not staged')
++ rows,dangling=scan_floats(str(source),source.read_text(encoding='utf-8-sig'))
++ fields=['tex','line','kind','labels','graphics','graphics_resolution','caption_present','judgment_present','judgment_prose_present','return_link_present','n_body_refs','n_external_refs','status','caption_prefix']
++ for lab in dangling:rows.append(dict(tex=a.tex,labels=lab,kind='reference',status='DANGLING_REFERENCE'))
++ out=Path(a.out);out.parent.mkdir(parents=True,exist_ok=True)
++ with out.open('w',encoding='utf-8',newline='') as f:w=csv.DictWriter(f,fieldnames=fields);w.writeheader();w.writerows(rows)
++ figures=[r for r in rows if r['kind'].startswith('figure')]
++ print('Floats',len(rows)-len(dangling),'figures',len(figures),'unresolved graphics',sum(not r['graphics'] for r in figures),'dangling references',len(dangling))
++ print('Static project wrapper:figfile{stem}->stem.pdf;does not simulate TeX conditionals or certify rendering.')
++if __name__=='__main__':main()
+--- a/cear_methods_figures_audit.py
++++ b/cear_methods_figures_audit.py
+@@ -36,8 +36,17 @@
+   for flag,pat in PATTERNS.items():
+    if re.search(pat,line):evidence.append(dict(path=p,line=i,flag=flag,meaning='REVIEW_CLUE_NOT_METHOD_CLASSIFICATION'))
+  if not (p.endswith('.py') or '.py.' in p):return evidence,edges,modules,'NON_PYTHON_MANUAL_REVIEW'
+- try:tree=ast.parse(txt)
+- except SyntaxError as e:return evidence,edges,modules,'PARSE_ERROR:'+str(e.lineno)
++ import warnings
++ caught=[]
++ try:
++  with warnings.catch_warnings(record=True) as caught:
++   warnings.simplefilter('always',SyntaxWarning)
++   tree=ast.parse(txt,filename=p)
++ except SyntaxError as e:
++  evidence.extend(dict(path=p,line=w.lineno,flag='python_syntax_warning',meaning=str(w.message)) for w in caught)
++  evidence.append(dict(path=p,line=e.lineno,flag='python_syntax_error',meaning=e.msg))
++  return evidence,edges,modules,'PARSE_ERROR:'+str(e.lineno)
++ evidence.extend(dict(path=p,line=w.lineno,flag='python_syntax_warning',meaning=str(w.message)) for w in caught)
+  parents={child:node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+  def owner(n):
+   while n in parents:
+@@ -52,6 +61,18 @@
+   reading=leaf.startswith('read_') or leaf in {'load','loadtxt','genfromtxt','open','PdfReader'}
+   writing=leaf.startswith('to_') or leaf in {'savefig','save','savez','savez_compressed','savetxt','write_text','write_bytes','save_checked'}
+   if not(reading or writing):continue
++  if writing:
++   for argument in node.args:
++    if not isinstance(argument,ast.Name):continue
++    scope=node
++    while scope in parents and not isinstance(scope,(ast.FunctionDef,ast.AsyncFunctionDef)):scope=parents[scope]
++    if not isinstance(scope,(ast.FunctionDef,ast.AsyncFunctionDef)):continue
++    aa=scope.args;positional=aa.posonlyargs+aa.args
++    pairs=list(zip(positional[-len(aa.defaults):],aa.defaults)) if aa.defaults else []
++    pairs+=list(zip(aa.kwonlyargs,aa.kw_defaults))
++    for parameter,value in pairs:
++     if parameter.arg==argument.id and isinstance(value,ast.Constant) and isinstance(value.value,str) and value.value.endswith(('.pdf','.png')):
++      edges.append(dict(path=p,function=owner(node),line=node.lineno,role='output_candidate',artifact=value.value,certainty='function_default_candidate_may_be_overridden'))
+   role='read_or_write_ambiguous' if reading and writing or leaf=='open' else 'input_candidate' if reading else 'output_candidate'
+   found=False
+   for arg in node.args:
+@@ -78,14 +99,8 @@
+   i+=1
+  raise ValueError('Unclosed brace')
+ def tex_floats(path,txt):
+- txt=re.sub(r'(?m)(?<!\\)%.*$','',txt);rows=[]
+- for m in re.finditer(r'\\begin\{(figure\*?|table\*?)\}',txt):
+-  end=txt.find('\\end{'+m[1]+'}',m.end())
+-  if end<0:raise ValueError('Unclosed float:'+str(path))
+-  body=txt[m.end():end];labels=re.findall(r'\\label\{([^}]+)\}',body);graphics=re.findall(r'\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}',body)
+-  cap=re.search(r'\\caption(?:\[[^\]]*\])?\{',body);caption=brace(body,cap.end()-1)[0] if cap else ''
+-  rows.append(dict(tex=path,line=txt.count('\n',0,m.start())+1,kind=m[1],labels=';'.join(labels),graphics=';'.join(graphics),caption_present=bool(cap),judgment_present=bool(re.search(r'\\judg(?:e)?ment\b',caption)),return_link_present=bool(re.search(r'\\(?:figback|tabback|hyperref|hyperlink)\b',caption)),status='STATIC_STRUCTURE_ONLY_NOT_SCIENTIFIC_APPROVAL'))
+- return rows
++ from hh_tex_orphan_audit import scan_floats
++ return scan_floats(path,txt)[0]
+ 
+ def main(a):
+  root=Path(a.root).resolve();dest=Path(a.out).resolve();dest.mkdir(parents=True,exist_ok=True)
+@@ -131,8 +146,10 @@
+   if e['role']=='output_candidate' and e['artifact'].endswith('.pdf') and e['certainty']!='symbolic_fragment_requires_resolution':producers.setdefault(Path(e['artifact']).name,set()).add(e['path']+'::'+e['function'])
+  collisions=[dict(artifact=k,producer_candidates=';'.join(sorted(v)),status='OWNERSHIP_REVIEW_REQUIRED') for k,v in producers.items() if len(v)>1]
+  write_rows(dest/'figure_writer_collisions.csv',collisions,['artifact','producer_candidates','status'])
++ warnings_rows=[dict(scope='current',**x) for x in flags if x['flag'].startswith('python_syntax_')]+[dict(scope='historical',**x) for x in hist_flags if x['flag'].startswith('python_syntax_')]
++ write_rows(dest/'syntax_diagnostics.csv',warnings_rows,['scope','path','blob','line','flag','meaning'])
+  shallow=git(root,'rev-parse','--is-shallow-repository').decode().strip()=='true'
+- receipt=dict(head=head,tracked_code_candidates=len(code),untracked_code_candidates=untracked,current_scanned=len([r for r in inv if r.get('sha256')]),historical_objects=len(history),history_content_scan=bool(a.history_contents),shallow_repository=shallow,history_scope='locally reachable refs only;no claim about never-committed files or unavailable remotes',all_methods_semantically_audited=False,all_figures_updated=False,network_access=False,repository_modules_executed=False,source_changed=False)
++ receipt=dict(head=head,tracked_code_candidates=len(code),untracked_code_candidates=untracked,current_scanned=len([r for r in inv if r.get('sha256')]),historical_objects=len(history),history_content_scan=bool(a.history_contents),shallow_repository=shallow,history_scope='locally reachable refs only;no claim about never-committed files or unavailable remotes',all_methods_semantically_audited=False,all_figures_updated=False,network_access=False,repository_modules_executed=True,structural_parser_only=True,analytical_modules_executed=False,source_changed=False)
+  (dest/'execution.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8');print(json.dumps(receipt,indent=2))
+ if __name__=='__main__':
+  p=argparse.ArgumentParser();p.add_argument('--root',default='.');p.add_argument('--out',default='met/method_figure_audit');p.add_argument('--history',action='store_true');p.add_argument('--history-contents',action='store_true');a=p.parse_args()
