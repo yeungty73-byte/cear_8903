@@ -4097,3 +4097,7 @@ Examined the legacy FEM producer,hh_aqs_fem_check.py,the reduced AQS schema,hh_s
 
 ## Joint v3 repair: dynamic literature expansion
 Added an authored review of the Stan User Guide GP,efficiency and time-series chapters and connected it to the preceding reparameterization,SBC and cross-validation review. Source URLs,Git blob identifiers,examined sections and primary-text follow-up targets are recorded in literature/joint_repair_literature_review.txt. These are reviewed documentation passages and an authored synthesis,not a claim to have examined all underlying papers. Implemented consequences:paired latent scales/covariance/coefficient draws,conditional Gaussian algebra,posterior predictive mixtures,training-only preprocessing,development-only blocked assessment,and documented next candidates for persistent episodes. No time-varying volatility model is claimed fitted.
+
+## Sampler-only pilot ESIS v1
+
+Examined the Turing elliptical-slice implementation overview and its Murray,Adams and MacKay2010reference,and the prior/MCMC sections of Kastner's updated stochvol article/vignette. Scope and primary-text limits are explicit in literature/sampler_pilot_review.txt. This motivates a sampler-only experiment,not a financial observation law for pollution.

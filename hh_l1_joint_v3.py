@@ -39,7 +39,7 @@ def beta_moments(y,X,L,V0):
  invy=linalg.cho_solve((L,True),y,check_finite=False);invX=linalg.cho_solve((L,True),X,check_finite=False)
  mean=V0*(X.T@invy);cov=V0*np.eye(X.shape[1])-V0*V0*(X.T@invX);return mean,(cov+cov.T)/2
 
-def sample_chain(y,X,H,U,warm,iters,warmup,retain_every,seed,nu=4,V0=10):
+def sample_chain_mh(y,X,H,U,warm,iters,warmup,retain_every,seed,nu=4,V0=10):
  rng=np.random.default_rng(seed);z=np.array([0.,-.5,np.log(.3),np.log(.2),0.,0.,-.5])+rng.normal(0,.12,7);omega=np.ones(len(y))
  Kbeta=V0*(X@X.T)
  ll,L,G,d=factor(z,omega,y,X,H,U,warm,V0,Kbeta);lp=ll+log_prior(z);proposal=np.eye(7)*.01
@@ -62,7 +62,7 @@ def sample_chain(y,X,H,U,warm,iters,warmup,retain_every,seed,nu=4,V0=10):
    m,V=beta_moments(y,X,L,V0);Lb=linalg.cholesky(V,lower=True)
    saved_z.append(z.copy());saved_o.append(omega.copy());saved_b.append(m+Lb@rng.normal(size=len(m)));saved_i.append(i)
   if (i+1)%500==0:print('chain',seed,'iteration',i+1,'of',iters,'elapsed seconds',round(time.monotonic()-t0),flush=True)
- return dict(z_raw=allz[warmup:],z=np.array(saved_z),omega=np.array(saved_o),beta=np.array(saved_b),iteration=np.array(saved_i),proposal_covariance=proposal,acceptance=accepted/iters)
+ return dict(z_raw=allz[warmup:],z=np.array(saved_z),omega=np.array(saved_o),beta=np.array(saved_b),iteration=np.array(saved_i),proposal_covariance=proposal,acceptance=accepted/iters,elapsed_seconds=time.monotonic()-t0)
 
 def conditional_gp(theta,omega,beta,y_train,X_train,X_test,Hnn,Unn,Htn,Utn,Htt,Utt,warm_train):
  G=gneiting(Hnn,Unn,theta);d=np.where(warm_train,theta[6],theta[1])**2/omega
@@ -158,7 +158,7 @@ def run_frame(frame,xy,geometry,dest,iters=14000,warmup=7000,chains=4,retain_eve
  pd.DataFrame(coef).to_csv(dest/'coefficients.csv',index=False)
  comp=bool(np.isfinite(diag[['rhat','ess_bulk','ess_tail']]).all().all() and (diag.rhat<=1.01).all() and (diag.ess_bulk>=400).all() and (diag.ess_tail>=400).all());allscore=scores[scores.season=='all'].iloc[0];season_ok=set(scores.season)>={'cool','warm'} and all((scores[scores.season.isin(['cool','warm'])].n>=20)) and all(scores[scores.season.isin(['cool','warm'])].coverage95.between(.85,.99))
  hl_corr=float(frame.loc[train,['X_'+geometry,'XL_'+geometry]].corr().iloc[0,1]);vif=1/(1-hl_corr*hl_corr) if abs(hl_corr)<1 else np.inf
- receipt=dict(status='CORRECTED_JOINT_FIT_EXECUTED',geometry_predictor=geometry,covariance_coordinates='actual sensors for both predictor variants',mode=mode,nu=nu,observation_support=frame.attrs.get('observation_support','synthetic fixture'),prior='v3 priors retained;beta N(0,10 I);seasonal half-normal scales;bounded log c and log A;alpha Beta(2,2);b Uniform(0,1)',iters=iters,warmup=warmup,chains=chains,retention_interval=retain_every,adaptation_after_warmup=False,training_rows=int(train.sum()),test_rows=int((~train).sum()),heldout_weeks=sorted(held),numerical_checks_pass=comp,predictive_screen_pass=bool(.90<=allscore.coverage95<=.98 and season_ok),H_L_VIF=float(vif) if np.isfinite(vif) else None,weak_design_flag=bool(mode=='joint' and vif>=10),formal_causal_verdict=False,class_robustness_established=False,validation='development held-out-week interpolation;not untouched future validation;no LOWO claim',full_sampler_SBC_completed=False,response_transform_uncertainty_propagated=False,numerical_GP_nugget=JITTER,posterior_predictive_method='pooled paired-state predictive draws with latent GP covariance and fresh Student-t mixture noise',response_transform=ymeta,arviz_version=__import__('arviz').__version__)
+ receipt=dict(status='CORRECTED_JOINT_FIT_EXECUTED',sampler=SAMPLER,geometry_predictor=geometry,covariance_coordinates='actual sensors for both predictor variants',mode=mode,nu=nu,observation_support=frame.attrs.get('observation_support','synthetic fixture'),prior='v3 priors retained;beta N(0,10 I);seasonal half-normal scales;bounded log c and log A;alpha Beta(2,2);b Uniform(0,1)',iters=iters,warmup=warmup,chains=chains,retention_interval=retain_every,adaptation_after_warmup=False,training_rows=int(train.sum()),test_rows=int((~train).sum()),heldout_weeks=sorted(held),numerical_checks_pass=comp,predictive_screen_pass=bool(.90<=allscore.coverage95<=.98 and season_ok),H_L_VIF=float(vif) if np.isfinite(vif) else None,weak_design_flag=bool(mode=='joint' and vif>=10),formal_causal_verdict=False,class_robustness_established=False,validation='development held-out-week interpolation;not untouched future validation;no LOWO claim',full_sampler_SBC_completed=False,response_transform_uncertainty_propagated=False,numerical_GP_nugget=JITTER,posterior_predictive_method='pooled paired-state predictive draws with latent GP covariance and fresh Student-t mixture noise',response_transform=ymeta,arviz_version=__import__('arviz').__version__)
  (dest/'execution.json').write_text(json.dumps(receipt,indent=2));print(json.dumps(receipt,indent=2));return receipt
 
 def selftest():
@@ -184,7 +184,9 @@ def artifact_hash(path):
  return sha(b)
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--hm80-route',choices=['510107','510129']);p.add_argument('--selftest',action='store_true');p.add_argument('--pollutant',choices=['no2','pm25'],default='no2');p.add_argument('--firstheavy',type=int,choices=[8,9],default=8);p.add_argument('--geometry',choices=['sensor','centroid'],default='sensor');p.add_argument('--mode',choices=['joint','H-only','L-only'],default='joint');p.add_argument('--iters',type=int,default=14000);p.add_argument('--warmup',type=int,default=7000);p.add_argument('--chains',type=int,default=4);p.add_argument('--retain-every',type=int,default=10);p.add_argument('--predictive-draws',type=int,default=800);p.add_argument('--no-yj',action='store_true');p.add_argument('--out');a=p.parse_args()
+ global SAMPLER
+ p=argparse.ArgumentParser();p.add_argument('--hm80-route',choices=['510107','510129']);p.add_argument('--selftest',action='store_true');p.add_argument('--pollutant',choices=['no2','pm25'],default='no2');p.add_argument('--firstheavy',type=int,choices=[8,9],default=8);p.add_argument('--geometry',choices=['sensor','centroid'],default='sensor');p.add_argument('--mode',choices=['joint','H-only','L-only'],default='joint');p.add_argument('--iters',type=int,default=14000);p.add_argument('--warmup',type=int,default=7000);p.add_argument('--chains',type=int,default=4);p.add_argument('--retain-every',type=int,default=10);p.add_argument('--predictive-draws',type=int,default=800);p.add_argument('--no-yj',action='store_true');p.add_argument('--out');p.add_argument('--sampler',choices=['mh','elliptical'],default='mh');a=p.parse_args()
+ SAMPLER=a.sampler
  if a.selftest:print(json.dumps(selftest(),indent=2));return
  if not a.hm80_route:raise ValueError('Specify --hm80-route;the unweighted/summed-route fallback is retired')
  if a.chains<2 or a.warmup<200 or a.iters-a.warmup<100 or a.retain_every<1 or a.predictive_draws<100:raise ValueError('Invalid run dimensions')
@@ -202,4 +204,98 @@ def main():
   if sha(read_local(item['path']))!=item['sha256']:raise ValueError('Input changed during computation')
  artifacts={p.name:artifact_hash(p) for p in dest.iterdir() if p.is_file() and p.name!='job_complete.json'}
  job.write_text(json.dumps(dict(signature=signature,artifacts=artifacts),indent=2))
+# SAMPLER_PILOT_ESIS_V1
+SAMPLER='mh'
+
+def prior_white_to_z(x):
+ u=special.ndtr(np.asarray(x,float))
+ if not np.isfinite(u).all() or np.any(u<=0) or np.any(u>=1):raise FloatingPointError('Prior transform outside floating-point interior')
+ sig,tc,tw=np.sqrt(2.)*special.erfinv(u[[0,1,6]]);lc=np.log(.05)+u[2]*np.log(40.);lA=np.log(1/60)+u[3]*np.log(120.);al=stats.beta.ppf(u[4],2,2);b=u[5]
+ return np.array([np.log(sig),np.log(tc),2*np.log(sig)+lc,lA,special.logit(al),special.logit(b),np.log(tw)])
+
+def z_to_prior_white(z):
+ t=to_theta(z);sig,tc,c,A,al,b,tw=t
+ u=np.array([special.erf(sig/np.sqrt(2.)),special.erf(tc/np.sqrt(2.)),np.log(c/.05)/np.log(40.),np.log(A*60.)/np.log(120.),stats.beta.cdf(al,2,2),b,special.erf(tw/np.sqrt(2.))])
+ if not np.isfinite(u).all() or np.any(u<=0) or np.any(u>=1):raise FloatingPointError('Inverse prior transform outside floating-point interior')
+ return special.ndtri(u)
+
+def elliptical_step(x,indices,ll,payload,likelihood,rng,max_evaluations=1000):
+ indices=np.asarray(indices,int);base=x.copy();direction=rng.normal(size=len(indices));height=ll+np.log(max(rng.random(),np.finfo(float).tiny));angle=rng.uniform(0,2*np.pi);low=angle-2*np.pi;high=angle
+ for evaluations in range(1,max_evaluations+1):
+  proposed=base.copy();proposed[indices]=base[indices]*np.cos(angle)+direction*np.sin(angle)
+  llp,pp=likelihood(proposed)
+  if np.isfinite(llp) and llp>height:return proposed,llp,pp,evaluations
+  if angle<0:low=angle
+  else:high=angle
+  angle=rng.uniform(low,high)
+ raise RuntimeError('Elliptical slice bracket limit;no silent rejection or tuning change')
+
+def interweave_scales(z,omega,warm,nu,rng):
+ z=z.copy();omega=omega.copy();theta=to_theta(z);before=np.where(warm,theta[6],theta[1])**2/omega
+ for mask,index,old_tau in [(~warm,1,theta[1]),(warm,6,theta[6])]:
+  precision=omega[mask]/old_tau**2;shape=(int(mask.sum())*nu+1)/2;rate=(1+nu*precision.sum())/2;q=rng.gamma(shape,1/rate)
+  if not np.isfinite(q) or q<=0:raise FloatingPointError('Invalid interweaving scale')
+  z[index]=.5*np.log(q);omega[mask]=precision*q
+ after_theta=to_theta(z);after=np.where(warm,after_theta[6],after_theta[1])**2/omega
+ error=float(np.max(abs(after-before)/np.maximum(abs(before),1e-300)))
+ if not np.allclose(after,before,rtol=2e-12,atol=1e-14):raise AssertionError('Conditional observation covariance changed in interweaving')
+ return z,omega,error
+
+def sample_chain_elliptical(y,X,H,U,warm,iters,warmup,retain_every,seed,nu=4,V0=10):
+ rng=np.random.default_rng(seed);x=rng.normal(0,.5,7);z=prior_white_to_z(x);omega=np.ones(len(y));Kbeta=V0*(X@X.T)
+ ll,L,G,d=factor(z,omega,y,X,H,U,warm,V0,Kbeta);payload=(z,L,G,d)
+ raw=np.empty((iters,7));sz=[];so=[];sb=[];si=[];evaluations=np.zeros(2,dtype=int);max_error=0.;started=time.monotonic()
+ for i in range(iters):
+  def likelihood(proposed):
+   try:
+    zp=prior_white_to_z(proposed);llp,Lp,Gp,dp=factor(zp,omega,y,X,H,U,warm,V0,Kbeta)
+    return llp,(zp,Lp,Gp,dp)
+   except (FloatingPointError,linalg.LinAlgError):return -np.inf,None
+  for j,block in enumerate([[0,2,3,4,5],[1,6]]):
+   x,ll,payload,ne=elliptical_step(x,block,ll,payload,likelihood,rng);evaluations[j]+=ne
+  z,L,G,d=payload
+  if i%5==4:
+   Lf=linalg.cholesky(G+Kbeta,lower=True,check_finite=False);u1=Lf@rng.normal(size=len(y));u2=np.sqrt(d)*rng.normal(size=len(y));eps=u2-d*linalg.cho_solve((L,True),u1+u2-y,check_finite=False)
+   theta=to_theta(z);tau=np.where(warm,theta[6],theta[1]);omega=rng.gamma((nu+1)/2,2/(nu+eps**2/tau**2))
+   z,omega,error=interweave_scales(z,omega,warm,nu,rng);max_error=max(max_error,error);x[[1,6]]=special.ndtri(special.erf(np.exp(z[[1,6]])/np.sqrt(2.)))
+   if not np.isfinite(x).all():raise FloatingPointError('Invalid interwoven prior coordinate')
+   ll,L,G,d=factor(z,omega,y,X,H,U,warm,V0,Kbeta);payload=(z,L,G,d)
+  raw[i]=z
+  if i>=warmup and (i-warmup)%retain_every==0:
+   mean,cov=beta_moments(y,X,L,V0);beta=mean+linalg.cholesky(cov,lower=True)@rng.normal(size=len(mean));sz.append(z.copy());so.append(omega.copy());sb.append(beta);si.append(i)
+  if (i+1)%100==0:print('elliptical chain',seed,'iteration',i+1,'of',iters,'seconds',round(time.monotonic()-started),'likelihood evaluations',int(evaluations.sum()),flush=True)
+ return dict(z_raw=raw[warmup:],z=np.array(sz),omega=np.array(so),beta=np.array(sb),iteration=np.array(si),elliptical_evaluations=evaluations,max_variance_invariance_error=max_error,sampler=np.array('prior-whitened blocked elliptical slice plus scale interweaving'),elapsed_seconds=time.monotonic()-started)
+
+def sample_chain(*args,**kwargs):
+ return sample_chain_elliptical(*args,**kwargs) if SAMPLER=='elliptical' else sample_chain_mh(*args,**kwargs)
+
+def sampler_selftest():
+ rng=np.random.default_rng(721);checks=[]
+ for _ in range(20):
+  x=rng.normal(0,.7,7);z=prior_white_to_z(x)
+  if not np.allclose(z_to_prior_white(z),x,atol=1e-9):raise AssertionError('Prior transform round trip')
+  jac=np.column_stack([(prior_white_to_z(x+np.eye(7)[j]*1e-5)-prior_white_to_z(x-np.eye(7)[j]*1e-5))/(2e-5) for j in range(7)])
+  residual=log_prior(z)+np.linalg.slogdet(jac)[1]-stats.norm.logpdf(x).sum()
+  if not np.isclose(residual,np.log(np.log(40.)*np.log(120.)),atol=1e-6):raise AssertionError('Original prior not preserved')
+ checks.append('prior density and transform preserved')
+ z=prior_white_to_z(np.zeros(7));om=rng.gamma(2,.5,12);warm=np.arange(12)%2==0
+ for _ in range(100):z,om,error=interweave_scales(z,om,warm,4.,rng)
+ checks.append('interweaving preserves observation covariance')
+ precision=rng.gamma(2,.5,6);q=np.array([.03,.1,.3,1.,3.]);n=len(precision)
+ original=np.array([stats.halfnorm.logpdf(np.sqrt(v))+stats.gamma.logpdf(precision*v,2,scale=.5).sum()+n*np.log(v)-.5*np.log(v)-np.log(2) for v in q])
+ conditional=stats.gamma.logpdf(q,(4*n+1)/2,scale=2/(1+4*precision.sum()))
+ if np.ptp(original-conditional)>1e-9:raise AssertionError('Incorrect interweaving conditional density')
+ checks.append('interweaving Gamma conditional verified algebraically and numerically')
+ A=rng.normal(size=(9,7));yy=rng.normal(size=9);V=np.linalg.inv(np.eye(7)+A.T@A);mean=V@A.T@yy
+ def ll(x):return -.5*np.sum((yy-A@x)**2),None
+ x=np.zeros(7);value,_=ll(x);draws=[]
+ for i in range(10000):
+  for block in [[0,2,3,4,5],[1,6]]:x,value,_,_=elliptical_step(x,block,value,None,ll,rng)
+  if i>=2000:draws.append(x.copy())
+ draws=np.asarray(draws);batch=draws.reshape(40,-1,7).mean(1);mcse=batch.std(0,ddof=1)/np.sqrt(40)
+ if np.max(abs(draws.mean(0)-mean)/np.maximum(mcse,1e-12))>6:raise AssertionError('Elliptical mean differs from Gaussian oracle')
+ if np.linalg.norm(np.cov(draws.T)-V)/np.linalg.norm(V)>.12:raise AssertionError('Elliptical covariance differs from Gaussian oracle')
+ checks.append('blocked elliptical sampler matches Gaussian posterior oracle')
+ return dict(status='PASSED',checks=checks,empirical_convergence_established=False,full_sampler_SBC_completed=False)
+
 if __name__=='__main__':main()
