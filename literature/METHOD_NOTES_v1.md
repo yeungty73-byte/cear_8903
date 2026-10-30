@@ -4327,3 +4327,9 @@ The new CLI requires --hm80-route. It uses HM80 daily site-minus-background obse
 ## Sampler-only pilot ESIS v1
 
 Preserve the v3 likelihood,priors,input construction,split,response transform and prediction code. Add Gaussian prior coordinates via exact CDF transforms,two-block elliptical slice updates,and the derived seasonal-scale Gamma interweaving conditional. AST checks protect the existing model functions. Native Jacobian,conditional-density,covariance-invariance and Gaussian-target tests pass before an empirical pilot. The two2000iteration/four-chain sensor-only pilots retain all chains and do not overwrite the14000iteration results. No numerical threshold is lowered,no automatic long rerun is authorized,and a predictive-screen pass cannot validate a nonconverged posterior.
+
+## V1038T03 — finite-sample tensor slices
+
+Separate receptor-route-pollutant-class daily tables;no response in distances. Common sensor-based IQR or SD scaling;alternative metric adds elapsed days/365.25. Rips H0/H1 on48farthest-point landmarks,earliest-date start;centroid uses identical row landmarks. F2 boundary reduction tested on square,line,triangle,permutation and MST identities. Coverage radius measures full-sample distance to landmarks. Neighbors6/12/24;calendar exclusions0/14/28days,not proven independence horizons. Whole-development-sample EDA,not untouched validation.
+
+Native three-table run: at IQR,state-only,12neighbors and28day exclusion,geometry changes membership on215/346,218/346,288/345days. All24landmark filtrations have positive-lifetime H1 intervals,but each longest interval is shorter than its approximation radius;no robust population loop established. Native scope:Hudson Hill510107only. Local scope:all24verified HM80 daily tables,separately. No joint geographic tensor,block resampling,Mapper,intrinsic-dimension estimate,posterior,causal verdict,refit or manuscript compile is claimed. Inputs and prior outputs preserved.

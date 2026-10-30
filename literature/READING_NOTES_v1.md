@@ -4101,3 +4101,9 @@ Added an authored review of the Stan User Guide GP,efficiency and time-series ch
 ## Sampler-only pilot ESIS v1
 
 Examined the Turing elliptical-slice implementation overview and its Murray,Adams and MacKay2010reference,and the prior/MCMC sections of Kastner's updated stochvol article/vignette. Scope and primary-text limits are explicit in literature/sampler_pilot_review.txt. This motivates a sampler-only experiment,not a financial observation law for pollution.
+
+## V1038T03 — metric and cover sensitivity
+
+Chazal, F., & Michel, B. (2021). An introduction to topological data analysis: Fundamental and practical aspects for data scientists. Frontiers in Artificial Intelligence, 4, 667963. https://doi.org/10.3389/frai.2021.667963
+
+Reviewed the public pipeline, metric, Rips, Mapper and homology sections. The153word excerpt uses section-block markers,not PDF pages. Native PageRank core recomputation gave49nodes and8positive-PMI edges;not a full CLI or expert-ranking claim. Local finish runs both repository reading CLIs with twin merging explicitly disabled to avoid the known seed-loss branch. Implemented consequences: scaling and elapsed-time sensitivity,matched geometry alternatives,and reported landmark approximation radii.
