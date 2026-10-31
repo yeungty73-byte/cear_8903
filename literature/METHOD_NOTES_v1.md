@@ -4367,3 +4367,9 @@ T08 reproduces T07high-response memberships before comparison. Fixed setting k12
 Whole-table comparability gate:daily index equality and shared response/background/weather values within rtol1e-10,atol1e-12. Differences are exported;no rows are dropped merely to force outcome equality. Even identical daily values do not prove identical underlying hourly masks or observation operators. Both F8-based and F9-based common scaling sensitivities run only for complete paired daily tables. No imputation or automatic reconstruction of missing hours.
 
 Existing T07k/embargo sensitivity grids are summarized across six configurations per source,direction,quantile. Counts of configurations are not posterior probabilities. No new filtration,model fit,causal verdict,full H1,Mapper or protected-validation claim. T03,T06,T07 and all raw inputs remain unchanged.
+
+## REDO_R02 — full-data H0 and neighbor-margin calculation
+
+Same daily vertices and fixed sensor-median/IQR scaling. Compute exact finite H0 via all-row MST;the common single infinite component is omitted. Compute bottleneck distance with diagonal matching and compare with delta=max absolute difference of paired distance matrices,the distortion of the identity correspondence. The theorem gives d_B<=delta. This bound is finite-data deterministic,not a posterior or population-topology claim.
+
+For12outgoing nearest neighbors with28calendar-day exclusion,epsilon_i is the maximum eligible distance perturbation;the gap between the13th and12th sensor distances exceeding2epsilon_i certifies unchanged outgoing neighbors. Failure is inconclusive;incoming edges and component membership are different objects. All certified rows are checked against actual neighbor changes. No raw inputs,T09script,TeX or models are changed. No full H1 or causal inference.
