@@ -4115,3 +4115,9 @@ Reviewed Chazal's2012Dagstuhl stability slides and verified Chazal,de Silva,and 
 Reviewed Maroulas,Nasrin,and Oballe(2020),SIAM Journal on Mathematics of Data Science2(1),48–74,DOI10.1137/19M1268719,PDF pages9–10. M1separates homological dimensions and Theorem3.1requires independent observed diagrams. Alternative scalings,landmark choices,and overlapping windows are not independent replicate diagrams merely because multiple CSVs exist. The model uses a substitution likelihood on diagrams;its posterior intensity is not a point-cloud likelihood or freight effect. Local graph/radius execution uses the supplied,clearly attributed source blocks;one paragraph is explicitly CEAR mathematical application.
 
 Native source graph used recovered PageRank computations on selected prose;the canonical reading CLIs are executed by the local finish step,not claimed executed natively.
+
+## V1038T07 — response-weighted graph filtration
+
+Reviewed Ballester,Casacuberta,and Escalera(2026),chapter3,PDF pages24–28 and31. The weighted-graph construction requires a vertex to enter no later than its incident edge. T07 specializes this to vertex value z_i=y_i or -y_i and edge value max(z_i,z_j) on an already fixed predictor graph. This is response-threshold H0,not the distance-filtration H1 of T03/T06. The supplied source aid normalizes prose/formulas and preserves PDF locators. Original hh_reading_graph.py and hh_reading_radius.py are executed by the local finish step;native source review and recovered-core graph calculations are distinguished from those CLIs.
+
+No new acquisition request. Existing Bayesian persistence and tensor references remain in the source inventory;no posterior is inferred by calling descriptive graph output Bayesian.
