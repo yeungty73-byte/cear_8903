@@ -4107,3 +4107,11 @@ Examined the Turing elliptical-slice implementation overview and its Murray,Adam
 Chazal, F., & Michel, B. (2021). An introduction to topological data analysis: Fundamental and practical aspects for data scientists. Frontiers in Artificial Intelligence, 4, 667963. https://doi.org/10.3389/frai.2021.667963
 
 Reviewed the public pipeline, metric, Rips, Mapper and homology sections. The153word excerpt uses section-block markers,not PDF pages. Native PageRank core recomputation gave49nodes and8positive-PMI edges;not a full CLI or expert-ranking claim. Local finish runs both repository reading CLIs with twin merging explicitly disabled to avoid the known seed-loss branch. Implemented consequences: scaling and elapsed-time sensitivity,matched geometry alternatives,and reported landmark approximation radii.
+
+## V1038T06 — finite-data stability and Bayesian diagram assumptions
+
+Reviewed Chazal's2012Dagstuhl stability slides and verified Chazal,de Silva,and Oudot(2014),Persistence stability for geometric complexes,Geometriae Dedicata173,193–214,DOI10.1007/s10711-013-9937-z. With Rips edge-distance parameterization,the finite-data bottleneck bound is2times the landmark covering radius. A landmark feature with lifetime greater than4times that radius cannot match the diagonal under that bound;failure is inconclusive,not absence of full-data loops or population topology.
+
+Reviewed Maroulas,Nasrin,and Oballe(2020),SIAM Journal on Mathematics of Data Science2(1),48–74,DOI10.1137/19M1268719,PDF pages9–10. M1separates homological dimensions and Theorem3.1requires independent observed diagrams. Alternative scalings,landmark choices,and overlapping windows are not independent replicate diagrams merely because multiple CSVs exist. The model uses a substitution likelihood on diagrams;its posterior intensity is not a point-cloud likelihood or freight effect. Local graph/radius execution uses the supplied,clearly attributed source blocks;one paragraph is explicitly CEAR mathematical application.
+
+Native source graph used recovered PageRank computations on selected prose;the canonical reading CLIs are executed by the local finish step,not claimed executed natively.
