@@ -4439,3 +4439,8 @@ Native result: three available daily tables, eight eligible folds, 192 diagrams 
 ## R08_EXECUTION_LANE
 
 Executed the published R08 fixed-graph block-weight sensitivity specification across all 24 R05 cases, last fold only, 200 shared block-weight draws per 14/28-day setting. Summary: met/field_weight_R08_exec/summary.csv. Conditional perturbation summaries are not population confidence or a parametric response posterior. R07 warnings and visual review remain open; no TeX or PDF promoted.
+
+
+## R09_FULL_CASE_SYNTHESIS
+
+Verified all R08 cached draw, summary and prediction files and recomputed both 0.95 perturbation quantiles. Paired last-fold prediction scores and sensitivity ratios: met/R09_synthesis/paired_results.csv. F8/F9 equality was checked before display collapse; no independence across roads is assumed. Native Maroulas reading examined M1-M3 and Theorem 3.1; the local pass reruns established Chazal graph/radius reading. No point-process posterior or population confidence is claimed. TeX panel and PDF figure staged only; R07 warnings and visual review remain unresolved.
