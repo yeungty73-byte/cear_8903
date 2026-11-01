@@ -4582,3 +4582,62 @@ using independence. In (M2), the random PD \scrD X is modeled as a Poisson PP wi
 intensity \lambda \scrD X. There are two cases we may encounter for any point x from the prior intensity
 due to the nature of PDs.
 
+
+
+# R05_NONLINEAR_CONTROL — executed nonlinear comparison
+
+Reading: Ballester, R., Casacuberta, C., & Escalera, S. (2026). Topological data analysis for neural networks. Springer. Canonical graph/radius execution used seeds regression;regularization;generalization;empirical risk. Native result: 82 nodes, 1734 PMI edges, radius 1.790, five radius phrases, two selected paragraphs. Expanded reading covers PDF pages 17–18, 36–39 and 44–45. Regularization and empirical risk are separate from evaluation on other observations; the classification example on page 44 compares topological regularization with non-topological methods. It is not a theorem licensing our environmental regression or the particular quadratic basis.
+
+Rule fixed before the new outcomes: keep six original HM80 models and the three R03 k=12 local corrections. Add the four squares and six pairwise interactions of background concentration, log wind, humidity, and temperature to the existing background design, which retains the original annual harmonics and weekday indicators. Standardize originals and polynomial terms on training data only. Drop zero-variance polynomial columns; fail if any required original continuous predictor is unavailable. Minimize the standardized response sum of squared errors plus 1e-6 times the squared original non-intercept coefficients plus lambda times the squared polynomial coefficients. Lambda=1 is primary; 0.1 and 10 are sensitivities, never selected by lowest test loss. This is a deterministic penalized projection, not a fitted Gaussian response likelihood or a parameter posterior.
+
+Keep the original three forward 56-day windows and 14-day embargo. Reproduce all nine legacy/R03 predictions and responses on exactly matching dates before comparison. These are reused development windows, not untouched validation; contemporaneous covariates are observed inputs, not weather forecasts. The quadratic model supplies one non-topological nonlinear comparator, not a capacity-matched ablation of a persistence-feature model. No persistence-feature model has been fitted here.
+
+Checks: test-response changes cannot change predictions; processing one test row alone cannot change its prediction; legacy predictions must reproduce. Export normal-equation condition numbers and retained feature counts. Nonfinite inputs/predictions, mismatched dates, changed dependencies or note collisions stop execution. The model is not extrapolation-safe merely because its output is finite.
+
+Uncertainty: paired squared-error differences use the same Exp(1) weights on unsplit 14/28-day calendar blocks for every contrast. The ratio of weighted block loss sums to weighted block counts is conditional on fixed predictions and empirical support, under assumed block exchangeability. It omits uncertainty in unseen regimes and training fits. Fewer than 30 blocks retains no-verdict status; 30 is a workflow safeguard, not an independence theorem. Larger counts do not remove development reuse. No causal, source, whole-tensor or topological-inference claim is made.
+
+Native scope: three attached Hudson Hill/510107 daily tables. At lambda=1, NO2 F8 and F9 both have quadratic RMSE 0.701735 versus background 0.766556 and weather-local 0.734984. PM2.5 F8 has quadratic RMSE 1.826807 versus background 1.832674 and weather-local 1.798898. Every native primary 28-day conditional paired-loss interval crosses zero. Two available archived NO2 prediction tables were reproduced numerically; PM2.5 baseline identity here is checked against the prior printed results, while the local 24-case runner checks the full archived R03 tables. Therefore ordinary nonlinear modelling is a live alternative explanation for some gains, not an established universal winner.
+
+
+# ballester2026_R05.txt -- radius 1.788 (edge length 1/PMI), seeds ['regression', 'regularization', 'generalization', 'empirical risk'], 5 phrases in radius, 2 paragraphs of 610 (R4b), coverage 5/5
+
+## p.12 para 2 -- hits: empirical risk; generalization; training dataset
+
+Fig. 1.1 Diagram showing the usual lifecycle of a neural networkN. First, an
+architecturea(N) is selected based on the task to be solved. This architecture is
+independent of the learned parametersθ(N) or the specific input data used to train or
+test the network. Second, the architecture is trained (T) using a specific training
+algorithm, which generally minimizes the empirical risk of a loss functionL evaluated
+on the training dataset. Once the network is trained, inference (I) is performed with
+data sharing the same distribution as the training data. For trained networks, input and
+output spaces gather interesting structures, such as decision regions and boundaries
+for classification problems or latent spaces for generative models. Each dashed box is
+related to one of the categories in which TDA has been used, namely: (1) Architecture;
+(2) Input and output spaces; (3) Internal representations and activations; (4) Training
+dynamics and loss functions. The rightmost box depicts decision regions and decision
+boundary of the output space
+Many components studied within the preceding categories play a pivotal
+role in understanding some of the fundamental traits of deep learning, such as
+interpretability or the generalization capacity of neural networks. Moreover,
+these components inherently exhibit geometrical and topological
+characteristics, rendering them exceptionally suitable for the application of
+topological analysis methods.
+
+## p.44 para 5 -- hits: regression; regularization
+
+Chen et al. (2019) propose a regularization term to remove weak
+connected components from the decision boundary, that is, connected
+components enclosing decision regions such that the predictions for their
+points are not robust according to the high absolute value criterion. This
+regularization term for binary classification tasks can be computed from zero-
+dimensional zigzag persistence diagrams induced by φN whenever the neural
+network function φN is Morse, which occurs in several neural network
+architectures (Kurochkin 2021), and X is a hypercube. This regularization term
+was the first to use the differentiability properties of persistent homology,
+studied and introduced in parallel by Leygonie et al. (2022) and by Carrière et
+al. (2021). The effectivity of the term was studied for a simple kernel logistic
+regression, that was compared to other non-deep learning models such as
+KNN, logistic regression, or SVM, among others, trained with L1 and L2
+regularization terms. The experiments were performed in synthetic and real
+datasets, where the real datasets came from the UCI dataset bank (Kelly et al.
+
