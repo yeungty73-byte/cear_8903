@@ -4868,3 +4868,8 @@ September 2021 | Volume 4 | Article 667963
 Chazal and Michel
 An Introduction to TDA
 
+
+
+## R08_EXECUTION_LANE
+
+Executed the published R08 fixed-graph block-weight sensitivity specification across all 24 R05 cases, last fold only, 200 shared block-weight draws per 14/28-day setting. Summary: met/field_weight_R08_exec/summary.csv. Conditional perturbation summaries are not population confidence or a parametric response posterior. R07 warnings and visual review remain open; no TeX or PDF promoted.
