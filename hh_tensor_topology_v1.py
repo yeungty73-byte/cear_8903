@@ -1,4 +1,4 @@
-"""hh_tensor_topology_v1.py v1.2 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)
+"""hh_tensor_topology_v1.py v1.2.1 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)
 Topological EDA + Bayesian CP (Zhao, Zhang & Cichocki 2014, FBCP) on the CEAR space-time-variable tensor.
 numpy/pandas only.  Rules before runs (directive items 2,4,5,7):
   axes      : site x hour(UTC) x variable; unit = accepted hourly value; entries absent in the panel -> mask 0 (unavailable),
@@ -195,8 +195,15 @@ def temporal_factor_verdict(At, hours, lam):
         share = {k: float((v ** 2).sum() / tot) if tot > 0 else 0.0 for k, v in parts.items()}
         resid = float(((y - X @ beta) ** 2).sum() / tot) if tot > 0 else 1.0
         if len(t) < 8766: verdict = 'span shorter than one year: annual share not identifiable'
+        elif resid > 0.8: verdict = 'withheld: factor is not periodic (harmonics explain < 20 %); aggregation rule undetermined by harmonics'
         else: verdict = 'annual pooling not licensed' if share['annual'] < 0.1 else ('annual means admissible' if share['annual'] > 0.5 else 'no verdict')
-        out.append(dict(component=int(r), lam=float(lam[r]), share=share, residual_share=resid, span_hours=int(len(t)), verdict=verdict))
+        yc = y - y.mean(); acf = {f'lag_{L}': float(np.corrcoef(yc[:-L], yc[L:])[0, 1]) for L in (1, 24, 168) if len(yc) > L + 10}
+        F = np.abs(np.fft.rfft(yc)) ** 2; freqs = np.fft.rfftfreq(len(yc), d=1.0); F[0] = 0.0
+        top = np.argsort(F)[::-1][:5]; peaks = [dict(period_hours=float(1 / freqs[k]) if freqs[k] > 0 else float('inf'), power_share=float(F[k] / F.sum())) for k in top]
+        months = pd.Series(y, index=pd.DatetimeIndex(hours)).resample('MS').mean(); monthly = {str(k.date()): float(v) for k, v in months.items()}
+        bm = pd.Series(y, index=pd.DatetimeIndex(hours)); between_month_share = float(bm.groupby(bm.index.tz_convert(None).to_period('M')).transform('mean').var() / bm.var()) if bm.var() > 0 else 0.0
+        out.append(dict(component=int(r), lam=float(lam[r]), share=share, residual_share=resid, acf=acf, periodogram_peaks=peaks, between_month_variance_share=between_month_share,
+                        monthly_mean=monthly, span_hours=int(len(t)), verdict=verdict))
     return out
 
 # ---------- IO / orchestration ----------
