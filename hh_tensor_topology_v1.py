@@ -1,4 +1,4 @@
-"""hh_tensor_topology_v1.py v1.5.1 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)
+"""hh_tensor_topology_v1.py v1.6 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)
 Topological EDA + Bayesian CP (Zhao, Zhang & Cichocki 2014, FBCP) on the CEAR space-time-variable tensor.
 numpy/pandas only.  Rules before runs (directive items 2,4,5,7):
   axes      : site x hour(UTC) x variable; unit = accepted hourly value; entries absent in the panel -> mask 0 (unavailable),
@@ -224,6 +224,40 @@ def betti_summary(h0A, h0R, boot_deaths, grid=None):
         l1b = [float(_trap(np.abs(bA - b), grid)) for b in B]; l1_boot = dict(q05=float(np.quantile(l1b, .05)), q50=float(np.quantile(l1b, .5)), q95=float(np.quantile(l1b, .95)))
     return dict(grid=grid.tolist(), betti_availability=bA.tolist(), betti_response=bR.tolist(), l1_avail_vs_resp=l1, response_band=band, l1_boot=l1_boot)
 
+# ---------- Bayesian bootstrap over 168-h blocks (v1.6; Rubin 1981) ----------
+def weighted_spearman_distance(Y, M, w, min_common=200):
+    """d_R under hour weights w (Dirichlet block weights spread to hours): 1 - weighted Pearson correlation of within-pair ranks."""
+    n = Y.shape[0]; D = np.ones((n, n))
+    for i in range(n):
+        D[i, i] = 0
+        for j in range(i + 1, n):
+            c = M[i] & M[j]
+            if c.sum() < min_common: continue
+            a = pd.Series(Y[i, c]).rank().values; b = pd.Series(Y[j, c]).rank().values; ww = w[c] / w[c].sum()
+            ma, mb = (ww * a).sum(), (ww * b).sum(); cov = (ww * (a - ma) * (b - mb)).sum(); va = (ww * (a - ma) ** 2).sum(); vb = (ww * (b - mb) ** 2).sum()
+            D[i, j] = D[j, i] = 1 - cov / np.sqrt(va * vb) if va > 0 and vb > 0 else 1.0
+    return D
+
+def bayes_bootstrap_h0(Yv, Mv, sites, h0A, draws=400, block=168, seed=7, ref='tybee', eps_pool=0.30, grid=None):
+    """Posterior (Bayesian bootstrap, Dirichlet(1,...,1) weights on 168-h blocks) of three functionals of the response filtration:
+    (1) L1 distance of the Betti-0 curves (response vs availability); (2) the reference site merges last (its death is the max death);
+    (3) the non-reference sites all merge below eps_pool. Graded by the tab:programme rule (>= 0.95 supported, <= 0.05 contradicted)."""
+    rng = np.random.default_rng(seed); T = Mv.shape[1]; nb = int(np.ceil(T / block)); grid = np.linspace(0, 1, 201) if grid is None else grid
+    bA = betti0([d for _, d, _, _ in h0A], grid); _trap = getattr(np, 'trapezoid', None) or getattr(np, 'trapz')
+    ri = sites.index(ref) if ref in sites else None; L1s, last, pool = [], [], []
+    for _ in range(draws):
+        wb = rng.dirichlet(np.ones(nb)); w = np.repeat(wb, block)[:T] * nb
+        dR = weighted_spearman_distance(Yv, Mv, w); h0 = h0_union_find(dR); deaths = [(d, i, j) for _, d, i, j in h0]
+        L1s.append(float(_trap(np.abs(bA - betti0([d for d, _, _ in deaths], grid)), grid)))
+        if ri is not None:
+            dmax, i, j = max(deaths); last.append(ri in (i, j)); pool.append(max(d for d, i2, j2 in deaths if ri not in (i2, j2)) < eps_pool if len(deaths) > 1 else False)
+    def grade(p): return 'SUPPORTED' if p >= 0.95 else ('CONTRADICTED' if p <= 0.05 else 'UNRESOLVED')
+    out = dict(draws=draws, block_hours=block, n_blocks=nb, L1_q05=float(np.quantile(L1s, .05)), L1_q50=float(np.quantile(L1s, .5)), L1_q95=float(np.quantile(L1s, .95)), Pr_L1_gt_0p25=float(np.mean(np.array(L1s) > 0.25)))
+    out['grade_L1_gt_0p25'] = grade(out['Pr_L1_gt_0p25'])
+    if ri is not None:
+        out.update(reference=ref, Pr_reference_merges_last=float(np.mean(last)), grade_reference_last=grade(float(np.mean(last))), eps_pool=eps_pool, Pr_nonreference_pool_below_eps=float(np.mean(pool)), grade_pool=grade(float(np.mean(pool))))
+    return out
+
 # ---------- IO / orchestration ----------
 def sha(p):
     h = hashlib.sha256(); h.update(open(p, 'rb').read()); return h.hexdigest()
@@ -288,6 +322,13 @@ def run_panel(a):
         pd.DataFrame(dA, index=sites, columns=sites).to_csv(os.path.join(a.out, f'dist_availability_{v}.csv'))
         pd.DataFrame(dR, index=sites, columns=sites).to_csv(os.path.join(a.out, f'dist_response_{v}.csv'))
     json.dump(out, open(os.path.join(a.out, 'persistence.json'), 'w'), indent=1, default=float)
+    if a.bb > 0:
+        bb = {}
+        for v_i, v in enumerate(vars_):
+            Mv = M[:, :, v_i]; Yv = np.nan_to_num(T[:, :, v_i]); h0A = out[v]['h0_availability']
+            bb[v] = bayes_bootstrap_h0(Yv, Mv, sites, h0A, draws=a.bb, ref=a.ref, eps_pool=a.eps_pool)
+            print(f"BB {v}: Pr(L1>0.25)={bb[v]['Pr_L1_gt_0p25']:.3f} {bb[v]['grade_L1_gt_0p25']}; Pr({a.ref} last)={bb[v].get('Pr_reference_merges_last', float('nan')):.3f} {bb[v].get('grade_reference_last','')}; Pr(pool<{a.eps_pool})={bb[v].get('Pr_nonreference_pool_below_eps', float('nan')):.3f} {bb[v].get('grade_pool','')}")
+        json.dump(bb, open(os.path.join(a.out, 'bayes_bootstrap.json'), 'w'), indent=1, default=float)
     if a.fbcp:
         Z = T.copy()
         for v_i in range(len(vars_)):
@@ -346,5 +387,5 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('--selftest', action='store_true'); ap.add_argument('--panel'); ap.add_argument('--sitecol', default='site')
     ap.add_argument('--timecol', default='time_utc'); ap.add_argument('--vars', default='pm25'); ap.add_argument('--out', default='met/HN_tensor_topology_v1')
     ap.add_argument('--boot', type=int, default=200); ap.add_argument('--fbcp', action='store_true'); ap.add_argument('--rank', type=int, default=8)
-    ap.add_argument('--iters', type=int, default=80); ap.add_argument('--max-hours', dest='max_hours', type=int, default=4000); ap.add_argument('--init', default='svd', choices=['svd', 'random']); ap.add_argument('--vinit', type=float, default=1e-3)
+    ap.add_argument('--iters', type=int, default=80); ap.add_argument('--max-hours', dest='max_hours', type=int, default=4000); ap.add_argument('--init', default='svd', choices=['svd', 'random']); ap.add_argument('--vinit', type=float, default=1e-3); ap.add_argument('--bb', type=int, default=0); ap.add_argument('--ref', default='tybee'); ap.add_argument('--eps-pool', dest='eps_pool', type=float, default=0.30)
     a = ap.parse_args(); selftest() if a.selftest else run_panel(a)
