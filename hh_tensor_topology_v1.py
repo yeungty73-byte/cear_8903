@@ -1,4 +1,4 @@
-"""hh_tensor_topology_v1.py v1.3 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)
+"""hh_tensor_topology_v1.py v1.4 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)
 Topological EDA + Bayesian CP (Zhao, Zhang & Cichocki 2014, FBCP) on the CEAR space-time-variable tensor.
 numpy/pandas only.  Rules before runs (directive items 2,4,5,7):
   axes      : site x hour(UTC) x variable; unit = accepted hourly value; entries absent in the panel -> mask 0 (unavailable),
@@ -117,7 +117,7 @@ def spearman_distance(Y, M, min_common=200):
     return D, C
 
 # ---------- FBCP (Zhao et al. 2014, eqs 17, 25, 29, 35) ----------
-def fbcp(Y, O, R, iters=100, a0=1e-6, tol=1e-6, seed=0, init='svd'):
+def fbcp(Y, O, R, iters=100, a0=1e-6, tol=1e-6, seed=0, init='svd', vinit=1e-3):
     """v1.2: init='svd' follows Zhao et al. 2014 sec. 3.2.5 (A(n) = U(n) Sigma(n)^1/2 of the mode-n matricisation); VB reaches a local
     minimum only, and on the real panel random N(0,I) init collapsed every component within three sweeps (fbcp.json of d43fb047)."""
     rng = np.random.default_rng(seed); dims = Y.shape; N = len(dims); Yo = np.where(O, Y, 0.0)
@@ -129,7 +129,7 @@ def fbcp(Y, O, R, iters=100, a0=1e-6, tol=1e-6, seed=0, init='svd'):
             if k < R: An[:, k:] = rng.standard_normal((dims[n], R - k)) * 1e-2
             A.append(An)
     else: A = [rng.standard_normal((I, R)) for I in dims]
-    V = [np.tile(np.eye(R), (I, 1, 1)) for I in dims]
+    V = [np.tile(vinit * np.eye(R), (I, 1, 1)) for I in dims]   # v1.4: vinit=1e-3; V=I inflated the first-sweep var_term and over-pruned (HN-M12 fixture)
     lam = np.ones(R); tau = 1.0; M = O.sum()
     def khatri(skip):
         K = None
@@ -276,7 +276,7 @@ def run_panel(a):
             mu, sd = np.nanmean(T[:, :, v_i]), np.nanstd(T[:, :, v_i]); Z[:, :, v_i] = (T[:, :, v_i] - mu) / (sd if sd else 1)
         s0, s1, frac = densest_window(M, a.max_hours); sub = slice(s0, s1); Zs = np.nan_to_num(Z[:, sub, :]); Os = M[:, sub, :]
         print(f'FBCP window: hours[{s0}:{s1}] = {hours[s0]} .. {hours[s1 - 1]}, observed fraction {frac:.3f}')
-        f = fbcp(Zs, Os, R=a.rank, iters=a.iters, init=a.init)
+        f = fbcp(Zs, Os, R=a.rank, iters=a.iters, init=a.init, vinit=a.vinit)
         status = 'COLLAPSED' if f['hist'][-1]['rse_obs'] > 0.95 or f['hist'][-1]['eff_rank'] == 0 else 'FITTED'
         agg = temporal_factor_verdict(f['A'][1], hours[sub], f['lam'])
         json.dump(dict(status=status, init=a.init, window=[int(s0), int(s1)], window_first=str(hours[s0]), window_last=str(hours[s1 - 1]), observed_fraction=frac,
@@ -328,5 +328,5 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('--selftest', action='store_true'); ap.add_argument('--panel'); ap.add_argument('--sitecol', default='site')
     ap.add_argument('--timecol', default='time_utc'); ap.add_argument('--vars', default='pm25'); ap.add_argument('--out', default='met/HN_tensor_topology_v1')
     ap.add_argument('--boot', type=int, default=200); ap.add_argument('--fbcp', action='store_true'); ap.add_argument('--rank', type=int, default=8)
-    ap.add_argument('--iters', type=int, default=80); ap.add_argument('--max-hours', dest='max_hours', type=int, default=4000); ap.add_argument('--init', default='svd', choices=['svd', 'random'])
+    ap.add_argument('--iters', type=int, default=80); ap.add_argument('--max-hours', dest='max_hours', type=int, default=4000); ap.add_argument('--init', default='svd', choices=['svd', 'random']); ap.add_argument('--vinit', type=float, default=1e-3)
     a = ap.parse_args(); selftest() if a.selftest else run_panel(a)
