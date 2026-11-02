@@ -1,4 +1,4 @@
-"""hh_tensor_topology_v1.py v1.4 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)
+"""hh_tensor_topology_v1.py v1.5.1 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)
 Topological EDA + Bayesian CP (Zhao, Zhang & Cichocki 2014, FBCP) on the CEAR space-time-variable tensor.
 numpy/pandas only.  Rules before runs (directive items 2,4,5,7):
   axes      : site x hour(UTC) x variable; unit = accepted hourly value; entries absent in the panel -> mask 0 (unavailable),
@@ -206,6 +206,24 @@ def temporal_factor_verdict(At, hours, lam):
                         monthly_mean=monthly, span_hours=int(len(t)), verdict=verdict))
     return out
 
+# ---------- Betti-0 curves (v1.5; Ballester et al. 2026 sec. 3.1.8) ----------
+def betti0(deaths, grid):
+    """beta_0(eps) = number of components alive at eps = 1 + #{finite deaths > eps}."""
+    d = np.sort(np.asarray(deaths, float)); return np.array([1 + int((d > e).sum()) for e in grid])
+
+def betti_summary(h0A, h0R, boot_deaths, grid=None):
+    """Betti-0 curves of the availability and response H0 diagrams on a common eps grid, their L1 distance, and the block-bootstrap
+    band of the response curve (pointwise 5-95 %) with the bootstrap distribution of the L1 distance to the availability curve.
+    Resampling stability only; no posterior is attached."""
+    grid = np.linspace(0, 1, 201) if grid is None else grid
+    bA = betti0([d for _, d, _, _ in h0A], grid); bR = betti0([d for _, d, _, _ in h0R], grid)
+    _trap = getattr(np, 'trapezoid', None) or getattr(np, 'trapz')   # v1.5.1: numpy >= 2.0 removed trapz (TL env: numpy 2.5.4)
+    l1 = float(_trap(np.abs(bA - bR), grid)); band = None; l1_boot = None
+    if boot_deaths:
+        B = np.array([betti0(ds, grid) for ds in boot_deaths]); band = dict(q05=np.quantile(B, .05, axis=0).tolist(), q50=np.quantile(B, .5, axis=0).tolist(), q95=np.quantile(B, .95, axis=0).tolist())
+        l1b = [float(_trap(np.abs(bA - b), grid)) for b in B]; l1_boot = dict(q05=float(np.quantile(l1b, .05)), q50=float(np.quantile(l1b, .5)), q95=float(np.quantile(l1b, .95)))
+    return dict(grid=grid.tolist(), betti_availability=bA.tolist(), betti_response=bR.tolist(), l1_avail_vs_resp=l1, response_band=band, l1_boot=l1_boot)
+
 # ---------- IO / orchestration ----------
 def sha(p):
     h = hashlib.sha256(); h.update(open(p, 'rb').read()); return h.hexdigest()
@@ -260,13 +278,13 @@ def run_panel(a):
         dA = jaccard_distance(Mv); dR, C = spearman_distance(Yv, Mv)
         h0A = h0_union_find(dA); h0R = h0_union_find(dR); h1R, h1Rinf = rips_h1(dR)
         bn = bottleneck([(b, d) for b, d, _, _ in h0A], [(b, d) for b, d, _, _ in h0R])
-        rng = np.random.default_rng(1); nb = Mv.shape[1] // 168; bns = []
+        rng = np.random.default_rng(1); nb = Mv.shape[1] // 168; bns = []; boot_deaths = []
         for _ in range(a.boot):
             blocks = rng.integers(0, nb, nb); idx = np.concatenate([np.arange(b * 168, (b + 1) * 168) for b in blocks])
-            dRb, _ = spearman_distance(Yv[:, idx], Mv[:, idx]); bns.append(bottleneck([(b, d) for b, d, _, _ in h0R], [(b, d) for b, d, _, _ in h0_union_find(dRb)]))
+            dRb, _ = spearman_distance(Yv[:, idx], Mv[:, idx]); h0b = h0_union_find(dRb); boot_deaths.append([d for _, d, _, _ in h0b]); bns.append(bottleneck([(b, d) for b, d, _, _ in h0R], [(b, d) for b, d, _, _ in h0b]))
         out[v] = dict(h0_availability=h0A, h0_response=h0R, h1_response=h1R, h1_response_infinite=h1Rinf, bottleneck_h0_avail_vs_resp=bn,
                       block_bootstrap_bottleneck_q50_q95=[float(np.quantile(bns, .5)), float(np.quantile(bns, .95))] if bns else None,
-                      common_hours=C.tolist())
+                      common_hours=C.tolist(), betti=betti_summary(h0A, h0R, boot_deaths))
         pd.DataFrame(dA, index=sites, columns=sites).to_csv(os.path.join(a.out, f'dist_availability_{v}.csv'))
         pd.DataFrame(dR, index=sites, columns=sites).to_csv(os.path.join(a.out, f'dist_response_{v}.csv'))
     json.dump(out, open(os.path.join(a.out, 'persistence.json'), 'w'), indent=1, default=float)
