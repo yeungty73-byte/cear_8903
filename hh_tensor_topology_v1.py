@@ -1,4 +1,4 @@
-"""hh_tensor_topology_v1.py v1.1 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)
+"""hh_tensor_topology_v1.py v1.2 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)
 Topological EDA + Bayesian CP (Zhao, Zhang & Cichocki 2014, FBCP) on the CEAR space-time-variable tensor.
 numpy/pandas only.  Rules before runs (directive items 2,4,5,7):
   axes      : site x hour(UTC) x variable; unit = accepted hourly value; entries absent in the panel -> mask 0 (unavailable),
@@ -117,10 +117,20 @@ def spearman_distance(Y, M, min_common=200):
     return D, C
 
 # ---------- FBCP (Zhao et al. 2014, eqs 17, 25, 29, 35) ----------
-def fbcp(Y, O, R, iters=100, a0=1e-6, tol=1e-6, seed=0):
-    rng = np.random.default_rng(seed); dims = Y.shape; N = len(dims)
-    A = [rng.standard_normal((I, R)) for I in dims]; V = [np.tile(np.eye(R), (I, 1, 1)) for I in dims]
-    lam = np.ones(R); tau = 1.0; M = O.sum(); Yo = np.where(O, Y, 0.0)
+def fbcp(Y, O, R, iters=100, a0=1e-6, tol=1e-6, seed=0, init='svd'):
+    """v1.2: init='svd' follows Zhao et al. 2014 sec. 3.2.5 (A(n) = U(n) Sigma(n)^1/2 of the mode-n matricisation); VB reaches a local
+    minimum only, and on the real panel random N(0,I) init collapsed every component within three sweeps (fbcp.json of d43fb047)."""
+    rng = np.random.default_rng(seed); dims = Y.shape; N = len(dims); Yo = np.where(O, Y, 0.0)
+    if init == 'svd':
+        A = []
+        for n in range(N):
+            Mn = np.moveaxis(Yo, n, 0).reshape(dims[n], -1); U, S, _ = np.linalg.svd(Mn, full_matrices=False); k = min(R, len(S))
+            An = np.zeros((dims[n], R)); An[:, :k] = U[:, :k] * np.sqrt(S[:k])
+            if k < R: An[:, k:] = rng.standard_normal((dims[n], R - k)) * 1e-2
+            A.append(An)
+    else: A = [rng.standard_normal((I, R)) for I in dims]
+    V = [np.tile(np.eye(R), (I, 1, 1)) for I in dims]
+    lam = np.ones(R); tau = 1.0; M = O.sum()
     def khatri(skip):
         K = None
         for k in range(N):
@@ -165,6 +175,29 @@ def fbcp(Y, O, R, iters=100, a0=1e-6, tol=1e-6, seed=0):
         pred_var += np.moveaxis(term.reshape([dims[n]] + [dims[k] for k in range(N) if k != n]), 0, n)
     nu = 2 * aM; pred_var *= nu / (nu - 2)
     return dict(A=A, lam=lam, tau=tau, Xhat=Xhat, pred_var=pred_var, hist=hist, nu=nu)
+
+# ---------- window and aggregation verdict (v1.2) ----------
+def densest_window(O, w):
+    """Start index of the length-w hour window with the most observed entries; returns (start, end, observed fraction)."""
+    cnt = O.sum(axis=(0, 2)); cs = np.concatenate([[0], np.cumsum(cnt)]); w = min(w, len(cnt))
+    sums = cs[w:] - cs[:-w]; s = int(np.argmax(sums)); return s, s + w, float(sums[s] / (w * O.shape[0] * O.shape[2]))
+
+def temporal_factor_verdict(At, hours, lam):
+    """Fig. 10 aggregation rule. For each retained temporal factor column, regress on harmonics of 24 h, 168 h and 8766 h (annual).
+    Share of variance in the annual harmonic vs. diurnal+weekly decides: annual share < 0.1 => within-year structure dominates, annual pooling
+    is not licensed; annual share > 0.5 => annual means are admissible summaries. Between: report, no verdict."""
+    t = np.arange(len(hours), dtype=float); keep = (At ** 2).sum(0) > 1e-3 * (At ** 2).sum(0).max(); out = []
+    H = lambda P: np.column_stack([np.sin(2 * np.pi * t / P), np.cos(2 * np.pi * t / P)])
+    X = np.column_stack([np.ones_like(t), H(24), H(168), H(8766)])
+    for r in np.where(keep)[0]:
+        y = At[:, r]; beta, *_ = np.linalg.lstsq(X, y, rcond=None); tot = ((y - y.mean()) ** 2).sum()
+        parts = {'diurnal': X[:, 1:3] @ beta[1:3], 'weekly': X[:, 3:5] @ beta[3:5], 'annual': X[:, 5:7] @ beta[5:7]}
+        share = {k: float((v ** 2).sum() / tot) if tot > 0 else 0.0 for k, v in parts.items()}
+        resid = float(((y - X @ beta) ** 2).sum() / tot) if tot > 0 else 1.0
+        if len(t) < 8766: verdict = 'span shorter than one year: annual share not identifiable'
+        else: verdict = 'annual pooling not licensed' if share['annual'] < 0.1 else ('annual means admissible' if share['annual'] > 0.5 else 'no verdict')
+        out.append(dict(component=int(r), lam=float(lam[r]), share=share, residual_share=resid, span_hours=int(len(t)), verdict=verdict))
+    return out
 
 # ---------- IO / orchestration ----------
 def sha(p):
@@ -234,9 +267,15 @@ def run_panel(a):
         Z = T.copy()
         for v_i in range(len(vars_)):
             mu, sd = np.nanmean(T[:, :, v_i]), np.nanstd(T[:, :, v_i]); Z[:, :, v_i] = (T[:, :, v_i] - mu) / (sd if sd else 1)
-        sub = slice(0, min(Z.shape[1], a.max_hours)); Zs = np.nan_to_num(Z[:, sub, :]); Os = M[:, sub, :]
-        f = fbcp(Zs, Os, R=a.rank, iters=a.iters)
-        json.dump(dict(hist=f['hist'], lam=f['lam'].tolist(), tau=f['tau'], nu=f['nu'], hours_used=int(Os.shape[1])), open(os.path.join(a.out, 'fbcp.json'), 'w'), indent=1)
+        s0, s1, frac = densest_window(M, a.max_hours); sub = slice(s0, s1); Zs = np.nan_to_num(Z[:, sub, :]); Os = M[:, sub, :]
+        print(f'FBCP window: hours[{s0}:{s1}] = {hours[s0]} .. {hours[s1 - 1]}, observed fraction {frac:.3f}')
+        f = fbcp(Zs, Os, R=a.rank, iters=a.iters, init=a.init)
+        status = 'COLLAPSED' if f['hist'][-1]['rse_obs'] > 0.95 or f['hist'][-1]['eff_rank'] == 0 else 'FITTED'
+        agg = temporal_factor_verdict(f['A'][1], hours[sub], f['lam'])
+        json.dump(dict(status=status, init=a.init, window=[int(s0), int(s1)], window_first=str(hours[s0]), window_last=str(hours[s1 - 1]), observed_fraction=frac,
+                       hist=f['hist'], lam=f['lam'].tolist(), tau=f['tau'], nu=f['nu'], hours_used=int(Os.shape[1]), temporal_factor_verdict=agg),
+                  open(os.path.join(a.out, 'fbcp.json'), 'w'), indent=1, default=float)
+        np.save(os.path.join(a.out, 'fbcp_A_site.npy'), f['A'][0]); np.save(os.path.join(a.out, 'fbcp_A_time.npy'), f['A'][1]); np.save(os.path.join(a.out, 'fbcp_A_var.npy'), f['A'][2])
         np.save(os.path.join(a.out, 'fbcp_Xhat.npy'), f['Xhat']); np.save(os.path.join(a.out, 'fbcp_predvar.npy'), f['pred_var'])
     print(json.dumps({k: {kk: vv for kk, vv in v.items() if kk != 'common_hours'} for k, v in out.items()}, indent=1, default=float))
 
@@ -268,5 +307,5 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('--selftest', action='store_true'); ap.add_argument('--panel'); ap.add_argument('--sitecol', default='site')
     ap.add_argument('--timecol', default='time_utc'); ap.add_argument('--vars', default='pm25'); ap.add_argument('--out', default='met/HN_tensor_topology_v1')
     ap.add_argument('--boot', type=int, default=200); ap.add_argument('--fbcp', action='store_true'); ap.add_argument('--rank', type=int, default=8)
-    ap.add_argument('--iters', type=int, default=80); ap.add_argument('--max-hours', dest='max_hours', type=int, default=4000)
+    ap.add_argument('--iters', type=int, default=80); ap.add_argument('--max-hours', dest='max_hours', type=int, default=4000); ap.add_argument('--init', default='svd', choices=['svd', 'random'])
     a = ap.parse_args(); selftest() if a.selftest else run_panel(a)
