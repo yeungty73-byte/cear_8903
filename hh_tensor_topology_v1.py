@@ -1,4 +1,4 @@
-"""hh_tensor_topology_v1.py v1.2.1 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)
+"""hh_tensor_topology_v1.py v1.3 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)
 Topological EDA + Bayesian CP (Zhao, Zhang & Cichocki 2014, FBCP) on the CEAR space-time-variable tensor.
 numpy/pandas only.  Rules before runs (directive items 2,4,5,7):
   axes      : site x hour(UTC) x variable; unit = accepted hourly value; entries absent in the panel -> mask 0 (unavailable),
@@ -283,6 +283,20 @@ def run_panel(a):
                        hist=f['hist'], lam=f['lam'].tolist(), tau=f['tau'], nu=f['nu'], hours_used=int(Os.shape[1]), temporal_factor_verdict=agg),
                   open(os.path.join(a.out, 'fbcp.json'), 'w'), indent=1, default=float)
         np.save(os.path.join(a.out, 'fbcp_A_site.npy'), f['A'][0]); np.save(os.path.join(a.out, 'fbcp_A_time.npy'), f['A'][1]); np.save(os.path.join(a.out, 'fbcp_A_var.npy'), f['A'][2])
+        np.save(os.path.join(a.out, 'fbcp_Xhat.npy'), f['Xhat']); np.save(os.path.join(a.out, 'fbcp_predvar.npy'), f['pred_var'])
+        # v1.3 noise check (assumption i): residual ACF on observed cells, per site x variable series, lags 1 and 24; rule: ACF24 > 0.3 -> re-shape to site x day x hour-of-day x variable
+        Rz = np.where(Os, Zs - f['Xhat'], np.nan); noise = {}
+        for s_i, s in enumerate(sites):
+            for v_i, v in enumerate(vars_):
+                r = Rz[s_i, :, v_i]
+                def acf(L):
+                    a_, b_ = r[:-L], r[L:]; m = ~np.isnan(a_) & ~np.isnan(b_)
+                    return float(np.corrcoef(a_[m], b_[m])[0, 1]) if m.sum() > 100 else None
+                noise[f'{v}_{s}'] = dict(acf1=acf(1), acf24=acf(24), n=int((~np.isnan(r)).sum()), sd=float(np.nanstd(r)))
+        flag = [k for k, d in noise.items() if d['acf24'] is not None and d['acf24'] > 0.3]
+        json.dump(dict(residual_acf=noise, acf24_over_0p3=flag, action='re-shape to site x day x hour-of-day x variable if any flagged' if flag else 'none required'),
+                  open(os.path.join(a.out, 'fbcp_noise_check.json'), 'w'), indent=1)
+        print('noise check: flagged', flag)
         np.save(os.path.join(a.out, 'fbcp_Xhat.npy'), f['Xhat']); np.save(os.path.join(a.out, 'fbcp_predvar.npy'), f['pred_var'])
     print(json.dumps({k: {kk: vv for kk, vv in v.items() if kk != 'common_hours'} for k, v in out.items()}, indent=1, default=float))
 
