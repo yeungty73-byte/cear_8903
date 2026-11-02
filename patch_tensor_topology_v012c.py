@@ -1,0 +1,14 @@
+"""patch_tensor_topology_v012c.py -- lane HN, 2026-11-01 21:20 CST. hh_tensor_topology_v1.py v1.2 -> v1.2.1.
+Cause (TL run 40fa7861, fbcp.json): FITTED, effective rank 2, but both temporal factors have residual_share 0.95-0.97 under the three harmonics;
+v1.2 still printed 'annual pooling not licensed'. The HN-M7 assumption check (residual > 0.8 => verdict withheld) was written in the note and
+not in the code. v1.2.1 enforces it and adds the diagnostics the withheld case needs: ACF at 1/24/168 h, top periodogram peaks,
+between-month variance share and monthly means of each retained temporal factor. Anchored, idempotent."""
+import sys
+p = 'hh_tensor_topology_v1.py'; s = open(p, encoding='utf-8').read()
+if 'between_month_variance_share' in s: print('already v1.2.1'); sys.exit(0)
+A = "        if len(t) < 8766: verdict = 'span shorter than one year: annual share not identifiable'\n        else: verdict = 'annual pooling not licensed' if share['annual'] < 0.1 else ('annual means admissible' if share['annual'] > 0.5 else 'no verdict')\n        out.append(dict(component=int(r), lam=float(lam[r]), share=share, residual_share=resid, span_hours=int(len(t)), verdict=verdict))\n"
+B = "        if len(t) < 8766: verdict = 'span shorter than one year: annual share not identifiable'\n        elif resid > 0.8: verdict = 'withheld: factor is not periodic (harmonics explain < 20 %); aggregation rule undetermined by harmonics'\n        else: verdict = 'annual pooling not licensed' if share['annual'] < 0.1 else ('annual means admissible' if share['annual'] > 0.5 else 'no verdict')\n        yc = y - y.mean(); acf = {f'lag_{L}': float(np.corrcoef(yc[:-L], yc[L:])[0, 1]) for L in (1, 24, 168) if len(yc) > L + 10}\n        F = np.abs(np.fft.rfft(yc)) ** 2; freqs = np.fft.rfftfreq(len(yc), d=1.0); F[0] = 0.0\n        top = np.argsort(F)[::-1][:5]; peaks = [dict(period_hours=float(1 / freqs[k]) if freqs[k] > 0 else float('inf'), power_share=float(F[k] / F.sum())) for k in top]\n        months = pd.Series(y, index=pd.DatetimeIndex(hours)).resample('MS').mean(); monthly = {str(k.date()): float(v) for k, v in months.items()}\n        bm = pd.Series(y, index=pd.DatetimeIndex(hours)); between_month_share = float(bm.groupby(bm.index.tz_convert(None).to_period('M')).transform('mean').var() / bm.var()) if bm.var() > 0 else 0.0\n        out.append(dict(component=int(r), lam=float(lam[r]), share=share, residual_share=resid, acf=acf, periodogram_peaks=peaks, between_month_variance_share=between_month_share,\n                        monthly_mean=monthly, span_hours=int(len(t)), verdict=verdict))\n"
+
+assert s.count(A) == 1, 'anchor changed'
+s = s.replace(A, B).replace('hh_tensor_topology_v1.py v1.2 (', 'hh_tensor_topology_v1.py v1.2.1 (')
+open(p, 'w', encoding='utf-8', newline='').write(s); print('patched -> v1.2.1')
