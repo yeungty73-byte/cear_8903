@@ -1,4 +1,4 @@
-"""hh_tensor_topology_v1.py  (lane HN, CEAR v1.0.39, 2026-11-01)
+"""hh_tensor_topology_v1.py v1.1 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)
 Topological EDA + Bayesian CP (Zhao, Zhang & Cichocki 2014, FBCP) on the CEAR space-time-variable tensor.
 numpy/pandas only.  Rules before runs (directive items 2,4,5,7):
   axes      : site x hour(UTC) x variable; unit = accepted hourly value; entries absent in the panel -> mask 0 (unavailable),
@@ -10,7 +10,7 @@ numpy/pandas only.  Rules before runs (directive items 2,4,5,7):
               block-bootstrap (7-day blocks) of d_R to separate resampling stability from posterior uncertainty.
 Usage:
   python hh_tensor_topology_v1.py --selftest
-  python hh_tensor_topology_v1.py --panel hh_hourly_v2.csv --sitecol site --timecol time_utc --vars pm25,no2,so2 --out met/HN_tensor_topology_v1 --fbcp
+  python hh_tensor_topology_v1.py --panel hh_hourly_v2.csv --timecol hour_utc --vars pm25,no2,pm25loc,excess --out met/HN_tensor_topology_v1 --fbcp
 Self-test result (native, 2026-11-01): H0 deaths = MST weights; H1(unit square) = [1, sqrt2]; bottleneck identities;
   FBCP on 10x10x8 rank-3, 40% missing, SNR 20 dB: eff_rank 3, RSE(missing) 0.050, 90% coverage 0.906, 13 iterations.
 """
@@ -185,9 +185,31 @@ def build_tensor(panel, sitecol, timecol, vars_):
     structural = {v: [s for s_i, s in enumerate(sites) if np.isnan(T[s_i, :, vars_.index(v)]).all()] for v in vars_}
     return sites, hours, T, structural
 
+def build_tensor_wide(panel, timecol, vars_):
+    """Wide layout: one row per hour, columns <var>_<site>. Sites = union of suffixes over the requested variables."""
+    df = pd.read_csv(panel)
+    tcol = timecol if timecol in df else ('hour_utc' if 'hour_utc' in df else None)
+    if tcol is None: raise SystemExit(f'no time column: tried {timecol!r} and hour_utc; header = {list(df.columns)[:12]} ...')
+    df[tcol] = pd.to_datetime(df[tcol], utc=True)
+    cols = {v: {c[len(v) + 1:]: c for c in df.columns if c.startswith(v + '_')} for v in vars_}
+    sites = sorted(set().union(*[set(d) for d in cols.values()]))
+    if not sites: raise SystemExit(f'no <var>_<site> columns for {vars_}; header = {list(df.columns)}')
+    hours = pd.date_range(df[tcol].min().floor('h'), df[tcol].max().floor('h'), freq='h'); hi = {h: k for k, h in enumerate(hours)}
+    T = np.full((len(sites), len(hours), len(vars_)), np.nan)
+    g = df.groupby(df[tcol].dt.floor('h'))
+    for v_i, v in enumerate(vars_):
+        for s_i, s in enumerate(sites):
+            c = cols[v].get(s)
+            if c is None: continue
+            m = g[c].mean(); k = np.array([hi[h] for h in m.index]); T[s_i, k, v_i] = m.values
+    structural = {v: [s for s in sites if s not in cols[v]] for v in vars_}
+    return sites, hours, T, structural
+
 def run_panel(a):
     os.makedirs(a.out, exist_ok=True); vars_ = a.vars.split(',')
-    sites, hours, T, structural = build_tensor(a.panel, a.sitecol, a.timecol, vars_)
+    header = list(pd.read_csv(a.panel, nrows=0).columns); print('header:', header)
+    if a.sitecol in header: sites, hours, T, structural = build_tensor(a.panel, a.sitecol, a.timecol, vars_)
+    else: print(f'--sitecol {a.sitecol!r} absent -> wide layout'); sites, hours, T, structural = build_tensor_wide(a.panel, a.timecol, vars_)
     M = ~np.isnan(T)
     axes = dict(sites=sites, hours_first=str(hours[0]), hours_last=str(hours[-1]), n_hours=len(hours), variables=vars_,
                 structural_absence=structural, mask_rule='NaN after hourly mean -> unavailable; zero kept as zero', panel_sha256=sha(a.panel))
@@ -234,7 +256,13 @@ def selftest():
     assert rse_miss < 0.15, rse_miss
     sd = np.sqrt(f['pred_var']); z = 1.645 * sd
     cov = ((Y >= f['Xhat'] - z) & (Y <= f['Xhat'] + z))[~O].mean()
-    print(json.dumps(dict(status='SELFTEST_PASSED', h0_deaths=deaths, h1_square=bars, fbcp_eff_rank=f['hist'][-1]['eff_rank'], fbcp_rse_missing=float(rse_miss), fbcp_cov90_missing=float(cov), iters=len(f['hist']))))
+    import tempfile
+    d = tempfile.mkdtemp(); fp = os.path.join(d, 'wide.csv'); hrs = pd.date_range('2025-01-01', periods=48, freq='h', tz='UTC')
+    W = pd.DataFrame({'hour_utc': hrs, 'pm25_a': np.arange(48.0), 'pm25_b': np.arange(48.0) * 2, 'no2_a': np.ones(48), 'ws_ms': 3.0})
+    W.loc[5, 'pm25_b'] = np.nan; W.to_csv(fp, index=False)
+    sites_w, hours_w, T_w, struct_w = build_tensor_wide(fp, 'time_utc', ['pm25', 'no2'])
+    assert sites_w == ['a', 'b'] and T_w.shape == (2, 48, 2) and np.isnan(T_w[1, 5, 0]) and struct_w == {'pm25': [], 'no2': ['b']}, (sites_w, T_w.shape, struct_w)
+    print(json.dumps(dict(status='SELFTEST_PASSED', wide_fixture=dict(sites=sites_w, shape=list(T_w.shape), structural=struct_w),, h0_deaths=deaths, h1_square=bars, fbcp_eff_rank=f['hist'][-1]['eff_rank'], fbcp_rse_missing=float(rse_miss), fbcp_cov90_missing=float(cov), iters=len(f['hist']))))
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('--selftest', action='store_true'); ap.add_argument('--panel'); ap.add_argument('--sitecol', default='site')
