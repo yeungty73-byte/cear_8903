@@ -1,0 +1,20 @@
+"""patch_tensor_topology_v011.py -- lane HN, CEAR v1.0.39, 2026-11-01. hh_tensor_topology_v1.py v1.0 -> v1.1.
+Cause: TL run 20:4x CST, KeyError 'time_utc'. hh_hourly_v2.csv is WIDE (hh_hourly_v2_columns.txt): hour_utc, pm25_<site>, no2_<site>,
+pm25loc_<site>, excess_<site>, fromport_<site>, plus KSAV weather columns. Rule I1 (FX): the header is read from the inventory, never assumed.
+Fix: build_tensor_wide() melts <var>_<site> columns; run_panel prints the header and auto-selects wide when --sitecol is absent.
+Anchored, idempotent, refuses on a changed anchor.  Selftest gains a wide fixture.
+"""
+import sys
+p = 'hh_tensor_topology_v1.py'; s = open(p, encoding='utf-8').read()
+if 'def build_tensor_wide' in s: print('already v1.1'); sys.exit(0)
+A1 = "def run_panel(a):\n    os.makedirs(a.out, exist_ok=True); vars_ = a.vars.split(',')\n    sites, hours, T, structural = build_tensor(a.panel, a.sitecol, a.timecol, vars_)\n"
+B1 = 'def build_tensor_wide(panel, timecol, vars_):\n    """Wide layout: one row per hour, columns <var>_<site>. Sites = union of suffixes over the requested variables."""\n    df = pd.read_csv(panel)\n    tcol = timecol if timecol in df else (\'hour_utc\' if \'hour_utc\' in df else None)\n    if tcol is None: raise SystemExit(f\'no time column: tried {timecol!r} and hour_utc; header = {list(df.columns)[:12]} ...\')\n    df[tcol] = pd.to_datetime(df[tcol], utc=True)\n    cols = {v: {c[len(v) + 1:]: c for c in df.columns if c.startswith(v + \'_\')} for v in vars_}\n    sites = sorted(set().union(*[set(d) for d in cols.values()]))\n    if not sites: raise SystemExit(f\'no <var>_<site> columns for {vars_}; header = {list(df.columns)}\')\n    hours = pd.date_range(df[tcol].min().floor(\'h\'), df[tcol].max().floor(\'h\'), freq=\'h\'); hi = {h: k for k, h in enumerate(hours)}\n    T = np.full((len(sites), len(hours), len(vars_)), np.nan)\n    g = df.groupby(df[tcol].dt.floor(\'h\'))\n    for v_i, v in enumerate(vars_):\n        for s_i, s in enumerate(sites):\n            c = cols[v].get(s)\n            if c is None: continue\n            m = g[c].mean(); k = np.array([hi[h] for h in m.index]); T[s_i, k, v_i] = m.values\n    structural = {v: [s for s in sites if s not in cols[v]] for v in vars_}\n    return sites, hours, T, structural\n\ndef run_panel(a):\n    os.makedirs(a.out, exist_ok=True); vars_ = a.vars.split(\',\')\n    header = list(pd.read_csv(a.panel, nrows=0).columns); print(\'header:\', header)\n    if a.sitecol in header: sites, hours, T, structural = build_tensor(a.panel, a.sitecol, a.timecol, vars_)\n    else: print(f\'--sitecol {a.sitecol!r} absent -> wide layout\'); sites, hours, T, structural = build_tensor_wide(a.panel, a.timecol, vars_)\n'
+A2 = "    print(json.dumps(dict(status='SELFTEST_PASSED'"
+B2 = "    import tempfile\n    d = tempfile.mkdtemp(); fp = os.path.join(d, 'wide.csv'); hrs = pd.date_range('2025-01-01', periods=48, freq='h', tz='UTC')\n    W = pd.DataFrame({'hour_utc': hrs, 'pm25_a': np.arange(48.0), 'pm25_b': np.arange(48.0) * 2, 'no2_a': np.ones(48), 'ws_ms': 3.0})\n    W.loc[5, 'pm25_b'] = np.nan; W.to_csv(fp, index=False)\n    sites_w, hours_w, T_w, struct_w = build_tensor_wide(fp, 'time_utc', ['pm25', 'no2'])\n    assert sites_w == ['a', 'b'] and T_w.shape == (2, 48, 2) and np.isnan(T_w[1, 5, 0]) and struct_w == {'pm25': [], 'no2': ['b']}, (sites_w, T_w.shape, struct_w)\n    print(json.dumps(dict(status='SELFTEST_PASSED', wide_fixture=dict(sites=sites_w, shape=list(T_w.shape), structural=struct_w),"
+
+for a in (A1, A2):
+    assert s.count(a) == 1, 'anchor changed: ' + a[:60]
+s = s.replace(A1, B1).replace(A2, B2)
+s = s.replace('hh_tensor_topology_v1.py  (lane HN, CEAR v1.0.39, 2026-11-01)', 'hh_tensor_topology_v1.py v1.1 (lane HN, CEAR v1.0.39, 2026-11-01; v1.1 wide-panel loader via patch_tensor_topology_v011)')
+s = s.replace('--panel hh_hourly_v2.csv --sitecol site --timecol time_utc --vars pm25,no2,so2', '--panel hh_hourly_v2.csv --timecol hour_utc --vars pm25,no2,pm25loc,excess')
+open(p, 'w', encoding='utf-8', newline='').write(s); print('patched -> v1.1')
