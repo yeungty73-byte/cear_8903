@@ -1,7 +1,9 @@
-"""hh_fig_betti_v1.py -- lane HN. Betti-0 curves (availability vs response) per variable from met/HN_tensor_topology_v1/persistence.json (v1.5+)."""
+"""hh_fig_betti_v1.py v1.0.1 -- lane HN. Betti-0 curves (availability vs response) per variable from met/HN_tensor_topology_v1/persistence.json (v1.5.1+).
+v1.0.1: exits with a message when persistence.json has no betti block instead of handing an empty grid to matplotlib."""
 import json, sys, os, numpy as np, matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
 P = json.load(open(sys.argv[1] if len(sys.argv) > 1 else 'met/HN_tensor_topology_v1/persistence.json'))
 vars_ = [v for v in P if P[v].get('betti')]; cols = {'pm25': '#1b4f72', 'no2': '#b9770e', 'pm25loc': '#1e8449', 'excess': '#5b2c6f'}
+if not vars_: sys.exit('no betti block in persistence.json: run hh_tensor_topology_v1.py v1.5.1+ first')
 fig, axes = plt.subplots(1, len(vars_), figsize=(3.6 * len(vars_), 3.3), dpi=160, squeeze=False)
 for ax, v in zip(axes[0], vars_):
     b = P[v]['betti']; g = np.array(b['grid']); c = cols.get(v, '#333333')
