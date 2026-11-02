@@ -262,7 +262,7 @@ def selftest():
     W.loc[5, 'pm25_b'] = np.nan; W.to_csv(fp, index=False)
     sites_w, hours_w, T_w, struct_w = build_tensor_wide(fp, 'time_utc', ['pm25', 'no2'])
     assert sites_w == ['a', 'b'] and T_w.shape == (2, 48, 2) and np.isnan(T_w[1, 5, 0]) and struct_w == {'pm25': [], 'no2': ['b']}, (sites_w, T_w.shape, struct_w)
-    print(json.dumps(dict(status='SELFTEST_PASSED', wide_fixture=dict(sites=sites_w, shape=list(T_w.shape), structural=struct_w),, h0_deaths=deaths, h1_square=bars, fbcp_eff_rank=f['hist'][-1]['eff_rank'], fbcp_rse_missing=float(rse_miss), fbcp_cov90_missing=float(cov), iters=len(f['hist']))))
+    print(json.dumps(dict(status='SELFTEST_PASSED', wide_fixture=dict(sites=sites_w, shape=list(T_w.shape), structural=struct_w), h0_deaths=deaths, h1_square=bars, fbcp_eff_rank=f['hist'][-1]['eff_rank'], fbcp_rse_missing=float(rse_miss), fbcp_cov90_missing=float(cov), iters=len(f['hist']))))
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('--selftest', action='store_true'); ap.add_argument('--panel'); ap.add_argument('--sitecol', default='site')
