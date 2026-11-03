@@ -1,4 +1,4 @@
-"""hh_traffic_tertile_response_v1.py v1.1 -- lane HN, 2026-11-03 09:40 CST; v1.1 10:05 CST: --within-hod, --dose volume, hour_of_day_mix, warning-free parsing (10:40 ET). Response filtration of the four receptors conditional on
+"""hh_traffic_tertile_response_v1.py v1.1 -- lane HN, 2026-11-03 09:40 CST; v1.1 10:05 CST; v1.1.1 10:20 CST ranks over eligible hours only: --within-hod, --dose volume, hour_of_day_mix, warning-free parsing (10:40 ET). Response filtration of the four receptors conditional on
 heavy-truck tertiles at the residential-adjacent counters (Brampton 510107, Louisville 510649), from the Drakewell hourly files
 open_data/000000510107-051-0107.csv and open_data/000000510649-051-0649.csv (header seen 2026-11-03: Site ID, Site Name, Direction, Statistic,
 Coverage, 00:00..23:00, 24hr Total, Invalid, F1..F15, speed columns; one row per direction x day, Statistic = the date; a 'Total Count' summary row).
@@ -55,7 +55,7 @@ def analyse(df, traffic, sites=('hudson', 'ogeecheeton', 'tybee', 'woodville'), 
     H = traffic[dose].reindex(df.index); loc = df.index.tz_convert('America/New_York')
     day = (loc.hour >= 6) & (loc.hour <= 19) & (loc.dayofweek < 5); elig = day & H.notna().values & ~df['smoke'].values
     if within_hod:   # v1.1 (HN-M32): tertiles within each local hour-of-day, so the contrast is not a contrast of clock hours
-        rank = H.groupby(loc.hour).rank(pct=True); q = np.array([1 / 3, 2 / 3])
+        rank = H.where(elig).groupby(loc.hour).rank(pct=True); q = np.array([1 / 3, 2 / 3])   # v1.1.1: ranks over eligible hours only
         tert = {'low': elig & (rank.values <= 1 / 3), 'mid': elig & (rank.values > 1 / 3) & (rank.values <= 2 / 3), 'high': elig & (rank.values > 2 / 3)}
     else:
         q = H[elig].quantile([1 / 3, 2 / 3]).values; tert = {'low': elig & (H.values <= q[0]), 'mid': elig & (H.values > q[0]) & (H.values <= q[1]), 'high': elig & (H.values > q[1])}
