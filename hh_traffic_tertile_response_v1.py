@@ -1,4 +1,4 @@
-"""hh_traffic_tertile_response_v1.py -- lane HN, 2026-11-03 09:40 CST (10:40 ET). Response filtration of the four receptors conditional on
+"""hh_traffic_tertile_response_v1.py v1.1 -- lane HN, 2026-11-03 09:40 CST; v1.1 10:05 CST: --within-hod, --dose volume, hour_of_day_mix, warning-free parsing (10:40 ET). Response filtration of the four receptors conditional on
 heavy-truck tertiles at the residential-adjacent counters (Brampton 510107, Louisville 510649), from the Drakewell hourly files
 open_data/000000510107-051-0107.csv and open_data/000000510649-051-0649.csv (header seen 2026-11-03: Site ID, Site Name, Direction, Statistic,
 Coverage, 00:00..23:00, 24hr Total, Invalid, F1..F15, speed columns; one row per direction x day, Statistic = the date; a 'Total Count' summary row).
@@ -18,9 +18,9 @@ Usage: python hh_traffic_tertile_response_v1.py [--selftest] [--panel hh_hourly_
 import sys, json, argparse, numpy as np, pandas as pd
 HOURS = [f'{h:02d}:00' for h in range(24)]; HEAVY = ['F8', 'F9', 'F10', 'F11', 'F12', 'F13']
 def load_tada(path):
-    d = pd.read_csv(path); d = d[pd.to_datetime(d['Statistic'], errors='coerce').notna()].copy(); d['date'] = pd.to_datetime(d['Statistic'])
+    d = pd.read_csv(path); d = d[pd.to_datetime(d['Statistic'], format='%Y-%m-%d', errors='coerce').notna()].copy(); d['date'] = pd.to_datetime(d['Statistic'], format='%Y-%m-%d')
     for c in HOURS + HEAVY + ['24hr Total']: d[c] = pd.to_numeric(d[c], errors='coerce')
-    d['heavy_share'] = d[HEAVY].sum(1) / d['24hr Total'].replace(0, np.nan)
+    d['heavy_share'] = d[HEAVY].sum(axis=1) / d['24hr Total'].replace(0, np.nan)
     rows = []
     for _, r in d.iterrows():
         for h, c in enumerate(HOURS):
@@ -50,11 +50,16 @@ def dR(Y0, M, sel, w=None, min_common=200):
                 ww = w[c] / w[c].sum(); ma, mb = (ww * a).sum(), (ww * b).sum()
                 D[i, j] = D[j, i] = 1 - (ww * (a - ma) * (b - mb)).sum() / np.sqrt((ww * (a - ma) ** 2).sum() * (ww * (b - mb) ** 2).sum())
     return D
-def analyse(df, traffic, sites=('hudson', 'ogeecheeton', 'tybee', 'woodville'), draws=300, seed=5):
+def analyse(df, traffic, sites=('hudson', 'ogeecheeton', 'tybee', 'woodville'), draws=300, seed=5, dose='heavy_alloc', within_hod=False):
     sites = list(sites); t = pd.to_datetime(df['hour_utc'], utc=True); df = df.set_index(t)
-    H = traffic['heavy_alloc'].reindex(df.index); loc = df.index.tz_convert('America/New_York')
+    H = traffic[dose].reindex(df.index); loc = df.index.tz_convert('America/New_York')
     day = (loc.hour >= 6) & (loc.hour <= 19) & (loc.dayofweek < 5); elig = day & H.notna().values & ~df['smoke'].values
-    q = H[elig].quantile([1 / 3, 2 / 3]).values; tert = {'low': elig & (H.values <= q[0]), 'mid': elig & (H.values > q[0]) & (H.values <= q[1]), 'high': elig & (H.values > q[1])}
+    if within_hod:   # v1.1 (HN-M32): tertiles within each local hour-of-day, so the contrast is not a contrast of clock hours
+        rank = H.groupby(loc.hour).rank(pct=True); q = np.array([1 / 3, 2 / 3])
+        tert = {'low': elig & (rank.values <= 1 / 3), 'mid': elig & (rank.values > 1 / 3) & (rank.values <= 2 / 3), 'high': elig & (rank.values > 2 / 3)}
+    else:
+        q = H[elig].quantile([1 / 3, 2 / 3]).values; tert = {'low': elig & (H.values <= q[0]), 'mid': elig & (H.values > q[0]) & (H.values <= q[1]), 'high': elig & (H.values > q[1])}
+    hod_mix = {k: {int(h): int(c) for h, c in pd.Series(loc.hour[v]).value_counts().sort_index().items()} for k, v in tert.items()}
     Y = np.vstack([df[f'pm25_{s}'].values for s in sites]); M = ~np.isnan(Y); Y0 = np.nan_to_num(Y); T = len(df)
     res = {k: dict(n_hours=int(v.sum()), H_range=[float(np.nanmin(H[v])) if v.sum() else None, float(np.nanmax(H[v])) if v.sum() else None], h0=h0(dR(Y0, M, v), sites)) for k, v in tert.items()}
     rng = np.random.default_rng(seed); nb = int(np.ceil(T / 168)); diff = []
@@ -65,7 +70,7 @@ def analyse(df, traffic, sites=('hudson', 'ogeecheeton', 'tybee', 'woodville'), 
     diff = np.array(diff); p = float((diff < 0).mean()); grade = 'SUPPORTED' if p >= 0.95 else ('CONTRADICTED' if p <= 0.05 else 'UNRESOLVED')
     thin = min(int((M[i] & M[j] & tert[k]).sum()) for k in ('low', 'high') for i in range(4) for j in range(i + 1, 4) if sites[i] != 'tybee' and sites[j] != 'tybee')
     if thin < 200: grade = f'TOO-THIN (min common mainland hours in a tertile = {thin} < 200)'
-    return dict(min_common_mainland_hours=thin, allocated_heavy_flag='H_t = hourly volume x daily heavy share; allocated, not observed', tertile_cuts=q.tolist(), eligible_hours=int(elig.sum()), tertiles=res,
+    return dict(dose=dose, within_hod=within_hod, hour_of_day_mix=hod_mix, min_common_mainland_hours=thin, allocated_heavy_flag='H_t = hourly volume x daily heavy share; allocated, not observed' if dose == 'heavy_alloc' else 'observed hourly total volume', tertile_cuts=q.tolist(), eligible_hours=int(elig.sum()), tertiles=res,
                 bayes_bootstrap=dict(statistic='mainland merge scale, high minus low heavy tertile', median=float(np.median(diff)), q05=float(np.quantile(diff, .05)), q95=float(np.quantile(diff, .95)), Pr_high_more_coherent=p, grade=grade, draws=draws, block_hours=168, negative_control_sector_band=[-0.029, 0.039]))
 def selftest():
     rng = np.random.default_rng(0); days = pd.date_range('2025-01-01', periods=120, freq='D'); rows = []
@@ -79,11 +84,11 @@ def selftest():
     df = pd.DataFrame({'hour_utc': hrs.strftime('%Y-%m-%d %H:%M:%S+00:00'), 'smoke': False})
     for s in ['hudson', 'ogeecheeton', 'woodville']: df[f'pm25_{s}'] = f + 0.5 * rng.standard_normal(len(hrs))
     df['pm25_tybee'] = 0.3 * f + rng.standard_normal(len(hrs))
-    r = analyse(df, tr, draws=30); assert set(r['tertiles']) == {'low', 'mid', 'high'} and all(v['n_hours'] > 0 for v in r['tertiles'].values()), r
+    r = analyse(df, tr, draws=30); r2 = analyse(df, tr, draws=10, within_hod=True, dose='volume'); assert r2['within_hod'] and set(r2['tertiles']) == {'low', 'mid', 'high'}; assert set(r['tertiles']) == {'low', 'mid', 'high'} and all(v['n_hours'] > 0 for v in r['tertiles'].values()), r
     print(json.dumps(dict(status='SELFTEST_PASSED', eligible_hours=r['eligible_hours'], cuts=[round(c, 1) for c in r['tertile_cuts']], bb=r['bayes_bootstrap']['grade'])))
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('--selftest', action='store_true'); ap.add_argument('--panel', default='hh_hourly_v2.csv'); ap.add_argument('--tada', nargs='+', default=['open_data/000000510107-051-0107.csv', 'open_data/000000510649-051-0649.csv'])
-    ap.add_argument('--out', default='met/HN_tensor_topology_v1/traffic_tertile_response_v1.json'); ap.add_argument('--draws', type=int, default=300); a = ap.parse_args()
+    ap.add_argument('--out', default='met/HN_tensor_topology_v1/traffic_tertile_response_v1.json'); ap.add_argument('--draws', type=int, default=300); ap.add_argument('--dose', default='heavy_alloc', choices=['heavy_alloc', 'volume']); ap.add_argument('--within-hod', dest='within_hod', action='store_true'); a = ap.parse_args()
     if a.selftest: selftest(); sys.exit(0)
     df = pd.read_csv(a.panel); print('panel header:', list(df.columns)[:8], '...'); tr = pd.concat([load_tada(p) for p in a.tada]).groupby(level=0).sum(min_count=1)
-    print('traffic hours:', len(tr), tr.index.min(), tr.index.max()); r = analyse(df, tr, draws=a.draws); json.dump(r, open(a.out, 'w'), indent=1); print(json.dumps({k: v for k, v in r.items() if k != 'tertiles'}, indent=1)); print({k: (v['n_hours'], v['h0']) for k, v in r['tertiles'].items()})
+    print('traffic hours:', len(tr), tr.index.min(), tr.index.max()); r = analyse(df, tr, draws=a.draws, dose=a.dose, within_hod=a.within_hod); json.dump(r, open(a.out, 'w'), indent=1); print(json.dumps({k: v for k, v in r.items() if k != 'tertiles'}, indent=1)); print({k: (v['n_hours'], v['h0']) for k, v in r['tertiles'].items()})
