@@ -1,0 +1,4 @@
+# T39F source examination
+Private research history.
+Lu, Y. (2023). Assessing air pollution exposure misclassification using high-resolution PM2.5 concentration model and human mobility data. Air Quality, Atmosphere & Health, 16, 2225-2238. DOI 10.1007/s11869-023-01404-2. Source SHA256 80e4ee64cdf74c907c9e69986d32db3e6b4c4d4d1c0c88f3bc7202fa95590cfe.
+Graph and radius executed on repository text. The source models hourly concentrations and simulated mobility; shortest paths and within-hour constancy are assumptions. Its exposure distinction motivates reporting observation support separately from personal exposure. CEAR does not infer health impacts or personal dose from the present correlation filtration. Native selected passages were typographically normalized; local execution uses the repository text.
