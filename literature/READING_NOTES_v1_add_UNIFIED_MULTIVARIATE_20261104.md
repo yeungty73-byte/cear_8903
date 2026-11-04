@@ -1,0 +1,6 @@
+# Unified multivariate source examination
+Private research history.
+Allard, D., Clarotto, L., & Emery, X. (2022). Fully nonseparable Gneiting covariance functions for multivariate space-time data. DOI 10.1016/j.spasta.2022.100706. Repository text blob 3289cdab3aa604b3be326e8c5a3b6b1025c91dc2 examined through the retrieved early sections; figures and all remaining pages were not verified.
+Native seedguard graph and radius executed on selected prose from pages 1-3. Seeds covariance, temporal, variables; radius 2.183; six phrases covered in three of four paragraphs. This is not a full-document corpus run.
+The source permits component-specific temporal dependence within valid matrix-valued covariance models. It warns that common temporal correlation can be restrictive and that more flexible coregionalization introduces parameter-estimation and overfitting concerns.
+Method consequence: validate the full cross-variable covariance, not only each marginal kernel. A native synthetic example had positive marginal minimum eigenvalues .05 and .9 but a negative full-matrix minimum eigenvalue -.181220 when arbitrary cross-block entries were added. A valid latent-covariance sum had minimum eigenvalue .041917. This was not an implementation of the paper's full theorem or an empirical CEAR fit. OCR equations require original-PDF verification before implementation.
