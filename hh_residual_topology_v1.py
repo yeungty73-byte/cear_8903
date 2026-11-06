@@ -1,20 +1,23 @@
-"""hh_residual_topology_v1.py v1.0 -- lane HN, CEAR v1.0.39, 2026-11-06 00:50 CST (01:50 ET). HN-M47 executed: the HN response filtration on the
-residuals of the physics-informed joint model (met/HN_physics_joint_v1/residuals.csv, M1 fit of 2026-11-05, 1500 x 4 chains).
+"""hh_residual_topology_v1.py v1.0.1 -- lane HN, CEAR v1.0.39, 2026-11-06 08:30 CST (09:30 ET). HN-M47 executed: the HN response filtration on the
+residuals of the physics-informed joint model (met/HN_physics_joint_v1/residuals*.csv).
+v1.0.1 (HN-M65): the 1970-date repair is now resolution-proof. v1.0 used Series.astype('int64') * 1000, which on TL's pandas returned the
+microsecond count of a us-resolution series, so x1000 landed in 1970 again and the assertion fired. v1.0.1 computes nanoseconds explicitly as
+(t - epoch) / 1 ns, multiplies by 1000, and rebuilds with unit='ns'. If the file already carries real datetimes (v1.0.2 model output,
+residuals_U.csv) no repair is applied. The assertion is kept: whole hours, year >= 2020.
 Rules (fixed in HN-M47 before the fit): d_R = 1 - Spearman rho on common hours (>= 200) between receptor residual series; mainland merge scale =
 second-smallest pairwise distance among hh/og/wv; cells 10-14 h and 15-19 h local weekdays (the HN-M38 contrast); Bayesian bootstrap with
 Dirichlet(1,...,1) weights on 168-h blocks, 300 draws; grade by tab:programme. Reading rule: if the afternoon rise of the mainland scale seen in raw
 PM2.5 (HN-M38: 0.109 -> 0.153) is absent in the residuals, the dilution-weighted traffic term accounts for it; if present, it does not.
-Hour repair: v1.0.1 wrote hour_utc from asi8 on a microsecond-resolution index, which the reader took as nanoseconds (1970 dates); the integers are
-exact, so hours are recovered by x1000 and checked to land on whole hours in 2024-06..2026-10. v1.0.2 of the model writes hours directly.
-Native run 2026-11-06 on the real residuals: all hours hu_og 0.270 (8 080 h), hu_wo 0.284 (5 920 h), og_wo 0.183 (17 558 h);
-10-14 weekday mainland scale 0.192; 15-19 weekday 0.287; afternoon - midday = +0.092, 90 % (+0.048, +0.142), Pr(>0) 1.00, SUPPORTED.
-Verdict: the afternoon decoupling PERSISTS in the residuals -> the physics term does not account for it (HN-M47, second branch).
+Native run 2026-11-06 00:50 CST on TL's real residuals.csv (sandbox, repaired hours): all hours hu_og 0.270 (8 080 h), hu_wo 0.284 (5 920 h),
+og_wo 0.183 (17 558 h); 10-14 weekday mainland scale 0.192; 15-19 weekday 0.287; afternoon - midday +0.092, 90 % (+0.048, +0.142), Pr 1.00,
+SUPPORTED. Verdict: PERSISTS -> the physics term does not account for the afternoon decoupling (HN-M47, second branch).
 Usage: python hh_residual_topology_v1.py [residuals.csv] [out.json]
 """
 import sys, json, numpy as np, pandas as pd
 src = sys.argv[1] if len(sys.argv) > 1 else 'met/HN_physics_joint_v1/residuals.csv'; out = sys.argv[2] if len(sys.argv) > 2 else 'met/HN_physics_joint_v1/residual_topology_v1.json'
 r = pd.read_csv(src); t = pd.to_datetime(r.hour_utc, utc=True, format='mixed'); repaired = False
-if t.max().year < 2000: t = pd.to_datetime(t.astype('int64') * 1000, utc=True); repaired = True
+if t.max().year < 2000:
+    ns = ((t - pd.Timestamp(0, tz='UTC')) / pd.Timedelta(1, 'ns')).round().astype('int64'); t = pd.to_datetime(ns * 1000, unit='ns', utc=True); repaired = True
 assert (t.dt.minute == 0).all() and t.min().year >= 2020, (t.min(), t.max())
 r['hour_utc'] = t; W = r.pivot_table(index='hour_utc', columns='site', values='resid'); loc = W.index.tz_convert('America/New_York'); W['hod'] = loc.hour.values; W['dow'] = loc.dayofweek.values
 pairs = {'hu_og': ('hh', 'og'), 'hu_wo': ('hh', 'wv'), 'og_wo': ('og', 'wv')}
