@@ -1,15 +1,12 @@
-"""hh_physics_joint_v1.py v1.0.1 -- lane HN, CEAR v1.0.39, 2026-11-05 20:55 CST (21:55 ET). v1.0 docstring retained below; v1.0.1 changes (HN-M54):
-  (a) design() returns the UTC hours of the stacked rows, and residuals.csv uses them -- v1.0 rebuilt the hour index with a mask that omitted the
-      ws_ms-finite condition and failed on the real panel (45 760 vs 45 701; 59 hours with ws_ms missing); found by the HN19c smoke stage.
-  (b) posterior-predictive paired measures FB, NMSE, R, FAC2 (Heist et al. 2013 s.3; HN-R20) on the fitted mean vs excess, written to summary.json.
-  (c) the beta >= 0 constraint is enforced on every beta after the redraw loop (a redraw for a later beta could re-sign an earlier one).
-  (d) smoke-tested natively on fixtures with the real panel header (incl. 59 ws_ms gaps), Drakewell TADA files and v0.2 weight columns: 47 869 rows,
-      M1 and M2 complete, summary.json written. Self-test: beta 30.4 vs 30 true, Rhat 1.0004, ESS 1800, phi 0.60.
-v1.0: One dynamic model in place of stratified contrasts. X_{s,t} = sum_r H_r(t) * w_total_{s,r}(t) (hh_linesource_weight v0.2; H allocated, flagged).
-M1: y_{s,t} = a_{s,m(t)} + beta X_{s,t} + g_s log U_t + e_{s,t}, e AR(1) per site, beta >= 0. M2: beta_s ~ N(beta, tau^2). Gibbs, 4 chains, split-Rhat and
-bulk ESS; a beta is graded only if Rhat < 1.05 and ESS > 400 (tab:programme: Pr(beta>0) >= 0.95 SUPPORTED, <= 0.05 CONTRADICTED, else UNRESOLVED).
-Residuals are written for the HN response filtration (HN-M47). Assumptions and actions as in METHOD_NOTES HN-M46.
-Usage: python hh_physics_joint_v1.py --selftest | --panel hh_hourly_v2.csv --weights met/hh_linesource_weight_hourly_v2.csv --stations 510107,510129 [--draws 1500 --chains 4]
+"""hh_physics_joint_v1.py v1.0.2 -- lane HN, CEAR v1.0.39, 2026-11-06 00:55 CST (01:55 ET). Changes from v1.0.1 (HN-M59, HN-M62):
+  (a) hour_utc in residuals.csv is written as datetime (v1.0.1 used asi8, which on a microsecond-resolution index was read back as 1970 dates).
+  (b) --unconstrained fits M0: the same model with NO sign constraint on beta. Under the beta >= 0 prior Pr(beta > 0) = 1 by construction, so the
+      tab:programme grade must be read from M0; M1 (constrained) remains the physics-prior estimate and is reported beside it.
+  (c) summary.json also records mean and sd of X per site so beta can be converted to a mean contribution in ug m^-3 (beta * mean X).
+v1.0.1: residual hours carried from design(); paired FB/NMSE/R/FAC2; sign constraint on the whole beta block.
+v1.0: X_{s,t} = sum_r H_r(t) * w_total_{s,r}(t) (hh_linesource_weight v0.2; H allocated, flagged). M1: y = a_{s,m} + beta X + g_s log U + AR(1) errors.
+M2: beta_s ~ N(beta, tau^2). Gibbs, 4 chains, split-Rhat and bulk ESS; graded only if Rhat < 1.05 and ESS > 400. Residuals written for HN-M47.
+Usage: python hh_physics_joint_v1.py --selftest | [--unconstrained] --panel hh_hourly_v2.csv --weights met/hh_linesource_weight_hourly_v2.csv --stations 510107,510129 [--draws 1500 --chains 4] [--tag M0]
 """
 import os, sys, json, glob, argparse, numpy as np, pandas as pd
 SITES = {'og': 'excess_ogeecheeton', 'hh': 'excess_hudson', 'wv': 'excess_woodville'}
@@ -21,7 +18,7 @@ def design(df, X, sites):
         ok = np.isfinite(y) & np.isfinite(x) & np.isfinite(u) & ~df['smoke'].fillna(False).values.astype(bool)
         ys.append(y[ok]); sid.append(np.full(ok.sum(), k)); Xc.append(x[ok]); Lu.append(u[ok]); rows.append(month[ok]); hrs.append(df.index[ok])
     y = np.concatenate(ys); sid = np.concatenate(sid); Xc = np.concatenate(Xc); Lu = np.concatenate(Lu); mon = np.concatenate(rows)
-    hrs = pd.DatetimeIndex(np.concatenate([h.asi8 for h in hrs])).tz_localize('UTC')
+    hrs = pd.DatetimeIndex(np.concatenate([h.tz_convert('UTC').tz_localize(None).values.astype('datetime64[ns]') for h in hrs])).tz_localize('UTC')
     cols = []; Z = []
     for k in range(len(sites)):
         for m in range(1, 13):
@@ -29,7 +26,7 @@ def design(df, X, sites):
             if v.sum() > 0: Z.append(v); cols.append(f'a_{sites[k]}_m{m}')
     for k in range(len(sites)): Z.append(np.where(sid == k, Lu, 0.0)); cols.append(f'g_{sites[k]}')
     return y, np.column_stack(Z), Xc, sid, cols, hrs
-def gibbs(y, Z, Xc, sid, S, draws=2000, warm=1000, seed=0, hier=False, tau0=1.0):
+def gibbs(y, Z, Xc, sid, S, draws=2000, warm=1000, seed=0, hier=False, tau0=1.0, constrain=True):
     rng = np.random.default_rng(seed); n, p = Z.shape; xs = Xc.std() if Xc.std() > 0 else 1.0; Xs = Xc / xs
     D = np.column_stack([Z] + ([np.where(sid == k, Xs, 0.0) for k in range(S)] if hier else [Xs])); q = D.shape[1]; bidx = list(range(p, q))
     theta = np.linalg.lstsq(D, y, rcond=None)[0]; phi = np.zeros(S); sig2 = np.ones(S); mu_b = 0.0; tau2 = tau0 ** 2; out = []
@@ -45,11 +42,11 @@ def gibbs(y, Z, Xc, sid, S, draws=2000, warm=1000, seed=0, hier=False, tau0=1.0)
         if hier: prior_prec[bidx] = 1 / tau2; prior_mean[bidx] = mu_b
         P = Dw.T @ (Dw * wgt[:, None]) + np.diag(prior_prec); m = np.linalg.solve(P, Dw.T @ (yw * wgt) + prior_prec * prior_mean)
         L = np.linalg.cholesky(np.linalg.inv(P)); theta = m + L @ rng.standard_normal(q)
-        for j in bidx:
-            tries = 0
-            while theta[j] < 0 and tries < 50: theta = m + L @ rng.standard_normal(q); tries += 1
-            if theta[j] < 0: theta[j] = abs(theta[j])
-        theta[bidx] = np.abs(theta[bidx])   # v1.0.1: redraws for a later j could re-sign an earlier one; the sign constraint is enforced on all betas
+        if constrain:
+            for j in bidx:
+                tries = 0
+                while theta[j] < 0 and tries < 50: theta = m + L @ rng.standard_normal(q); tries += 1
+            theta[bidx] = np.abs(theta[bidx])
         if hier:
             b = theta[bidx]; v = 1 / (S / tau2 + 1e-4); mu_b = rng.normal(v * b.sum() / tau2, np.sqrt(v)); tau2 = 1 / rng.gamma(1 + S / 2, 1 / (1 * tau0 ** 2 + 0.5 * ((b - mu_b) ** 2).sum()))
         e = y - D @ theta
@@ -71,10 +68,10 @@ def rhat_ess(chains):
             rho.append(ac)
         ess.append(2 * C * h / (1 + 2 * sum(rho)))
     return rhat, np.array(ess)
-def run(y, Z, Xc, sid, S, draws, chains, hier):
+def run(y, Z, Xc, sid, S, draws, chains, hier, constrain=True):
     ch = []; res = None
     for c in range(chains):
-        d, names, res, _ = gibbs(y, Z, Xc, sid, S, draws=draws, warm=max(500, draws // 2), seed=c, hier=hier); ch.append(d)
+        d, names, res, _ = gibbs(y, Z, Xc, sid, S, draws=draws, warm=max(500, draws // 2), seed=c, hier=hier, constrain=constrain); ch.append(d)
     ch = np.array(ch); rhat, ess = rhat_ess(ch); flat = ch.reshape(-1, ch.shape[-1]); summ = {}
     for j, nm in enumerate(names):
         a = flat[:, j]; summ[nm] = dict(median=float(np.median(a)), q05=float(np.quantile(a, .05)), q95=float(np.quantile(a, .95)), rhat=float(rhat[j]), ess=float(ess[j]), converged=bool(rhat[j] < 1.05 and ess[j] > 400))
@@ -94,11 +91,12 @@ def selftest():
         e = np.zeros(T)
         for i in range(1, T): e[i] = 0.6 * e[i - 1] + rng.normal(0, 0.7)
         df[SITES[s]] = 1.0 + 30.0 * X[s].values - 0.5 * np.log(np.nan_to_num(U, nan=1.0)) + e
-    y, Z, Xc, sid, cols, hrs = design(df, X, sites); assert len(hrs) == len(y) == 3 * (T - 50), (len(hrs), len(y))
+    y, Z, Xc, sid, cols, hrs = design(df, X, sites); assert len(hrs) == len(y) == 3 * (T - 50) and hrs.min().year == 2025, (len(hrs), len(y), hrs.min())
     summ, flat, names, res = run(y, Z, Xc, sid, S, draws=600, chains=3, hier=False)
     b = summ['beta']; assert b['q05'] < 30.0 < b['q95'], b; assert b['rhat'] < 1.1, b; assert all(0.4 < summ[f'phi_{k}']['median'] < 0.8 for k in range(S)), summ
+    s0, f0, n0, _ = run(y, Z, Xc, sid, S, draws=200, chains=2, hier=False, constrain=False); assert s0['beta']['q05'] < 30.0 < s0['beta']['q95'], s0['beta']
     pm = paired_measures(y, y - res); assert pm['R'] > 0.5, pm
-    print(json.dumps(dict(status='SELFTEST_PASSED', beta=b, phi=[summ[f'phi_{k}']['median'] for k in range(S)], n=int(len(y)), paired=pm)))
+    print(json.dumps(dict(status='SELFTEST_PASSED', beta=b, beta_unconstrained=s0['beta'], phi=[summ[f'phi_{k}']['median'] for k in range(S)], n=int(len(y)), paired=pm)))
 def main(a):
     sys.path.insert(0, os.getcwd()); from hh_diurnal_align import hourly_heavy
     df = pd.read_csv(a.panel); df['hour_utc'] = pd.to_datetime(df.hour_utc, utc=True); df = df.set_index('hour_utc').sort_index(); print('panel header:', list(df.columns)[:8], '...')
@@ -113,23 +111,29 @@ def main(a):
             if g.notna().sum() == 0: print('no weights for', s, st); continue
             X[s] = X[s] + (H * g).fillna(0.0); used.append((s, st))
     print('design pairs:', used); y, Z, Xc, sid, cols, hrs = design(df, X, sites); print('rows', len(y), 'per site', np.bincount(sid).tolist(), 'X nonzero share %.3f' % float((Xc > 0).mean()))
-    os.makedirs('met/HN_physics_joint_v1', exist_ok=True); out = {'version': 'v1.0.1', 'sites': sites, 'rows': int(len(y)), 'per_site': np.bincount(sid).tolist(), 'weights_file': a.weights, 'weight_col': wcol, 'stations': used, 'draws': a.draws, 'chains': a.chains, 'H_flag': 'allocated hourly heavy count (hourly volume x daily class share); not observed'}
-    for hier, tag in ((False, 'M1'), (True, 'M2')):
-        summ, flat, names, res = run(y, Z, Xc, sid, len(sites), a.draws, a.chains, hier); np.save(f'met/HN_physics_joint_v1/draws_{tag}.npy', flat)
+    outdir = 'met/HN_physics_joint_v1'; os.makedirs(outdir, exist_ok=True); tag0 = a.tag
+    out = {'version': 'v1.0.2', 'constrained': not a.unconstrained, 'sites': sites, 'rows': int(len(y)), 'per_site': np.bincount(sid).tolist(), 'weights_file': a.weights, 'weight_col': wcol, 'stations': used, 'draws': a.draws, 'chains': a.chains,
+           'X_by_site': {sites[k]: dict(mean=float(Xc[sid == k].mean()), sd=float(Xc[sid == k].std()), share_positive=float((Xc[sid == k] > 0).mean())) for k in range(len(sites))},
+           'H_flag': 'allocated hourly heavy count (hourly volume x daily class share); not observed'}
+    for hier, tag in ((False, f'{tag0}1'), (True, f'{tag0}2')):
+        summ, flat, names, res = run(y, Z, Xc, sid, len(sites), a.draws, a.chains, hier, constrain=not a.unconstrained); np.save(f'{outdir}/draws_{tag}.npy', flat)
         bcols = [n for n in names if n.startswith('beta')]; pr = {n: float((flat[:, names.index(n)] > 0).mean()) for n in bcols}; conv = all(summ[n]['converged'] for n in bcols)
-        out[tag] = dict(summary=summ, Pr_beta_gt_0=pr, grade={n: (grade(p) if conv else f'NOT CONVERGED (rhat {summ[n]["rhat"]:.3f}, ess {summ[n]["ess"]:.0f})') for n, p in pr.items()})
+        out[tag] = dict(summary=summ, Pr_beta_gt_0=pr, grade={n: (grade(p) if conv else f'NOT CONVERGED (rhat {summ[n]["rhat"]:.3f}, ess {summ[n]["ess"]:.0f})') for n, p in pr.items()},
+                        grade_note='under the beta >= 0 prior Pr(beta > 0) is 1 by construction; read the grade from the unconstrained run (--unconstrained, tag M0)' if not a.unconstrained else 'unconstrained: Pr(beta > 0) is a posterior statement')
+        out[tag]['mean_contribution_ug_m3'] = {sites[k]: float(summ[bcols[min(k, len(bcols) - 1)] if hier else 'beta']['median'] * out['X_by_site'][sites[k]]['mean']) for k in range(len(sites))}
         if hier and conv:
             bi = {s: names.index(f'beta_{k}') for k, s in enumerate(sites)}
             if 'hh' in bi and 'og' in bi: out[tag]['Pr_beta_hh_gt_og'] = float((flat[:, bi['hh']] > flat[:, bi['og']]).mean())
             if 'hh' in bi and 'wv' in bi: out[tag]['Pr_beta_hh_gt_wv'] = float((flat[:, bi['hh']] > flat[:, bi['wv']]).mean())
         if not hier:
-            pd.DataFrame(dict(site=[sites[k] for k in sid], hour_utc=hrs, resid=res)).to_csv('met/HN_physics_joint_v1/residuals.csv', index=False)
+            pd.DataFrame(dict(site=[sites[k] for k in sid], hour_utc=hrs.strftime('%Y-%m-%d %H:%M:%S+00:00'), resid=res)).to_csv(f'{outdir}/residuals{"" if tag0 == "M" else "_" + tag0}.csv', index=False)
             out['residual_kurtosis_excess'] = {sites[k]: float(pd.Series(res[sid == k]).kurt()) for k in range(len(sites))}
             out['residual_acf'] = {sites[k]: {f'lag{L}': float(np.corrcoef(res[sid == k][:-L], res[sid == k][L:])[0, 1]) for L in (1, 2, 24)} for k in range(len(sites))}
             out['posterior_predictive_paired'] = paired_measures(y, y - res)
         print(tag, json.dumps({k: v for k, v in out[tag].items() if k != 'summary'}), json.dumps({n: summ[n] for n in bcols}))
-    json.dump(out, open('met/HN_physics_joint_v1/summary.json', 'w'), indent=1); print('written met/HN_physics_joint_v1/summary.json')
+    json.dump(out, open(f'{outdir}/summary{"" if tag0 == "M" else "_" + tag0}.json', 'w'), indent=1); print('written', f'{outdir}/summary{"" if tag0 == "M" else "_" + tag0}.json')
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(); ap.add_argument('--selftest', action='store_true'); ap.add_argument('--panel', default='hh_hourly_v2.csv'); ap.add_argument('--weights', default='met/hh_linesource_weight_hourly_v2.csv')
+    ap = argparse.ArgumentParser(); ap.add_argument('--selftest', action='store_true'); ap.add_argument('--unconstrained', action='store_true'); ap.add_argument('--tag', default=None); ap.add_argument('--panel', default='hh_hourly_v2.csv'); ap.add_argument('--weights', default='met/hh_linesource_weight_hourly_v2.csv')
     ap.add_argument('--stations', default='510107,510129'); ap.add_argument('--draws', type=int, default=1500); ap.add_argument('--chains', type=int, default=4); a = ap.parse_args()
+    if a.tag is None: a.tag = 'U' if a.unconstrained else 'M'
     selftest() if a.selftest else main(a)
