@@ -5249,3 +5249,7 @@ Triantafyllopoulos, K. (2021). Bayesian inference of state space models: Kalman 
 Triantafyllopoulos, K. (2021). Bayesian inference of state space models: Kalman filtering and beyond. Springer. Chapter 4 opening, printed p.111 (PDF p.123), distinguishes specification of design, transition and covariance components. Source graph/radius ran on a normalized excerpt; not a full-book claim. Fixed-phi inference conditions on the specified covariance; it is not a fit of all model components.
 
 Source-domain amendment informed by METHOD_NOTES HM70: equality and support restrictions are distinct diagnostic objects. No new whole-book reading claim.
+
+
+## CLOCK_SOURCE_RESULTS20261109 - covariance and support
+Re-examined Triantafyllopoulos (2021), Bayesian inference of state space models, section4.1.2 (printed p.122, PDF p.134): the variance-sum result for component forecasts uses independence. This is not permission to subtract marginal credible-interval endpoints or independently pair draws from two alternative fits to the same data. The published CEAR means permit a deterministic sensitivity decomposition; a posterior distribution for that decomposition was not constructed.
