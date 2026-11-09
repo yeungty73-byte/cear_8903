@@ -5220,3 +5220,12 @@ Receipts: *Tempus non saltat* (missing hours still elapse); *absentia non est ze
 
 ## REDO20261109B - Boybeyi source correction
 Boybeyi, Z. (Ed.). (2000). Mesoscale atmospheric dispersion. WIT Press. PDF p.56, retrieved from the HN28 radius output, discusses nonstationarity and cases where even three or four hours do not give a stable sample. It does not justify a universal hourly floor or 168-hour bootstrap blocks. This amends HN-R27(ii); averaging and resampling need separate empirical justification. Graph/radius outputs and source hashes accompany this append. Full-note parsing is navigation, not revalidation of every historical inference. HN-R26 already records heavy tails and concavity. No new literature acquisition claimed.
+
+
+## UNIFIED_SUPPORT20261109 — observation operators and irregular time
+Stull, R. (2015). Practical meteorology: An algebra-based survey of atmospheric science. University of British Columbia. Printed p.767 defines the operator from an analysis variable to a secondary observed variable, replaces separate variances with covariance matrices, and describes off-time observations. Szunyogh, I. (2014). Applicable atmospheric dynamics: Techniques for the exploration of atmospheric dynamics. Printed p.406, equation 4.6, defines an observation function on the trajectory within an observation window and warns against assigning a boundary observation to two windows. Primary excerpts examined from the project shelf; formulas were checked against the textual descriptions rather than trusting damaged OCR symbols.
+The native seedguard graph and radius run used a normalized Stull excerpt with seeds operator, observation, time: radius 6.952, three selected paragraphs. This supports source-specific measurement mappings, not an assumption that all sources are conditionally independent. It does not fit a joint CEAR posterior.
+
+
+## XETEXFIX1 - engine-specific review build
+Microtype documentation: font expansion is unavailable in XeTeX; tracking takes a boolean or font-set name, not the amount 50. The review candidate disables expansion, automatic tracking, extra kerning and interword spacing while retaining protrusion. The original failed build is preserved. Two candidate passes completed; warnings are mapped to source context, not presumed resolved. Visual QA and canonical promotion remain outstanding. See met/UNIFIED_SUPPORT20261109_XETEXFIX1.
