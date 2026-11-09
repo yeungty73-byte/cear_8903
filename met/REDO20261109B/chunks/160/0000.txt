@@ -1,0 +1,5 @@
+# METHOD_NOTES_v1_add_HN14.md — lane HN, CEAR v1.0.39, 2026-11-03 10:25 CST (11:25 ET)
+Private speech. Remote head at TL's push 0b575373.
+
+## HN-M34  Within-hour run read: TOO-THIN by my construction, not by the data
+Both within-hour runs returned the TOO-THIN guard (min common mainland hours 137 heavy, 161 volume) with a contrast of −0.87 to −0.90 — the sentinel d = 1 for pairs under the floor, not a measurement. Cause, reproduced natively: v1.1 ranked each clock hour over all its days, weekend hours sit in the low third of every clock hour, and the eligibility mask (weekday 06–19) then removed almost the whole low tertile. The guard did its job — the number never entered a claim — and the fix is a one-anchor patch (rank over eligible hours only). Fixture: 60 days, weekday counts 10× weekend; v1.1 low tertile 43 h against high 280 h; v1.1.1 low 196 against high 210. Nothing of the earlier unmatched SUPPORTED (HN-M31) changes status: it stays withheld pending the corrected within-hour runs, read under the three-part rule of HN-M32.

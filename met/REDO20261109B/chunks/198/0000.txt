@@ -1,0 +1,5 @@
+# Unified observation contracts
+Private research history.
+One source-contract scan uses explicit roles, lineage and clock semantics. The five profiled core files are not all project data; inventory candidates record other families without pretending their schemas or observations were validated. Derived products are not automatically independent likelihood terms.
+The legacy reference-extension date_local conversion changes a calendar date; that behavior was reproduced on a fixture, but current-panel impact remains unestablished. KSAV raw end-of-hour alignment is recorded explicitly, and panel meteorology must not receive that shift again. Naive AIS timestamps remain unverified without generator or metadata confirmation.
+This step profiles existing staged inputs only. No legacy join rerun, calibration change, tensor refit, source attribution, canonical TeX edit or PDF promotion. Required next output is a source-resolved observation model and common protected validation, not separate datasource TDA claims.

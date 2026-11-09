@@ -1,0 +1,7 @@
+# T39B source examination
+Private research history. CEAR only.
+Rubin, D. B. (1981). The Bayesian bootstrap. Original repository OCR: text_lit/repo/literature/1981-Bayesian-bootstrap_searchable_v1.txt, blob 8fc76b008f05ffad59408f81cd3b9a2e476cba80. Remaining publication metadata requires clean-source verification. The companion cleaned transcription explicitly identifies itself as an aid, not a source.
+Executed natively: selected original-OCR passages from PDF pages 2 and 5; corpus-frequency vocabulary; seedguard version of hh_reading_graph.py; hh_reading_radius.py. Final T39B_AUTO run: 35 candidates, 28 nodes, 47 PMI edges, radius 2.183, eight phrases covered in one paragraph. Seeds: bootstrap; probabilities; model. This was not a new PDF conversion or a full-document corpus run.
+The auto-vocabulary run supersedes a preliminary --terms trial that protected every supplied frequency candidate. Both logs are retained in the downloadable T39B audit bundle. OCR token mare remains in the radius: graph association does not certify subject-domain relevance.
+Source implication: the probability model and its assumptions determine posterior interpretation. Seven-day block weighting is a CEAR modeling choice, not a source-backed guarantee of block independence. Audit the target functional before assigning posterior grades.
+Clean OCR remains necessary for authoritative quotations and equation verification. No new book requested.

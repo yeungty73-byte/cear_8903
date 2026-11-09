@@ -5216,3 +5216,7 @@ Method consequence: the t model's AR transitions across retained rows require ac
 **Warrant → change.** Missing means no update, not no elapsed time. `hh_physics_joint_t_v2.py` now uses the elapsed-hour Δ in the AR(1) transition. The Gaussian Δ-step law is exact; the Student-t law for Δ>1 uses one scale on the aggregated innovation, explicitly approximate. §10.5.3 concerns discount models; v2 does not use discount factors and does not claim that paragraph establishes its t-gap approximation. The reading specifies the hourly clock, not the scale-mixture closure. Native fixture and real-data results: HN-M90–HN-M94 below; TeX §8.5.2 / Fig.24.
 
 Receipts: *Tempus non saltat* (missing hours still elapse); *absentia non est zero* (missing exposure is not zero); *mutatis mutandis* (Gaussian gap law is not t-gap closure).
+
+
+## REDO20261109B - Boybeyi source correction
+Boybeyi, Z. (Ed.). (2000). Mesoscale atmospheric dispersion. WIT Press. PDF p.56, retrieved from the HN28 radius output, discusses nonstationarity and cases where even three or four hours do not give a stable sample. It does not justify a universal hourly floor or 168-hour bootstrap blocks. This amends HN-R27(ii); averaging and resampling need separate empirical justification. Graph/radius outputs and source hashes accompany this append. Full-note parsing is navigation, not revalidation of every historical inference. HN-R26 already records heavy tails and concavity. No new literature acquisition claimed.

@@ -1,0 +1,7 @@
+
+## DC -- Cameron, Gelbach and Miller 2011, Robust inference with multiway clustering (JBES 29: 238-249)  [chat v1.0.25]
+- sec. 2.2, eqs. 2.8-2.11: with two non-nested cluster dimensions, V = V_G + V_H - V_GH -- one-way cluster-robust variances on each dimension, less the variance clustered on their intersection; each piece is an ordinary one-way computation.
+- sec. 2.3: one-way cluster-robust errors are biased down with few clusters; the small-sample factor c = G/(G-1) (N-1)/(N-K) is applied per component; a non-positive-definite V is repaired by zeroing negative eigenvalues (Politis 2007).
+- sec. 2.4 and the asymptotics: the method needs G and H both to grow; the authors' rule of thumb is that D-way clustering needs about D times the clusters one-way clustering would.
+- sec. 3.2 (Bertrand-Duflo-Mullainathan placebo laws, errors correlated over states and years): heteroscedastic-robust errors reject a true null 92% of the time, one-way clustering 10-20%, two-way 7%.
+- Transfer: our sites are three, so clustering on site is out of reach, and two-way site x day clustering is not justified either. The cross-site correlation that understates the pooled se lives in the shared days, so the remedy for open item 1 is a stacked site model with day clusters (H = 140-471 days), which picks up within-day cross-site covariance as one-way clustering on the dimension that has many clusters. That is now Oath line 6 of the aggregation panel (v7.100bp) and replaces the joint-bootstrap plan where they agree.
