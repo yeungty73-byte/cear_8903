@@ -5243,3 +5243,9 @@ Triantafyllopoulos, K. (2021). Bayesian inference of state space models: Kalman 
 
 ## CLOCK_COMPARE20261109 - source and reference model
 Triantafyllopoulos, K. (2021). Bayesian inference of state space models: Kalman filtering and beyond. Springer. Chapter 4 opening, printed p.111 (PDF p.123), distinguishes specification of design, transition and covariance components. Source graph/radius ran on a normalized excerpt; not a full-book claim. Fixed-phi inference conditions on the specified covariance; it is not a fit of all model components.
+
+
+## CLOCK_SOURCE20261109 - source and reference model
+Triantafyllopoulos, K. (2021). Bayesian inference of state space models: Kalman filtering and beyond. Springer. Chapter 4 opening, printed p.111 (PDF p.123), distinguishes specification of design, transition and covariance components. Source graph/radius ran on a normalized excerpt; not a full-book claim. Fixed-phi inference conditions on the specified covariance; it is not a fit of all model components.
+
+Source-domain amendment informed by METHOD_NOTES HM70: equality and support restrictions are distinct diagnostic objects. No new whole-book reading claim.

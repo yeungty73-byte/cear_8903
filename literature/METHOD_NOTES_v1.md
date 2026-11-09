@@ -5065,3 +5065,9 @@ Triantafyllopoulos, K. (2021). Bayesian inference of state space models: Kalman 
 
 ## CLOCK_COMPARE20261109 - matched-support lag reference
 Row and clock predictors share target timestamps, outcomes, legacy month-by-hour projection and unlagged-window exposure SD. Fixed hourly phi=0,.6,.9 are sensitivity specifications, not estimated values or model averaging. Proper prior: precision tau~Gamma(2,1); coefficients given tau~N(0,10000 I/tau). Gaussian stationary residuals propagate across actual elapsed hours. Shared support hashes are exported. Heavy tails, proxy calibration, missingness and cross-site errors remain unresolved; no causal or SUPPORTED/CONTRADICTED grade. Full multisource inference is not claimed. Candidate TeX is uncompiled and unpromoted.
+
+
+## CLOCK_SOURCE20261109 - matched-support lag reference
+Row and clock predictors share target timestamps, outcomes, legacy month-by-hour projection and unlagged-window exposure SD. Fixed hourly phi=0,.6,.9 are sensitivity specifications, not estimated values or model averaging. Proper prior: precision tau~Gamma(2,1); coefficients given tau~N(0,10000 I/tau). Gaussian stationary residuals propagate across actual elapsed hours. Shared support hashes are exported. Heavy tails, proxy calibration, missingness and cross-site errors remain unresolved; no causal or SUPPORTED/CONTRADICTED grade. Full multisource inference is not claimed. Candidate TeX is uncompiled and unpromoted.
+
+Source-domain amendment: the earlier one-hour common-support comparison was necessarily identical. This extension looks up traffic on its full available source-time domain, retaining the exact same month-hour centers and window scale. It reports wrong_elapsed_retained, source_outside_target_filter and predictor_equal_fraction. No traffic is imputed and no comparison is chosen by posterior sign.
