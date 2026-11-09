@@ -4993,3 +4993,44 @@ Limitations to state before any inference built on this:
 - Existing coefficient grades, contribution magnitudes and residual patterns remain provisional under the old gap and exposure construction.
 
 No new fit, literature graph, TeX compile or canonical promotion occurred in this checkpoint. All prior output files and stashes are preserved.
+
+## HN-M90 — v2, clock and mask (HN31)
+
+2026-11-08 22:16 CST / 23:16 ET. `hh_physics_joint_t_v2.py` v2.0 (023fcacb), reading HN-R29. Model y=site×month intercept + γ_s log U + β X + e, hourly AR(1) e, unconstrained common β, fixed ν scale mixture. Priors: coefficients independent N(0,10000); σ² inverse-Gamma(1,1); φ flat griddy Gibbs on 197 points in (−0.98,0.98) with in-cell jitter. First row uses the stationary law. Gaussian gap transitions a=φ^Δ, c=(1−φ^(2Δ))/(1−φ²) are exact; t transitions with Δ>1 put one λ on the aggregated innovation and are not the convolution of Δ hourly t innovations. The first-state t stationary law is also a modelling approximation, not the stationary marginal of hourly t-AR(1). Griddy Gibbs is a finite-grid approximation. No claim of exact t marginalisation. Sources: https://doi.org/10.1007/b98971 ; https://doi.org/10.1002/jae.3950080504 .
+
+Self-test retained in `met/HN_physics_joint_v2/selftest_t_v2_HN31.txt`: gap fixture φ aware ≈0.80 vs row-adjacent ≈0.77 at truth 0.8; β aware 29.83 (28.99,30.65). Mask fixture strict β 30.05 (29.27,30.86), fill0 28.42 (27.66,29.21), truth 30. Diagnostic fixture iid R-hat 1.0014, ESS 3761; shifted chain R-hat 1.087. These are fixtures, not proof of general calibration. Native real fits below: 4 chains, 1,000 retained draws, plus a 2,000-draw rerun for the row-adjacent/strict cell. Rank-normalised split-R-hat uses max(bulk,folded); bulk ESS uses Geyer's initial monotone sequence; all reported scalars β, γ_s, φ_s, σ_s gated at R-hat<1.01 and ESS>400. Site-month intercepts are nuisance parameters not included in that gate; convergence of them is not established by this check. Source: https://doi.org/10.1214/20-BA1221 .
+
+## HN-M91 — strict support and retraction of “15.9% zeros”
+
+Native counts from `support_linear_aware_strict.json`. Panel 20,472 h. Weight availability 17,218 h; 3,254 absent per receptor–station. Count missing 364 h (510107), 1,060 h (510129). X available 16,094 h. y hours lost to X mask: og 4,292, hh 2,034, wv 3,916. Retained after all masks 35,747 (og 15,629; hh 6,126; wv 13,992), vs 45,701 legacy. Δ>1 rows 3,358 (og 1,464, hh 598, wv 1,296). No X zero among available hours at any site. The “X non-zero share 0.841” (HN22 side note) and “X is zero-inflated (15.9 %)” (HN26 side note) descriptions are withdrawn as physical descriptions: the zeros were missing counts/weights filled with zero. The main notes preserve those entries as history; this entry supersedes them. The separate 15.9% negative PurpleAir statistic in the TeX is unrelated and not changed.
+
+Complete-case analysis assumes availability of X is ignorable given the model terms; missingness may depend on weather and time, so this remains untested. Dropping rows creates gaps; the two corrections must therefore be evaluated together. Native analytics reads the repo CSVs, not a surrogate dataset.
+
+## HN-M92 — 2×2 decomposition, ν/dose sensitivities, verdicts
+
+All summaries/logs/draws/residuals at `met/HN_physics_joint_v2/`; consolidated table `hn31_v2_table.csv`. Medians, 90% intervals, Pr(β>0):
+
+| ν=3 linear construction | β | Pr | gate |
+|---|---:|---:|---|
+| row-adjacent, fill0 | 0.0484 (−0.0080,0.1022) | 0.924 | pass |
+| gap-aware, fill0 | 0.0481 (−0.0078,0.1015) | 0.923 | pass |
+| row-adjacent, strict (2,000 draws) | 0.0497 (−0.0109,0.1087) | 0.916 | pass |
+| gap-aware, strict | 0.0264 (−0.0346,0.0838) | 0.773 | pass |
+
+The 1,000-draw row-adjacent/strict run failed R-hat=1.0105 (min ESS 931); retained as failed, not erased. A separately tagged 2,000-draw rerun passes R-hat=1.0034, min ESS 1693. All other cells pass (worst R-hat<1.01, min ESS>400). Legacy t_v1.1 values were verified from `met/HN_physics_joint_v1/summary_T_*.json`, not copied from conversational recollection: linear ν3 β .04650 (−.00818,.10141), Pr .92183; ν5 .06145 (−.00208,.12342), Pr .944; Gaussian .11031 (−.03262,.25364), Pr .89417; log1p ν3 .10010 (.00533,.19772), Pr .9575; rank ν3 .09205 (.04989,.13404), Pr .99983. Row-adjacent/fill0 v2 reproduces the legacy result to Monte Carlo variation.
+
+Gap-aware strict: linear ν5 β .0280 (−.0369,.0916), Pr .759; Gaussian .0632 (−.0957,.2238), Pr .739; log1p ν3 .0523 (−.0615,.1569), Pr .788; rank ν3 .0750 (.0249,.1234), Pr .994. Linear and log1p UNRESOLVED; rank SUPPORTED by the sign threshold only. Overall dose-robust slope UNRESOLVED. Rank measures ordering, not an emissions-dose magnitude. A passed sampling gate does not establish predictive adequacy, prior robustness, causal attribution, or the physical validity of X. Earlier “admissible because converged” or “counted roads excluded” interpretations are withdrawn. No counted-road source is ruled out by an interval spanning zero; no connector effect is identified.
+
+The plotted λ-scaled innovation excess kurtosis is not a posterior predictive check: ν3 .47–.54, Gaussian 131–232 (Δ=1 rows only). The Gaussian is incompatible with the observed tails, but the λ reweighting is fit to the same observations and does not validate the t model. Held-out prediction, prior sensitivity, and latent-hour t-state treatment remain open checks inside the requested reading→analytics workflow, not reasons to substitute another workflow.
+
+## HN-M93 — residual topology, conditional only
+
+`hh_residual_topology_v1.py` executed on the posterior-mean residuals pooled over chains of the new linear and rank fits. 168-hour blocks, 300 Dirichlet weights, weekday afternoon-minus-midday distance contrast: linear +.04140 (.00398,.09341), Pr .970; rank +.04243 (.00495,.09460), Pr .9733. The within-script verdict PERSISTS refers to this conditional statistic. It is not a posterior probability over topology including model-parameter, support-selection, or graph-construction uncertainty. The earlier +.091 result is superseded for the corrected support. This run does not identify the source of residual decoupling. Source for the weighting construction: https://doi.org/10.1214/aos/1176345338 .
+
+## HN-M94 — integration, build, local pass, push
+
+Main notes now appended directly, not only in side files. `hh_preliminary_analysis.tex` §8.5.2 adds the fitted counted-road term (does not relabel the unfitted route model in §8.5.1 as fitted), Table 71 and Fig.24 `fig_HN31_beta_v2.pdf`; `hn31_beta_fig.py` uses separate dose panels and excludes failed-gate cells. Figure inspected at full render. TeX compiled twice under pdflatex in TinyTeX: 77 pages, zero LaTeX warnings, zero overfull boxes after tab:openings [H]→[tp] repaired a pre-existing 44.02 pt p.43 overflow into the footer. Rendered pp.43–46 and 64–66 inspected (the changed pages); the other 71 pages were not re-inspected visually this turn, their source being unchanged apart from float positions. The historic T39H fatal does not reproduce at the canonical head, so no change to microtype was made. Not xelatex: pdflatex is the engine in the local launchers and the canonical preamble has an explicit pdfTeX branch.
+
+`RUN_HN31.cmd` (CRLF) pulls, self-tests, fits gap-aware strict linear ν3 locally, compares with sandbox (`hn31_compare_local.py`), compiles twice with logs retained, commits and pushes. Parenthesised if-blocks avoid HN-M48. Local execution has not occurred in the sandbox and is not claimed. The comparator's tolerances are |Δmedian|<0.25×sandbox interval width and |ΔPr|<.05, plus local gate; FAIL is logged and still pushed as evidence, not silently promoted. Automatic pushes under standing CH38 authorization: 023fcacb HN31a, 6707fdaa HN31b; final HN31 commit recorded in the response after remote verification.
+
+Receipts: *Tempus non saltat*; *absentia non est zero*; *convergentia non est identificatio*. No causal or physical-source conclusion follows from sampler convergence.
