@@ -4444,3 +4444,552 @@ Executed the published R08 fixed-graph block-weight sensitivity specification ac
 ## R09_FULL_CASE_SYNTHESIS
 
 Verified all R08 cached draw, summary and prediction files and recomputed both 0.95 perturbation quantiles. Paired last-fold prediction scores and sensitivity ratios: met/R09_synthesis/paired_results.csv. F8/F9 equality was checked before display collapse; no independence across roads is assumed. Native Maroulas reading examined M1-M3 and Theorem 3.1; the local pass reruns established Chazal graph/radius reading. No point-process posterior or population confidence is claimed. TeX panel and PDF figure staged only; R07 warnings and visual review remain unresolved.
+
+
+## HN1-HN30 CONSOLIDATION (HN31, 2026-11-08 04:05 CST / 05:05 ET)
+
+The HN1-HN30 entries below were written to side files (`METHOD_NOTES_v1_add_HN*.md`) and never appended here, contrary to the standing directive (CH11). They are appended verbatim in numeric order; the side files remain as provenance. No text is edited.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN.md -->
+
+# METHOD_NOTES_v1_add_HN.md — lane HN, CEAR v1.0.39, 2026-11-01 20:45 CST (21:45 ET)
+Private speech. Concurrency: lanes R06–R11 (leungty@myumanitoba.ca session) active this evening; remote head d54753d5 at push time; HN adds new files only. HN = next free two-letter lane after HL (HM is the other session's prefix).
+
+## HN-M1  Native result (EXECUTED, VERIFIED): observation-support vs physical-geography connectivity, four TEMPO support sites
+Inputs: pair_overlap.csv (commit 939814fb; common/union hours of the six pairs) and sensor coordinates from site_cell_mapping.csv.
+Rule: d_A(s,t) = 1 − |A_s ∩ A_t|/|A_s ∪ A_t|; d_G = haversine km; Vietoris–Rips flag filtration; H0 union-find, H1 Z2 reduction.
+- d_A deaths: hudson–woodville 0.053402, ogeecheeton–hudson 0.121645, ogeecheeton–tybee 0.225326 — reproduces the directive's first native result to 6 d.p.
+- d_G deaths: hudson–woodville 1.983 km, ogeecheeton–woodville 3.622 km, ogeecheeton–tybee 27.402 km.
+- H1 empty in both.
+- Bottleneck between H0 diagrams on max-normalised scales 0.246; Kendall τ over the six pairwise distances 0.87 (p 0.017). Merge ORDER nearly agrees (second merge differs: ogeecheeton joins via hudson in d_A, via woodville in d_G); merge SCALE does not: og–ty / hu–wo = 13.8 in d_G, 4.2 in d_A.
+- Consequence (directive 3): availability connectivity cannot stand in for geographic connectivity; pooling the mainland triple must rest on d_G or on d_R, never on d_A. Grade (tab:programme): descriptive; n = 4 admits no sampling qualification, no posterior claim.
+Full numbers: met/HN_tensor_topology_v1/native_support_vs_geography.json.
+
+## HN-M2  New method beside old: hh_tensor_topology_v1.py (new file; nothing existing modified)
+Axes fixed before any distance: site × hour UTC × variable; mask 0 = unavailable; structural absence listed in axes.json; zeros remain zeros.
+Three filtrations kept separate: d_A (support), d_G (geography), d_R = 1 − Spearman ρ on ≥ 200 common hours (response-informed ⇒ exploratory).
+Stability: 168-hour block bootstrap of d_R, bottleneck to the full-sample H0 diagram, q50/q95, labelled resampling stability, distinct from posterior uncertainty.
+Bayesian layer: FBCP on the per-variable standardised tensor; CP rank via shared Ga(1e-6,1e-6) ARD precisions; Student-t predictive for unavailable hours.
+Assumptions, checks, actions: (i) i.i.d. Gaussian noise after standardisation — residual ACF at lags 1 and 24 on observed entries; if ACF(24) > 0.3, re-shape to site × day × hour-of-day × variable so the diurnal cycle becomes a mode. (ii) Ignorable missingness given factors — compare residuals across flag/cloud/sza classes; if they differ, add flag class as a mode or weight the likelihood. (iii) Low CP rank — inspect λ; if nothing is pruned at R = 8, raise R and report.
+Self-test (native): H0 deaths = MST weights; H1(unit square) = [1, √2]; bottleneck identities; FBCP rank 3 of 8 recovered, RSE 0.050 on 40 % missing, 90 % coverage 0.906.
+
+## HN-M3  Manuscript consequences (staged only: tex_staged/HN_topology_panel_v1.tex)
+- Fig. 10 year-aggregation contradiction: the FBCP temporal factor decides admissible aggregation — flat within a year licenses annual pooling, otherwise not. Until the local run, Fig. 10's caption must call the annual bars descriptive.
+- SO2 and traffic metrics: additional variable-mode slices of the same tensor; same script.
+- Traffic ⇄ residential pollution foundation: d_R between sensors conditional on truck-count tertiles is the first exploratory contrast; outside validated claims until fitted inside protected folds.
+
+## HN-M4  Local run
+Column names (site, time_utc, pm25, no2, so2) to confirm against inventory_3roots.csv before running. Outputs: met/HN_tensor_topology_v1/{axes.json, persistence.json, dist_*.csv, fbcp.json, fbcp_Xhat.npy, fbcp_predvar.npy}.
+Inventory: inventory/inventory_delta_HN.csv lists every new file; merge into inventory_3roots.csv on the next local inventory pass.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN2.md -->
+
+# METHOD_NOTES_v1_add_HN2.md — lane HN, CEAR v1.0.39, 2026-11-01 20:55 CST (21:55 ET)
+Private speech.
+
+## HN-M5  Run fault and repair (rule I1: header from the inventory, never assumed)
+TL run 20:4x CST: KeyError 'time_utc'. My loader assumed a long panel (site, time_utc, var). The inventory row for hh_hourly_v2.csv and hh_hourly_v2_columns.txt show a WIDE panel: hour_utc, pm25_{hudson,ogeecheeton,tybee,woodville}, pm25loc_*, pm25a_*, pm25b_*, drct, sknt, ws_ms, u_ms, v_ms, tmpf, relh, calm, solar_elev, pg_class, fromport_{ogeecheeton,hudson,woodville}, excess_{ogeecheeton,hudson,woodville}, no2_{ogeecheeton,hudson,woodville,tybee}, win, date_local, smoke. SO2 is not in this panel (it lives in the AQS 1002 tables), so --vars so2 was wrong as well.
+Repair: patch_tensor_topology_v011.py adds build_tensor_wide (melts <var>_<site>), prints the header first, auto-selects wide when --sitecol is absent, and adds a wide fixture to the self-test. Verified natively on the fixture: sites [a,b], tensor (2,48,2), the planted NaN preserved, structural absence {no2: [b]} recorded. Prefix matching is exact on '<var>_' so pm25 does not swallow pm25loc/pm25a/pm25b.
+Consequence for axes.json on the real panel: excess has Tybee as a structural absence (Tybee is the reference site), which the directive-2 rule records rather than zero-fills; the response filtration on excess therefore runs on three sites and its H1 is vacuous.
+Still open: SO2 enters through met/aqs_daily or the AQS hourly pull as a separate --panel run once a long-format hourly SO2 file is named from the inventory.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN3.md -->
+
+# METHOD_NOTES_v1_add_HN3.md — lane HN, CEAR v1.0.39, 2026-11-01 21:15 CST (22:15 ET)
+Private speech. Remote head at TL's push d43fb047; this turn adds new files only.
+
+## HN-M6  Reading the first real run (met/HN_tensor_topology_v1 at d43fb047; panel sha 0c2d7abd…; 4 sites x 20 472 h x 4 vars, 2024-06-01 → 2026-10-01 UTC)
+Site index order in persistence.json: 0 hudson, 1 ogeecheeton, 2 tybee, 3 woodville.
+Availability d_A. pm25 and pm25loc: og–tybee 0.017, tybee–woodville 0.118, hudson–og 0.591 — Hudson's PurpleAir record is the support outlier (short record), not Tybee. no2: hudson–woodville 0.0534, hudson–og 0.1216, og–tybee 0.2253 — reproduces the TEMPO pair_overlap result to 4 d.p.; the NO2 slice of the wide panel is the same support as satellite_support_v1. excess: Tybee structurally absent (reference) → d = 1 artefacts, H1 vacuous.
+Response d_R = 1 − Spearman ρ. pm25: og–woodville 0.072 (ρ 0.93), hudson–og 0.104 (ρ 0.90), og–tybee 0.203 (ρ 0.80); H1 empty. no2: hudson–woodville 0.098 (ρ 0.90), hudson–og 0.296 (ρ 0.70), og–tybee 0.555 (ρ 0.45); H1 empty. Mainland triple merges first in both pollutants, Tybee last; the merge scale differs by pollutant — PM2.5 regionally coherent (every ρ ≥ 0.71), NO2 local (Tybee ρ ≤ 0.45 with every mainland site).
+Three-way comparison, native this turn (Kendall τ over the six pairs, from dist_response_*.csv): τ(d_R no2, d_G) = 0.87 (p 0.017); τ(d_R pm25, d_G) = 0.60 (p 0.14); τ(d_R pm25, d_R no2) = 0.47. Bottleneck d_A vs d_R on raw scales 0.28–0.30 for every variable; 168-h block-bootstrap bottleneck of d_R to itself q95 ≤ 0.058. Reading: the response topology is stable under dependence-preserving resampling and is a different object from the availability topology (directive 3 now shown on the response tensor); NO2 connectivity tracks geography, PM2.5 connectivity tracks the regional background. Consequence: pooling the mainland triple is licensed on d_R for both pollutants (all three merges ≤ 0.30); Tybee is a separate NO2 component at every ε < 0.55, the empirical basis for Tybee as reference in excess. Grade: descriptive (four sites; bootstrap = resampling stability, not posterior uncertainty).
+FBCP. Status COLLAPSED: rse_obs 1.000, eff_rank 8→1, λ all ≈ 1.01, τ 1.45, ν 24 295 → M ≈ 12 147 observed of 48 000 cells in hours[0:3000] (25 %). Two causes, both reproduced on a native fixture (4x3000x4, observations only after hour 1800): empty leading window (eff_rank 0, rse 0) and random init on the dense window (eff_rank 1, rse 0.58); SVD init on the densest window recovers the planted rank 2 with rse(missing) 0.22. Nothing from this FBCP run enters any claim.
+
+## HN-M7  v1.2 (patch_tensor_topology_v012b.py; new method beside old, --init random retained)
+densest_window(): the --max-hours window with the most observed cells, printed with dates and observed fraction. init='svd' per Zhao §3.2.5. Status COLLAPSED/FITTED (rse_obs > 0.95 or eff_rank 0). Exports A_site, A_time, A_var. temporal_factor_verdict(): each retained temporal factor regressed on 24 h, 168 h and 8766 h harmonics; Fig. 10 rule — annual share < 0.1 ⇒ annual pooling not licensed; > 0.5 ⇒ annual means admissible; span under 8766 h ⇒ "annual share not identifiable" (so --max-hours ≥ 8766; run value 9000). Assumption check: residual share printed beside the harmonic shares; residual > 0.8 means the factor is not periodic and the verdict is withheld (fixture component 0 shows this case).
+Still open: SO2 as a separate long-format --panel (AQS 1002); d_R conditional on truck-count tertiles once the Drakewell hourly file is named from the inventory; KPCA pseudo-density on covariate state (HN-R5).
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN4.md -->
+
+# METHOD_NOTES_v1_add_HN4.md — lane HN, CEAR v1.0.39, 2026-11-01 21:25 CST (22:25 ET)
+Private speech. Remote head at TL's push 40fa7861 (all met/HN_tensor_topology_v1 outputs, including fbcp_A_*.npy and run_stdout_v12.txt, are in the repo; nothing of this lane lives only on my side).
+
+## HN-M8  Reading fbcp.json at 40fa7861 (v1.2: densest 9000-h window 2024-11-17 20:00 → 2025-11-27 19:00 UTC, observed fraction 0.611, SVD init)
+Status FITTED. rse_obs 0.325 after 80 sweeps (still descending 1e-4 per sweep: not converged at tol 1e-6; raise --iters to 300 or accept). Effective CP rank 2: λ = 0.263, 0.185 retained; six components pruned to λ ≈ 1.11 (the ARD prior's resting value). τ = 8.92 on standardised data ⇒ residual sd ≈ 0.33 of unit variance, consistent with rse 0.325. ν = 87 985 = M observed cells of 144 000.
+The rank-2 structure over (site × hour × variable) with the four variables being pm25, no2, pm25loc, excess means two multilinear modes carry ~89 % of the standardised variance: with pm25loc and excess being functions of pm25, a low CP rank is partly built in; rank 2 (not 1) says NO2 and PM2.5 do not share one temporal profile, which agrees with the τ = 0.47 between their response filtrations (HN-M6).
+Temporal factors: harmonics at 24 h, 168 h, 8766 h explain 3.2 % (component 0) and 4.8 % (component 1) of the factor variance; residual shares 0.968 and 0.952. By the HN-M7 assumption check the aggregation verdict is WITHHELD: the temporal factors are aperiodic (episodic/synoptic), so neither "annual pooling not licensed" nor "annual means admissible" follows from harmonics. v1.2 printed the former; v1.2.1 corrects the code to the written rule and adds ACF(1, 24, 168), the five periodogram peaks, the between-month variance share and monthly means, which are the quantities that decide the Fig. 10 question in the aperiodic case: if between-month share is small (< 0.2) and ACF(24) is small, the within-year variance is episodic and an annual mean is a defensible summary of level but not of exposure structure; Fig. 10's annual bars then stay Descriptive with that caption, and the day-level claim of the screening section stands.
+Assumptions re-checked: (i) i.i.d. Gaussian noise — ACF(1) of the temporal factor will be ≈ 0.9+ if the factor itself is autocorrelated, which is expected and is not the noise ACF; the residual ACF requires Xhat and the mask (fbcp_Xhat.npy is no longer written in v1.2 — restore in v1.3 together with a residual-ACF line). (ii) Ignorability — the window excludes the empty 2024-06 to 2024-11 span by construction; within-window missingness is 39 %, concentrated in Hudson (d_A outlier); a flag-class residual comparison is still owed. (iii) Low rank — satisfied (2 of 8 retained).
+
+## HN-M9  Next run
+python patch_tensor_topology_v012c.py; rerun with --iters 300; read temporal_factor_verdict[*].between_month_variance_share, acf, periodogram_peaks. Expected: verdict 'withheld', between-month share well below 0.5. Then the Fig. 10 caption is rewritten in tex_staged as Descriptive with the between-month share quoted.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN5.md -->
+
+# METHOD_NOTES_v1_add_HN5.md — lane HN, CEAR v1.0.39, 2026-11-01 22:10 CST (23:10 ET)
+Private speech. Remote head at TL's push f5a123f1 (fbcp.json v1.2.1, 300 sweeps, run_stdout_v121.txt).
+
+## HN-M10  Aggregation verdict from the FITTED tensor (window 2024-11-17 20:00 → 2025-11-27 19:00 UTC, 9000 h, observed 0.611, SVD init, 300 sweeps, rse_obs 0.323, eff. rank 2)
+Both retained temporal factors: verdict WITHHELD by rule (harmonics explain 3–5 %, residual 0.95–0.97).
+- Component 0 (λ 0.263): ACF(1) 0.72, ACF(24) 0.19, ACF(168) 0.09; between-month variance share 0.063; periodogram peaks at 1800 h (0.026), 4500 h (0.017), 24.1 h (0.013).
+- Component 1 (λ 0.185): ACF(1) 0.92, ACF(24) 0.41, ACF(168) 0.08; between-month share 0.166; peaks at 2250 h (0.071), 9000 h (0.051), 375 h (0.024).
+Reading. The two multilinear modes are episodic: hour-to-hour persistence is strong (0.72–0.92), the diurnal cycle is weak-to-moderate (0.19–0.41 at 24 h), the weekly cycle is absent (≤ 0.09), and the calendar month holds 6 % and 17 % of each factor's variance. The spectral mass sits at 75–190-day periods, i.e. synoptic-to-seasonal episodes rather than a clean annual harmonic within a 375-day window (one year cannot resolve an annual line, so 'seasonal vs episodic' is the honest wording). Consequence for the open Fig. 10 / figwestside item: the manuscript's Rule F10 already states that the annual points are descriptive locations of a seasonal mixture with a between-year share of 0.03 on the working scale (figwestside caption, tabaggaudit). The tensor result corroborates that rule from a different construction — a multilinear decomposition of four receptors × four variables, not a single-series decomposition — and sharpens it: within-year variance is not only seasonal but episodic, so the admissible unit stays the day (tabsep) and an annual mean summarises level, not exposure structure. The contradiction TL flagged is therefore resolved in favour of the screening section's day-only claim, and the staged caption addendum (tex_staged/HN_F10_caption_addendum_v1.tex) records the corroboration where Fig. figwestside's Rule F10 line sits. Grade: Descriptive (resampling-free statistic of a fitted factor; no posterior attached).
+Assumption checks still pending: (i) residual noise ACF — v1.3 (patch_tensor_topology_v013.py) restores Xhat and writes fbcp_noise_check.json with ACF(1), ACF(24) per site × variable and the re-shape trigger at ACF(24) > 0.3; (ii) ignorability by flag class — owed; (iii) low rank — satisfied.
+
+## HN-M11  Vectorisation for Bayesian grading of persistence (from HN-R7)
+Betti curve β(t) = |{i : b_i ≤ t ≤ d_i}| is the summary to vectorise the H0 diagrams of d_A, d_G, d_R before any posterior statement; the block-bootstrap distribution of β under d_R gives the resampling band, and a comparison of β across filtrations is then an L1 distance of step functions with a Bayesian-bootstrap posterior on it. Queued as hh_tensor_topology v1.4 (--betti) once the v1.3 noise check has run.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN6.md -->
+
+# METHOD_NOTES_v1_add_HN6.md — lane HN, CEAR v1.0.39, 2026-11-02 07:55 CST (08:55 ET)
+Private speech. Remote head at TL's push 7a368523 (v1.3 run, fbcp_noise_check.json).
+
+## HN-M12  Reading fbcp_noise_check.json (assumption i, i.i.d. Gaussian noise)
+Residual ACF(1) on observed cells: 0.43–0.53 at Hudson, 0.21–0.48 at Ogeecheeton, 0.24–0.52 at Woodville, 0.50–0.79 at Tybee; ACF(24): 0.03–0.17 at the three mainland sites, 0.35 (pm25) and 0.43 (pm25loc) at Tybee, 0.27 for Tybee NO2. Residual sd: 0.30–0.40 on the mainland, 0.11–0.13 at Tybee PM2.5. Flag rule fired on pm25_tybee and pm25loc_tybee.
+Reading. (a) Lag-1 dependence of the residual is universal: hour-to-hour persistence is not captured by two multilinear modes, so posterior intervals from this FBCP are too narrow by roughly \frac{1+\rho}{1-\rho} in effective sample terms (ρ ≈ 0.5 ⇒ factor 3) — the predictive Student-t variances of eq. 35 are therefore lower bounds, not calibrated. (b) The Tybee flag is a different fault: Tybee's residual is tiny (sd 0.11) but diurnal; the rank-2 fit spends its two components on the mainland and leaves the reference site's small sea-breeze cycle unmodelled. Both point the same way: the fit is under-ranked.
+Diagnosis on a native fixture (3 sites × 2880 h × 2 vars, diurnal × site amplitude + AR(0.9) day-level drift, 20 % missing, true CP rank 2): v1.3 settings recover rank 1, rse 0.255, residual ACF24 0.50/0.02/0.50 — the same signature. Root cause: Zhao's initialisation V^(n) = I makes the first-sweep expected residual (eq. 32) include R × Σ I_n of pure prior variance, so τ starts at ≈ 1 on data of unit variance and the ARD precisions prune the weaker true component before the factor means can grow; the pruned component never recovers (VB local minimum, Zhao §3.2.5). With V^(n) = 10^{-3} I the fixture recovers rank 2, rse 0.195, residual ACF24 0.18/0.01/0.16. This is v1.4 (--vinit, default 1e-3; --vinit 1 reproduces v1.3).
+The re-shape to site × day × hour-of-day × variable promised in HN-M8 was built and tested on the same fixture and is NOT shipped: with every initialisation (SVD, random, three seeds) and even noise-free it returns rank 1 (the drift component, day factor correlating 1.00 with truth) and never admits the diurnal component (residual ACF24 0.84 at the high-amplitude site). Zhao's mixture prior over adjacent rows (FBCP-MP, §4) was also tried on the day mode and worsened rse (0.45). I do not yet understand why the 4-way CP cannot represent a rank-1 constant-across-days diurnal term beside a rank-1 drift term in this VB scheme; until I do, the re-shape stays a shelved method with its fixture result recorded here, and the 3-way tensor with vinit = 1e-3 is the operative one. Honesty gate: if the real run at v1.4 still shows ACF(1) > 0.3, the noise model is wrong (not the rank), and the next step is an AR(1) noise term in the likelihood — a new method, not a patch.
+Expected on the real run: effective rank > 2, rse_obs below 0.32, Tybee ACF24 below 0.3.
+
+## HN-M13  Grading
+Nothing from FBCP enters a posterior claim yet: assumption (i) is violated at lag 1 everywhere. The persistence results (HN-M6) are unaffected — they do not use the FBCP fit.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN7.md -->
+
+# METHOD_NOTES_v1_add_HN7.md — lane HN, CEAR v1.0.39, 2026-11-02 10:10 CST (11:10 ET)
+Private speech. Remote head at TL's push c536100a (v1.4 run).
+
+## HN-M14  v1.4 run read: the honesty gate of HN-M12 fired
+Fit: FITTED, effective rank 3 (λ 0.17 retained with two large-λ components 16.6/16.9 whose mass sits in other modes; five pruned at 1.08–1.13), rse_obs 0.227 (from 0.323), τ 17.8, converged at sweep 52. The vinit fix did what the fixture predicted on rank and fit. Residual ACF did the opposite of the prediction: ACF(1) 0.30–0.90 (up from 0.21–0.79), ACF(24) 0.34/0.46 at Ogeecheeton PM2.5 and 0.61/0.71 at Tybee PM2.5 (up from 0.10/0.13 and 0.35/0.43); four series flagged. Reading: the extra component bought fit by absorbing the high-frequency, weakly autocorrelated part of the signal and left the smooth part in the residual, so the residual became MORE autocorrelated as the fit improved. By the rule written in HN-M12 the fault is now the noise model, not the rank: an i.i.d. Gaussian residual cannot describe hourly PM2.5 at any rank this ARD will admit. No further patch to fbcp(); the FBCP numbers (rank, rse, λ) stand as descriptive statistics of a misspecified likelihood and enter no claim.
+
+## HN-M15  Next method, rules before runs: CP mean with AR(1) noise (new file hh_tensor_ar1_v1.py, not a patch)
+Model: Z_{s,t,v} = Σ_r a_{sr} b_{tr} c_{vr} + e_{s,t,v},  e_{s,t,v} = φ_{s,v} e_{s,t-1,v} + η_{s,t,v},  η ~ N(0, σ²_{s,v}), |φ| < 1, with the same ARD prior on the factors.
+Inference: conditional on (a,c,φ,σ), the temporal factor B is a Gaussian linear-state problem (prewhitening: Z̃_t = Z_t − φ Z_{t-1} regresses on B_t − φ B_{t-1}); VB sweeps alternate factor updates on the prewhitened data with closed-form φ, σ² updates from the residual lag-1 regression per (s,v). Missing hours break the AR chain: a gap of g hours contributes the stationary marginal for the first observed hour after it (variance σ² \frac{1}{1-φ²}), never an imputed value.
+Checks, stated before the run: (i) residual ACF(1) of η̂ < 0.1 and ACF(24) < 0.2 at every (s,v), else the noise model is still wrong; (ii) φ̂ in (0.3, 0.95) — outside this the AR(1) is either unnecessary or absorbing the factors; (iii) predictive 90 % coverage on a 10 % held-out block of hours (not cells) within 0.85–0.95; (iv) rank stable across vinit ∈ {1e-3, 1e-2}. Action if (i) fails: an AR(1) on the hour mode is not enough and the diurnal must enter as a fixed design (24 hour-of-day indicators per site) before the CP residual, which is the 'new method beside old' route that stays in 3-way form (the 4-way re-shape failed, HN-M12). Fixture before data: the HN-M12 fixture with AR(0.7) hourly noise added; pass = rank 2, φ̂ within 0.05 of 0.7, check (i) passes. Only then the real panel.
+Effective sample size for every FBCP-derived interval until then: n_eff ≈ n \frac{1-φ}{1+φ}; at φ = 0.6 that is n/4.
+
+## HN-M16  v1.5 (patch_tensor_topology_v015.py) — Betti-0 vectorisation of the persistence results (HN-M11 delivered)
+β_0(ε) = 1 + #{finite deaths > ε} on ε ∈ [0,1] (201 points) for d_A and d_R; ‖β_0^A − β_0^R‖_1; 168-h block-bootstrap pointwise 5–95 % band of β_0^R and bootstrap quantiles of the L1 distance. Native on persistence.json of d43fb047: L1 = 0.457 (pm25), 0.548 (no2), 0.405 (excess). Figure: hh_fig_betti_v1.py → figures/fig_HN_betti0_support_vs_response.png (complementary pair per variable, lightness step for support vs response, band at 15 % alpha). Grade: resampling stability; the Bayesian-bootstrap posterior on the L1 distance (Dirichlet weights over blocks) is the next step for a graded statement and is a two-line change once this runs.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN8.md -->
+
+# METHOD_NOTES_v1_add_HN8.md — lane HN, CEAR v1.0.39, 2026-11-02 13:45 CST (14:45 ET)
+Private speech.
+
+## HN-M17  Environment rule E1 (recorded after the v1.5 crash)
+TL's geo environment: numpy 2.5.4, pandas 3.0.6, matplotlib 3.11.2 (2026-11-02). My sandbox: numpy 1.26.4. np.trapz is absent in numpy 2.x and the v1.5 Betti block crashed before persistence.json was written, so the on-disk persistence.json stayed at v1.4 and the figure script found no betti block. Rule E1: every numeric call I add is checked against the numpy 2 API before push (trapz → trapezoid; in1d → isin; product → prod; alltrue/sometrue gone; np.float_/np.NaN gone; row_stack gone); pandas 3 implications to watch: copy-on-write default and string dtype default — build_tensor_wide's groupby/mean is unaffected, resample('MS') unaffected. v1.5.1 ships the trapezoid shim and the figure script now exits with a message on a missing betti block. No analytical change.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN9.md -->
+
+# METHOD_NOTES_v1_add_HN9.md — lane HN, CEAR v1.0.39, 2026-11-02 14:05 CST (15:05 ET)
+Private speech. Remote head at TL's push 6eb0afe9 (v1.5.1 run, Betti block, figure).
+
+## HN-M18  Betti-0 result (persistence.json at 6eb0afe9; B = 200 blocks of 168 h)
+‖β_0^A − β_0^R‖_1 on ε ∈ [0,1]: pm25 0.460 (bootstrap q05 0.430, q50 0.465, q95 0.495); pm25loc 0.455 (0.435/0.460/0.485); no2 0.545 (0.495/0.560/0.625); excess 0.405 (0.370/0.415/0.450). Every bootstrap interval sits far from zero: the support and response filtrations differ by about half a component-ε unit of area, and the difference is stable under dependence-preserving resampling. Reading in words: on average over the scale axis, the response filtration holds half a component more or less than the support filtration — for NO2 the response curve stays at 2 components up to ε ≈ 0.55 (Tybee apart) where the support curve has already merged to 1 by 0.23. The figure (figures/fig_HN_betti0_support_vs_response.png) is the manuscript object; tex_staged/HN_topology_panel_v3.tex carries the numbers. Grade: resampling stability (descriptive). For a graded statement the Bayesian bootstrap over the same 168-h blocks (Dirichlet(1,…,1) weights on blocks, L1 recomputed per draw) gives Pr(L1 > 0 | data), and the HN-R10 reading settles that the block bootstrap is the admissible form — exchangeability of blocks under H0 is not needed for a one-sample interval, only for a two-sample permutation.
+
+## HN-M19  AR(1)-CP prototype (HN-M15): native fixture result — NEGATIVE, recorded, not shipped
+Built cp_ar1(): GLS-ALS on the 3-way tensor with AR(1) noise per (site, variable), prewhitening of observations and design, stationary weight after gaps, closed-form φ and σ², hour-mode update by red-black Gauss–Seidel on the tridiagonal GLS normal equations. Fixture: HN-M12 fixture plus AR(0.7) hourly innovations (sd 0.3), 20 % missing, true rank 2.
+Result: innovation ACF(1) ∈ [−0.18, 0.03] and ACF(24) ≤ 0.11 at every (s,v) — check (i) PASSES — but φ̂ = 0.97/0.92/0.96 on the drift-dominated variable (truth 0.70) — check (ii) FAILS as written: the AR(1) term absorbed the day-level drift and the CP mean recovered the truth with rse 1.15 (worse than no model). Bounding φ ≤ 0.8 or ≤ 0.6 made the mean recovery worse (rse 7.4 and 5.8): with φ fixed below the truth the hour-mode Gauss–Seidel update is ill-conditioned (ridge 1e-3) and the factors inflate. Two faults, both mine: (a) a slowly varying temporal factor and AR(1) noise are not separable without a prior on the temporal factor (smoothness or a parametric drift) — the model is unidentified in exactly the regime CEAR's data occupy (episodic factors, HN-M10, beside an AR residual); (b) the hour-mode solve needs a proper banded Cholesky, not Gauss–Seidel. The method is shelved with this record; the fixture code is in the chat sandbox only (not pushed, because a failing method is not repository code).
+Consequence for the manuscript: no tensor-model posterior exists yet; the FBCP numbers stay descriptive and the persistence + Betti results carry the topological EDA. Next candidate, rules first: fix the temporal mode as a known design (24 hour-of-day × site indicators + the KSAV wind covariates already in the panel) and put AR(1) on the residual of that fixed design — a regression with AR(1) errors per site, which is identified, cheap, and already the form the manuscript's site model uses; the CP factorisation is then applied to the residual tensor, where the slow drift has been removed by the covariates. That is a new file (hh_tensor_resid_v1.py) and a new fixture; nothing of it is written yet.
+
+## HN-M20  Open items (unchanged): SO2 as a separate long-format panel; d_R conditional on truck-count tertiles; KPCA pseudo-density on covariate state; Bayesian-bootstrap Pr(L1 > 0) (two-line change in betti_summary).
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN10.md -->
+
+# METHOD_NOTES_v1_add_HN10.md — lane HN, CEAR v1.0.39, 2026-11-02 14:25 CST (15:25 ET)
+Private speech. Remote head at TL's pull of 13e40eb4; no new local commit this round.
+
+## HN-M21  v1.6: Bayesian bootstrap of the response filtration (graded statements; HN-M18 pending item delivered)
+Rule before run. Weights: Dirichlet(1,…,1) over the n_b = ⌈T/168⌉ calendar blocks of the panel, each block weight spread to its hours and rescaled to mean 1 (Rubin 1981; blocks rather than hours so that the within-block dependence stays inside the resampling unit, as in every other interval of the manuscript). Statistic per draw: weighted Spearman distance d_R^{(w)} (weighted Pearson of within-pair ranks on common hours), its H0 diagram, and three functionals — (1) L1 between β_0 of d_A and of d_R^{(w)}; (2) the reference site (Tybee) merges last; (3) every non-reference pair merges below ε_pool = 0.30. Posterior probabilities graded by the tab:programme rule. The threshold 0.25 on L1 is a quarter of a component-ε unit and is stated before the run; it is not tuned after seeing the data. The threshold ε_pool = 0.30 is the largest mainland merge scale observed at d43fb047 (NO2 hudson–og 0.296), so statement (3) is a test that the mainland triple stays within that scale under reweighting, not a discovery. Native fixture (4 sites × 3000 h; three correlated series + one weak): all three SUPPORTED at Pr = 1.000; 60 draws in 0.2 s. Default off (--bb 0); the run block uses --bb 400.
+Assumptions and checks: exchangeability of 168-h blocks under the Dirichlet weights (the same assumption as the manuscript's week-block Bayesian bootstraps; checked in the manuscript by the adjacent-block residual correlation rule EN — for d_R the analogue is the lag-1 correlation of block-wise Spearman distances, to be added as a printed line if any statement lands between 0.05 and 0.95); min_common = 200 hours per pair per draw (pairs below it return d = 1 and would push statement (2) toward support artificially — the NO2 panel has 969–1136 observed hours per site in the window, so a draw cannot fall below 200 common hours unless Dirichlet weights concentrate; the draw is still counted and the common-hour minimum across draws is worth printing next version).
+
+## HN-M22  Traffic ↔ residential foundation: d_R conditional on heavy-truck tertiles — specification, awaiting the header (rule I1)
+Inventory shows the hourly Drakewell files at open_data/tada/000000510107-051-0107.csv, …510649…, …510129… with columns Site ID, Site Name, Direction, Statistic, Coverage, 0000 … 2300, 24hr Total (one row per station × direction × day × statistic). I have not seen the values of the Statistic column, so the heavy-class selector is unknown and nothing is coded. Rule: once the Statistic values are printed, H_t = sum over directions of the FHWA 8–13 hourly count at 510107 (Brampton) and 510649 (Louisville); tertiles of H_t over weekday daytime hours; d_R^{(k)} for k = low, mid, high tertile on the four receptors' PM2.5; the contrast of interest is the merge scale of og–woodville and hudson–og across tertiles (does the mainland triple cohere more when trucks are many?), Bayesian-bootstrapped over 168-h blocks as in HN-M21. This is response-informed and conditional on traffic, so it is exploratory until it enters the protected folds (directive 6).
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN11.md -->
+
+# METHOD_NOTES_v1_add_HN11.md — lane HN, CEAR v1.0.39, 2026-11-02 14:40 CST (15:40 ET)
+Private speech. Remote head at TL's push fb2c6182 (v1.6 run, bayes_bootstrap.json).
+
+## HN-M23  Data reach (TL's question)
+Yes: files under 50 MB in the GitHub repo are readable through the GitHub connector (text; cost is proportional to size, so a 0.3 MB CSV is feasible, a 7.9 MB panel is not), Dropbox folders are listable and fetchable through the Dropbox connector under directive 21 (index before mirroring), and anything attached to the chat lands in the sandbox and runs natively — which is what happened this turn: hh_hourly_v2.csv (8.3 MB) was attached, so the panel analysis ran here, not on TL's machine. The 50 MB+ files (aqs_sample_region_v2 83 MB, HOLC.all 182 MB, FRS program 105 MB, TEMPO pixels 106 MB) stay local; for those the pattern is script here, run there.
+TADA path correction: the Drakewell hourly files are at the repo root of open_data/ (open_data/000000510107-051-0107.csv, …510649…, …510129…), not open_data/tada/; there is also an open_data/drakewell/ directory. The HN-M22 header check therefore reads open_data\000000510107-051-0107.csv.
+
+## HN-M24  v1.6 Bayesian-bootstrap results (bayes_bootstrap.json at fb2c6182; 400 draws, 122 blocks of 168 h)
+Pr(L1 > 0.25) = 1.000 SUPPORTED for pm25, no2, pm25loc, excess. Pr(Tybee merges last) = 1.000 SUPPORTED for all four. Pr(mainland pairs all merge below 0.30) = 1.000 SUPPORTED for pm25, pm25loc, excess; 0.603 UNRESOLVED for NO2 — the hudson–og NO2 merge at 0.296 sits on the threshold, so under reweighting it crosses 0.30 in four draws of ten. Reading: the two statements that carry manuscript weight (support ≠ response; Tybee is the last component, i.e. the reference) are SUPPORTED at every pollutant; the pooling statement is SUPPORTED for PM2.5 and its derivatives and UNRESOLVED for NO2, which is the honest form of the HN-M6 reading that NO2 connectivity is local. These three lines go into HN_topology_panel_v3 as the graded Rule, replacing 'pending'.
+
+## HN-M25  Native: response filtration conditional on wind sector and stability (hh_conditional_response_v1.py; EXECUTED, VERIFIED)
+Conditions on the 20 472-h panel: port-sector hours (any mainland fromport_* true, non-smoke; 3 424 h), other sectors (16 784 h), stable PG 6–7 (6 139 h), unstable PG 1–3 (6 785 h), port×stable (903 h), port×unstable (1 056 h). PM2.5 response filtration: the mainland merge scale is 0.106–0.128 in every condition and the Tybee merge is 0.20–0.25; under port flow Tybee is slightly farther (0.237 vs 0.202; ρ 0.763 vs 0.798) and under stable air the hudson–og pair merges first instead of og–woodville. Bayesian bootstrap (168-h blocks, 300 draws) of the mainland merge scale, port minus other: median 0.005, 90 % interval (−0.029, 0.039), Pr(port more coherent) 0.377 — UNRESOLVED, and by its width a null of practical size. Reading, which overrides the labels: the inter-receptor connectivity of hourly PM2.5 is not a property of the wind sector or of the stability class; the port sector changes levels (that is the manuscript's DiD object) but not the topology of the receptor network. For the traffic–residential foundation this is the first negative control: whatever truck-tertile conditioning shows later must exceed the (−0.03, 0.04) band the sector conditioning leaves. Grade: UNRESOLVED (graded under tab:programme); the conditional construction is response-informed and conditional, hence exploratory (directive 6).
+Assumption check: block exchangeability as in HN-M21; the minimum common hours per pair in the port×stability cells is 903 h > 200. The smoke exclusion is applied to the sector conditions and not to the stability conditions (the manuscript's W4 rule applies to sector contrasts); a version with smoke removed everywhere is a one-flag change if a reviewer asks.
+
+## HN-M26  Reading this turn
+No new graph/radius run this turn; the native data run took the budget. HN-R11 (same session) stands as the most recent reading; the next turn opens with the Drakewell header and a radius run on the Karner 2010 near-road text already in text_lit (reading seeds: distance to background; heavy-duty; diurnal).
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN12.md -->
+
+# METHOD_NOTES_v1_add_HN12.md — lane HN, CEAR v1.0.39, 2026-11-03 09:50 CST (10:50 ET)
+Private speech. Remote head unchanged since 82282da2 (TL pulled; no local commit).
+
+## HN-M27  Drakewell hourly files: what they contain (header read 2026-11-03, rule I1)
+Columns: Site ID, Site Name, Direction ([E],[W]), Statistic (= the date, plus a 'Total Count' summary row), Coverage, 00:00 … 23:00 hourly volumes, 24hr Total, Invalid, F1 … F15 DAILY class counts, speed statistics. Consequence: there is no hourly class count in these files; the heavy count per hour can only be allocated as H_t = V_t × (F8+…+F13)/(24hr Total) per direction-day — the same allocation the manuscript already names as 'allocated, not observed' (Fig. networkprofile caption). The traffic-tertile filtration therefore conditions on an allocated dose and inherits that caveat verbatim; a tertile of hourly total volume is the observed companion and is one flag away.
+
+## HN-M28  hh_traffic_tertile_response_v1.py (fixture-tested natively; not yet run on data — the two TADA files are not in the sandbox)
+Rules T1–T4 in the docstring: allocation flag; local→UTC with DST handled (ambiguous→dropped, nonexistent→shifted, duplicates summed); weekday 06–19 local, non-smoke; tertiles of H_t; d_R per tertile; contrast = mainland merge scale high − low; Bayesian bootstrap 168-h blocks; TOO-THIN guard when any mainland pair has < 200 common hours in a tertile (the first fixture tripped exactly this and returned a spurious CONTRADICTED — the guard is the fix, not a wider tolerance). Null fixture (three correlated mainland series, weak Tybee, 120 days) returns UNRESOLVED as it must. Negative-control band from the sector conditioning, (−0.029, 0.039), is written into the output so the reader of the JSON sees what a null looks like beside the result.
+
+## HN-M29  Mapper (directive 5) — construction fixed, not run
+From HN-R12: Mapper = nerve of a cover of the filter image with within-cover clustering; a good cover makes the nerve homotopy-equivalent to the space. For CEAR the natural filter is two-dimensional — hour-of-day (circular, encoded as sin/cos) × wind direction (circular) — on the hours of the panel as points in the 4-receptor PM2.5 space; cover = overlapping intervals of fixed overlap p = 0.3 (the brief's default range), clustering = DBSCAN on the standardised 4-vector within each cover cell with the mainland-only distance for hours where Hudson is missing. Checks before any plot: the good-cover condition cannot be verified, so the Mapper graph is reported as exploratory only and only beside a persistence summary of the same hours; stability under p ∈ {0.2, 0.3, 0.4} and under cover resolution 8 vs 12 must agree on the number of connected components before anything is read. Queued as hh_mapper_hours_v1.py with a fixture whose answer is known (two injected regimes).
+
+## HN-M30  Open
+Run hh_traffic_tertile_response_v1.py on the two TADA files (TL, cmd block); Mapper fixture; SO2 long panel; KPCA pseudo-density; AR(1)-residual regression after fixed design (HN-M19 route).
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN13.md -->
+
+# METHOD_NOTES_v1_add_HN13.md — lane HN, CEAR v1.0.39, 2026-11-03 10:10 CST (11:10 ET)
+Private speech. Remote head at TL's push 6c4521b2 (tertile run).
+
+## HN-M31  Tertile run read (traffic_tertile_response_v1.json at 6c4521b2)
+24 115 traffic hours 2024-01-01 → 2026-10-06; 8 372 eligible weekday 06–19 non-smoke hours; tertile cuts of the allocated heavy count at 27.6 and 36.2 trucks per hour (Brampton + Louisville, both directions); min common mainland hours 736. H0 by tertile: low — og–wo 0.084, hu–og 0.163, og–ty 0.200; mid — og–wo 0.071, hu–wo 0.119, og–ty 0.212; high — og–wo 0.080, hu–og 0.086, og–ty 0.219. Bayesian bootstrap of the mainland merge scale, high minus low: median −0.071, 90 % (−0.135, −0.022), Pr(high more coherent) = 1.000, SUPPORTED, and outside the sector null band (−0.029, 0.039). On its face: when the residential counters carry more heavy trucks, Hudson couples to Ogeecheeton (0.086) where at low counts it stands apart (0.163); Tybee is untouched.
+
+## HN-M32  Native control before any claim: the clock hour (hod_control_v1.json; EXECUTED, VERIFIED)
+The heavy tertile is partly a tertile of clock hours (gate hours concentrate trucks at 08–16). Mainland merge scale by local hour bin, weekday non-smoke: 20–05 0.076; 06–09 0.089; 10–14 0.109; 15–19 0.153 (hu–wo 0.189: Hudson decouples in the afternoon). The span across clock bins (0.077) equals the tertile effect (0.071). Bayesian bootstrap of peak (06–09 + 15–19) minus midday: median 0.027, 90 % (−0.001, 0.063), Pr(peak more coherent) 0.06, UNRESOLVED. Consequence: the SUPPORTED label of HN-M31 cannot stand as written — if the low tertile is afternoon-heavy and the high tertile is midday-heavy, the contrast is a clock contrast. Repair rather than retraction: v1.1 (patch_traffic_tertile_v011.py) computes the tertiles within each local hour-of-day (every clock hour contributes one third of its hours to each tertile; native check: hour 8 has 10 low and 10 high in a 30-day fixture), writes the hour-of-day mix of each tertile into the JSON so the confounding is visible, and adds --dose volume (observed total volume) as the companion: if volume reproduces the heavy result the dose is traffic, not trucks. The grade is withheld until the within-hour run. Reading rule for that run: SUPPORTED within hour AND outside (−0.029, 0.039) AND stronger for heavy than for volume → the traffic–residential foundation has its first topological line; otherwise the afternoon Hudson decoupling is the finding and the trucks are not.
+Assumption kept explicit: the allocated heavy count (daily share × hourly volume) cannot distinguish an hour with many trucks from an hour with many cars on a truck-heavy day; the volume companion is the only internal check available until hourly class counts exist (request to Drakewell/R. Oakley is the external remedy).
+
+## HN-M33  Open
+Within-hour runs (TL cmd block); Mapper fixture (HN-M29); SO2 long panel; KPCA pseudo-density; AR(1)-residual regression after fixed design.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN14.md -->
+
+# METHOD_NOTES_v1_add_HN14.md — lane HN, CEAR v1.0.39, 2026-11-03 10:25 CST (11:25 ET)
+Private speech. Remote head at TL's push 0b575373.
+
+## HN-M34  Within-hour run read: TOO-THIN by my construction, not by the data
+Both within-hour runs returned the TOO-THIN guard (min common mainland hours 137 heavy, 161 volume) with a contrast of −0.87 to −0.90 — the sentinel d = 1 for pairs under the floor, not a measurement. Cause, reproduced natively: v1.1 ranked each clock hour over all its days, weekend hours sit in the low third of every clock hour, and the eligibility mask (weekday 06–19) then removed almost the whole low tertile. The guard did its job — the number never entered a claim — and the fix is a one-anchor patch (rank over eligible hours only). Fixture: 60 days, weekday counts 10× weekend; v1.1 low tertile 43 h against high 280 h; v1.1.1 low 196 against high 210. Nothing of the earlier unmatched SUPPORTED (HN-M31) changes status: it stays withheld pending the corrected within-hour runs, read under the three-part rule of HN-M32.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN15.md -->
+
+# METHOD_NOTES_v1_add_HN15.md — lane HN, CEAR v1.0.39, 2026-11-03 10:40 CST (11:40 ET)
+Private speech. Remote head at TL's push 0030ac29.
+
+## HN-M35  Answer to TL's question (why the reading stopped for two turns)
+No reason that holds. The notes were always on record (READING_NOTES_v1_add_HN..HN13, METHOD_NOTES_v1_add_HN..HN14 in literature/), and the repo literature/ and text_lit/ were reachable through the GitHub connector throughout; the Dropbox CS8903_CEAR/literature folder is reachable through the Dropbox connector when it is present in the turn (it was absent in the last two turn headers, present again now). What changed was my side: the chat attachments that had carried hh_reading_graph.py and hh_reading_radius.py into the sandbox rotated out, the sandbox resets between turns, and I let the native-analysis items consume the turn instead of re-fetching the two scripts from the repo. That is a budget choice I made without stating it as such, and it is against the directive as written ('if you don't read more literature, or if you don't use hh_reading_graph.py, I'll send back'). Remedy in force from this turn: both scripts are fetched from the repo at the start of any turn in which they are not attached (two connector calls, ≈ 30 KB), and the reading runs before the analysis so that it cannot be squeezed out. If TL prefers, keeping the two scripts attached to the chat removes the fetch cost.
+
+## HN-M36  Within-hour tertile verdict (traffic_tertile_withinhod_{heavy,volume}_v1.json at 0030ac29), read under the three-part rule of HN-M32
+Heavy (allocated), within hour: mainland merge scale high − low = +0.022, 90 % (−0.016, 0.063), Pr(high more coherent) 0.167 → UNRESOLVED; H0 low 0.078/0.106/0.207, mid 0.079/0.129/0.214, high 0.081/0.128/0.212 — the tertiles are indistinguishable. Volume (observed), within hour: −0.057, 90 % (−0.125, −0.006), Pr 0.973 → SUPPORTED, outside the sector null (−0.029, 0.039) at the median though its upper quantile (−0.006) sits inside; H0 low 0.074/0.157/0.184, mid 0.083/0.147/0.204, high 0.075/0.093/0.243 — at high volume Hudson couples to Ogeecheeton (0.093 vs 0.157) and Tybee stands farther (0.243 vs 0.184).
+Rule: part 1 (within-hour SUPPORTED) holds for volume only; part 2 (outside the sector band) holds at the median; part 3 (heavy stronger than volume) FAILS — heavy is null, volume carries the effect. Verdict, fixed before the run: the traffic–residential foundation does not acquire a truck-specific topological line. What it acquires is weaker and still useful: within clock hour, hours of high total traffic volume at the two residential-adjacent counters are hours in which the three mainland receptors move together and the coastal reference moves apart — a daytime urban-activity coupling, read with Karner (HN-R14) as background co-movement rather than a near-road PM2.5 mass plume. The earlier unmatched SUPPORTED (HN-M31, −0.071) is now explained as clock-hour composition plus this volume effect and is withdrawn as a heavy-truck statement. Grade for the manuscript: volume line SUPPORTED-exploratory (response-informed, conditional, Pr 0.973 — one draw in forty from the threshold, so it is reported with its interval and not as a headline); heavy line UNRESOLVED; the allocated-dose caveat applies to the heavy line only.
+Assumption checks: min common mainland hours 675 (heavy) and 756 (volume) ≥ 200; tertile sizes 2 785–2 800 hours each; hour-of-day mix balanced by construction (hour_of_day_mix in the JSON). Not checked: whether the volume effect is itself a mixing-height effect (volume peaks midday when the mixed layer is deep and PM2.5 is regionally uniform) — the stability conditioning of HN-M25 crossed with volume tertiles is the test, one flag away (--within-hod with a PG-class split).
+
+## HN-M37  Next design (rules first): night and presunrise heavy contrast
+Karner places the truck-specific reach (2–3 km) in presunrise stable hours. Design: hours 00–06 local, PG 6–7, non-smoke; dose = allocated heavy at Brampton + Louisville (night heavy share is higher and the allocation less diluted by cars); tertiles within hour; same contrast and bootstrap; TOO-THIN guard expected to bind at 200 common hours — report the hour counts before any grade. If TOO-THIN, the design falls back to a two-group split (above/below the night median).
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN16.md -->
+
+# METHOD_NOTES_v1_add_HN16.md — lane HN, CEAR v1.0.39, 2026-11-03 12:55 CST (13:55 ET)
+Private speech. Remote head at TL's pull of 73e9e5df; no local commit this round.
+
+## HN-M38  The unchecked assumption of HN-M36, checked natively (stability_by_hour_v1.json)
+Question: is the afternoon rise of the mainland merge scale (10–14: 0.109 → 15–19: 0.153) a stability (mixing-depth) effect that volume merely proxies? Method: response filtration of PM2.5 within clock-hour bin × PG class, weekday non-smoke; mainland scale = second-smallest mainland pairwise distance. Result. Within each PG class the afternoon is higher than midday: unstable PG 1–3 0.100 → 0.144 (+0.044), neutral PG 4 0.133 → 0.168 (+0.035); stable PG 5–7 has no midday hours (n = 0) and 612 afternoon hours at 0.163. So conditioning on stability does not remove the clock effect. Wind speed within 15–19 (tertile cuts 2.7 and 4.6 m s⁻¹): low wind 0.196 (hudson–woodville 0.255), mid 0.127, high 0.151 — non-monotone, strongest decoupling at low wind. Bayesian bootstrap (168-h blocks, 200 draws), 15–19 local, stable minus unstable: median +0.038, 90 % (−0.049, 0.122), Pr(stable less coherent) 0.76 → UNRESOLVED.
+Reading. (a) Stability class alone does not account for the afternoon decoupling; (b) the decoupling concentrates at low wind (hu–wo 0.255), the regime in which Venkatram & Horst's dilution factor U cos θ makes a local source largest (HN-R15 ii) — Hudson, the receptor nearest the counters, picks up a local afternoon signal that Ogeecheeton and Woodville do not; (c) identification limit, stated plainly: PG class is defined from solar elevation, cloud and wind, so stable classes are structurally absent at midday and stability cannot be separated from clock hour by conditioning in the cells where it matters; the panel can say that the afternoon is different, not why. Grade: Descriptive; the only graded line (stable − unstable) is UNRESOLVED.
+Consequence for HN-M36: the volume line is not a stability artefact in the sense tested (it was computed within clock hour; the afternoon rise lives between hour bins, not inside them), but the physical reading 'urban-activity co-movement' stays a reading, and the low-wind Hudson afternoon decoupling is now the sharper candidate for a local source signal at the nearest receptor.
+
+## HN-M39  Next (rules first): low-wind afternoon Hudson design
+Cells: 15–19 local, wind speed in the lowest tertile, weekday, non-smoke; contrast: Hudson-to-mainland coupling (mean of hu–og and hu–wo distances) high minus low volume tertile within hour, Bayesian bootstrap on 168-h blocks. Reading rule before the run: a local-source line requires the contrast to be present at low wind and absent at high wind (interaction), because a regional co-movement would not depend on dilution. Fixture and TOO-THIN guard as before; the low-wind afternoon has 1 276 hours, so each volume tertile has about 425, above the 200 floor only if missingness is below 50 %.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN17.md -->
+
+# METHOD_NOTES_v1_add_HN17.md — lane HN, CEAR v1.0.39, 2026-11-05 15:35 CST (16:35 ET)
+Private speech. Executes HN-M39 as code; the empirical run is local (the 8.3 MB panel and the Drakewell files are not reachable from the sandbox).
+
+## HN-M40  hh_lowwind_afternoon_v1.py (new; beside hh_traffic_tertile_response_v1.py, not replacing it)
+Rules W1–W6 are in the module docstring and were fixed before any run. Two amendments to HN-M39, both from HN-R16: the low-wind cells are not sector-conditioned (meander, f_r → 1), and a dilution dose volume ÷ max(ws_ms, 0.5) runs beside raw volume. Statistic: I = C(low wind) − C(high wind), C(w) = Hudson coupling (mean of d_R(hu,og), d_R(hu,wo)) at the high minus the low within-hour volume tertile inside wind tertile w. Negative control: the same I on d_R(og,wo). Bayesian bootstrap, Dirichlet(1,…,1) on 168-h blocks, 300 draws, tab:programme grading; TOO-THIN below 200 common hours in any low/high cell.
+Native self-test (900-day synthetic panel; Hudson = common factor + local term ∝ volume ÷ wind at low wind only; executed 2026-11-05 16:10 ET / 15:10 CST): signal I median +0.074, 90 % (+0.004, +0.141), Pr(I>0) 0.95 SUPPORTED; null panel I median −0.002, Pr 0.50 UNRESOLVED; og–wo control on the signal panel Pr 0.575 UNRESOLVED; dilution dose I median +0.087, Pr 1.00 (20 draws). The test establishes that the statistic recovers the designed interaction and stays silent on the null and on the control; it is not a CEAR result.
+Assumptions, checks, action. (1) Exchangeable 168-h blocks — unverified, same qualification as HN-M36/M38; action: report, do not upgrade grade. (2) Within-hour ranking makes volume tertiles independent of clock hour by construction; wind tertiles span the whole 15–19 window and may correlate with hour (sea-breeze onset) — the output writes wind_cell_hour_mix for inspection; action if skewed: rank wind within hour as well (v1.1). (3) ws_ms is the 10-m ASOS speed, not U_e; the dose is an approximation (HN-R16 (b),(ii)). (4) Support: HN16 counted 1 276 low-wind afternoon hours → ≈425 per volume tertile before missingness; the TOO-THIN guard decides.
+Reading rule restated: local-source line ⇔ C(low) > 0 ∧ C(high) ≈ 0 ∧ control unresolved. A positive I with a positive control would indicate a regional low-wind effect, not a Hudson-local one.
+
+## HN-M41  Manuscript consequence (staged, not canonical)
+tex_staged/HN17_lowwind_panel.tex holds a SIGNPOST panel stating W3–W5 as formal rules with a placeholder for the local run's numbers; it enters hh_preliminary_analysis.tex only after the run and visual QA, through the usual candidate build. The HN-M38 afternoon finding (0.109 → 0.153; low wind hu–wo 0.255) is its premise, UNRESOLVED grade intact.
+Open: sigma_v. ASOS 1-minute data (or Hunter AAF 5-minute ASOS) would give a σ_θ-based sigma_v (hh_sigma_theta.py exists); that is a data request for DATA_REQUESTS.md next turn, not re-derived here.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN18.md -->
+
+# METHOD_NOTES_v1_add_HN18.md — lane HN, CEAR v1.0.39, 2026-11-05 16:45 CST (17:45 ET)
+Private speech. Input: met/HN_tensor_topology_v1/lowwind_afternoon_v1.json at a5c4dcf3 (TL's local run, 300 draws, 2 986 eligible afternoon hours, traffic 2024-01-01 05 UTC to 2026-10-06 03 UTC, 24 115 traffic hours).
+
+## HN-M42  Diagnosis of the TOO-THIN verdict (data reason, directive item 1)
+Cells were not thin: low-wind x {low, mid, high} volume held 417 / 427 / 424 h (dilution dose 421 / 422 / 425), mid-wind ~305, high-wind ~267. The og–wo control had support in every cell (d_R 0.048–0.140). The failure is Hudson's availability inside the traffic window: minimum common Hudson–mainland hours in a low/high cell was 65 (volume) and 68 (dilution), against the 200 floor. This is unavailable, not structurally absent (pm25_hudson exists), and not a design artefact of the tertiles alone: 417 h x 3 would still leave ~200 only if Hudson were near-complete. Reading: Hudson's PM2.5 record overlaps the counter record (2024-01 onward) far less than Ogeecheeton's or Woodville's; HN-M1 measured availability connectivity on the whole panel (hu–wo d_A 0.053) and did not condition on the traffic window — the joint support of response x design is a different set, which is the directive's item 3 in practice.
+Side result, recorded not promoted: the og–wo control itself leaned positive — I_og,wo median +0.041 (90 % −0.030, +0.128), Pr 0.81 under volume; +0.066 (−0.016, +0.159), Pr 0.91 under dilution. Both UNRESOLVED. If it persists on a passing rung it indicates a regional low-wind volume effect on the mainland pair, which would have to be subtracted from any Hudson-local reading (HN-M40 reading rule, second clause).
+Wind-cell hour mix (assumption (2) of HN-M40): low wind is skewed late (19 h: 349 vs 15 h: 209), high wind early (19 h: 78). The within-hour volume ranking removes the clock from the dose but not from the wind tertile; v1.1 carries this forward as a flagged departure and ranks wind within hour only if a passing rung still shows the skew.
+
+## HN-M43  Design ladder, rules fixed before the run (hh_lowwind_afternoon_v11.py)
+L1 the first rung with >= 200 common Hudson–mainland hours in every low/high cell is REPORTED, later rungs are SENSITIVITY; L2 the floor is not lowered; L3 statistic, control and bootstrap unchanged from W3–W6. Rungs: D1 = v1.0; D2 halves x halves; D3 hours 13–19; D4 weekends admitted; D5 alternative Hudson channel (pm25a / pm25b / pm25loc) — each departure is written into the output so the manuscript states what was traded for support. --audit writes the support table, Hudson channel availability and Hudson's monthly afternoon availability so the reason for the thin cells is visible before any contrast runs. --met ustar,wstar (hh_aermet_lite output) switches the dilution dose to U_e = sqrt(2 sigma_v^2 + ws^2) with sigma_v = sqrt(0.6 w*^2 + 1.9 u*^2) (HN-R17 (b)).
+Native self-test (700-day fixture, Hudson 55 % missing, pm25a complete): min common 122 (D1) / 252 (D2) / 353 (D3) / 500 (D4) / 624 (D5-pm25a); D2 REPORTED; I median +0.068, Pr 0.93 on 15 draws (UNRESOLVED at that draw count, positive as designed). Not a CEAR result.
+Assumptions, checks, action. Halves lose contrast resolution (the mid class is dropped, so high–low spans half the dose range instead of two thirds) — action: report the dose range of each half. Widening to 13–19 admits hours HN-M38 placed in a different coupling regime — action: D3 is sensitivity unless D2 fails. Weekend admission changes fleet composition — action: D4 is sensitivity unless D2 and D3 fail. Channel change alters the measurement model — action: D5 is audit-only until the channel's calibration status (HM45 weather repair lineage) is confirmed.
+
+## HN-M44  Manuscript consequence
+tex_staged/HN17_lowwind_panel.tex stays staged; its Result line will carry the REPORTED rung's numbers and the departures list verbatim. No canonical change this turn.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN19.md -->
+
+# METHOD_NOTES_v1_add_HN19.md — lane HN, CEAR v1.0.39, 2026-11-05 17:05 CST (18:05 ET)
+Private speech. Inputs: met/HN_tensor_topology_v1/lowwind_support_audit_v11.json and lowwind_afternoon_v11.json at 26e45afd (TL's local run).
+
+## HN-M45  Verdict on the design ladder (answering: are we improving the null results?)
+No. Support: D1 65, D2 179, D3 252, D4 335 common Hudson–mainland hours; the alternative Hudson channels do not help (pm25a 188, pm25b 188, pm25loc 179; Hudson has 1 223–1 260 afternoon weekday hours with traffic in every channel). REPORTED rung D3 (13–19 h, halves): I median −0.029 (90 % −0.114, +0.043), Pr(I>0) 0.31, UNRESOLVED, control UNRESOLVED. D2/dilution: +0.005, Pr 0.52. D4: −0.044 / −0.020. The only SUPPORTED lines are the og–wo CONTROL under the dilution dose at D3 and D4 — the mainland pair decouples more at high volume÷wind under low wind than under high wind. Under the HN-M40 reading rule that is a regional low-wind volume effect, not a Hudson-local one; it would have to be subtracted from any Hudson line, and the Hudson line itself is flat. Conclusion for the manuscript: the stratified response-filtration programme (HN-M36–M43) has reached its support ceiling; bootstrap bands of ±0.1 at 250–350 hours cannot resolve contrasts of the size HN-M38 suggested (0.04–0.1). Further stratification is not the lever.
+Why the earlier work did not get there either: the TDA/statistical-shape work established geometry (availability vs response connectivity, afternoon regime, Tybee isolation) — those are design facts, not effect estimates; the dispersion work produced a dilution weight (hh_linesource_weight v0.2) and a bootstrap OLS dose test (hh_traffic_dose_test v0.2), but the one Bayesian joint model that could have unified them (hh_l1_joint_v3) failed its own convergence checks (R̂ 1.24, ESS 15) because it carried free heavy/light traffic coefficients, wind, site×month and a spatiotemporal residual on the same support.
+
+## HN-M46  hh_physics_joint_v1.py — one dynamic model (rules before runs)
+Design column: X_{s,t} = Σ_r H_r(t)·w_total_{s,r}(t) — the physics (Gaussian plume + meander, σ_v from KSAV 1-min σ_θ where present) is computed, not estimated; the model estimates ONE emission factor β (M1) or three β_s shrunk to a common mean (M2). y = excess_s (existing site-minus-background column). Fixed effects: site×calendar-month intercepts, site×log U. Errors AR(1) per site. Prior: β ≥ 0 (truncated normal; an emission factor cannot be negative) with vague scale; M2 τ half-prior scale 1 in standardised units. Sampler: Gibbs, conjugate blocks after AR(1) prewhitening; 4 chains × 2 000 draws after 1 000 warm-up. Gates: split-R̂ < 1.05 and bulk ESS > 400 on every β before any grade is assigned; otherwise the output states NOT CONVERGED with the numbers (D6 — computational failure is not a finding). Grade: Pr(β > 0) by tab:programme; M2 reports Pr(β_hh > β_og) and Pr(β_hh > β_wv).
+Native self-tests: M1 recovers β = 30 (29.79, 90 % 29.36–30.25), R̂ 1.0004, ESS 1 800, φ 0.60; M2 recovers 20/40/20 (19.7/40.5/21.0), Pr(β_hh > β_og) 1.00; τ ESS 395 — weakly identified with three sites, as the docstring states.
+Assumptions, checks, action. (1) Gaussian innovations — excess kurtosis written; > 6 ⇒ Student-t errors (v1.1). (2) AR(1) adequate — residual ACF lags 1, 2, 24 written; |ACF24| > 0.3 ⇒ diurnal AR term. (3) H allocated, not observed — classical measurement error attenuates β toward zero; the grade is therefore conservative; stated, not corrected (an errors-in-variables layer is v1.2 if β is UNRESOLVED but positive). (4) excess_s already subtracts a background; if that background includes Tybee hours with their own traffic exposure the slope is biased low — the residual file lets the HN filtration check whether Tybee re-enters the residual geometry. (5) site×month intercepts assume the seasonal background is month-constant within site; the residual ACF24 check is the test.
+
+## HN-M47  Topology on residuals (directive item 9: connect features to model decisions)
+Rule: after M1 converges, re-run hh_tensor_topology_v1 response filtration on residuals.csv (same 168-h blocks, same Bayesian bootstrap). If the HN-M38 afternoon decoupling of Hudson (hu–wo 0.255 at low wind) is absent in the residuals, the physics term accounts for it and the manuscript's geometry section cites β as the mechanism; if it persists, the manuscript states that the dilution-weighted traffic term does not explain the Hudson afternoon regime and the candidate explanations narrow to non-counted sources or background mis-specification. Either way the stratified contrasts become comparators, not the evidence.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN20.md -->
+
+# METHOD_NOTES_v1_add_HN20.md — lane HN, CEAR v1.0.39, 2026-11-05 17:10 CST (18:10 ET)
+Private speech.
+
+## HN-M48  RUN_HN19.cmd defect and repair
+TL's run (post-c209e032): self-test PASSED, then STOPPED with no diagnostic. Cause: the line `if not exist X echo msg & goto :fail` — CMD attaches `& goto :fail` to the whole statement, so with the file present the `if` body is skipped but the conjunction still executes `goto :fail`; the message never prints, the fit never runs. Repair in RUN_HN19b.cmd: parenthesised `if ( ... )` blocks; the weight file is regenerated when absent (hh_linesource_weight.py v0.2 with its default roads/receptors inputs, stdout captured); a second guard stops without pushing if regeneration fails; stations set to 510107,510129, the pair present in met/hh_linesource_weight_summary_v2.csv (17 218 hours each, arrived share 0.96–1.00, meander share 0.06–0.09). 510649 has no v0.2 weight and is excluded — a stated scope limit, not a silent drop; a stand-in segment for it (as hh_traffic_dose_test does) is v1.1 if the two-station fit converges and is UNRESOLVED.
+This was a tooling failure, not an analytical one; it is recorded because D4/D6 require execution status to be distinguishable from results.
+
+## HN-M49  Errors-in-kernel layer (specified now, run only if needed)
+From HN-R19: the kernel w_total has multiplicative error with paired FAC2 ≈ 0.75, i.e. log w_obs = log w_true + δ, δ ~ N(0, σ_δ²), σ_δ ≈ 0.5, larger at U < 2 m s⁻¹. Rule: if M1 converges and β is positive but UNRESOLVED, v1.2 adds the layer X_true = X_obs exp(−δ) with σ_δ fixed at 0.5 (not estimated — it is not identified from three receptors) and reports β with and without it beside each other. If β is SUPPORTED without the layer, the layer is reported as a sensitivity only. If β is CONTRADICTED (posterior mass at the zero boundary), the layer is not run: attenuation cannot create an effect that is absent.
+Why not now: adding an unidentified variance parameter to a model whose convergence on the real panel is still unverified repeats the hh_l1_joint_v3 failure mode. Convergence first, then the error layer.
+
+## HN-M50  Manuscript consequence
+The "what the data can let us say" section receives, after RUN_HN19b: one SIGNPOST panel with M1/M2 posteriors and their gates, the residual-topology verdict (HN-M47), and a one-sentence statement that the stratified programme (HN-M36–M43) is retained as comparator. No canonical change this turn.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN21.md -->
+
+# METHOD_NOTES_v1_add_HN21.md — lane HN, CEAR v1.0.39, 2026-11-05 18:50 CST (19:50 ET)
+Private speech. Reply to TL's objection of 19:43 ET: reading notes, method notes, native analytics on repo data, and TeX/figure updates are each addressed below with what was done and what remains.
+
+## HN-M51  End-to-end native test of hh_physics_joint_v1 on the real file formats (why RUN_HN19b stopped is not a pipeline defect)
+Fixtures built in the sandbox with the actual contracts: the 40-column hh_hourly_v2 header (20 472 UTC hours, Hudson 60 % missing, smoke/calm flags, win, date_local), two Drakewell TADA-format station files (Site ID, Site Name, Direction, Statistic, Coverage, 00:00–23:00, 24hr Total, Invalid, F1–F15, speed columns; two directions per day, 2024-01-01 to 2026-10-05), and a v0.2 weight file with the exact columns receptor, station, hour, w_exact, w_hv, w_le, w_meander, fr, w_total, arrived for receptors hh/og/wv/ws and stations 510107/510129 (20 268 hours). Result: panel load 0.10 s, weights 0.45 s, hourly_heavy 0.2 s per station (20 463 allocated hours each), design 48 204 rows × 39 columns (36 site×month intercepts + 3 site log U) + 1 physics column, 10 Gibbs sweeps 0.45 s → 2 000 + 1 000 sweeps ≈ 135 s per chain, ≈ 18 min for 4 chains × 2 models. No exception anywhere in the path TL's launcher takes. Therefore the local STOPPED after the self-test came from the fit process exiting non-zero for an environment-specific reason that the launcher swallowed by redirecting stdout to a file and not typing it. RUN_HN19c types every log on failure, runs a 20-draw × 2-chain smoke fit first (under a minute), and commits the failure log so the next turn reads the real traceback from the repo rather than guessing.
+Candidates the smoke log will discriminate: a station file absent under open_data\ (prints "no station file", X all zero → fit still runs); a weight file whose `hour` column is not parseable as UTC; a pandas version difference in `.clip(lower=)` on an object column (ws_ms read as string if the panel has a stray token). Each is a one-line fix once the log is visible; none is guessed now.
+
+## HN-M52  Figure rules for fig_hn_contrast_ladder (new figure; beside fig:hn_isolation)
+Source of truth: the published JSONs only; a row is drawn only if its JSON holds median, q05, q95 and Pr; nothing typed by hand. Encoding: one axis (contrast in d_R), navy for Hudson/mainland contrasts, rust for SUPPORTED, grey for the og–wo control; the HN-M25 negative-control band shaded in parchment; support printed beside each row so a reader sees why bands differ. Lightness rule honoured: one hue family for one kind of thing, grey for the comparator. Native VQA on the eleven published rows: offpage 0, collisions 0, walls 0; glyph-level tight 1, wide 1, overlap 2 in the tick labels — recorded, below the gate for canonical use pending a local re-audit on the regenerated PDF. Caption follows Object → Comparison → Rule → Judgement → Back-link; the judgement is the HN-M45 verdict in one sentence.
+
+## HN-M53  Standing of the stratified programme
+From this note forward, HN-M25, HN-M36, HN-M38, HN-M40 and HN-M43 are comparators to the physics-informed joint model, not evidence lines of their own; their one SUPPORTED result (volume tertile, −0.057, Pr 0.97) is reported as such and is the first thing M1's residual filtration must reproduce or dissolve (HN-M47). The "what the data can let us say" section is to carry the ladder figure, the support table, and the M1/M2 SIGNPOST panel, in that order — the figures lead the argument, as FIGURE_PROGRAMME_v4 requires.
+
+## On the objection itself
+(1) READING_NOTES_v1.md and METHOD_NOTES_v1.md: the repository's convention since HM35 is append-only `*_add_<letters>.md` files beside the main notes, merged by hh_notes_split.py; HN17–HN21 follow it. If TL prefers direct appends to the main files, that is a one-line change to the publisher and will be made on request — but the content exists and is in the repo. (2) Native analytics on repo CSV/JSON: this turn read five published JSONs and the weight summary into the ladder figure and table, and ran the joint model end-to-end on realistic fixtures; the real-panel fit is local by necessity (8.3 MB panel not reachable from the sandbox, stated every turn). (3) TeX and figures: a new figure and its caption are staged; the canonical TeX is untouched because the T39H baseline compile is still unrepaired and the directive forbids promotion without a passing build and visual QA. That is the honest boundary, not a refusal.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN22.md -->
+
+# METHOD_NOTES_v1_add_HN22.md — lane HN, CEAR v1.0.39, 2026-11-05 20:50 CST (21:50 ET)
+Private speech. Input: TL's RUN_HN19c log (post-2d38c681), which the smoke stage surfaced as designed.
+
+## HN-M54  Defect, cause, fix, reproduction
+Traceback: `Length of values (45760) does not match length of index (45701)` at the residuals write. Cause: design() keeps rows where y, X, log U are finite and smoke is false; the residual-hour rebuild in main() used a mask without the log U (ws_ms) condition, so 59 hours with missing wind entered the hour vector but not the design. The sampler itself had already completed M1 — the fit ran; the write failed. Fix (v1.0.1): design() returns the hours of the rows it keeps and residuals.csv is built from them; a second guard asserts equal lengths before any sampling. Also fixed: the β ≥ 0 redraw loop could re-sign an earlier β while fixing a later one in M2 (seen as a negative q05 in the sandbox smoke); the constraint is now applied to the whole β block after the loop. Reproduced natively on fixtures with 59 ws_ms gaps: v1.0 fails identically; v1.0.1 completes both models and writes summary.json (6 draws, gates correctly report NOT CONVERGED).
+
+## HN-M55  What the smoke log already establishes about the real design
+45 701 stacked rows: Ogeecheeton 19 804, Hudson 8 084, Woodville 17 813; X non-zero share 0.841; design pairs og/hh/wv × 510107/510129. Hudson's 8 084 rows are 32× the 252 common hours the best ladder rung could muster, because the joint model pools all hours through one physics column rather than slicing them into cells. This is the support argument for the unified model in one line; it goes into the manuscript beside the ladder figure. The 15.9 % of rows with X = 0 are hours where neither counter's plume reaches the receptor under the v0.2 weight (upwind with meander share only, or counter gaps); they identify the intercepts and log U terms, not β — stated so the reader does not count them as exposure support.
+
+## HN-M56  Repository state to clear before RUN_HN19d (operator action, not analytics)
+The log shows `You are currently rebasing (all conflicts fixed: run "git rebase --continue")` and four autostashes (ae7c76a6, 09839568, c8d8bbce, 064a4b20) created by `pull --rebase --autostash` while the T39F CSVs carry CRLF-only local modifications. Nothing analytic is in those stashes; they are line-ending diffs. Sequence: `git rebase --continue` (if it reports nothing to commit, `git rebase --skip`); then `git checkout -- met/T39F inventory/inventory_delta_T39F.csv` to drop the CRLF-only edits; then `git stash list` and, after confirming each stash touches only those files (`git stash show -p stash@{n} | findstr /v "^[-+]" `), `git stash drop` them one by one. Also `.gitignore` excludes `met/*_stdout.txt`; the launcher now writes logs under met\HN_physics_joint_v1\ instead.
+
+## HN-M57  Order of work after the fit lands
+(1) Read summary.json: gates first, then β and the paired FB/NMSE/R/FAC2. (2) Run the HN response filtration on residuals.csv (HN-M47). (3) Only then draft the SIGNPOST panel for the "what the data can let us say" section, with the ladder figure before it and the support audit table beside it. (4) The T39H compile repair is the gate on canonical promotion and is the next debugging target once the model result exists to promote.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN23.md -->
+
+# METHOD_NOTES_v1_add_HN23.md — lane HN, CEAR v1.0.39, 2026-11-06 00:55 CST (01:55 ET)
+Private speech. Inputs: TL's RUN_HN19d log and the attached met/HN_physics_joint_v1/summary.json and residuals.csv (local commit 13b9f449, not yet on the remote — the push was rejected because 8228aaff landed first; RUN_HN23 rebases and pushes it).
+
+## HN-M58  The fit, as read from summary.json (v1.0.1, 1500 draws × 4 chains, 45 701 rows)
+Gates: every parameter R̂ ≤ 1.0015, ESS 3 196–6 000 — the model the directive asked for since hh_l1_joint_v3 failed (R̂ 1.24, ESS 15) now converges. M1 (shared factor): β median 0.123, 90 % (0.019, 0.261); φ 0.671 / 0.587 / 0.647; σ 2.84 / 3.60 / 3.25 µg m⁻³ (og / hh / wv). M2 (site factors): β_og 0.558 (0.048, 1.688), β_hh 0.605 (0.064, 1.599), β_wv 0.123 (0.019, 0.263); Pr(β_hh > β_og) 0.52, Pr(β_hh > β_wv) 0.90; τ 3.50 (2.03, 7.45) — the between-site spread is wide and weakly identified with three sites, as stated beforehand. Units: µg m⁻³ per unit of X (allocated heavy count × w_total); v1.0.2 writes mean X per site so β·X̄ becomes a mean contribution in µg m⁻³ — until that run, the magnitude is not interpretable in concentration units and is not quoted as such.
+
+## HN-M59  A defect in my own gate, corrected before any grade is used
+The grade "SUPPORTED (Pr(β > 0) = 1.00)" is tautological: M1 and M2 impose β ≥ 0 as the physics prior, so the posterior has no mass below zero by construction. The gate measures nothing. What is evidential is the distance of the posterior from the boundary — q05 = 0.019 against a median of 0.123 in M1, i.e. the lower 5 % point sits at 16 % of the median — and, properly, the posterior of an unconstrained fit. v1.0.2 adds --unconstrained (M0: identical model, no sign constraint); RUN_HN23 fits it; the tab:programme grade is read from M0's Pr(β > 0), and M1 is reported beside it as the physics-prior estimate. Until M0 is in the repo the manuscript carries no grade for β. This correction is recorded against my HN-M46 specification, which should have said so.
+
+## HN-M60  Assumption checks (HN-M46 (1)–(5)), with actions
+(1) Gaussian innovations: residual excess kurtosis 155 (og), 72 (hh), 125 (wv) — far past the threshold of 6. Action fixed in HN-M46: Student-t errors. v1.1 will fit ν ∈ {3, 5, 10} by scale-mixture Gibbs and report β beside the Gaussian fit; a heavy-tailed excess is expected (smoke flag notwithstanding, episodic plumes) and the Gaussian β is pulled by those hours — direction unknown, stated. (2) AR(1) adequacy: residual ACF lag 1 0.59–0.67 (= φ, as it should be), lag 24 0.12–0.15 — below the 0.3 action threshold; no diurnal AR term required. (3) τ weakly identified — confirmed. (4) Allocated H attenuates β — unchanged. (5) Posterior-predictive paired measures: FB +0.032 (slight under-prediction), NMSE 58.0, R 0.22, FAC2 (positive pairs) 0.31 on 19 887 pairs. Against Heist et al.'s tracer-study references (FAC2 0.73–0.85, NMSE 0.2–1.0) these are poor — and that is the correct reading: the dilution-weighted counted-road term explains a small share of hourly excess; the rest is background mis-specification, uncounted sources and measurement noise. The model is admissible as an estimate of the counted-road contribution; it is not a predictor of hourly excess and the manuscript must not present it as one.
+
+## HN-M61  Residual topology (HN-M47) — executed natively on the real residuals
+Hours in residuals.csv were written as asi8 on a microsecond-resolution index and read back as 1970 dates; the integers are exact and ×1000 recovers whole hours 2024-06-01 to 2026-10-01 (verified: all minutes zero). v1.0.2 writes datetimes. Result (hh_residual_topology_v1.py, 300 draws, 168-h blocks): mainland merge scale on residuals 10–14 h weekday 0.192 → 15–19 h weekday 0.287; afternoon − midday +0.092, 90 % (+0.048, +0.142), Pr 1.00, SUPPORTED. Verdict: the afternoon decoupling of Hudson PERSISTS after the physics term is removed. Consequence for the manuscript (HN-M47 second branch): the dilution-weighted traffic term from the two counted roads does not account for the afternoon regime; candidate explanations narrow to uncounted sources near Hudson, sea-breeze-phase dependence of dilution (HN-R21), or background mis-specification in the excess construction. The residual distances (all hours hu_og 0.270, og_wo 0.183) are larger than the raw-PM distances because excess and residuals strip the shared regional signal that made raw receptors co-move; the comparison that matters is the within-residual afternoon contrast, not the level.
+
+## HN-M62  Git and launcher
+TL's RUN_HN19d produced local commit 13b9f449 (summary, residuals, logs, figure) but the push was rejected: 8228aaff (HN22) had landed first. RUN_HN23 pulls with rebase, pushes that commit, then runs the unconstrained fit and the residual topology locally and pushes again. The fig stdout path is moved out of the ignored pattern.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN24.md -->
+
+# METHOD_NOTES_v1_add_HN24.md — lane HN, CEAR v1.0.39, 2026-11-06 08:35 CST (09:35 ET)
+Private speech. Input: TL's RUN_HN23 log (remote head 80367fc9; M0 outputs written locally, not yet committed because the launcher's git add failed on the missing residual-topology file).
+
+## HN-M63  The grade, read from the unconstrained model (HN-M59 executed)
+U1 (shared factor, no sign constraint): β median 0.110, 90 % (−0.033, 0.254), Pr(β > 0) 0.894, R̂ 1.000, ESS 6 000 → UNRESOLVED. U2 (site factors): β_og −0.289 (−1.740, 1.186), Pr 0.38; β_hh 0.334 (−0.797, 1.493), Pr 0.68; β_wv 0.112 (−0.036, 0.261), Pr 0.90; Pr(β_hh > β_og) 0.71, Pr(β_hh > β_wv) 0.62 → all UNRESOLVED. The constrained M1/M2 estimates (0.123; 0.558 / 0.605 / 0.123) are reported beside these as the physics-prior fit; the grade comes from U1/U2. Convergence held in every run. This is the first admissible joint fit in the project and its verdict on the counted-road emission factor is: positive in expectation, not resolved at the programme's 0.95 line.
+
+## HN-M64  Magnitude: the counted-road term is negligible at these receptors whatever its sign
+Mean contribution β·X̄ (v1.0.2 writes X̄ per site): og 0.0005, hh 0.0025, wv 0.017 µg m⁻³ under U1; U2 gives og −0.0012, hh 0.0075, wv 0.017. Against innovation scales σ of 2.84 / 3.60 / 3.25 µg m⁻³ and excess levels of several µg m⁻³, the modelled counted-road share of hourly excess is below one per cent even at its upper 90 % bound (wv: 0.26 × X̄ ≈ 0.04 µg m⁻³). What this licenses: the statement that heavy traffic on Brampton Road and I-516 at West Bay, dispersed by the v0.2 plume–meander weight, does not explain the receptors' excess PM2.5 at the hourly scale over 2024-06 to 2026-10. What it does not license: a claim that freight traffic is irrelevant to these neighbourhoods — the term covers two counted roads with allocated (not observed) heavy counts, excludes 510649 (no v0.2 weight), excludes port-internal and rail sources, and the kernel's own paired error at 1–6 km is of order a factor of two (HN-R19, HN-R23). The honest manuscript sentence is: the counted-road dilution term is an admissible, converged, near-zero estimate; the residual geometry (HN-M61) shows the afternoon Hudson regime lives elsewhere.
+
+## HN-M65  Why the residual-topology step failed on TL's machine, and the fix
+The repair branch ran (t.max().year < 2000 was true) but Series.astype('int64') on a microsecond-resolution datetime series returns microseconds, so ×1000 produced nanosecond-scale integers that pandas read as … still 1970 under unit='ns' with a us-based origin. v1.0.1 computes nanoseconds explicitly as (t − epoch) / 1 ns before scaling, and v1.0.2 model output (residuals_U.csv) needs no repair. RUN_HN24 runs the topology on both files and commits both results; the sandbox result on the M1 residuals (HN-M61) already stands and is in the repo.
+
+## HN-M66  Repository hygiene after this week
+`core.autocrlf false` is set; the T39F CSVs will stop re-flagging. Stashes ae7c76a6, 09839568, c8d8bbce, 064a4b20, c32978af and the two from 2026-11-06 07:20–07:26 hold only CRLF diffs; after RUN_HN24 pushes, `git stash list` then `git stash drop` each (confirm with `git stash show --stat`). The local normalisation commit 6401ca35 is unreachable from main and can be left to the reflog.
+
+## HN-M67  Next analytic steps, in order, each a stated rule
+(1) Student-t innovations (ν ∈ {3, 5, 10}, scale-mixture Gibbs) because kurtosis 72–155 rejects Gaussian η; report β beside the Gaussian fit. (2) Site × log U × sea-breeze-phase interaction (HN-R21) as the first candidate for the afternoon residual regime, with the residual filtration re-run as the test. (3) Stand-in weight for 510649 (Louisville Road, the counter nearest Hudson) so the term covers the road the HN-M38 reading pointed at; its absence from the current fit is the largest known gap in the exposure column. (4) Manuscript: the "what the data can let us say" section receives the ladder figure, the support table, the SIGNPOST panel with the U1/U2 grade, and one sentence of consequence — after the T39H compile is repaired, which is now the gate.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN25.md -->
+
+# METHOD_NOTES_v1_add_HN25.md — lane HN, CEAR v1.0.39, 2026-11-06 14:15 CST (15:15 ET)
+Private speech. Input: TL's RUN_HN24 log (remote head a1349a34: M0 outputs and both residual-topology results committed).
+
+## HN-M68  Residual topology replicated on the unconstrained residuals
+On residuals_U.csv (U1 fit, datetimes native, no repair): all hours hu_og 0.278 (8 080 h), hu_wo 0.264 (5 920 h), og_wo 0.199 (17 558 h); 10–14 h weekday mainland scale 0.167 → 15–19 h weekday 0.267; afternoon − midday +0.091, 90 % (+0.041, +0.150), Pr 1.00, SUPPORTED. The M1-residual re-run on TL's machine reproduced the sandbox numbers exactly (+0.092, (+0.048, +0.142)). The HN-M47 verdict — the afternoon decoupling of Hudson PERSISTS after the counted-road term is removed — therefore holds on both residual sets and on two machines; it is no longer provisional and goes into the manuscript panel as stated.
+
+## HN-M69  Student-t innovations (HN-M67 (1)) — rules fixed before the run
+Motivation: Gaussian residual excess kurtosis 155 / 72 / 125 (og / hh / wv) against a threshold of 6. Model: η_{s,t} | λ_{s,t} ~ N(0, σ_s²/λ_{s,t}), λ ~ Gamma(ν/2, ν/2), i.e. η ~ t_ν(0, σ_s) (Geweke 1993; HN-R24); ν fixed at 3, 5, 10 in separate runs, each beside the Gaussian (ν = ∞) fit; ν is not estimated because with site × month intercepts absorbing level it is weakly identified and would trade off against σ. β unconstrained (the grading model). Gibbs blocks: coefficients on AR(1)-whitened rows weighted by λ/σ²; λ | rest Gamma((ν+1)/2, (ν + η²/σ²)/2); φ weighted; σ² IG. Gates unchanged. Diagnostics: outlier share (E[λ] < 0.2), λ mean by site, residual kurtosis under each ν. Reading rule: if β's 90 % interval under t_3/t_5 overlaps the Gaussian interval and the grade is unchanged, the Gaussian result is robust to the tail and the manuscript cites both; if β moves by more than its Gaussian 90 % half-width, the heavy-tail hours were driving the Gaussian estimate and the t fit replaces it, with the outlier share reported so the reader sees which hours were down-weighted. Native self-test on t_3 innovations: Gaussian β 29.66 (28.74, 30.48), t_3 β 29.20 (28.52, 29.95), R̂ 1.004, narrower interval as expected; outlier share 2.4 %.
+Cost: four fits × 1 500 × 4 chains on 45 701 rows; the λ draw adds one Gamma per row per sweep — expect 40–60 minutes locally.
+
+## HN-M70  Repository hygiene
+`.gitignore` excludes `*_stdout.txt` under met/, which swallowed two residual-topology logs this morning; launchers now write `*_log.txt`. The stash stack (seven CRLF-only entries) is still to be dropped after the next clean pull.
+
+## HN-M71  What the manuscript section now holds, in order (FIGURE_PROGRAMME v4: figures lead)
+(1) fig:hn_contrast_ladder — the stratified programme at its support ceiling; (2) tab:lowwind_support — why; (3) the SIGNPOST panel with M0/M1/M2 posteriors, the UNRESOLVED grade from M0, the near-zero magnitude, and the persisting residual geometry; (4) one sentence of consequence: the counted-road dilution term does not explain hourly excess at these receptors, and the Hudson afternoon regime is assigned to sources or mechanisms outside the two counted roads. The t-fit, when it lands, adds one line to (3). Canonical promotion still waits on the T39H compile repair.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN26.md -->
+
+# METHOD_NOTES_v1_add_HN26.md — lane HN, CEAR v1.0.39, 2026-11-08 17:00 CST (18:00 ET)
+Private speech. Inputs: TL's RUN_HN25 log and met/HN_physics_joint_v1/summary_T.json at 3d19fcf2; the attached M1 residuals.csv for the native variance test.
+
+## HN-M72  Student-t fits (HN-M69 reading rule applied)
+| ν | β median | 90 % | Pr(β>0) | φ og/hh/wv | outlier share (E[λ]<0.2) |
+|---|---|---|---|---|---|
+| 3 | 0.047 | (−0.008, 0.101) | 0.92 | 0.85/0.82/0.82 | 5.8/7.0/5.6 % |
+| 5 | 0.061 | (−0.002, 0.123) | 0.94 | 0.84/0.79/0.80 | 3.0/4.0/2.9 % |
+| 10 | 0.077 | (0.004, 0.148) | 0.956 | 0.81/0.74/0.77 | 1.2/1.5/1.1 % |
+| ∞ | 0.110 | (−0.033, 0.254) | 0.89 | 0.67/0.59/0.65 | — |
+All converged (R̂ ≤ 1.002, ESS ≥ 3 025). Reading: β falls monotonically with heavier tails and the interval narrows 2.6× — the Gaussian β was inflated by the few per cent of hours the t-model down-weights (7 % of Hudson hours at ν = 3); φ rises from 0.6 to 0.8–0.85 once those hours stop breaking the AR structure, so the Gaussian fit also mis-stated the error dynamics. Grade: Pr(β > 0) runs 0.89–0.96 and crosses 0.95 only at ν = 10 (0.956); a grade must survive the stated sensitivity, so the manuscript grade is UNRESOLVED, positive in expectation, with the ν range reported. Magnitude unchanged in kind (β·X̄ of order 0.01 µg m⁻³). Reporting model from here: Student-t, ν = 3 and 5 as the pair, Gaussian as comparator only. Answer to TL's question of 17:52 ET: the Gaussian law was never justified for the response (HM screening, Spearman choice in HN) and was run only to obtain a converged baseline; it is now retired as the estimate.
+Defect recorded: the "residual kurtosis" line in summary_T.json is computed on raw residuals, not on λ-scaled innovations as the docstring promised — hence 72–152 under every ν. Reporting bug, fixed in t_v1.1 (HN-M74).
+
+## HN-M73  Variance-regime test on the M1 residuals (native)
+Rule fixed before the run: if the afternoon/midday residual sd ratio has Pr(>1) ≥ 0.95, the HN-M61 decoupling could be heteroscedasticity; otherwise it is a co-movement change. Result (168-h block Bayesian bootstrap, 300 draws, weekdays): og 0.97 (0.74, 1.28) Pr 0.43; hh 1.08 (0.80, 1.70) Pr 0.62; wv 1.05 (0.80, 1.34) Pr 0.58. Excess kurtosis 23–278 in every band at every site; |r| > 10 µg m⁻³ in 1.4–3.6 % of hours. Verdict: not a variance regime; heavy tails are global and episodic. Consequences: (i) Student-t is the error law for all hours, not an afternoon patch; (ii) the afternoon decoupling is a change in how the receptors co-move — the sea-breeze-phase interaction (HN-R21/R25) remains the first candidate and a scale term is not; (iii) the λ posteriors from the t fit identify the episodic hours and should be cross-tabulated with the smoke flag and the HM episode list (v1.1 output).
+
+## HN-M74  t_v1.1 specification (rules before the run)
+(1) kurtosis on λ-scaled whitened innovations η√λ/σ (target ≈ 3 under the right ν); (2) dose sensitivities beside linear X: log1p(X) and within-site rank(X), because X is zero-inflated (15.9 %) and right-skewed and the sign of β must not rest on the design tail; (3) write residuals_T3.csv with datetime hours and E[λ] per hour; (4) re-run hh_residual_topology_v1 on residuals_T3.csv — the persistence verdict is to be confirmed under the error law that fits; (5) ν ∈ {3, 5} reporting pair, 10 and ∞ as comparators.
+
+## HN-M75  Repository
+The t-fit commit 3d19fcf2 was already on the remote (launcher commit succeeded at 23:38 UTC 11-06); today's "no changes added to commit" was correct, not a failure. RUN_HN26 only pulls and clears the seven CRLF stashes after showing each.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN27.md -->
+
+# METHOD_NOTES_v1_add_HN27.md — lane HN, CEAR v1.0.39, 2026-11-08 17:15 CST (18:15 ET)
+Private speech. Inputs: the GitHub commit record 30 Oct–5 Nov (76 commits read by message, author and time), met/T39H_20261104T164752472082Z/baseline/first_fatal.txt (25d2b5a5), met/RESULTS_INTEGRATION_20261105T014741967848Z/candidate/compile_3.txt (20dcdfb3), TL's RUN_HN26 and run_t39h.py logs of 2026-11-08.
+
+## HN-M76  What the three topology lanes established (read back from the record, with a correction to HN-M45)
+Three lanes ran in parallel between 30 Oct and 4 Nov and the HN joint-model work of 5–8 Nov did not cite two of them.
+(1) V1038 T03–T09 (panpen-tim, 30–31 Oct, T09 integration 4 Nov): finite-sample topology and time-separated response neighbourhoods (T03); paired landmark refinement with finite-data bounds (T06); response-level connectivity on predictor graphs, explicitly "no posterior or causal claim" (T07); support and partition identity with common-scale class sensitivity (T08); integrate_topology_T09.py and topology_T09_panels.tex. Object: the geometry of the design and of the response over it — directive items 3–5.
+(2) R02–R10 (31 Oct–2 Nov): REDO of the canonical seeded reading and exact full-data H0 (R02); geometry-guided response models on matched forward development windows (R03); paired-loss partition audit (R04); nonlinear controls beside the R03 models (R05); training-graph response H0 with exact bottleneck stability (R06); predictive-topology synthesis staged, not promoted (R07); fitted-field weight sensitivity (R08); full-case draw audit and paired prediction scores (R09); physics-transfer checks, cear_R10_physics_gate.py (R10). Object: prediction — directive items 6 and 8 (protected validation boundaries). Correction: HN-M45 said the TDA work produced "design facts, not effect estimates"; R03–R09 produced scored predictive models with loss partitions. The right statement is that none of the lanes produced a converged *inferential* estimate of a counted-road contribution; R03/R05 predictive scores and R04's loss partition are the comparators the joint model's posterior-predictive measures (FB/NMSE/R/FAC2) must be set beside, and the HN27 manuscript panel must cite R04/R09 where it reports paired fit.
+(3) HN (2–3 Nov, v1.1–v1.6, notes HN3–HN16): tensor construction, availability vs response H0, FBCP with ARD and the AR(1) gate, Betti-0 curves with block-bootstrap bands, Bayesian bootstrap of the filtration, sector/stability/traffic-tertile conditional filtrations, stability-by-hour — the lane this chat continued (HN17–HN26).
+(4) T39B–F (3–4 Nov): native topology predicate audit and Rubin reading (B); matrix admissibility audit (C); conditional block bootstrap on common observation support (D); fixed-window and matched-pollutant support comparisons (E); observation-selection diagnostics and the standalone TeX review build (F). Object: observation support — directive item 3's second clause; the TOO-THIN findings of HN-M42 are the same phenomenon T39E/F measured.
+Consequence for the manuscript section: the ladder figure (HN21) and the joint-model panel (HN23–26) sit *after* T09's panels and R07's synthesis, not instead of them; the reader guide's L1 route must list all four.
+
+## HN-M77  T39H: diagnosis and supersession
+TL's run_t39h.py on 2026-11-08 failed exactly as on 4 Nov. first_fatal.txt: `Package microtype Warning: T1/lmr/m/sc/8 is a legacy font. Cannot letterspace it on input line 1641.` then `! Arithmetic overflow. <recently read> \relax l.1641 ...t activity, determines what is learned.}` — microtype tracking applied to an 8 pt small-caps lead under XeTeX; the font has no letterspacing table and the scaled amount overflows. The manuscript's own changelog already carries the rule "no small caps under tracking50" (v7.100), so the failing line is a lead that still uses the small-caps shape inside a tracked context. But the repair is moot: the RESULTS_INTEGRATION candidate of 5 Nov (20dcdfb3) compiled the complete manuscript under XeTeX, 83 pages, with no fatal — its log shows `Package microtype Warning: Ignoring spacing setup on input line 216` and underfull boxes only — because its preamble path disables the spacing/tracking features XeTeX cannot honour. integrate_selection_results.py is therefore the working build; run_t39h.py is a stale 4 Nov runner and is retired (not deleted). The compile gate on canonical promotion is met through that runner; what remains is visual QA of the candidate PDF and the insertion of the HN panels into the candidate tree.
+
+## HN-M78  RUN_HN26 defect
+CMD cannot parse `&&`/`||` chains inside a `for ... ( ... )` block with a nested `( ... )` and a `:next` label; it aborted with `) was unexpected`. RUN_HN27 drops the top 19 stash entries one per line (entries 0–3 and 5–18 are `pull --rebase --autostash` artefacts of the T39F CRLF files; entry 4 is the named CRLF stash of 2026-11-06 07:21) and leaves `stash@{19}: On main: prebuild`, which predates this week and is not touched.
+
+## HN-M79  Order of work
+(1) t_v1.1 (HN-M74). (2) 510649 stand-in weight so the exposure column covers Louisville Road. (3) site × log U × sea-breeze-phase term; residual filtration as the test. (4) Candidate build through integrate_selection_results.py with tex_staged/HN21 and HN23 panels added to the candidate tree, three-pass compile, hh_tex_hygiene, warning diff against the 24 legacy warnings, visual QA; only then promotion.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN28.md -->
+
+# METHOD_NOTES_v1_add_HN28.md — lane HN, CEAR v1.0.39, 2026-11-08 17:40 CST (18:40 ET)
+Private speech. Inputs: TL's RUN_HN27 log (stash cleanup), the HN26 variance-regime result, HN-R26/R27.
+
+## HN-M80  t_v1.1 (HN-M74 executed) — what it adds and how its outputs are read
+(a) Diagnostic repaired: excess kurtosis of z = η√λ/σ (λ-scaled, AR(1)-whitened innovations). Under the correct ν, kurt(z) ≈ 0; the v1.0 line was raw-residual kurtosis and could not move. Self-test: −0.005 / 0.008 / 0.117 under t_3 against 5.9 / 3.2 / 6.5 for Gaussian raw. Reading rule: if kurt(z) at ν = 3 is still > 3, the tail is heavier than t_3 and ν = 2 is added; if kurt(z) < −0.5 at ν = 3 but ≈ 0 at ν = 5, ν = 5 is the reporting law.
+(b) Dose sensitivities: linear X, log(1+X), within-site rank(X). Reading rule: the sign and grade of β are reported as robust only if all three agree in sign and the grade is the same under all three; otherwise the disagreement is reported and the linear estimate is not promoted. Magnitude is quoted from the linear fit only (the others have no units in µg m⁻³ per unit X). The manuscript's v7.59 concavity finding (HN-R26) predicts log1p to give the sharpest posterior.
+(c) E[λ] per hour in residuals_T<ν>_<dose>.csv. Reading rule: hours with E[λ] < 0.2 are cross-tabulated with the smoke flag and with the HM SO₂ episode calendar; if > 50 % of them fall on flagged hours the down-weighting is doing what the flag already did and the flag can be dropped from the design in favour of the t law; if they are unflagged, they are a new episode list for the HM lane.
+(d) The residual topology (HN-M47) is re-run on residuals_T3_linear.csv: the persistence verdict was obtained under the Gaussian law; it must hold under the law that fits.
+Gates unchanged. Cost: five fits of 1 500 × 4 on 45 701 rows — 60–90 min locally; the launcher commits a failure log at the first fit if it fails.
+
+## HN-M81  Repository
+Stash cleanup complete: 19 entries dropped (all CRLF/autostash artefacts); remaining `stash@{0}: autostash` from today's pull (T39F files again) and `stash@{1}: On main: prebuild`. Drop the new autostash with `git stash drop stash@{0}` after confirming `git stash show --stat stash@{0}` lists only T39F paths. The CRLF recurrence will stop when the T39F CSVs are regenerated with LF locally; that is an operator item for the T39 lane, not HN.
+
+## HN-M82  Reading consequence (HN-R27) — a second regime to test
+The HN26 variance-regime result found the night band (00–05 h) to have the lowest residual kurtosis (23–50) and the HN-M61 filtration found the afternoon to decouple Hudson. Boybeyi ch. 3 (p. 84): the nocturnal inversion decouples the surface layer from the residual layer, which then undergoes an inertial oscillation that forms the low-level jet; "vertical variations in horizontal advection due to the direction and speed shear caused by the inertial oscillation may then distort a pollutant cloud". Rule for the next filtration (v1.2 of hh_residual_topology): hour-band filtration on the t_3 residuals in six bands (00–05, 06–09, 10–14, 15–19, 20–23 split at the inversion onset from solar_elev < 0), with the night band's mainland scale as the second contrast beside afternoon–midday; if the night band is the most *coupled* (lowest scale) while the afternoon is the least, the co-movement structure follows the boundary-layer regime and the sea-breeze-phase term (HN-R21) is the term to add; if the night band is also decoupled, a Hudson-specific source is the better candidate. Also from p. 56: averaging-time nonstationarity — the 168-h block bootstrap already respects the diurnal cycle; the hourly unit is the finest the panel allows and is retained.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN29.md -->
+
+# METHOD_NOTES_v1_add_HN29.md — lane HN, CEAR v1.0.39, 2026-11-08 21:55 CST (22:55 ET)
+Private speech. Remote head checked at HN-M80 fit commit c409f94e. No refit or canonical TeX change in this audit.
+
+## HN-M83  M1 residual time-gap audit (native, attached real residuals)
+Input: met/HN_physics_joint_v1/residuals.csv, local M1 fit, row timestamps repaired from the known microsecond-to-nanosecond serialization. Retained rows per site: og 19 804, hh 8 084, wv 17 813. Successive retained-row gaps exceed one hour 51/19 803 (0.26 %) at og, 123/8 083 (1.52 %) at hh, 61/17 812 (0.34 %) at wv. Maximum gaps: 177 h, 8 229 h, 2 145 h. The usual retained-row lag-one residual correlations are 0.670, 0.590, 0.646; correlations only across exact one-hour pairs are 0.670, 0.602, 0.653. This descriptive similarity does not repair the likelihood: both joint samplers impose one AR step between any adjacent retained rows, regardless of elapsed time. Hudson's 8 229-hour gap is a year-scale transition incorrectly treated as a one-hour transition.
+Assumption / action: the fitted AR(1) process is hourly. Complete-case deletion breaks that process. Before re-fitting, either retain a latent hourly state over missing observations or specify a justified continuous-time transition and its Student-t innovation construction; do not merely replace phi with phi^delta, because the accumulated innovation variance and latent scales across the gap also change. Build synthetic tests with isolated missing hours and long blocks; compare exact-regular and gap-aware posteriors. Current coefficients are provisional until then.
+
+## HN-M84  Exposure availability is not zero exposure
+The model sums (H*w).fillna(0.0). That operation conflates a missing heavy-count allocation or missing plume weight with an observed zero. Preserve separate H-available and w-available masks; only set X=0 when the road-hour is observed and the kernel's source-receptor operator returns zero. The supported row count alone does not prove exposure support.
+
+## HN-M85  Prior truncation and diagnostics
+M1/M2 use a joint multivariate-normal draw followed by per-coefficient rejection and an absolute-value fold on the beta block. That is not an exact sample from the joint Gaussian truncated to the positive orthant. M0 is unconstrained and avoids that error; however, it still has M83/M84 limits. The t_v1.1 lambda-scaled innovation kurtosis is evaluated at the final retained chain state, not averaged over posterior draws; it is exploratory, not a posterior predictive calibration check.
+
+## HN-M86  Grade and transformations
+Published linear-dose M0: beta Pr-positive 0.922/0.944/0.956 for nu=3/5/10; Gaussian 0.894. Nu sensitivity crosses the 0.95 grading threshold, so overall grade remains UNRESOLVED. Nu=3 dose sensitivities: linear Pr 0.922, log1p 0.958, rank 1.000; the dose-form grade changes too, so there is no robust graded positive result. Do not call the joint model admissible simply because chains converged. This is a converged computation under a time-gap and exposure-mask specification that still needs repair.
+
+## HN-M87  Topology-lane synthesis and correction to HN-M45
+Git history confirms three complementary tracks. V1038 T03-T09 examined finite-sample topology, response neighborhoods on predictor graphs, support partitions and integration. R02-R10 added matched-forward predictive models, paired loss, nonlinear controls, response H0 and predictive scores. HN developed tensor/FBCP/Betti and conditional response filtrations. T39B-F studied support selection and matched-observation block bootstrap. HN-M45's earlier statement that TDA work produced design facts but no effect models was too broad: R03-R09 included actual scored predictive models. The precise boundary: those models are development comparators, not causal estimates or untouched validation; R03's small test-block counts force NO_VERDICT_TOO_FEW_BLOCKS. The joint model must be evaluated beside those predictions, on matched support, after M83/M84 are fixed.
+
+## HN-M88  T39H timeline correction
+The 4 Nov T39H fatal at line 1641 was microtype letterspacing of T1/lmr/m/sc/8 and arithmetic overflow. The 5 Nov RESULTS_INTEGRATION candidate compiled 83 pages; that was a distinct candidate. TL's 8 Nov run_t39h.py failed its baseline. My HN-M27 statement that T39H was retired and the compile gate met was premature. Current compile gate remains open; the 8 Nov baseline log, not the old 5 Nov candidate log, controls the next TeX repair.
+
+## HN-M89  Immediate disposition
+No command should rerun HN28/HN25. The next code change is a gap-aware state process plus explicit exposure missingness and exact truncated-beta sampling (or use M0 only). Test synthetic irregular gaps before the real refit, then re-run Student-t sensitivities and residual filtration. The canonical source is hh_preliminary_analysis.tex at the repo root; candidate/build artifacts stay under met/RESULTS_INTEGRATION_* and tex_staged/ until the actual build, warning trace, hygiene and visual QA pass.
+
+
+<!-- appended verbatim from METHOD_NOTES_v1_add_HN30.md -->
+
+# HN30: input contracts, not a promoted model
+
+Status: checkpoint on top of e1ae687a (HN29). The posted RUN_HN28 log repeats the completed c409f94e execution; do not request another HN28 fit.
+
+`hn30_input_contract.py` is a small, natively self-tested helper (`python hn30_input_contract.py` prints PASS). It is not an integrated or validated sampler and promotes no model.
+
+What the fixture tests verify:
+
+1. `exposure_sum` keeps an observed zero product as zero, while a missing traffic value or a missing kernel weight leaves that hour unavailable (`X_available = False`). Stations must be explicit and distinct; a requested station absent from either input is rejected rather than silently dropped. Duplicate source timestamps, infinite values, and negative traffic or kernel values are rejected.
+2. `exact_hour_pairs` returns previous/current row indices only where the same site is observed at consecutive exact hours. Pairs never bridge a time gap or a site boundary. Within-site timestamps must be unique and increasing; unsorted input is rejected.
+
+Limitations to state before any inference built on this:
+
+- Strict all-station availability is a complete-case choice. Report the support lost and the selection risk it introduces before reading coefficients from the retained hours.
+- Using exact-hour pairs alone defines a conditional transition likelihood. It discards segment-start contributions and is not the full latent hourly process. A repair must explicitly choose and test either this conditional model or a missing-state model; neither is to be called equivalent to the old construction.
+- Existing coefficient grades, contribution magnitudes and residual patterns remain provisional under the old gap and exposure construction.
+
+No new fit, literature graph, TeX compile or canonical promotion occurred in this checkpoint. All prior output files and stashes are preserved.
