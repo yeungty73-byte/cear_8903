@@ -5229,3 +5229,7 @@ The native seedguard graph and radius run used a normalized Stull excerpt with s
 
 ## XETEXFIX1 - engine-specific review build
 Microtype documentation: font expansion is unavailable in XeTeX; tracking takes a boolean or font-set name, not the amount 50. The review candidate disables expansion, automatic tracking, extra kerning and interword spacing while retaining protrusion. The original failed build is preserved. Two candidate passes completed; warnings are mapped to source context, not presumed resolved. Visual QA and canonical promotion remain outstanding. See met/UNIFIED_SUPPORT20261109_XETEXFIX1.
+
+
+## FIG24_STYLE20261109 - figure correction
+Inspected the exact 83-page review PDF, page 72, fig:hn31beta. The original standalone figure failed hh_style: off-page text, glyph overlap, sans font and off-palette text. Regenerated the same four stored coefficient summaries with hh_style palette and serif fonts, a short noun-phrase title, labels and mathematical interval key. No full sentences in the replacement graphic or caption. The new standalone figure passed all style gates. Caption and figure bounds changed; no coefficients or new inference. Two review compiles completed; full-document visual QA and canonical promotion remain pending.
