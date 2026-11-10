@@ -58,6 +58,8 @@ def fix_private(t):
 def fix_kernel(t):
     lines = t.split("\n"); log = []; on = False
     for i, l in enumerate(lines):
+        # SECTION10 comment-preserving hygiene
+        if l.lstrip().startswith("%"): continue
         if "\\textsc{Kernel.}" in l: on = True
         hit = on or "kernel audit" in l
         new = l
@@ -66,7 +68,7 @@ def fix_kernel(t):
             new = new.replace("kernel B with meander", "the line-source weight with meander")
         new = new.replace("weight v0.2 with meander", "the line-source weight with meander")
         new = re.sub(r"(\\repofile\{[^}]+\})\s+v\d+(?:\.\d+){0,2}\b", r"\1", new)
-        if on and "\\lead{Finding.}" in l: on = False
+        if on and ("\\lead{Finding.}" in l or "\\lead{Implication.}" in l): on = False
         if new != l: log.append((i + 1, l, new)); lines[i] = new
     return "\n".join(lines), log
 def fix_guide(t):
