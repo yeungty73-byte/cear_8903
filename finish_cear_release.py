@@ -1,6 +1,6 @@
 import os,sys,re,json,hashlib,subprocess,shutil,time
 from pathlib import Path
-EXPECTED='721c69f1a8a51c04b0c77a860229e76e850a09b6630004a078e4d1964433d5df'
+EXPECTED='a04e304ab4bf1b96735b34adf63805b4b13d199749906a16645aed2a9b7a7b44'
 ROOT=Path.cwd();BASE='hh_preliminary_analysis';SRC=Path(BASE+'.tex');PDF=Path(BASE+'.pdf')
 def stop(msg):raise SystemExit('STOP: '+msg)
 def git(*args):return subprocess.check_output(['git',*args],text=True,encoding='utf-8',errors='replace').strip()
@@ -152,6 +152,7 @@ def main():
     selected.update(['hh_tex_hygiene.py','apply_section10_revision.py','section10_notes.json','section10_conclusion.tex','section10_checks.json','four_site_cycle_audit.py','four_site_cycle_sensitivity.csv','four_site_cycle_checks.json','identification_functional_check.json','text_lit/repo/Stan_identification_section10.txt','inventory/SECTION10_20261110.csv'])
     selected.update(p.as_posix() for p in Path('text_lit/graph').glob('*SECTION10_20261110*'))
     selected.update(p.as_posix() for p in Path('tex_staged').glob('SECTION10_20261110_run_*.txt'))
+    selected.update(['apply_abstract_revision.py','guide_abstract.tex','abstract_notes.json','abstract_checks.json','abstract_observation_audit.csv','break_prior_normalization_check.csv'])
     selected=sorted(selected);hashes={p:sha(p) for p in selected}
     print('\nAUTOMATED CHECKS PASSED; VISUAL REVIEW REQUIRED.\n',flush=True)
     print('Exact publication target:',remote,'main')

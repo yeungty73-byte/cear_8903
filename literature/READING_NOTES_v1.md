@@ -5289,3 +5289,8 @@ The three-block supplied text is a selected excerpt with normalized wrapping and
 Full Fall SKILL.md was not recovered: project retrieval returned unrelated hydrology source, and Dropbox search did not stage the requested Python tools. No claim of complete three-root or literature-corpus inspection.
 
 Actual repository graph/radius CLI runs completed at installation; output logs: tex_staged/SECTION10_20261110_run_*.txt.
+
+
+## ABSTRACT_20261110 — evidence audit
+Inspected current published dba48bb7, guide, S1–S13 table, two-year model table, historical HAC table, temporal-control sensitivity, SO2 changepoint table and source hh_so2_cp_two_sites.py blob223b4face66224faba262555524798693fa39f8c. This is a source-code and manuscript audit, not a newly completed primary-paper review. The Gaussian segment evidence integrates an improper reference prior independently in each segment; its arbitrary multiplicative constant appears once under no break and twice under a break. Conditional date weights within a fixed segment count may cancel that constant, but a break-versus-none BF does not. The table's legacy scores therefore cannot justify an abstract-level evidence grade without a proper-prior or separately justified objective-BF construction. The beta-binomial branch uses proper Beta(0.5,0.5) priors and is a different case; temporal dependence and offset sensitivity remain separate questions.
+S1 supplies nine positive descriptive TEMPO column contrasts, not nine independent posterior tests. S9's older Pr>=.98 statement is not transferable to the two-year or year-month specifications. Source documentation and code must outrank an inherited supported label when choosing abstract claims.

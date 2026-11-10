@@ -5153,3 +5153,8 @@ Hygiene correction: all four proposed label edits were percent-prefixed historic
 Source/ref tests and installer fixtures executed; no TeX engine or production publication executed here. Local build, hygiene, PDF inspection and normal Git push remain in finish_cear_release.py. No blind rebase or automatic stash across the dirty multi-session worktree.
 
 Actual repository graph/radius CLI runs completed at installation; output logs: tex_staged/SECTION10_20261110_run_*.txt.
+
+
+## ABSTRACT_20261110 — native checks and writing
+Extracted nine site/window values from tab:no2; all positive, range0.73–1.73 in10^15molecules/cm^2. Kept them descriptive. Native segment-prior normalization fixture verified log10BF shifts by log10c when each segment receives arbitrary factor c; conditional date weights remain invariant to floating precision. No SO2 data refit or new valid BF claimed.
+Guide now combines a compact proof-shaped abstract with a shorter question/route table, rather than adding an unbounded wall above the old standing column. Structural frame uses bbnavy; explanation stays ink; no extra accent palette. Section10 receives the same positive observations and specification-qualified OG findings. SO2 table and Figure23 explicitly distinguish observed tail change, conditional timing and ungraded model-comparison scores; the erroneous no-offset-at0021-in2025 phrase is removed. S9 scope note identifies historical versus current designs without fabricating a new posterior. Existing empirical numbers preserved. Compilation and visual QA pending; fixed one-page frontmatter scaling still requires inspection at print size.
