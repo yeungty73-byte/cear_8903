@@ -1,4 +1,4 @@
-"""credibility_ds2_figs.py v1 -- ISYE 6420 project. Usage: python -u credibility_ds2_figs.py [csv] [outdir]
+"""credibility_ds2_figs.py v2 -- ISYE 6420 project. Usage: python -u credibility_ds2_figs.py [csv] [outdir]
 Fits M1-M3, times one fit, and draws two test-bearing figures: (1) non-randomised PIT histograms for the baseline, M1, M2, M3 with the
 acceptance band and chi-square statistic under calibration; (2) the class-bootstrap distribution of the moment K against the posterior of K."""
 import sys, time, numpy as np, pandas as pd
@@ -61,18 +61,23 @@ for a_, (nm, (hgt, col)) in zip(ax, P.items()):
     chi = (N / 10) * ((hgt - 1) ** 2).sum(); pv = stats.chi2.sf(chi, 9); outb = np.abs(hgt - 1) > zb * sd
     a_.axhspan(1 - zb * sd, 1 + zb * sd, color=PARCH, lw=0); a_.axhspan(1 - z1 * sd, 1 + z1 * sd, color="#BFC9E4", lw=0); a_.axhline(1, color=INK, lw=.7, ls="--")
     a_.bar(ug[:-1] + .05, hgt, width=.085, color=col, edgecolor=INK, lw=.4); a_.bar((ug[:-1] + .05)[outb], hgt[outb], width=.085, color=col, edgecolor=INK, lw=1.4, hatch="////")
-    a_.set_title(nm); a_.set_xlabel("PIT"); a_.set_xticks([0, .5, 1]); a_.text(.5, .04, "chi-square(9) = %.1f, p = %.3f" % (chi, pv), transform=a_.transAxes, ha="center")
+    a_.set_title(nm.split()[0]); a_.set_xlabel("PIT"); a_.set_xticks([0, .5, 1]); a_.set_xticklabels(["0", "0.5", "1"]); a_.text(.04, .96, r"$\chi^2_9=%.1f$" % chi + "\n" + r"$p=%.3f$" % pv, transform=a_.transAxes, ha="left", va="top", linespacing=1.25)
     print("PIT %s: heights %s | chi2 %.2f p %.4f | bins outside 95%% pointwise %d, outside Bonferroni %d" % (nm, np.round(hgt, 2), chi, pv, (np.abs(hgt - 1) > z1 * sd).sum(), outb.sum()))
-ax[0].set_ylabel("Relative frequency"); ax[0].set_ylim(0, 2.3); fig.tight_layout(); fig.savefig(out + "/fig_pit_test.pdf"); fig.savefig(out + "/fig_pit_test.png"); plt.close(fig)
+ax[0].set_ylabel("Relative frequency"); ax[0].set_ylim(0, 2.45); fig.tight_layout(); fig.savefig(out + "/fig_pit_test.pdf"); plt.close(fig)
 print("band: pointwise 95%% (%.2f, %.2f); Bonferroni over 10 bins (%.2f, %.2f)" % (1 - z1 * sd, 1 + z1 * sd, 1 - zb * sd, 1 + zb * sd))
 rg = np.random.default_rng(12); byc = [np.where(ci == j)[0] for j in range(k)]; j125 = int(np.where(cls == 125)[0][0]); Kb = []; has = []
 for _ in range(2000):
     pick = rg.integers(0, k, k); idx = np.concatenate([byc[j] for j in pick]); cb = np.repeat(np.arange(k), [len(byc[j]) for j in pick]); Kb.append(bs(Pij[idx], Yij[idx], cb, k)[0]); has.append((pick == j125).any())
 Kb = np.array(Kb); has = np.array(has); ok = Kb > 0; bins = np.logspace(np.log10(15), np.log10(3000), 46)
-fig, ax = plt.subplots(figsize=(7.2, 2.3)); ax.hist([Kb[ok & ~has], Kb[ok & has]], bins=bins, stacked=True, color=["#C9A27A", GREY], edgecolor=INK, lw=.3, label=["Moment K, class 125 absent (%d resamples)" % (~has).sum(), "Moment K, class 125 present (%d)" % has.sum()])
+fig, ax = plt.subplots(figsize=(7.2, 2.3)); ax.hist([Kb[ok & ~has], Kb[ok & has]], bins=bins, stacked=True, color=["#C9A27A", GREY], edgecolor=INK, lw=.3, label=["Class 125 absent", "Class 125 present"])
 ymax = ax.get_ylim()[1]
-for lab, v, col, yy in (("M1 posterior of K", K1, RUST, .93), ("M3 posterior of K", K3, NAVY, .80)):
+for lab, v, col, yy in (("M1", K1, RUST, .93), ("M3", K3, NAVY, .80)):
     lo, md, up = np.quantile(v, [.025, .5, .975]); ax.plot([lo, up], [yy * ymax] * 2, color=col, lw=3, solid_capstyle="butt"); ax.plot([md], [yy * ymax], "o", color=col, ms=4); ax.text(up * 1.08, yy * ymax, lab, va="center", color=col)
-qb = np.quantile(Kb[ok], [.025, .975]); ax.plot(qb, [.67 * ymax] * 2, color=INK, lw=3, solid_capstyle="butt"); ax.plot([K0], [.67 * ymax], "o", color=INK, ms=4); ax.text(qb[1] * 1.08, .67 * ymax, "Moment K, 95% bootstrap", va="center")
-ax.set_xscale("log"); ax.set_xlabel("Credibility constant K (log scale)"); ax.set_ylabel("Resamples"); ax.legend(loc="center left", bbox_to_anchor=(0.0, .45)); fig.tight_layout(); fig.savefig(out + "/fig_K_bootstrap.pdf"); fig.savefig(out + "/fig_K_bootstrap.png"); plt.close(fig)
+qb = np.quantile(Kb[ok], [.025, .975]); ax.plot(qb, [.67 * ymax] * 2, color=INK, lw=3, solid_capstyle="butt"); ax.plot([K0], [.67 * ymax], "o", color=INK, ms=4); ax.text(qb[1] * 1.08, .67 * ymax, r"Moment $\hat{K}$", va="center")
+ax.set_xscale("log"); ax.set_xlabel(r"$K$"); ax.set_ylabel("Resamples"); ax.legend(loc="center left", bbox_to_anchor=(0.0, .45)); fig.tight_layout(); fig.savefig(out + "/fig_K_bootstrap.pdf"); plt.close(fig)
 print("K: moment %.1f, bootstrap 95%% (%.0f, %.0f), nonpositive tau2 in %d resamples | M1 %.1f (%.1f, %.1f) | M3 %.1f (%.1f, %.1f) | Pr(bootstrap K <= M3 upper limit) %.3f; among class-125-absent %.3f" % (K0, *qb, (~ok).sum(), K1.mean(), *np.quantile(K1, [.025, .975]), K3.mean(), *np.quantile(K3, [.025, .975]), (Kb[ok] <= np.quantile(K3, .975)).mean(), (Kb[ok & ~has] <= np.quantile(K3, .975)).mean()))
+
+try:
+    import os; sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))); import hh_style
+    rows = hh_style.audit([out + "/fig_pit_test.pdf", out + "/fig_K_bootstrap.pdf"]); print("hh_style audit:", "clean" if not any(hh_style.flagged(r) for r in rows) else "FLAGGED")
+except Exception as ex: print("hh_style audit not run:", ex)
