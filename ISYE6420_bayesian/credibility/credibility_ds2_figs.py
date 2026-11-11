@@ -1,19 +1,19 @@
-"""credibility_ds2_figs.py v2 -- ISYE 6420 project. Usage: python -u credibility_ds2_figs.py [csv] [outdir]
-Fits M1-M3, times one fit, and draws two test-bearing figures: (1) non-randomised PIT histograms for the baseline, M1, M2, M3 with the
-acceptance band and chi-square statistic under calibration; (2) the class-bootstrap distribution of the moment K against the posterior of K."""
+"""credibility_ds2_figs.py v3 -- ISYE 6420 project. Usage: python -u credibility_ds2_figs.py [csv] [outdir]
+Fits M1-M3 and draws two test-bearing figures, PDF only: (1) non-randomised PIT histograms for the baseline, M1, M2, M3, each tested against its own
+simulated null distribution (2,000 year-7 data sets drawn from the forecast itself); (2) the class-bootstrap distribution of the moment K against the posterior of K."""
 import sys, time, numpy as np, pandas as pd
 from scipy import stats
 from scipy.special import gammaln
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 D = pd.read_csv(sys.argv[1] if len(sys.argv) > 1 else "klugman1992_dataset2_wc_frequency.csv"); out = sys.argv[2] if len(sys.argv) > 2 else "figs"; C = 4
-INK, PARCH, NAVY, RUST, SAGE, ORCHID, GREY, AMBER = "#14141A", "#DDE3F2", "#2B3F7A", "#9C3B1E", "#4A6B3A", "#93286B", "#8C8C86", "#B4763C"
+INK, PARCH, NAVY, RUST, SAGE, GREY, BAND = "#14141A", "#DDE3F2", "#2B3F7A", "#9C3B1E", "#4A6B3A", "#8C8C86", "#BFC9E4"
 plt.rcParams.update({"font.family": "DejaVu Serif", "font.size": 7.5, "axes.labelsize": 7.5, "xtick.labelsize": 7.5, "ytick.labelsize": 7.5, "axes.titlesize": 9, "axes.titleweight": "bold", "axes.titlecolor": NAVY,
     "text.color": INK, "axes.edgecolor": INK, "axes.labelcolor": INK, "xtick.color": INK, "ytick.color": INK, "axes.grid": True, "grid.color": PARCH, "grid.linewidth": 0.9, "axes.axisbelow": True,
     "legend.frameon": False, "legend.fontsize": 7.5, "pdf.fonttype": 42, "savefig.dpi": 300, "mathtext.fontset": "custom", "mathtext.rm": "DejaVu Serif", "mathtext.it": "DejaVu Serif:italic", "mathtext.bf": "DejaVu Serif:bold"})
 hp = lambda a, b: stats.norm.logpdf(a, -3, 2) + stats.norm.logpdf(b, 0, 2)
 A = D[(D.yr <= 6) & (D.payroll > 0)]; g = A.groupby("cl"); cls = g.payroll.sum().index.values; k = len(cls); Wv, Sv = g.payroll.sum().values, g.claims.sum().values; xi = Sv / Wv
 ci = np.searchsorted(cls, A.cl.values); Pij, Yij = A.payroll.values, A.claims.values.astype(float); n = len(A)
-H = D[(D.yr == 7) & (D.payroll > 0) & D.cl.isin(cls)].set_index("cl"); y, p7 = H.claims.values, H.payroll.values; hi = np.searchsorted(cls, H.index.values)
+H = D[(D.yr == 7) & (D.payroll > 0) & D.cl.isin(cls)].set_index("cl"); y, p7 = H.claims.values, H.payroll.values; hi = np.searchsorted(cls, H.index.values); N = len(y)
 def bs(P, Y, c, kk):
     Wm = np.bincount(c, weights=P, minlength=kk); Sm = np.bincount(c, weights=Y, minlength=kk); xm = Sm / Wm; nm = np.bincount(c, minlength=kk); Pt = Wm.sum(); xb = Sm.sum() / Pt
     s2 = (P * (Y / P - xm[c]) ** 2).sum() / (nm - 1).sum(); t2 = ((Wm * (xm - xb) ** 2).sum() - s2 * (kk - 1)) / (Pt - (Wm ** 2).sum() / Pt); K = s2 / t2; Z = Wm / (Wm + K); return K, Z * xm + (1 - Z) * (Z * xm).sum() / Z.sum()
@@ -47,24 +47,37 @@ def ess(x):
 t0 = time.time(); th2, ph, mu2, al2, cnt2, O2 = fit("quad"); t2 = time.time() - t0; t0 = time.time(); th3, de, mu3, al3, cnt3, O3 = fit("lin"); t3 = time.time() - t0; th1, K1 = grid(); K3 = (1 + de) * al3 / mu3
 print("timing: M2 %.1f s, M3 %.1f s | cell-likelihood evaluations per fit %d = %.2f x T*C*n (T=12000, C=4, n=%d)" % (t2, t3, cnt2, cnt2 / (12000 * C * n), n))
 for nm, O in (("M2", O2), ("M3", O3)):
-    e = [ess(O[:, :, k + j]) for j in range(3)]; print(nm, "ESS and autocorrelation time for log mu, log alpha, log dispersion:", [(int(a), round(b, 1)) for a, b in e], "| retained draws", O.shape[0] * C)
-K0, eb = bs(Pij, Yij, ci, k); ug = np.linspace(0, 1, 11)
-def pit(mm, r=None):
-    if r is None: Py, Pm = stats.poisson.cdf(y, mm).mean(0), stats.poisson.cdf(y - 1, mm).mean(0)
-    else: Py, Pm = stats.nbinom.cdf(y, r, r / (r + mm)).mean(0), stats.nbinom.cdf(y - 1, r, r / (r + mm)).mean(0)
-    return np.diff(np.clip((ug[:, None] - Pm) / np.maximum(Py - Pm, 1e-300), 0, 1).mean(1)) * 10
+    e = [ess(O[:, :, k + j]) for j in range(3)]; print(nm, "ESS and autocorrelation time for log mu, log alpha, log dispersion:", [(int(a), round(float(b), 1)) for a, b in e], "| retained draws", O.shape[0] * C)
+K0, eb = bs(Pij, Yij, ci, k); ug = np.linspace(0, 1, 11); R = 2000
+
+def calib(name, mm, r=None, seed=21):
+    """Observed PIT histogram and its null distribution when year 7 is drawn from the forecast itself (joint draws: one parameter draw per replicate)."""
+    rg = np.random.default_rng(seed); M = mm.shape[0]; j = rg.integers(0, M, R)
+    if r is None: Ys = rg.poisson(mm[j])
+    else: rr = np.broadcast_to(r, mm.shape)[j]; Ys = rg.negative_binomial(rr, rr / (rr + mm[j]))
+    top = np.maximum(Ys.max(0), y) + 1; F = []
+    for i in range(N):
+        v = np.arange(top[i] + 1)[:, None]
+        Fi = stats.poisson.cdf(v, mm[:, i]).mean(1) if r is None else stats.nbinom.cdf(v, np.broadcast_to(r, mm.shape)[:, i], (np.broadcast_to(r, mm.shape) / (np.broadcast_to(r, mm.shape) + mm))[:, i]).mean(1)
+        F.append(np.concatenate([[0.0], Fi]))
+    def hist(Y):
+        Py = np.array([[F[i][Y[a, i] + 1] for i in range(N)] for a in range(Y.shape[0])]); Pm = np.array([[F[i][Y[a, i]] for i in range(N)] for a in range(Y.shape[0])])
+        return np.diff(np.clip((ug[None, None, :] - Pm[..., None]) / np.maximum(Py - Pm, 1e-300)[..., None], 0, 1).mean(1), axis=1) * 10
+    h = hist(y[None, :])[0]; Hs = hist(Ys); X2 = lambda a: (N / 10) * ((a - 1) ** 2).sum(-1); x2, x2s = X2(h), X2(Hs); p = (1 + (x2s >= x2).sum()) / (R + 1)
+    sdb = Hs.std(0); dev = np.abs(Hs - 1) / sdb; cs = np.quantile(dev.max(1), .95); lo, up = np.quantile(Hs, [.025, .975], 0); outside = np.abs(h - 1) / sdb > cs
+    print("PIT %s: heights %s | X2 %.2f, Monte Carlo p %.4f (chi-square(9) p %.4f) | null mean of X2 %.2f | bars outside pointwise 95%% %d, outside simultaneous 95%% %d | pointwise band width %.2f to %.2f, simultaneous multiplier %.2f" % (
+        name, np.round(h, 2), x2, p, stats.chi2.sf(x2, 9), x2s.mean(), ((h < lo) | (h > up)).sum(), outside.sum(), (up - lo).min(), (up - lo).max(), cs))
+    return h, lo, up, 1 - cs * sdb, 1 + cs * sdb, outside, x2, p
 m2 = th2[:, hi] * p7; m3 = th3[:, hi] * p7
-P = {"Baseline (plug-in)": (pit((eb[hi] * p7)[None, :]), GREY), "M1 Poisson": (pit(th1[:, hi] * p7), RUST), "M2 quadratic": (pit(m2, ph[:, None] + 0 * m2), SAGE), "M3 linear": (pit(m3, m3 / de[:, None]), NAVY)}
-N = len(y); sd = np.sqrt(.9 / (.1 * N)); z1, zb = 1.96, stats.norm.ppf(1 - .025 / 10)
-fig, ax = plt.subplots(1, 4, figsize=(7.2, 2.35), sharey=True)
-for a_, (nm, (hgt, col)) in zip(ax, P.items()):
-    chi = (N / 10) * ((hgt - 1) ** 2).sum(); pv = stats.chi2.sf(chi, 9); outb = np.abs(hgt - 1) > zb * sd
-    a_.axhspan(1 - zb * sd, 1 + zb * sd, color=PARCH, lw=0); a_.axhspan(1 - z1 * sd, 1 + z1 * sd, color="#BFC9E4", lw=0); a_.axhline(1, color=INK, lw=.7, ls="--")
-    a_.bar(ug[:-1] + .05, hgt, width=.085, color=col, edgecolor=INK, lw=.4); a_.bar((ug[:-1] + .05)[outb], hgt[outb], width=.085, color=col, edgecolor=INK, lw=1.4, hatch="////")
-    a_.set_title(nm.split()[0]); a_.set_xlabel("PIT"); a_.set_xticks([0, .5, 1]); a_.set_xticklabels(["0", "0.5", "1"]); a_.text(.04, .96, r"$\chi^2_9=%.1f$" % chi + "\n" + r"$p=%.3f$" % pv, transform=a_.transAxes, ha="left", va="top", linespacing=1.25)
-    print("PIT %s: heights %s | chi2 %.2f p %.4f | bins outside 95%% pointwise %d, outside Bonferroni %d" % (nm, np.round(hgt, 2), chi, pv, (np.abs(hgt - 1) > z1 * sd).sum(), outb.sum()))
+P = {"Baseline": (calib("Baseline (plug-in)", (eb[hi] * p7)[None, :]), GREY), "M1": (calib("M1 Poisson", th1[:, hi] * p7), RUST),
+     "M2": (calib("M2 quadratic", m2, ph[:, None] + 0 * m2), SAGE), "M3": (calib("M3 linear", m3, m3 / de[:, None]), NAVY)}
+fig, ax = plt.subplots(1, 4, figsize=(7.2, 2.35), sharey=True); xc = ug[:-1] + .05
+for a_, (nm, ((h, lo, up, slo, sup, outside, x2, p), col)) in zip(ax, P.items()):
+    a_.bar(xc, sup - slo, bottom=slo, width=.1, color=PARCH, lw=0); a_.bar(xc, up - lo, bottom=lo, width=.1, color=BAND, lw=0); a_.axhline(1, color=INK, lw=.7, ls="--")
+    a_.bar(xc, h, width=.055, color=col, edgecolor=INK, lw=.4); a_.bar(xc[outside], h[outside], width=.055, color=col, edgecolor=INK, lw=1.4, hatch="////")
+    a_.set_title(nm); a_.set_xlabel("PIT"); a_.set_xticks([0, .5, 1]); a_.set_xticklabels(["0", "0.5", "1"])
+    a_.text(.04, .96, r"$X^2=%.1f$" % x2 + "\n" + r"$p\ =\ %.3f$" % p, transform=a_.transAxes, ha="left", va="top", linespacing=1.25)
 ax[0].set_ylabel("Relative frequency"); ax[0].set_ylim(0, 2.45); fig.tight_layout(); fig.savefig(out + "/fig_pit_test.pdf"); plt.close(fig)
-print("band: pointwise 95%% (%.2f, %.2f); Bonferroni over 10 bins (%.2f, %.2f)" % (1 - z1 * sd, 1 + z1 * sd, 1 - zb * sd, 1 + zb * sd))
 rg = np.random.default_rng(12); byc = [np.where(ci == j)[0] for j in range(k)]; j125 = int(np.where(cls == 125)[0][0]); Kb = []; has = []
 for _ in range(2000):
     pick = rg.integers(0, k, k); idx = np.concatenate([byc[j] for j in pick]); cb = np.repeat(np.arange(k), [len(byc[j]) for j in pick]); Kb.append(bs(Pij[idx], Yij[idx], cb, k)[0]); has.append((pick == j125).any())
