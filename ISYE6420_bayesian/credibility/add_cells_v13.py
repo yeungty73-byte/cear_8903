@@ -1,0 +1,17 @@
+"""add_cells_v13.py -- run inside ISYE6420_bayesian/credibility. (1) Puts a first cell in the notebook that carries the data CSV and hh_style.py as text and writes
+them to disk when they are missing, so that the notebook runs alone. (2) Appends the PyMC cross-check of M3. Safe to run twice."""
+import io, json, os
+NB = "ISYE6420_credibility_project.ipynb"; nb = json.load(io.open(NB, encoding="utf-8"))
+src = lambda c: "".join(c["source"])
+nb["cells"] = [c for c in nb["cells"] if not src(c).startswith(("# EMBEDDED-FILES", "# PYMC-CROSSCHECK", "## 13. PyMC"))]
+emb = {}
+for name in ("klugman1992_dataset2_wc_frequency.csv", "hh_style.py"):
+    for p in (name, os.path.join("..", name), os.path.join("..", "..", name)):
+        if os.path.exists(p): emb[name] = io.open(p, encoding="utf-8").read(); break
+    else: print("not found, not embedded:", name)
+cell0 = "# EMBEDDED-FILES: the files this notebook reads, carried as text and written out only if absent\nimport os, io\n_FILES = " + repr(emb) + "\nfor _n, _t in _FILES.items():\n    if not os.path.exists(_n): io.open(_n, 'w', encoding='utf-8', newline='\\n').write(_t); print('wrote', _n)\n"
+code = lambda s: {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": s}
+nb["cells"].insert(0, code(cell0))
+nb["cells"] += [{"cell_type": "markdown", "metadata": {}, "source": "## 13. PyMC cross-check of M3\n\nThe same model, priors and data as M3, sampled by NUTS in PyMC, set against the hand-written sampler."}, code('# PYMC-CROSSCHECK: M3 refitted in PyMC (NUTS) as an independent check of the hand-written sampler\ntry:\n    import pymc as pm, arviz as az\nexcept ImportError:\n    pm = None; print("PyMC is not installed; cross-check skipped")\nif pm is not None:\n    import numpy as np\n    from scipy import stats as _st\n    _Y = np.asarray(G.Yij).astype("int64"); _P = np.asarray(G.Pij, dtype=float); _ci = np.asarray(G.ci)\n    with pm.Model() as m3_pm:\n        log_mu = pm.Normal("log_mu", -3, 2); log_alpha = pm.Normal("log_alpha", 0, 2); log_delta = pm.Normal("log_delta", 0, 2)\n        mu_ = pm.math.exp(log_mu); al_ = pm.math.exp(log_alpha); de_ = pm.math.exp(log_delta)\n        theta = pm.Gamma("theta", alpha=al_, beta=al_ / mu_, shape=int(G.k))\n        m_ = _P * theta[_ci]\n        pm.NegativeBinomial("Y", mu=m_, alpha=m_ / de_, observed=_Y)          # Var = (1 + delta) m\n        pm.Deterministic("delta", de_); pm.Deterministic("K", (1 + de_) * al_ / mu_)\n        idata_pm = pm.sample(1000, tune=2000, chains=4, target_accept=0.95, random_seed=6420, progressbar=False)\n    print(az.summary(idata_pm, var_names=["log_mu", "log_alpha", "delta", "K"], round_to=4).to_string())\n    _s = az.summary(idata_pm, var_names=["theta", "log_mu", "log_alpha", "log_delta"])\n    print("divergences %d | largest R-hat over all parameters %.4f | smallest bulk ESS %.0f" % (int(idata_pm.sample_stats["diverging"].sum()), _s["r_hat"].max(), _s["ess_bulk"].min()))\n    _po = idata_pm.posterior.stack(s=("chain", "draw")); _th = _po["theta"].values.T; _dl = _po["delta"].values\n    _m7 = _th[:, G.hi] * G.p7; _r = _m7 / _dl[:, None]\n    _ls = np.log(_st.nbinom.pmf(G.y, _r, _r / (_r + _m7)).mean(0)).sum()\n    print("PyMC: delta %.3f, K %.1f, year-7 log score %.2f | hand-written sampler: delta 0.946, K 74.8, log score -330.9" % (np.median(_dl), np.median(_po["K"].values), _ls))\n')]
+json.dump(nb, io.open(NB, "w", encoding="utf-8", newline="\n"), indent=1)
+print("OK: embedded %s; notebook now has %d cells" % (sorted(emb), len(nb["cells"])))
