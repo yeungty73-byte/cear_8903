@@ -5300,3 +5300,46 @@ S1 supplies nine positive descriptive TEMPO column contrasts, not nine independe
 Karner, Eisinger and Niemeier (2010), Environmental Science & Technology 44(14), 5334-5344, doi:10.1021/es100008x: all eleven PDF pages were converted to text; graph and radius used the full text, with direct examination of pp.5339-5342. Page 5340 and Table 4 report test disagreement for edge-normalized PM2.5; pp.5340-5342 explain background and averaging-period effects. The abstract alone does not justify a universal no-gradient premise. Native graph: 54 nodes, 588 edges, all exported; radius 2.266; six selected paragraphs; phrase coverage is not comprehension coverage.
 
 Owen et al. (2025), Journal of the Air & Waste Management Association 75(4), 304-321, doi:10.1080/10962247.2024.2447458, sections 2-3 examined through PMC. Idaho Falls contributed to dispersion-curve development, so fitting it is a development benchmark, not independent validation. Caltrans 99 uses 30-minute tracer observations; Idaho Falls uses 15-minute averages. The EPA dataset DOI 10.23719/1531138 has no downloadable distribution and gives access routes; do not treat its public metadata flag as staged numerical data. No new paper requested: the existing Owen citation is retained and its issue/pages completed.
+
+## HARAMBEE_PRECEDENT_20261117 -- the five PDFs Kait located (Clark Digital Commons, Harambee House, Inc. MTA Fund Collection; Soc. Sci. 12(6):358)
+Source text: TL's OCR PDFs, extracted per PDF page (page numbers below are PDF page indices; the Clark cover sheet is p.1). Quotations are OCR text; the
+Report Summary quotations agree across two independent OCR passes, the Final Report quotations rest on one pass and carry OCR damage. Check each against the scan before print.
+Reading method: a native recomputation of the seeded PageRank lift and the PMI edge-length radius on fixed-length paragraph blocks, NOT a run of
+hh_reading_graph.py or hh_reading_radius.py; the canonical CLI run on page-marked text is still to be made and its stdout filed.
+Dates. Clark's "2023" is the posting year. The three Analysis documents are undated drafts; internal evidence: the latest reviewed document is the
+August 2000 Record of Decision; Final Report PDF p.64 reads "The creation of EO 12898 eight years ago" (1994 + 8); the Executive Summary PDF pp.95-96
+reproduce reviewer e-mails stamped 2002 and 2003. Cited as n.d. [about 2002]. The bioremediation review is dated September 2005 on its title page.
+APA.
+McClain, M. (n.d.). Report summary: Analysis of environmental justice: A scientific and technical review of the final environmental impact statement
+  processes [Draft report, ca. 2002]. Citizens for Environmental Justice, Harambee House, Inc. Clark Digital Commons (posted 2023). https://commons.clarku.edu/harambee/
+McClain, M. (n.d.). Executive summary: Analysis of environmental justice [Draft report, ca. 2002]. Same publisher and collection.
+Ashby, M. M. (n.d.). Final report: Analysis of environmental justice [Draft report, ca. 2002]. Same publisher and collection.
+McClain, M. (2005, September). A scientific and technical review of the use of bioremediation as a clean up technique at the Savannah River Site.
+  Citizens for Environmental Justice, Harambee House, Inc. Clark Digital Commons.
+Boston, P. Q., Strouble, B., Balogun, A., Lugo-Martinez, B., McClain, M., Mitchell, M. M., Wasserman, K., Rahn, D., Greenberg, M., & Garibay, C. (2023).
+  Community voices on the experiences of community-based participatory research in the environmental justice movement. Social Sciences, 12(6), 358.
+  https://doi.org/10.3390/socsci12060358
+Item URLs for the four Clark documents were not retrieved; the collection URL is given.
+Report Summary (27 PDF pages; seeds environmental justice; disproportionately high and adverse; public participation; unit of analysis; cumulative).
+  106 blocks, 23 phrases, 93 PMI edges; lift unit of analysis 1.76, environmental justice 1.42, cumulative 1.40; top edge unit of analysis--census tract 3.05; radius 3.134.
+  Q1 p.8 (printed 6): "There is practically no effective or adequate environmental justice analysis included in the two primary EIS processes ... Therefore,
+     the conclusions reached on environmental justice issues are not well justified."
+  Q2 p.13: "The selection of a unit of analysis is critical, different analytical units generally result in different findings."
+  Q3 p.12: two EISs on one census database reach different low-income characterisations: "Both sets of data are correct."
+  Q4 p.9: "the distribution of stakeholders actively participating in the process does not appear to reflect the demographics of the impacted community."
+  Q5 p.24 (printed 22): "People must be empowered with the tools, skills and information that will facilitate their significant and substantive" involvement.
+Final Report (72 pages; same seeds). 395 blocks, 22 phrases, 112 edges; lift cumulative 1.65, environmental justice 1.57; radius 3.136.
+  Q6 p.64: residents felt DOE was operating on "first Decide, then Announce" and then defend [OCR-damaged]; "We cannot be separated from the" environment [OCR-damaged].
+Executive Summary (111 pages, 12 without text). 465 blocks; lift cumulative 1.57; top edge trust--not well justified 4.35; radius 2.489. pp.95-96 reviewer e-mails.
+Community Voices (14 pages; seeds community-led; power; funding; ownership; trust). 165 blocks, 18 phrases, 56 edges; lift funding 1.86, power 1.46; edge savannah--harambee 2.80; radius 3.757.
+  Panelist 4 is identified on p.11 as "with the Harambee House/Citizens for Environmental Justice"; the article does not name the panelist.
+  Q7 p.8: "We still speak for ourselves, and we don't need academic institutions or the government coming in and telling us where our problems are or how to solve them. We already know."
+  Q8 p.8: "We started CBPR work back in Savanna in 1999 ... I have a study that the community of Hudson Hill did ... it's all about health. Because what? Health is our wealth."
+  Q9 p.6: "subject yourself to the tyranny of the people, not the tyranny of the government."
+Bioremediation review (122 pages; seeds monitored natural attenuation; bioremediation; community; uncertainty; long-term). 805 blocks; lift bioremediation 1.83, community 1.74.
+  The selected blocks are DOE programme description and references; no sentence is taken into the paper.
+What it binds. (i) Q1 is a judgement on an agency's negative conclusion drawn without adequate analysis. It parallels the manuscript's rule that an unresolved
+  contrast is not an absent effect; it is not evidence about Savannah port air and does not convert any CEAR null into a finding. (ii) Q2-Q3 are the
+  community's own statement of the support problem in S9 (sensor, census unit, HOLC polygon, perimeter). (iii) Q7 constrains S0 and S8.6: the three asks
+  are the analyst's reading until residents confirm them. (iv) Q8 records a Hudson Hill health study that the manuscript has not obtained; request it through Kait.
+Sentences earned (8.6): the panel 'Community technical review as precedent'.
