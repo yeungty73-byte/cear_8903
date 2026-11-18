@@ -1,6 +1,6 @@
 import os,sys,re,json,hashlib,subprocess,shutil,time
 from pathlib import Path
-EXPECTED='5d1a1107697aeef2c4cdd00e37b18ea42b4fd4b099fa01c8c5dc55756db27773'
+EXPECTED='581046ca0a3713888ce430208bc3030134af4ea2ad1d6281c356c1ee46a80f40'
 ROOT=Path.cwd();BASE='hh_preliminary_analysis';SRC=Path(BASE+'.tex');PDF=Path(BASE+'.pdf')
 def stop(msg):raise SystemExit('STOP: '+msg)
 def git(*args):return subprocess.check_output(['git',*args],text=True,encoding='utf-8',errors='replace').strip()
