@@ -206,7 +206,7 @@ def main():
         if s != "tybee":
             b = {"ogeecheeton": 350, "hudson": 333, "woodville": 357}[s]
             ax.add_patch(patches.Wedge((lo, la), klon(5.0), 90 - b - 30, 90 - b + 30, fc=TEAL, alpha=0.28, ec="white", lw=1.4, zorder=4))
-            th = np.radians(255); ax.annotate("", (lo, la), (lo - klon(7) * np.sin(th), la - klat(7) * np.cos(th)), arrowprops=dict(arrowstyle="-|>,head_width=0.5,head_length=0.9", color=CRIM, lw=3, path_effects=CASE), zorder=8)
+            th = np.radians(255); ax.annotate("", (lo, la), (lo + klon(7) * np.sin(th), la + klat(7) * np.cos(th)), arrowprops=dict(arrowstyle="-|>,head_width=0.5,head_length=0.9", color=CRIM, lw=3, path_effects=CASE), zorder=8)
         ax.plot(lo, la, "o", ms=14, color=col, mec="white", mew=2.2, zorder=10)
         label(ax, (lo, la), LABEL[s], *offs[s])
     h = [plt.Line2D([], [], marker="o", color=TEAL, mec="white", mew=1.5, ls="", ms=10, label="Harambee House receptors (PurpleAir)"),
